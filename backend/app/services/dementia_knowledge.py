@@ -384,6 +384,8 @@ def review_source_revision(
     timestamp = reviewed_at or datetime.now(timezone.utc)
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("reviewed_at_must_be_timezone_aware")
+    if timestamp > datetime.now(timezone.utc):
+        raise ValueError("reviewed_at_cannot_be_future")
     if decision == "approved" and (review_due_on is None or review_due_on < timestamp.date()):
         raise ValueError("approved_source_requires_future_review_date")
     _require_registered_knowledge_reviewer(
@@ -510,6 +512,8 @@ def review_knowledge_item(
     timestamp = reviewed_at or datetime.now(timezone.utc)
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("reviewed_at_must_be_timezone_aware")
+    if timestamp > datetime.now(timezone.utc):
+        raise ValueError("reviewed_at_cannot_be_future")
     _require_registered_knowledge_reviewer(
         reviewer_id, reviewer_qualification, reviewed_at=timestamp,
     )
