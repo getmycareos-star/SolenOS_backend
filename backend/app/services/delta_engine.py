@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from fastapi import HTTPException
 from app.services.qwen_gateway import get_ollama_config, qwen_chat
+from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -273,6 +274,13 @@ def _request_delta_json(
             if attempt or detail.get("code") != "delta_invalid_json":
                 raise
     raise HTTPException(status_code=502, detail="The local model could not produce a complete Delta response; no delta was persisted.")
+
+def _caregiver_summary_or_safe_fallback(value: Any) -> str:
+    """Keep model-generated change explanations out of the UI if jargon leaks."""
+    if isinstance(value, str) and value.strip() and not contains_internal_caregiver_language(value):
+        return value.strip()
+    return "We couldn't prepare a clear explanation for this update. Review the saved information and its original notes."
+
 
 def _safe_assertion_source_context(value: Any) -> dict[str, Any]:
     """Project only source qualifiers needed to interpret document assertions."""
@@ -1566,6 +1574,7 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
                 "source_evidence_ids": evidence_ids,
             },
         )
+        result["caregiver_summary"] = _caregiver_summary_or_safe_fallback(result.get("caregiver_summary"))
     except HTTPException as exc:
         if exc.status_code == 504:
             raise HTTPException(status_code=504, detail="The local SolenOS model timed out. The care event remains unchanged.") from exc
