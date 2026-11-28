@@ -413,6 +413,12 @@ def test_postgres_companion_care_report_requires_explicit_review_and_retrieves_i
         assert withdrawn_replay.json()["written_to_lcr"] is False
         with TestingSessionLocal() as db:
             assert db.query(CareAssertion).filter_by(person_id=first["person"]["id"]).count() == 1
+            saved_assertion = db.query(CareAssertion).filter_by(
+                id=assertion_id, person_id=first["person"]["id"],
+            ).one()
+            assert saved_assertion.asserted_value == source
+            assert saved_assertion.created_by_caregiver_id == first["caregiver"]["id"]
+            assert saved_assertion.assertion_status == "caregiver_reviewed"
 
         prompt_count_before_readback = len(captured_prompts)
         follow_up = client.post(
