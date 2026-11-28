@@ -5,6 +5,7 @@ Revises: 20261127_02_merge_first_use_and_companion_turn_scope
 """
 from alembic import op
 import sqlalchemy as sa
+from datetime import date
 from sqlalchemy import inspect
 
 revision = "20261128_01_dementia_knowledge_store"
@@ -16,8 +17,8 @@ depends_on = None
 SOURCES = (
     ("nia_dementia", "U.S. National Institute on Aging", "Alzheimer's Disease and Related Dementias", "https://www.nia.nih.gov/health/alzheimers-and-dementia", "public_health_guidance", "United States", None, None, "catalogued_not_ingested", "Dementia types, symptoms, diagnosis, treatment context and caregiving."),
     ("alz_association", "Alzheimer's Association", "Alzheimer's Association", "https://www.alz.org/", "caregiver_education", "United States", None, None, "catalogued_not_ingested", "Family caregiving education, safety, communication and support."),
-    ("who_isupport", "World Health Organization", "iSupport for Dementia: Training and support manual for carers", "https://www.who.int/publications/i/item/9789241515863", "public_health_guidance", "International", sa.date(2019, 5, 9), None, "catalogued_not_ingested", "Dementia fundamentals, caregiver wellbeing, everyday care and behaviour changes."),
-    ("nice_ng97", "National Institute for Health and Care Excellence", "Dementia: assessment, management and support (NG97)", "https://www.nice.org.uk/guidance/ng97", "clinical_guideline", "United Kingdom", sa.date(2018, 6, 20), sa.date(2025, 10, 24), "catalogued_not_ingested", "Clinical guideline covering assessment, person-centred care, coordination, interventions and carer support."),
+    ("who_isupport", "World Health Organization", "iSupport for Dementia: Training and support manual for carers", "https://www.who.int/publications/i/item/9789241515863", "public_health_guidance", "International", date(2019, 5, 9), None, "catalogued_not_ingested", "Dementia fundamentals, caregiver wellbeing, everyday care and behaviour changes."),
+    ("nice_ng97", "National Institute for Health and Care Excellence", "Dementia: assessment, management and support (NG97)", "https://www.nice.org.uk/guidance/ng97", "clinical_guideline", "United Kingdom", date(2018, 6, 20), date(2025, 10, 24), "catalogued_not_ingested", "Clinical guideline covering assessment, person-centred care, coordination, interventions and carer support."),
 )
 
 DOMAINS = (
