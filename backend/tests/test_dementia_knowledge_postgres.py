@@ -218,21 +218,12 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
             db, "communication changed", as_of=AS_OF
         ) == ()
     finally:
+        # This runs against an ephemeral PostgreSQL database. Keep the append-only
+        # review and assignment audit records intact instead of deleting them.
         db.rollback()
-        if item_id:
-            db.execute(text("DELETE FROM dementia_knowledge_review_assignments WHERE target_type = 'knowledge_item' AND target_id = :id"), {"id": item_id})
-            db.execute(text("DELETE FROM dementia_knowledge_reviews WHERE knowledge_item_id = :id"), {"id": item_id})
-            db.execute(text("DELETE FROM dementia_knowledge_item_sources WHERE knowledge_item_id = :id"), {"id": item_id})
-            db.execute(text("DELETE FROM dementia_knowledge_items WHERE id = :id"), {"id": item_id})
-        if revision_id:
-            db.execute(text("DELETE FROM dementia_knowledge_review_assignments WHERE target_type = 'source_revision' AND target_id = :id"), {"id": revision_id})
-            db.execute(text("DELETE FROM dementia_knowledge_source_reviews WHERE source_revision_id = :id"), {"id": revision_id})
-            db.execute(text("DELETE FROM dementia_knowledge_source_revisions WHERE id = :id"), {"id": revision_id})
-        db.execute(text("DELETE FROM dementia_knowledge_sources WHERE source_id = :id"), {"id": source_id})
-        db.execute(text("DELETE FROM dementia_knowledge_domains WHERE domain_id = :id"), {"id": domain_id})
-        db.commit()
         db.close()
         engine.dispose()
+
 
 
 def test_postgres_rejects_unreviewed_source_and_missing_exact_excerpt():
