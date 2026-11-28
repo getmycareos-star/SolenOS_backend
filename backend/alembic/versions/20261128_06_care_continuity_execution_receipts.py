@@ -26,7 +26,7 @@ def upgrade() -> None:
         op.create_table(
             "care_continuity_execution_receipts",
             sa.Column("id", sa.String(length=36), primary_key=True),
-            sa.Column("person_id", sa.String(length=36), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
             sa.Column("workflow", sa.String(length=120), nullable=False),
             sa.Column("idempotency_key", sa.String(length=64), nullable=False),
             sa.Column("request_fingerprint", sa.String(length=64), nullable=False),
@@ -39,6 +39,21 @@ def upgrade() -> None:
             sa.Column("receipt_version", sa.String(length=40), nullable=False, server_default="care-continuity-execution.v1"),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "workflow", "idempotency_key", name="uq_care_continuity_execution_idempotency"),
+        )
+
+    inspector = sa.inspect(bind)
+    person_id_column = next(
+        column for column in inspector.get_columns("care_continuity_execution_receipts")
+        if column["name"] == "person_id"
+    )
+    person_id_type = person_id_column["type"]
+    if isinstance(person_id_type, sa.String) and person_id_type.length is not None:
+        op.alter_column(
+            "care_continuity_execution_receipts",
+            "person_id",
+            existing_type=person_id_type,
+            type_=sa.String(),
+            existing_nullable=False,
         )
 
     inspector = sa.inspect(bind)
