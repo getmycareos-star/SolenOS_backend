@@ -58,7 +58,7 @@ _INTERNAL_LANGUAGE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"verified|unverified|conflicting|missing|withdrawn|superseded)_[a-z0-9_]+\b",
             re.IGNORECASE,
         ),
-    ),,
+    ),
     (
         "machine_readable_status",
         re.compile(
