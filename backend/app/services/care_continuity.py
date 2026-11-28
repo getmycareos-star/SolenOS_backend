@@ -544,7 +544,7 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         source_assertion_ids = list(dict.fromkeys([peer.id for peer in conflicts] + [assertion.id]))
         evidence_ids = list(dict.fromkeys(
             [item for peer in conflicts for item in (peer.evidence_ids or [])]
-            + list(payload.evidence_ids or [])
+            + list(effective_payload.evidence_ids or [])
         ))
         # Qualify a conflict as time-separated only when every competing
         # assertion has a usable value in the same time representation.
