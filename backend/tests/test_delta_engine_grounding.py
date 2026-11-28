@@ -17,7 +17,7 @@ from app.services.delta_engine import (
 
 def test_delta_caregiver_summary_rejects_internal_engine_language():
     safe = "One care change is supported by saved records."
-    fallback = "We couldn't prepare a clear explanation for this update. Review the saved information and its original notes."
+    fallback = "We couldn't prepare a clear explanation for this update. Review the saved information and its original source."
     assert delta_engine._caregiver_summary_or_safe_fallback(safe) == safe
     assert delta_engine._caregiver_summary_or_safe_fallback("The Delta Engine found two open loops.") == fallback
     assert delta_engine._caregiver_summary_or_safe_fallback(None) == fallback
