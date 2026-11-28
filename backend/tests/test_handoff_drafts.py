@@ -1468,7 +1468,7 @@ def test_handoff_claim_provenance_explanation_uses_caregiver_language():
         {"source_records": []},
     )
     assert contains_internal_caregiver_language(result["interpretation_limit"]) is False
-    assert "saved note or document" in result["interpretation_limit"]
+    assert "saved care information" in result["interpretation_limit"]
 
 
 def test_qwen_handoff_generation_attaches_exact_source_text_to_selected_reference(monkeypatch):
