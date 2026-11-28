@@ -426,14 +426,14 @@ def execute_care_continuity_reconciliation(
         "source_handoff_draft_revision_number": source_handoff_draft_revision_number,
     }
     source_state = {
-        "events": [
+        "events": sorted([
             _row_state(event, ("id", "event_type", "occurred_at", "event_time", "created_at", "updated_at", "evidence_ids", "status"))
             for event in events
-        ],
-        "evidence": [
+        ], key=lambda item: str(item.get("id") or "")),
+        "evidence": sorted([
             _row_state(item, ("id", "evidence_status", "uploaded_at", "recorded_at", "original_filename", "source_type", "reported_at", "source_text_sha256", "origin_channel", "original_source_reference", "ingestion_request_sha256"))
             for item in evidence_rows
-        ],
+        ], key=lambda item: str(item.get("id") or "")),
         "assertion": _row_state(assertion, ("id", "assertion_status", "epistemic_state", "asserted_value", "is_baseline", "updated_by_caregiver_id", "recorded_at")) if assertion is not None else None,
         "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
         "message": (
