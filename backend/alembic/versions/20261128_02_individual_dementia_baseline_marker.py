@@ -3,9 +3,10 @@
 Revision ID: 20261128_02_individual_dementia_baseline_marker
 Revises: 20261128_01_dementia_knowledge_store
 """
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import inspect
+
+from alembic import op
 
 revision = "20261128_02_individual_dementia_baseline_marker"
 down_revision = "20261128_01_dementia_knowledge_store"
