@@ -6,7 +6,7 @@ Revises: 20261127_02_merge_first_use_and_companion_turn_scope
 from alembic import op
 import sqlalchemy as sa
 from datetime import date
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 revision = "20261128_01_dementia_knowledge_store"
 down_revision = "20261127_02_merge_first_use_and_companion_turn_scope"
@@ -39,12 +39,21 @@ DOMAINS = (
 )
 
 
+
+def _table_exists(bind, table_name: str) -> bool:
+    """Check the active PostgreSQL search path without a cached Inspector."""
+    return bind.execute(
+        text("SELECT to_regclass(:table_name) IS NOT NULL"),
+        {"table_name": table_name},
+    ).scalar_one()
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
         raise RuntimeError("Dementia knowledge persistence requires PostgreSQL.")
 
-    if not inspect(bind).has_table("dementia_knowledge_domains"):
+    if not _table_exists(bind, "dementia_knowledge_domains"):
         op.create_table(
             "dementia_knowledge_domains",
         sa.Column("domain_id", sa.String(64), primary_key=True),
@@ -53,7 +62,7 @@ def upgrade() -> None:
         sa.Column("display_order", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     )
-    if not inspect(bind).has_table("dementia_knowledge_sources"):
+    if not _table_exists(bind, "dementia_knowledge_sources"):
         op.create_table(
             "dementia_knowledge_sources",
             sa.Column("source_id", sa.String(80), primary_key=True),
@@ -71,7 +80,7 @@ def upgrade() -> None:
         )
     if not any(index.get("name") == "ix_dementia_knowledge_sources_status" for index in inspect(bind).get_indexes("dementia_knowledge_sources")):
         op.create_index("ix_dementia_knowledge_sources_status", "dementia_knowledge_sources", ["status"])
-    if not inspect(bind).has_table("dementia_knowledge_source_revisions"):
+    if not _table_exists(bind, "dementia_knowledge_source_revisions"):
         op.create_table(
             "dementia_knowledge_source_revisions",
             sa.Column("id", sa.String(36), primary_key=True),
@@ -95,7 +104,7 @@ def upgrade() -> None:
         op.create_index("ix_dementia_knowledge_source_revision_source_time", "dementia_knowledge_source_revisions", ["source_id", "retrieved_at"])
     if not any(index.get("name") == "ix_dementia_knowledge_source_revision_status" for index in inspect(bind).get_indexes("dementia_knowledge_source_revisions")):
         op.create_index("ix_dementia_knowledge_source_revision_status", "dementia_knowledge_source_revisions", ["review_status", "review_due_on"])
-    if not inspect(bind).has_table("dementia_knowledge_source_reviews"):
+    if not _table_exists(bind, "dementia_knowledge_source_reviews"):
         op.create_table(
             "dementia_knowledge_source_reviews",
             sa.Column("id", sa.String(36), primary_key=True),
@@ -110,7 +119,7 @@ def upgrade() -> None:
         )
     if not any(index.get("name") == "ix_dementia_knowledge_source_reviews_revision_time" for index in inspect(bind).get_indexes("dementia_knowledge_source_reviews")):
         op.create_index("ix_dementia_knowledge_source_reviews_revision_time", "dementia_knowledge_source_reviews", ["source_revision_id", "reviewed_at"])
-    if not inspect(bind).has_table("dementia_knowledge_items"):
+    if not _table_exists(bind, "dementia_knowledge_items"):
         op.create_table(
             "dementia_knowledge_items",
             sa.Column("id", sa.String(36), primary_key=True),
@@ -138,7 +147,7 @@ def upgrade() -> None:
         op.create_index("ix_dementia_knowledge_item_status_domain", "dementia_knowledge_items", ["status", "domain_id"])
     if not any(index.get("name") == "ix_dementia_knowledge_item_review_due" for index in inspect(bind).get_indexes("dementia_knowledge_items")):
         op.create_index("ix_dementia_knowledge_item_review_due", "dementia_knowledge_items", ["status", "review_due_on"])
-    if not inspect(bind).has_table("dementia_knowledge_item_sources"):
+    if not _table_exists(bind, "dementia_knowledge_item_sources"):
         op.create_table(
             "dementia_knowledge_item_sources",
             sa.Column("id", sa.String(36), primary_key=True),
@@ -151,7 +160,7 @@ def upgrade() -> None:
         )
     if not any(index.get("name") == "ix_dementia_knowledge_item_source_item" for index in inspect(bind).get_indexes("dementia_knowledge_item_sources")):
         op.create_index("ix_dementia_knowledge_item_source_item", "dementia_knowledge_item_sources", ["knowledge_item_id"])
-    if not inspect(bind).has_table("dementia_knowledge_reviews"):
+    if not _table_exists(bind, "dementia_knowledge_reviews"):
         op.create_table(
             "dementia_knowledge_reviews",
             sa.Column("id", sa.String(36), primary_key=True),
