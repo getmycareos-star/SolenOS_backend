@@ -1431,6 +1431,34 @@ def test_qwen_handoff_generation_rejects_fabricated_source_reference(monkeypatch
     assert "invented-id" not in result["sections"][0]["source_ref"]
 
 
+def test_qwen_handoff_generation_rejects_internal_language_and_preserves_original_source(monkeypatch):
+    import json
+    import app.api.handoff_drafts as handoff_drafts
+
+    monkeypatch.setattr(handoff_drafts, "get_ollama_config", lambda: ("http://ollama", "qwen2.5:1.5b", 30))
+    monkeypatch.setattr(handoff_drafts, "qwen_chat", lambda *args, **kwargs: json.dumps({
+        "items": [{
+            "section": "Recent observations",
+            "source_ref": "care_events:real-event",
+            "summary": "The LCR Delta Engine found two open loops.",
+            "supporting_quote": "Caregiver reported a quiet morning.",
+        }]
+    }))
+    result = handoff_drafts._generate_grounded_handoff([{
+        "source_table": "care_events",
+        "source_id": "real-event",
+        "source_type": "care_event",
+        "epistemic_status": "caregiver_reported",
+        "record_status": "recorded",
+        "event_at": None,
+        "recorded_at": None,
+        "text": "Caregiver reported a quiet morning.",
+    }], "family_transition", "family")
+    assert result["status"] == "source_only_fallback"
+    assert result["sections"][0]["summary"] == "Caregiver reported a quiet morning."
+    assert result["sections"][0]["text"] == "Caregiver reported a quiet morning."
+
+
 def test_qwen_handoff_generation_attaches_exact_source_text_to_selected_reference(monkeypatch):
     import app.api.handoff_drafts as handoff_drafts
 
