@@ -241,7 +241,7 @@ def test_correcting_observation_is_used_and_superseded_observation_is_excluded()
         ],
         baseline_items=[{
             "id": "baseline", "source": "evidence_observations", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
+            "baseline_basis": "caregiver_accepted_assertion",
                 "is_baseline": True,
             "subject_id": "person-6", "attribute": "orientation", "observed_value": "usually oriented",
             "evidence_ids": ["ev-baseline"],
@@ -281,7 +281,7 @@ def test_same_numeric_value_with_different_units_is_a_changed_observation():
         }],
         baseline_items=[{
             "id": "baseline-units", "source": "evidence_observations", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
+            "baseline_basis": "caregiver_accepted_assertion",
                 "is_baseline": True,
             "subject_id": "person-8", "attribute": "fluid_amount", "observed_value": "5",
             "units": "mg", "evidence_ids": ["ev-baseline-units"],
@@ -323,7 +323,7 @@ def test_typed_fact_comparison_excludes_superseded_fact_row():
         ],
         baseline_items=[{
             "id": "fact-baseline", "source": "facts", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
+            "baseline_basis": "caregiver_accepted_assertion",
                 "is_baseline": True,
             "subject_id": "person-10", "fact_type": "sleep_duration", "attribute": "sleep_duration",
             "fact_value": "8 hours", "observed_value": "8 hours",
@@ -376,7 +376,7 @@ def test_baseline_and_current_observation_from_same_source_do_not_create_change(
         }],
         baseline_items=[{
             "id": "baseline-same-source", "source": "evidence_observations", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
+            "baseline_basis": "caregiver_accepted_assertion",
                 "is_baseline": True,
             "subject_id": "person-13", "attribute": "orientation", "observed_value": "usually oriented",
             "evidence_ids": ["same-source"],
