@@ -276,6 +276,7 @@ def _version_care_state(session, flush_context, instances):
             getattr(obj, "updated_by_caregiver_id", None)
             or getattr(obj, "created_by_caregiver_id", None)
             or getattr(obj, "caregiver_id", None)
+            or getattr(obj, "from_caregiver_id", None)
         )
         with session.no_autoflush:
             latest = (

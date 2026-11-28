@@ -205,11 +205,58 @@ class CaregiverIntelligenceService:
         handoff = query.first()
         if not handoff:
             return None
+        if handoff.acceptance_status in {
+            HandoffAcceptanceStatus.ACCEPTED,
+            HandoffAcceptanceStatus.EXECUTED,
+        }:
+            return handoff
+        if handoff.acceptance_status != HandoffAcceptanceStatus.UNCONFIRMED:
+            raise ValueError("This handoff is no longer available for acceptance")
         # Acceptance transfers awareness/ownership; it does not prove that the
-        # assigned responsibility was carried out. Completion is a separate,
-        # evidence-backed state and must never be inferred from acceptance.
+        # assigned responsibility was carried out.
         handoff.acceptance_status = HandoffAcceptanceStatus.ACCEPTED
         handoff.acceptance_evidence = acceptance_evidence
+        handoff.accepted_by_caregiver_id = accepting_caregiver_id
+        handoff.accepted_at = _utc_now()
+        handoff.updated_by_caregiver_id = accepting_caregiver_id
+        self.db.commit()
+        self.db.refresh(handoff)
+        return handoff
+
+    def complete_handoff(
+        self,
+        handoff_id: str,
+        completion_evidence: str,
+        *,
+        person_id: str,
+        completing_caregiver_id: str,
+    ) -> Optional[CaregiverHandoff]:
+        evidence = str(completion_evidence or "").strip()
+        if not evidence:
+            raise ValueError("Record what was completed before closing this handoff")
+        query = self.db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.id == handoff_id,
+            CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.to_caregiver_id == completing_caregiver_id,
+        )
+        handoff = query.first()
+        if handoff is None:
+            return None
+        if handoff.is_completed:
+            if (
+                handoff.completion_evidence == evidence
+                and str(handoff.completed_by_caregiver_id or "") == str(completing_caregiver_id)
+            ):
+                return handoff
+            raise ValueError("This handoff has already been completed; submit a correction instead")
+        if handoff.acceptance_status != HandoffAcceptanceStatus.ACCEPTED:
+            raise ValueError("Accept this handoff before recording its completion")
+        handoff.acceptance_status = HandoffAcceptanceStatus.EXECUTED
+        handoff.completion_evidence = evidence
+        handoff.completed_by_caregiver_id = completing_caregiver_id
+        handoff.completed_at = _utc_now()
+        handoff.updated_by_caregiver_id = completing_caregiver_id
+        handoff.is_completed = True
         self.db.commit()
         self.db.refresh(handoff)
         return handoff

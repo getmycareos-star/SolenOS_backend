@@ -726,6 +726,11 @@ def test_accepting_handoff_does_not_mark_responsibility_completed():
         acceptance_evidence=None,
         is_completed=False,
         completion_evidence=None,
+        accepted_by_caregiver_id=None,
+        accepted_at=None,
+        completed_by_caregiver_id=None,
+        completed_at=None,
+        updated_by_caregiver_id=None,
     )
     query = Mock()
     query.filter.return_value = query
@@ -745,5 +750,107 @@ def test_accepting_handoff_does_not_mark_responsibility_completed():
     assert handoff.acceptance_evidence == "I have reviewed the handoff."
     assert handoff.is_completed is False
     assert handoff.completion_evidence is None
+    assert handoff.accepted_by_caregiver_id == "caregiver-b"
+    assert handoff.accepted_at is not None
     db.commit.assert_called_once_with()
     db.refresh.assert_called_once_with(handoff)
+
+
+def test_handoff_completion_requires_acceptance_and_records_receiver_provenance():
+    from app.core.caregiver_enums import HandoffAcceptanceStatus
+    from app.services.caregiver_intelligence import CaregiverIntelligenceService
+
+    handoff = SimpleNamespace(
+        id="handoff-2",
+        person_id="person-1",
+        to_caregiver_id="caregiver-b",
+        acceptance_status=HandoffAcceptanceStatus.ACCEPTED,
+        is_completed=False,
+        completion_evidence=None,
+        completed_by_caregiver_id=None,
+        completed_at=None,
+        updated_by_caregiver_id=None,
+    )
+    query = Mock()
+    query.filter.return_value = query
+    query.first.return_value = handoff
+    db = Mock()
+    db.query.return_value = query
+
+    result = CaregiverIntelligenceService(db).complete_handoff(
+        "handoff-2",
+        "The assigned medication pickup was completed; receipt was reviewed.",
+        person_id="person-1",
+        completing_caregiver_id="caregiver-b",
+    )
+
+    assert result is handoff
+    assert handoff.acceptance_status == HandoffAcceptanceStatus.EXECUTED
+    assert handoff.is_completed is True
+    assert handoff.completion_evidence == "The assigned medication pickup was completed; receipt was reviewed."
+    assert handoff.completed_by_caregiver_id == "caregiver-b"
+    assert handoff.completed_at is not None
+    assert handoff.updated_by_caregiver_id == "caregiver-b"
+    db.commit.assert_called_once_with()
+    db.refresh.assert_called_once_with(handoff)
+
+
+def test_handoff_completion_is_rejected_before_acceptance():
+    from app.core.caregiver_enums import HandoffAcceptanceStatus
+    from app.services.caregiver_intelligence import CaregiverIntelligenceService
+
+    handoff = SimpleNamespace(
+        id="handoff-3",
+        person_id="person-1",
+        to_caregiver_id="caregiver-b",
+        acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+        is_completed=False,
+        completion_evidence=None,
+        completed_by_caregiver_id=None,
+    )
+    query = Mock()
+    query.filter.return_value = query
+    query.first.return_value = handoff
+    db = Mock()
+    db.query.return_value = query
+
+    with pytest.raises(ValueError, match="Accept this handoff"):
+        CaregiverIntelligenceService(db).complete_handoff(
+            "handoff-3",
+            "Completed.",
+            person_id="person-1",
+            completing_caregiver_id="caregiver-b",
+        )
+
+    db.commit.assert_not_called()
+
+
+def test_handoff_completion_retry_is_idempotent_for_same_receiver_and_evidence():
+    from app.core.caregiver_enums import HandoffAcceptanceStatus
+    from app.services.caregiver_intelligence import CaregiverIntelligenceService
+
+    handoff = SimpleNamespace(
+        id="handoff-4",
+        person_id="person-1",
+        to_caregiver_id="caregiver-b",
+        acceptance_status=HandoffAcceptanceStatus.EXECUTED,
+        is_completed=True,
+        completion_evidence="Completed.",
+        completed_by_caregiver_id="caregiver-b",
+        completed_at=datetime.now(timezone.utc),
+    )
+    query = Mock()
+    query.filter.return_value = query
+    query.first.return_value = handoff
+    db = Mock()
+    db.query.return_value = query
+
+    result = CaregiverIntelligenceService(db).complete_handoff(
+        "handoff-4",
+        "Completed.",
+        person_id="person-1",
+        completing_caregiver_id="caregiver-b",
+    )
+
+    assert result is handoff
+    db.commit.assert_not_called()

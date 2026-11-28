@@ -811,10 +811,48 @@ def accept_handoff(handoff_id: str, request: Request, acceptance_evidence: Optio
     person_id, session_caregiver_id, current_profile = _session_profile(request, db)
     require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
     service = CaregiverIntelligenceService(db)
-    handoff = service.accept_handoff(handoff_id, acceptance_evidence, person_id=person_id, accepting_caregiver_id=current_profile.id)
+    try:
+        handoff = service.accept_handoff(handoff_id, acceptance_evidence, person_id=person_id, accepting_caregiver_id=current_profile.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not handoff:
         raise HTTPException(status_code=404, detail="Handoff not found")
-    return {"id": handoff.id, "acceptance_status": handoff.acceptance_status.value, "is_completed": handoff.is_completed}
+    return {
+        "id": handoff.id,
+        "acceptance_status": handoff.acceptance_status.value,
+        "accepted_by_caregiver_id": handoff.accepted_by_caregiver_id,
+        "accepted_at": handoff.accepted_at,
+        "is_completed": handoff.is_completed,
+    }
+
+
+@router.post("/caregiver-handoffs/{handoff_id}/complete")
+def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Session = Depends(get_db)):
+    person_id, session_caregiver_id, current_profile = _session_profile(request, db)
+    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
+    completion_evidence = payload.get("completion_evidence")
+    if not isinstance(completion_evidence, str) or not completion_evidence.strip():
+        raise HTTPException(status_code=422, detail="Record what was completed before closing this handoff")
+    service = CaregiverIntelligenceService(db)
+    try:
+        handoff = service.complete_handoff(
+            handoff_id,
+            completion_evidence,
+            person_id=person_id,
+            completing_caregiver_id=current_profile.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not handoff:
+        raise HTTPException(status_code=404, detail="Handoff not found")
+    return {
+        "id": handoff.id,
+        "acceptance_status": handoff.acceptance_status.value,
+        "is_completed": handoff.is_completed,
+        "completion_evidence": handoff.completion_evidence,
+        "completed_by_caregiver_id": handoff.completed_by_caregiver_id,
+        "completed_at": handoff.completed_at,
+    }
 
 
 @router.get("/caregiver-handoffs/{person_id}", response_model=List[CaregiverHandoff])
