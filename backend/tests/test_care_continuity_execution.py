@@ -1,12 +1,19 @@
 from types import SimpleNamespace
 from datetime import datetime, timezone
 from unittest.mock import Mock
+from concurrent.futures import ThreadPoolExecutor
+import os
+import uuid
+from threading import Barrier
+from urllib.parse import urlparse
 
 import pytest
+from sqlalchemy import create_engine, delete, insert
+from sqlalchemy.orm import sessionmaker
 
-from app.models.care import CareEvent, Correction, Evidence, Person
+from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services import care_continuity_execution as execution
@@ -982,3 +989,91 @@ def test_execution_fingerprint_is_stable_for_reordered_source_ids():
         "stage_statuses": {"review": "not_required", "extraction": "available"},
     })
     assert first == second
+
+
+def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idempotent():
+    database_url = os.getenv("DATABASE_URL")
+    database_name = urlparse(database_url).path.rsplit("/", 1)[-1].lower() if database_url else ""
+    if not database_url or not any(token in database_name for token in ("test", "benchmark")):
+        pytest.skip("requires a disposable PostgreSQL test database")
+
+    engine = create_engine(database_url, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"receipt-person-{suffix}"
+    caregiver_id = f"receipt-caregiver-{suffix}"
+    evidence_id = f"receipt-evidence-{suffix}"
+    event_id = f"receipt-event-{suffix}"
+    barrier = Barrier(2)
+
+    try:
+        with Session() as db:
+            db.execute(insert(Person.__table__).values(id=person_id, name="Receipt test person"))
+            db.execute(insert(Caregiver.__table__).values(
+                id=caregiver_id,
+                name="Receipt test caregiver",
+                relationship="family",
+                person_id=person_id,
+                timezone="UTC",
+                timezone_configured=False,
+            ))
+            db.execute(insert(Evidence.__table__).values(
+                id=evidence_id,
+                person_id=person_id,
+                type="text",
+                source_text="Caregiver recorded a routine observation.",
+                uploaded_by_caregiver_id=caregiver_id,
+                evidence_status="active",
+                source_type="caregiver_report",
+            ))
+            db.execute(insert(CareEvent.__table__).values(
+                id=event_id,
+                person_id=person_id,
+                event_type="daily_care_observation",
+                status="recorded",
+                occurred_at=datetime.now(timezone.utc),
+                title="Routine observation",
+                description="Caregiver recorded a routine observation.",
+                evidence_ids=[evidence_id],
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+
+        def execute_retry():
+            with Session() as db:
+                barrier.wait(timeout=10)
+                result = execution.execute_care_continuity_reconciliation(
+                    db,
+                    person_id,
+                    workflow="postgres_receipt_idempotency_test",
+                    source_caregiver_id=caregiver_id,
+                    source_event_id=event_id,
+                    source_evidence_id=evidence_id,
+                    reconcile_lcr=False,
+                )
+                db.commit()
+                return result
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = list(pool.map(lambda _: execute_retry(), range(2)))
+
+        assert first["execution_receipt_id"] == second["execution_receipt_id"]
+        assert {first["idempotent_replay"], second["idempotent_replay"]} == {False, True}
+        assert first["lifecycle_status"] == "read_only_output"
+        assert second["lifecycle_status"] == "read_only_output"
+
+        with Session() as db:
+            receipt_count = db.query(CareContinuityExecutionReceipt).filter(
+                CareContinuityExecutionReceipt.person_id == person_id,
+                CareContinuityExecutionReceipt.workflow == "postgres_receipt_idempotency_test",
+            ).count()
+            assert receipt_count == 1
+    finally:
+        with Session() as db:
+            db.execute(delete(CareContinuityExecutionReceipt.__table__).where(CareContinuityExecutionReceipt.person_id == person_id))
+            db.execute(delete(CareEvent.__table__).where(CareEvent.id == event_id))
+            db.execute(delete(Evidence.__table__).where(Evidence.id == evidence_id))
+            db.execute(delete(Caregiver.__table__).where(Caregiver.id == caregiver_id))
+            db.execute(delete(Person.__table__).where(Person.id == person_id))
+            db.commit()
+        engine.dispose()
