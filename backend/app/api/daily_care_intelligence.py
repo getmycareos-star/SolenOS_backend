@@ -31,11 +31,17 @@ from app.models.care_continuity import CareAssertion
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.qwen_gateway import qwen_chat
+from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.lcr_context import build_lcr_context, _expanded_search_terms
 from app.services.response_length_policy import resolve_response_length_policy, response_exceeds_hard_maximum, is_critical_safety_message
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 
 logger = logging.getLogger(__name__)
+
+
+def _daily_care_generated_copy_is_safe(value: object) -> bool:
+    """Reject internal product/runtime vocabulary in generated caregiver copy."""
+    return isinstance(value, str) and bool(value.strip()) and not contains_internal_caregiver_language(value)
 
 
 def _qwen_gateway_failure_payload(status_code: int, history_scope: dict) -> dict | None:
@@ -765,6 +771,17 @@ async def ask_daily_care_qwen(
                 raise ValueError("invalid repaired qwen response schema")
             if response_exceeds_hard_maximum(parsed["answer"], response_length_policy):
                 raise ValueError("Qwen answer exceeded the selected caregiver response-length contract after repair")
+        if not _daily_care_generated_copy_is_safe(parsed["answer"]):
+            logger.warning("Daily Care generated answer rejected by caregiver language boundary")
+            raise ValueError("caregiver_language_rejected")
+        for proposal in parsed["proposals"]:
+            if not isinstance(proposal, dict):
+                continue
+            for key in ("title", "proposed_value", "reason", "uncertainty"):
+                candidate_copy = proposal.get(key)
+                if candidate_copy is not None and str(candidate_copy).strip() and contains_internal_caregiver_language(str(candidate_copy)):
+                    logger.warning("Daily Care generated proposal rejected by caregiver language boundary field=%s", key)
+                    raise ValueError("caregiver_language_rejected")
     except HTTPException as exc:
         fallback = _qwen_gateway_failure_payload(exc.status_code, history_scope)
         if fallback is not None:
