@@ -43,6 +43,7 @@ from app.models.care_continuity import (
     EvidenceReviewRecord,
     EvidenceClaimAssessment,
     EvidenceCompletenessAssessment,
+    EvidenceCompletenessPolicy,
     EvidenceFreshnessAssessment,
     EvidenceFreshnessPolicy,
     EvidenceSourceRelationship,
@@ -69,7 +70,13 @@ from app.models.collaboration import (
 from app.models.improvement_training_example import ImprovementTrainingExample
 from app.models.notifications import CareNotification, CareNotificationPreference, CarePushDelivery
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
-from app.models.uncertainty import OpenQuestion, OpenQuestionAnswerEvent, UncertaintyAssessment, Contradiction
+from app.models.uncertainty import (
+    OpenQuestion,
+    OpenQuestionAnswerEvent,
+    OpenQuestionReviewEvent,
+    UncertaintyAssessment,
+    Contradiction,
+)
 from app.models.reminder import CareReminder
 from app.models.privacy_delivery import AuditLogEvent, NotificationReadReceipt
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput, QwenJobEvent, QwenSafetyEvaluation
@@ -13324,8 +13331,18 @@ def _companion_history_source_restrictions(db: Session, person_id: str, rows: li
         "notification": CareNotification,
         "care_notification": CareNotification,
         "freshness_assessment": EvidenceFreshnessAssessment,
+        "evidence_freshness_assessment": EvidenceFreshnessAssessment,
+        "evidence_freshness_policy": EvidenceFreshnessPolicy,
         "completeness_assessment": EvidenceCompletenessAssessment,
+        "evidence_completeness_assessment": EvidenceCompletenessAssessment,
+        "evidence_completeness_policy": EvidenceCompletenessPolicy,
         "care_evidence_observation": EvidenceObservation,
+        "care_uncertainty_assessment": UncertaintyAssessment,
+        "open_question_answer_event": OpenQuestionAnswerEvent,
+        "open_question_review_event": OpenQuestionReviewEvent,
+        "open_loop": OpenLoopRecord,
+        "open_loop_event": OpenLoopEvent,
+        "open_loop_occurrence": OpenLoopOccurrence,
         "care_action_outcome": CareActionOutcome,
         "care_correction": Correction,
         "correction": Correction,
