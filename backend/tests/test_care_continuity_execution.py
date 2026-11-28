@@ -973,7 +973,7 @@ def test_failed_extraction_or_assessment_blocks_lcr_reconciliation_and_is_record
     db.commit.assert_not_called()
 
 
-def test_execution_fingerprint_is_stable_for_reordered_source_ids():
+def test_execution_fingerprint_is_stable_for_reordered_dictionary_keys():
     from app.services.care_continuity_execution import _execution_fingerprint
 
     first = _execution_fingerprint({

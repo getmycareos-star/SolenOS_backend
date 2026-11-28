@@ -406,11 +406,11 @@ def execute_care_continuity_reconciliation(
             for event in events
         ],
         "evidence": [
-            _row_state(item, ("id", "evidence_status", "uploaded_at", "recorded_at", "original_filename", "source_type", "reported_at", "file_hash"))
+            _row_state(item, ("id", "evidence_status", "uploaded_at", "recorded_at", "original_filename", "source_type", "reported_at", "source_text_sha256", "origin_channel", "original_source_reference", "ingestion_request_sha256"))
             for item in evidence_rows
         ],
         "assertion": _row_state(assertion, ("id", "assertion_status", "epistemic_state", "asserted_value", "is_baseline", "updated_by_caregiver_id", "recorded_at")) if assertion is not None else None,
-        "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "correction_text", "corrected_content")) if correction is not None else None,
+        "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
         "message": (
             {
                 "id": message.id,
