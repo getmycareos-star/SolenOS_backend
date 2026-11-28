@@ -3,10 +3,10 @@
 No SQLite fallback or in-memory substitute is used. Tests require the real
 PostgreSQL migration schema and clean up only their uniquely scoped fixture rows.
 """
-from datetime import date, datetime, timezone
 import json
 import os
 import uuid
+from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -15,11 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from app.models.dementia_knowledge import (
     DementiaKnowledgeDomain,
     DementiaKnowledgeItem,
-    DementiaKnowledgeItemSource,
-    DementiaKnowledgeReview,
     DementiaKnowledgeSource,
-    DementiaKnowledgeSourceRevision,
-    DementiaKnowledgeSourceReview,
 )
 from app.services.dementia_knowledge import (
     EvidenceClass,
@@ -39,7 +35,7 @@ pytestmark = pytest.mark.skipif(
     reason="requires a real PostgreSQL DATABASE_URL and the dementia knowledge migration",
 )
 AS_OF = date(2026, 11, 28)
-NOW = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
 
 def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(monkeypatch):

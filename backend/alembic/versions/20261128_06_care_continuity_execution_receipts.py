@@ -4,8 +4,8 @@ Revision ID: 20261128_06_care_continuity_execution_receipts
 Revises: 20261128_05_responsibility_transfer_completion
 """
 import sqlalchemy as sa
+
 from alembic import op
-from sqlalchemy import inspect
 
 revision = "20261128_06_care_continuity_execution_receipts"
 down_revision = "20261128_05_responsibility_transfer_completion"
