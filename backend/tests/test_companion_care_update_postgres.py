@@ -345,6 +345,14 @@ def test_postgres_companion_care_report_requires_explicit_review_and_retrieves_i
         assert accepted_body["decision"] == "accept"
         assertion_id = accepted_body["assertion_id"]
         assert assertion_id
+        with TestingSessionLocal() as db:
+            accepted_assertion = db.query(CareAssertion).filter_by(
+                id=assertion_id,
+                person_id=first["person"]["id"],
+            ).one()
+            assert accepted_assertion.created_by_caregiver_id == first["caregiver"]["id"]
+            assert accepted_assertion.assertion_status == "caregiver_reviewed"
+            assert accepted_assertion.asserted_value == source
 
         replay_review = review(first, proposal["id"], {"decision": "accept"})
         assert replay_review.status_code == 200, replay_review.text
