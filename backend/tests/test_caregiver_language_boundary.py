@@ -31,6 +31,11 @@ from app.services.caregiver_language_boundary import (
         "The change intelligence detected a new pattern.",
         "The confidence level is 0.82.",
         "This is a living care record.",
+        "Document status: pending_review.",
+        "The upload result=source_unavailable.",
+        '{"status":"processing","request_id":"abc123"}',
+        "generation_status: completed",
+        "error=internal_server_error",
     ],
 )
 def test_internal_implementation_language_is_rejected(text):
@@ -48,6 +53,11 @@ def test_internal_implementation_language_is_rejected(text):
         "You reported that she slept poorly last night.",
         "The original document says to take one tablet daily.",
         "A companion visits your mother every afternoon.",
+        "Her INR was 2.4 on 28 November.",
+        "Her oxygen saturation was 96% on room air.",
+        "Her HbA1c was 7.1%.",
+        "She took 5 mg of donepezil at 8:00 a.m.",
+        "The ECG showed a normal sinus rhythm.",
     ],
 )
 def test_legitimate_care_information_is_not_misclassified(text):
