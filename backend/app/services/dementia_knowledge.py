@@ -307,6 +307,10 @@ def _require_registered_knowledge_reviewer(
     raw_registry = os.getenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", "").strip()
     if not raw_registry:
         raise ValueError("knowledge_reviewer_registry_unconfigured")
+    if reviewed_at.tzinfo is None or reviewed_at.utcoffset() is None:
+        raise ValueError("reviewed_at_must_be_timezone_aware")
+    if reviewed_at > datetime.now(timezone.utc):
+        raise ValueError("reviewed_at_cannot_be_future")
     try:
         parsed = json.loads(raw_registry)
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
