@@ -254,7 +254,7 @@ class CaregiverIntelligenceService:
             raise ValueError("Accept this handoff before recording its completion")
         completed_at = _utc_now()
         transfer_id_prefix = "caregiver_access.responsibility_transfer:"
-        if str(handoff.provenance or "").startswith(transfer_id_prefix):
+        if str(getattr(handoff, "provenance", None) or "").startswith(transfer_id_prefix):
             from app.models.caregiver_access import CaregiverResponsibilityTransfer
             transfer_id = str(handoff.provenance)[len(transfer_id_prefix):]
             transfer = self.db.query(CaregiverResponsibilityTransfer).filter(

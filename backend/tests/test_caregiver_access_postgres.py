@@ -557,6 +557,38 @@ def test_postgres_responsibility_transfer_requires_acceptance_and_preserves_hist
                 assert stored_handoff.from_caregiver_id == recipient["caregiver_profile_id"]
                 assert stored_handoff.to_caregiver_id == primary_body["caregiver"]["profile_id"]
                 assert stored_handoff.is_completed is False
+                handoff_id = stored_handoff.id
+
+            # Only the receiving caregiver can complete the accepted transfer.
+            unauthorized_completion = client.post(
+                f"/api/v1/caregiver-handoffs/{handoff_id}/complete",
+                headers=recipient_headers,
+                json={"completion_evidence": "The responsibility was completed."},
+            )
+            assert unauthorized_completion.status_code == 404, unauthorized_completion.text
+
+            completed = client.post(
+                f"/api/v1/caregiver-handoffs/{handoff_id}/complete",
+                headers=primary_headers,
+                json={"completion_evidence": "Called the practice and confirmed the appointment time with the office."},
+            )
+            assert completed.status_code == 200, completed.text
+            assert completed.json()["is_completed"] is True
+            assert completed.json()["acceptance_status"] == "executed"
+            assert completed.json()["completed_by_caregiver_id"] == primary_body["caregiver"]["profile_id"]
+            assert completed.json()["completed_at"]
+
+            # The original caregiver can retrieve the completed transfer and
+            # the receiver's explicit outcome, without taking over ownership.
+            sender_view = client.get(
+                "/api/v1/caregiver-access/responsibility-transfers",
+                headers=recipient_headers,
+            )
+            assert sender_view.status_code == 200, sender_view.text
+            completed_item = next(item for item in sender_view.json() if item["id"] == transfer_id)
+            assert completed_item["status"] == "completed"
+            assert completed_item["completion_evidence"] == "Called the practice and confirmed the appointment time with the office."
+            assert completed_item["completed_at"]
     finally:
         # This PostgreSQL database is disposable and each test uses unique
         # synthetic identities. Preserve append-only care, learning and audit
