@@ -58,7 +58,7 @@ ALLOWED_HANDOFF_SECTION_LABELS = {
     "What the caregiver reported",
     "Daily Care information",
     "Relevant care history",
-    "Document-derived information",
+    "Information from documents",
     "Existing decisions and recorded outcomes",
     "Current concerns and unresolved questions",
     "Upcoming care commitments",
@@ -859,7 +859,7 @@ def _handoff_claim_provenance(content: dict, source_snapshot: dict) -> dict:
                     if source_information_status == "historical_event" else
                     "A correction is still processing; do not treat this report as the latest account."
                     if source_information_status == "event_correction_pending" else
-                    "Correction history could not be checked; currentness is unknown."
+                    "We couldn't check whether this is the latest information."
                     if source_information_status == "event_currentness_unknown" else
                     "This source may have changed since it was saved." if stale else None
                 ),
