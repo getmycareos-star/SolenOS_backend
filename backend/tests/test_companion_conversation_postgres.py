@@ -24,7 +24,7 @@ from app.models.care import CareEvent, Evidence, Caregiver, Person
 from app.models.collaboration import CompanionTurnLease, ConversationMessage, ConversationSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputRejection, AISafetyCheck
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment
 from app.services import companion_care_updates
 from app.api import collaboration
 
@@ -2305,4 +2305,87 @@ def test_companion_history_redacts_source_from_another_care_recipient():
     assert assistant["text"] == "This earlier response is unavailable because one or more saved sources have changed or are no longer available."
     assert assistant["source_record_refs"] == []
     assert event_id not in history.text
+
+def test_companion_history_keeps_valid_person_scoped_freshness_assessment_sources():
+    """Supported source types must remain readable while their recipient-scoped row exists."""
+    suffix = uuid.uuid4().hex[:10]
+    client = TestClient(app)
+    created = _new_anonymous(client, f"Freshness source history recipient {suffix}")
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+    evidence_id = f"freshness-evidence-{suffix}"
+    policy_id = f"freshness-policy-{suffix}"
+    assessment_id = f"freshness-assessment-{suffix}"
+    session_id = f"freshness-source-history-{suffix}"
+    now = datetime.now(timezone.utc)
+
+    with Session() as db:
+        db.add(Evidence(
+            id=evidence_id,
+            person_id=person_id,
+            type="note",
+            source_text="Caregiver note about a medication review.",
+            uploaded_by_caregiver_id=caregiver_id,
+            reported_by_caregiver_id=caregiver_id,
+            collected_by_caregiver_id=caregiver_id,
+        ))
+        db.add(EvidenceFreshnessPolicy(
+            id=policy_id,
+            person_id=person_id,
+            domain_key="medication",
+            policy_version="test-v1",
+            rationale="Test-only caregiver-defined review boundary.",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        db.flush()
+        db.add(EvidenceFreshnessAssessment(
+            id=assessment_id,
+            person_id=person_id,
+            evidence_id=evidence_id,
+            policy_id=policy_id,
+            policy_version="test-v1",
+            freshness_status="current",
+            assessed_at=now,
+            rationale="The saved source is within the test review period.",
+            assessed_by_caregiver_id=caregiver_id,
+        ))
+        db.add(ConversationSession(
+            id=session_id,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            title="Medication source review",
+            status="active",
+            created_at=now,
+        ))
+        db.flush()
+        db.add(ConversationMessage(
+            id=f"freshness-source-user-{suffix}",
+            session_id=session_id,
+            role="user",
+            content="Was this source reviewed recently?",
+            created_at=now,
+        ))
+        db.add(ConversationMessage(
+            id=f"freshness-source-assistant-{suffix}",
+            session_id=session_id,
+            role="assistant",
+            content="The saved source has a current freshness assessment.",
+            evidence_ids_json="[]",
+            source_record_refs_json=json.dumps([{
+                "record_type": "evidence_freshness_assessment",
+                "record_id": assessment_id,
+            }]),
+            created_at=now + timedelta(microseconds=1),
+        ))
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    history = client.get(f"/api/v1/conversation/{session_id}", headers=headers)
+    assert history.status_code == 200, history.text
+    assistant = next(item for item in history.json()["messages"] if item["role"] == "assistant")
+    assert assistant["text"] == "The saved source has a current freshness assessment."
+    assert assistant["source_record_refs"] == [{
+        "record_type": "evidence_freshness_assessment",
+        "record_id": assessment_id,
+    }]
 
