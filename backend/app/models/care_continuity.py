@@ -92,6 +92,8 @@ class CareAssertion(Base):
     epistemic_state = Column(String(32), nullable=False, default="reported", server_default="reported")
     observed_at = Column(DateTime(timezone=True), nullable=True)
     review_after_days = Column(Integer, nullable=True)
+    # Caregiver-designated starting point; this never upgrades a report to verified.
+    is_baseline = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     created_by_caregiver_id = Column(String, nullable=True)
     updated_by_caregiver_id = Column(String, nullable=True)
     recorded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -1238,7 +1238,7 @@ RESOURCES = {
 WRITABLE = {
     "facts": {"subject_type", "subject_id", "fact_type", "fact_value", "epistemic_status",
               "effective_at", "superseded_by_fact_id", "review_notes"},
-    "assertions": {"subject_type", "subject_id", "field", "assertion_kind", "asserted_value", "source_event_id", "source_label", "source_text", "evidence_ids", "observed_at", "review_after_days", "epistemic_state"},
+    "assertions": {"subject_type", "subject_id", "field", "assertion_kind", "asserted_value", "source_event_id", "source_label", "source_text", "evidence_ids", "observed_at", "review_after_days", "epistemic_state", "is_baseline", "replace_baseline"},
     "fact-evidence": {"fact_id", "evidence_id", "evidence_role", "source_span"},
     "relationships": {"source_type", "source_id", "relationship_type", "target_type", "target_id", "provenance"},
     "delta-items": {"delta_run_id", "item_type", "target_type", "target_id", "before_state",
@@ -3324,7 +3324,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
             or str(item.get("record_role") or "").lower() in {"baseline", "usual_state", "usual_pattern"}
             or str(item.get("baseline_type") or "").lower() in {"baseline", "usual_state", "usual_pattern"}
         )
-        if baseline_marker:
+        if baseline_marker and status not in closed_statuses:
             baseline_items.append({
                 **summary_item,
                 "baseline_basis": "explicit_persisted_baseline_marker",
@@ -6173,6 +6173,13 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 detail="Observed assertions require an observation time and source text or linked evidence",
             )
         data["epistemic_state"] = epistemic_state
+        if "is_baseline" in data and not isinstance(data["is_baseline"], bool):
+            raise HTTPException(status_code=422, detail="is_baseline must be true or false")
+        replace_baseline = data.pop("replace_baseline", False)
+        if not isinstance(replace_baseline, bool):
+            raise HTTPException(status_code=422, detail="replace_baseline must be true or false")
+        if replace_baseline and not str(data.get("field") or "").startswith("dementia_profile."):
+            raise HTTPException(status_code=422, detail="Baseline replacement is only available for the individual care profile")
         assertion_kind = data.get("assertion_kind", "current_state")
         if assertion_kind not in {"current_state", "time_bound_observation", "document_reviewed_observation"}:
             raise HTTPException(status_code=422, detail="Unsupported assertion kind")
@@ -6350,6 +6357,47 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
         data["caregiver_id"] = caregiver_id
     if resource in ("caregiver-contexts", "caregiver-perspectives", "caregiver-observations") and "reported_by_caregiver_id" in table.c:
         data["reported_by_caregiver_id"] = caregiver_id
+    if resource == "assertions" and replace_baseline:
+        # Serialize same-caregiver baseline replacement so concurrent updates
+        # cannot leave two active starting points for the same profile field.
+        if db.get_bind().dialect.name == "postgresql":
+            lock_key = f"care-baseline:{person_id}:{data['subject_type']}:{data['subject_id']}:{data['field']}:{caregiver_id}"
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+                {"lock_key": lock_key},
+            )
+        # Replace only this caregiver's prior baseline. Other caregivers'
+        # independently reported starting points remain available for review.
+        baseline_rows = db.execute(select(table).where(
+            table.c.person_id == person_id,
+            table.c.subject_type == data["subject_type"],
+            table.c.subject_id == data["subject_id"],
+            table.c.field == data["field"],
+            table.c.created_by_caregiver_id == caregiver_id,
+            table.c.is_baseline.is_(True),
+            table.c.assertion_status.notin_(("superseded", "retracted", "withdrawn", "rejected")),
+        ).with_for_update()).mappings().all()
+        for previous_row in baseline_rows:
+            before = _jsonable(dict(previous_row))
+            changes = {"assertion_status": "superseded"}
+            if "updated_by_caregiver_id" in table.c:
+                changes["updated_by_caregiver_id"] = caregiver_id
+            if "updated_at" in table.c:
+                changes["updated_at"] = datetime.now(timezone.utc)
+            db.execute(update(table).where(
+                table.c.id == previous_row["id"], table.c.person_id == person_id,
+            ).values(**changes))
+            after = db.execute(select(table).where(
+                table.c.id == previous_row["id"], table.c.person_id == person_id,
+            )).mappings().one()
+            _append_revision_for_change_item(db, person_id, caregiver_id, {
+                "target_type": "care_assertion",
+                "target_id": str(previous_row["id"]),
+                "operation": "update",
+                "before_value": before,
+                "after_value": _jsonable(dict(after)),
+                "evidence_ids": before.get("evidence_ids") or [],
+            })
     if resource == "caregiver-contexts" and "effective_start" in table.c and not data.get("effective_start"):
         data["effective_start"] = data.get("effective_from") or datetime.now(timezone.utc)
     if resource == "caregiver-perspectives":
