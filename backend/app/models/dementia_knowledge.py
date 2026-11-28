@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column, Date, DateTime, ForeignKey, Index, Integer, String, Text,
-    UniqueConstraint,
+    UniqueConstraint, text,
 )
 from app.core.database import Base
 
@@ -147,3 +147,30 @@ class DementiaKnowledgeSourceReview(Base):
     rationale = Column(Text, nullable=False)
     review_due_on = Column(Date, nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class DementiaKnowledgeReviewAssignment(Base):
+    """Privileged assignment of an exact knowledge target to a verified reviewer."""
+    __tablename__ = "dementia_knowledge_review_assignments"
+    __table_args__ = (
+        Index("ix_dementia_knowledge_review_assignments_target_history", "target_type", "target_id", "assigned_at"),
+        Index(
+            "uq_dementia_knowledge_review_assignments_active_target",
+            "target_type", "target_id",
+            unique=True,
+            postgresql_where=text("status = 'assigned'"),
+        ),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    target_type = Column(String(32), nullable=False)
+    target_id = Column(String(36), nullable=False)
+    reviewer_id = Column(String(180), nullable=False)
+    reviewer_qualification = Column(String(180), nullable=False)
+    assigned_by = Column(String(180), nullable=False)
+    assignment_rationale = Column(Text, nullable=False)
+    assigned_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    due_on = Column(Date, nullable=False)
+    status = Column(String(24), nullable=False, default="assigned")
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+    closed_reason = Column(Text, nullable=True)
