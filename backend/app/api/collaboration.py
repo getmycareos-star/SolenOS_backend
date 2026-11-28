@@ -198,7 +198,14 @@ def _build_unified_lcr_context_or_422(*args, **kwargs):
     try:
         return build_unified_lcr_context(*args, **kwargs)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        # ValueError text may contain raw input, field names, or implementation
+        # details. Keep the response stable and caregiver-readable; diagnostics
+        # remain available through the exception chain and server logging.
+        logger.info("Companion LCR context request could not be prepared: %s", exc)
+        raise HTTPException(
+            status_code=422,
+            detail="We couldn't prepare that care information. Please check the details and try again.",
+        ) from exc
     except SQLAlchemyError as exc:
         logger.exception("Companion LCR context retrieval failed")
         raise HTTPException(
