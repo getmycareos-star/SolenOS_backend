@@ -11608,6 +11608,11 @@ async def companion_message(
         )
         care_history_fallback_context = list(dict.fromkeys([
             *included_model_context_lines,
+            # Direct history recall must use the caregiver-reviewed assertions
+            # retained for this exact topic above. They are deliberately added
+            # after lexical ranking so a field label/value cannot be dropped
+            # before deterministic source-quoted recall.
+            *care_history_assertion_lines,
             *(
                 care_history_recall_context["event_lines"]
                 if care_history_recall_context else []
