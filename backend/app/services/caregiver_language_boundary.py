@@ -72,7 +72,13 @@ def _contains_internal_detail(value: object) -> bool:
     if isinstance(value, str):
         return contains_internal_caregiver_language(value)
     if isinstance(value, dict):
-        return any(_contains_internal_detail(item) for item in value.values())
+        # Error payload keys are serialized to the client too. Inspect both
+        # keys and values so fields such as person_id cannot bypass the
+        # boundary merely because their values look harmless.
+        return any(
+            _contains_internal_detail(key) or _contains_internal_detail(item)
+            for key, item in value.items()
+        )
     if isinstance(value, (list, tuple)):
         return any(_contains_internal_detail(item) for item in value)
     return False
