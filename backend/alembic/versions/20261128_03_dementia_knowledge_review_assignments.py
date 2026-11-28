@@ -4,6 +4,7 @@ Revision ID: 20261128_03_dementia_knowledge_review_assignments
 Revises: 20261128_02_individual_dementia_baseline_marker
 """
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "20261128_03_dementia_knowledge_review_assignments"

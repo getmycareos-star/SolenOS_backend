@@ -8,9 +8,18 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Column, Date, DateTime, ForeignKey, Index, Integer, String, Text,
-    UniqueConstraint, text,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
 )
+
 from app.core.database import Base
 
 
