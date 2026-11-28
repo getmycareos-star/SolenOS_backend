@@ -474,7 +474,7 @@ def change_registered_action_status(action_id: str, payload: ActionStatusChange,
         raise HTTPException(status_code=409, detail="Action changed since it was loaded; refresh before retrying")
     old_status = action.status
     if payload.status not in TRANSITIONS.get(old_status, set()):
-        raise HTTPException(status_code=409, detail=f"Transition from {old_status} to {payload.status} is not allowed")
+        raise HTTPException(status_code=409, detail="This action has changed. Refresh and review its current status before trying again.")
     if payload.status == "completed" and not payload.explicit_completion_confirmation:
         raise HTTPException(status_code=422, detail="Explicit caregiver completion confirmation is required")
     if payload.status == "completed" and not (payload.completion_outcome and payload.completion_outcome.strip()):
