@@ -8622,10 +8622,23 @@ def _care_history_extractive_answer(user_text: str, context_lines: list[str]) ->
             # report only for topic matching/provenance—not as the current answer.
             value = str(payload.get("value") or "").strip()
             source_text = str(payload.get("source_text") or "").strip()
-            field = str(payload.get("field") or "").strip()
-            if value and field and not value.casefold().startswith(f"{field.casefold()}:"):
-                description = f"{field}: {value}"
+            field = str(payload.get("field") or "").strip().casefold()
+            caregiver_field_labels = {
+                "care_observation": "Care observation",
+                "care_record_summary": "Care update",
+                "medication_name": "Medication",
+                "medication_status": "Medication status",
+                "dose": "Dose",
+                "sleep": "Sleep",
+                "mobility": "Movement",
+                "appetite": "Appetite",
+            }
+            field_label = caregiver_field_labels.get(field)
+            if value and field_label and not value.casefold().startswith(f"{field_label.casefold()}:"):
+                description = f"{field_label}: {value}"
             else:
+                # Unknown internal field keys are not caregiver-facing labels.
+                # Keep the saved value and leave the source reference available.
                 description = value or source_text
         else:
             continue
