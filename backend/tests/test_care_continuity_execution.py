@@ -771,6 +771,7 @@ def test_handoff_completion_requires_acceptance_and_records_receiver_provenance(
         completed_by_caregiver_id=None,
         completed_at=None,
         updated_by_caregiver_id=None,
+        provenance=None,
     )
     query = Mock()
     query.filter.return_value = query
