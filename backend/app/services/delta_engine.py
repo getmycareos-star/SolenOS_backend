@@ -169,7 +169,7 @@ def _validate_schema(value: Any, schema: dict[str, Any], path: str = "$") -> Non
     }
     allowed = expected if isinstance(expected, list) else [expected]
     if expected and not any(kind in valid and valid[kind](value) for kind in allowed):
-        raise HTTPException(status_code=502, detail=f"The local model returned an invalid Delta field at {path}; no delta was persisted.")
+        raise HTTPException(status_code=502, detail="We couldn’t review this change. No update was saved. Please try again.")
     if "enum" in schema and value not in schema["enum"]:
         raise HTTPException(status_code=502, detail=f"The local model returned an unsupported Delta value at {path}; no delta was persisted.")
     if isinstance(value, str) and "maxLength" in schema and len(value) > schema["maxLength"]:
