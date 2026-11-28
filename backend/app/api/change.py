@@ -475,7 +475,7 @@ def transition_change_confirmation(
     if payload.status not in transitions.get(previous_status, set()):
         raise HTTPException(
             status_code=409,
-            detail=f"Invalid confirmation transition from {previous_status} to {payload.status}",
+            detail="This update has changed. Refresh and review the latest information before trying again.",
         )
 
     transition = ChangeConfirmationEvent(
