@@ -80,3 +80,10 @@ Before enabling approved items in a pilot:
 - Retrieval excludes drafts, rejected items, overdue reviews, altered hashes, superseded source revisions, missing excerpts, and jurisdiction mismatches.
 - Companion exposes publisher citations and keeps education separate from LCR evidence.
 - PostgreSQL integration tests prove ingestion, approval, retrieval, expiry, supersession, and history persistence.
+
+
+## Reviewer assignment and approval
+
+Review is a two-step, privileged operation. A reviewer must first be assigned to the exact immutable source revision or draft knowledge item, using an active credential-registry entry. The assigned reviewer then records the decision against the exact content hash. A different registered reviewer cannot approve an item they were not assigned; expired assignments cannot be used. Reassignment closes the previous assignment and preserves its history.
+
+Operator sequence: run the privileged command assign-review with the target type, exact target ID, registered reviewer ID and qualification, governance operator ID, assignment rationale, and due date. Then run review-source or review-item using that same assigned reviewer. Source revision approval and knowledge item approval remain separate decisions. Assignment does not approve content, and approval never makes the content part of an individual's LCR.

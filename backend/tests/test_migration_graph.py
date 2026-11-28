@@ -110,3 +110,4 @@ def test_individual_dementia_baseline_marker_migration_is_reachable_from_canonic
     reachable = {revision.revision for revision in script.walk_revisions(head=heads[0])}
     assert "20261128_01_dementia_knowledge_store" in reachable
     assert "20261128_02_individual_dementia_baseline_marker" in reachable
+    assert "20261128_03_dementia_knowledge_review_assignments" in reachable

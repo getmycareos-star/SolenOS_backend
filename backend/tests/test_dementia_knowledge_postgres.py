@@ -17,12 +17,14 @@ from app.models.dementia_knowledge import (
     DementiaKnowledgeItem,
     DementiaKnowledgeItemSource,
     DementiaKnowledgeReview,
+    DementiaKnowledgeReviewAssignment,
     DementiaKnowledgeSource,
     DementiaKnowledgeSourceRevision,
     DementiaKnowledgeSourceReview,
 )
 from app.services.dementia_knowledge import (
     EvidenceClass,
+    assign_knowledge_review,
     create_knowledge_item,
     ingest_source_revision,
     retrieve_approved_knowledge,
@@ -120,6 +122,28 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
             db, "communication sentences", as_of=AS_OF
         ) == ()
 
+        with pytest.raises(ValueError, match="knowledge_review_assignment_required"):
+            review_source_revision(
+                db,
+                revision.id,
+                reviewer_id="reviewer-test-002",
+                reviewer_qualification="qualified dementia-care content reviewer",
+                rationale="Unassigned reviewer must not approve this revision.",
+                review_due_on=date(2027, 11, 28),
+                decision="approved",
+                reviewed_at=NOW,
+            )
+        source_assignment = assign_knowledge_review(
+            db,
+            "source_revision",
+            revision.id,
+            reviewer_id="reviewer-test-001",
+            reviewer_qualification="qualified dementia-care content reviewer",
+            assigned_by="test-governance-operator",
+            assignment_rationale="Assign the exact source revision for qualified review.",
+            due_on=date(2027, 11, 28),
+            assigned_at=NOW,
+        )
         review_source_revision(
             db,
             revision.id,
@@ -148,6 +172,17 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
         )
         item_id = item.id
         assert item.status == "draft"
+        item_assignment = assign_knowledge_review(
+            db,
+            "knowledge_item",
+            item.id,
+            reviewer_id="reviewer-test-002",
+            reviewer_qualification="qualified dementia-care content reviewer",
+            assigned_by="test-governance-operator",
+            assignment_rationale="Assign the exact draft item for qualified review.",
+            due_on=date(2027, 11, 28),
+            assigned_at=NOW,
+        )
         assert retrieve_approved_knowledge(
             db, "communication sentences", as_of=AS_OF
         ) == ()
@@ -162,6 +197,8 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
             decision="approved",
             reviewed_at=NOW,
         )
+        assert source_assignment.status == "completed"
+        assert item_assignment.status == "completed"
         db.commit()
         db.close()
         db = Session()
@@ -184,10 +221,12 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
     finally:
         db.rollback()
         if item_id:
+            db.execute(text("DELETE FROM dementia_knowledge_review_assignments WHERE target_type = 'knowledge_item' AND target_id = :id"), {"id": item_id})
             db.execute(text("DELETE FROM dementia_knowledge_reviews WHERE knowledge_item_id = :id"), {"id": item_id})
             db.execute(text("DELETE FROM dementia_knowledge_item_sources WHERE knowledge_item_id = :id"), {"id": item_id})
             db.execute(text("DELETE FROM dementia_knowledge_items WHERE id = :id"), {"id": item_id})
         if revision_id:
+            db.execute(text("DELETE FROM dementia_knowledge_review_assignments WHERE target_type = 'source_revision' AND target_id = :id"), {"id": revision_id})
             db.execute(text("DELETE FROM dementia_knowledge_source_reviews WHERE source_revision_id = :id"), {"id": revision_id})
             db.execute(text("DELETE FROM dementia_knowledge_source_revisions WHERE id = :id"), {"id": revision_id})
         db.execute(text("DELETE FROM dementia_knowledge_sources WHERE source_id = :id"), {"id": source_id})
