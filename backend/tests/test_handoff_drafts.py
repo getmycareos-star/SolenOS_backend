@@ -1459,6 +1459,18 @@ def test_qwen_handoff_generation_rejects_internal_language_and_preserves_origina
     assert result["sections"][0]["text"] == "Caregiver reported a quiet morning."
 
 
+def test_handoff_claim_provenance_explanation_uses_caregiver_language():
+    import app.api.handoff_drafts as handoff_drafts
+    from app.services.caregiver_language_boundary import contains_internal_caregiver_language
+
+    result = handoff_drafts._handoff_claim_provenance(
+        {"generation": {"status": "generated", "sections": []}},
+        {"source_records": []},
+    )
+    assert contains_internal_caregiver_language(result["interpretation_limit"]) is False
+    assert "saved note or document" in result["interpretation_limit"]
+
+
 def test_qwen_handoff_generation_attaches_exact_source_text_to_selected_reference(monkeypatch):
     import app.api.handoff_drafts as handoff_drafts
 
