@@ -44,6 +44,18 @@ If the registry is missing, invalid, expired, or does not exactly match the supp
 6. A qualified reviewer checks the exact item content and its linked source revisions. Any change to source content or item content requires a new revision and review.
 7. Only current, hash-valid, approved items with current source reviews are available to Companion.
 
+### Publisher URL ingestion
+
+For a catalogue entry whose canonical URL is controlled by the publisher, operators can fetch and extract its current HTML, PDF, or plain-text content directly:
+
+```powershell
+python scripts/dementia_knowledge_ops.py ingest-source-url --source-id who_isupport
+```
+
+Use the exact `source_id` shown by the `catalog` command. The fetcher only accepts HTTPS catalogue URLs, rejects redirects to a different publisher host and private/local IP literals, limits downloads to 10 MiB, and records the response ETag or Last-Modified value as the publisher version when available. HTML navigation, scripts, and page chrome are excluded from extracted text; PDF text is extracted page by page. Extraction failures and unsupported content types fail closed. The resulting source revision is immutable and **unreviewed**. It is not a knowledge item and is not available to Companion until the separate human source-review and knowledge-item-review steps succeed.
+
+For a source that cannot be fetched automatically, operators may continue to use `ingest-source --file` with an exact publisher-downloaded text file and a documented extraction method. Never substitute generated or paraphrased text for the publisher's source content.
+
 ## Safety and freshness
 
 - An approval is not a clinical validation of the person's condition.

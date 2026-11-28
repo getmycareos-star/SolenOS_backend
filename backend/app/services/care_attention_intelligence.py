@@ -34,456 +34,123 @@ def _text(value: Any) -> str:
 
 
 def _evidence_ids(item: dict[str, Any]) -> list[str]:
-    raw = item.get("evidence_ids")
-    return sorted({str(value) for value in raw if value}) if isinstance(raw, list) else []
+    raw = item.gÕÈZ®Ëkºwµçkz»§Â+a…æş
+Ş§ûZŠWè­û¥–‹­¦ëYYÙ›Ûİ×İ\ÚYŠKˆš\İÜWØÛÛ\][™\ÜÈˆ˜ÛÛ\]HˆYˆ\İÜWØÛÛ\]H[ÙHœ\X[ÛÜ—İ[šÛ›İÛˆ‹ˆœ™X\ÛÛˆˆİŠÚ[™ÙK™Ù]
+™^[˜][ÛˆŠHÜˆHØ]™YÚ[™ÙH\ÜÙ\ÜÛY[™YYÈ™]šY]ËˆŠVÎŒKˆ™]šY[˜ÙWÚYÈˆ]šY[˜ÙWÚYËˆœÛİ\˜ÙWÜ™XÛÜ™ÚYÈˆÛİ\˜ÙWÜ™XÛÜ™ÚYËˆœ™XÛÜ™Èˆ™XÛÜ™Ëˆœ™XÛÜ™ØÛİ[ˆ[Š™XÛÜ™ÊKˆ˜˜\Ù[[™WØÛİ™\˜YÙWÜİ]\ÈˆÚ[™ÙK™Ù]
+˜˜\Ù[[™WØÛİ™\˜YÙWÜİ]\ÈŠKˆ˜İ\œ™[ØÛİ™\˜YÙWÜİ]\ÈˆÚ[™ÙK™Ù]
+˜İ\œ™[ØÛİ™\˜YÙWÜİ]\ÈŠKˆBˆ\ÜÙ\ÜÛY[Üİ]\ÈH][VÈœÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[Üİ]\È—BˆYˆ\ÜÙ\ÜÛY[Üİ]\È[ˆÈœØÚ[XWİ[˜]˜Z[X›H‹›Z\ÜÚ[™×ÛÜ—Ú[˜Xİ]™H‹\™Ù]ÛZ\ÛX]ÚŸN‚ˆ][VÈœ™X\ÛÛˆ—H
+ÏHˆHØ]™Y™]šY]È]Z[È›Üˆ\ÈÜÜÚX›HÚ[™ÙH\™H›İ]˜Z[X›HšYÚ›İËˆHÜšYÚ[˜[Ø\™H[™›Ü›X][Ûˆ™[XZ[œÈ[ˆH™XÛÜ™ˆ‚ˆ[Yˆ\ÜÙ\ÜÛY[Üİ]\ÈOH››İÜ™XÛÜ™Y‚ˆ][VÈœ™X\ÛÛˆ—H
+ÏHˆ\ÈÜÜÚX›HÚ[™ÙH\È›İYHÙ\\˜]H[\Ü[˜ÙH™]šY]ÈY]ˆ]\È˜\ÙYÛˆHØ]™YØ\™H[™›Ü›X][Û‹ˆ‚ˆYˆ][VÈ˜Xİ[Û—Üİ]\È—HOH˜ÛÜÙYˆ[™][VÈ›[šÙYÙ›Ûİ×İ\Ûİ]ÛÛYWÜİ]\È—H[ˆÈ›İ]ÛÛYWİ[šÛ›İÛˆ‹[šÛ›İÛˆ‹››İÜ™XÛÜ™YŸN‚ˆ][VÈœ™X\ÛÛˆ—H
+ÏHˆH›ÛİË]\Ø\ÈÛÜÙY]›È™\İ[Ø\È™XÛÜ™Yˆ‚ˆYˆ][[Û—ØØ[™Y]H[™›İ\İÜWØÛÛ\]N‚ˆÈHØ[™Y]HÚ]İ]HÛÛ\]H˜\Ù[[™H[™Ûİ\˜ÙHÙ]Ø[››İ™BˆÈ[]˜]Y\È[ˆ[\Ü[Ú[™ÙKˆÙY\]š\ÚX›H›ÜˆÛ\šYšXØ][Û‹‚ˆ][VÈ˜Ø]YÛÜH—HH›™YY×ØÛ\šYšXØ][Ûˆ‚ˆ][VÈ˜Ø\™WÜÚYÛšYšXØ[˜ÙH—HH[™\šYšYYØ][[Û—ØØ[™Y]H‚ˆ][VÈœ™X\ÛÛˆ—H
+ÏH
+ˆˆH˜\Ù[[™HÜˆÛİ\˜ÙH\İÜH\È[˜ÛÛ\]KˆÛÛ™š\›HHZ\ÜÚ[™ÈØ\™H\İÜH‚ˆ˜™Y›Ü™H™X][™È\È\È[ˆ[\Ü[Ú[™ÙKˆ‚ˆ
+BˆÛ\šYšXØ][Û‹˜\[™
+][JBˆÛÛ[YBˆYˆ›İ\İÜWØÛÛ\]N‚ˆ][VÈœ™X\ÛÛˆ—H
+ÏH
+ˆˆH]˜Z[X›H\İÜH\È[˜ÛÛ\]KÛÈHÚ^™H[™[Z[™ÈÙˆHÚ[™ÙH™[XZ[ˆ[˜Ù\Z[‹ˆ‚ˆ•H™XÛÜ™Y›ÛİË]\™[XZ[œÈš\ÚX›Kˆ‚ˆ
+Bˆ[ÙN‚ˆ][VÈœ™X\ÛÛˆ—H
+ÏHˆ\È\ÈH™]šY]È›Û\˜\ÙYÛˆH™XÛÜ™Y\İÜK›İHXYÛ›ÜÚ\ÈÜˆHØ]\Ø[ÛÛ˜Û\Ú[Û‹ˆ‚ˆ[\Ü[˜\[™
+][JBˆ™]\›ˆ[\Ü[Û\šYšXØ][Û‚‚US•SÓ—ĞĞUQÓÔ’QTÈHÂˆœ\ÚXØ[İÙ[™Z[™È‹ˆ˜ÛÙÛš]]™WØ™Z]š[Ü˜[ØÚ[™Ù\È‹ˆœØY™]WÜİ\\š\Ú[Ûˆ‹ˆ›YYXØ[İ™X]Y[ØÛÛ[Z]H‹ˆ˜Ø\™YÚ]™\—ØØ\XÚ]H‹ˆ›Û™×İ\›WØØ\™WÜ™\\˜][Ûˆ‹ŸB‚—ĞĞUQÓÔ–WÑ’QSÈHÂˆœ\ÚXØ[İÙ[™Z[™ÈˆÂˆ›]š][Ûˆ‹šY˜][Ûˆ‹œÛY\‹›[Øš[]H‹›[Øš[]WØÛÛÜ™[˜][Ûˆ‹ˆ™˜[È‹™›ÛÙÙX][™È‹œ\œÛÛ˜[ØØ\™H‹™Z[WÛ]š[™È‹˜\]]H‹ˆ™X][™È‹ÙZYÚ‹œ\ÚXØ[İÙ[™Z[™È‹\İX[ÜÛY\‹ˆKˆ˜ÛÙÛš]]™WØ™Z]š[Ü˜[ØÚ[™Ù\ÈˆÂˆ˜ÛÙÛš][Ûˆ‹›Y[[ÜWÛÜšY[][Ûˆ‹˜ÛÛ[][šXØ][Û—ØXš[]Y\È‹œ™XÛÙÛš][Ûˆ‹ˆ™\İ™\Ü×ØYÚ]][Ûˆ‹˜[Y]WÙ™X\ˆ‹œ™\X]YÜ]Y\İ[ÛœÈ‹ˆ˜ÛÛ™\Ú[Û—Ù\ÛÜšY[][Ûˆ‹œİ\ÜXÚ[Û—İ[\İX[Ø™[YYœÈ‹Ú]˜]Ø[Ù[™ØYÙ[Y[‹ˆœİ[™İÛš[™×ÛØœÙ\˜][ÛœÈ‹›[ÛÙØÚ[™Ù\È‹˜ÛÛ[][šXØ][Û—Ü™Y™\™[˜Ù\È‹ˆ˜ÛÙÛš]]™WØÚ[™Ù\È‹˜™Z]š[Ü˜[ØÚ[™Ù\È‹ˆKˆœØY™]WÜİ\\š\Ú[ÛˆˆÂˆœØY™]H‹Ø[™\š[™×ÙÙ][™×ÛÜİ‹Ø[™\š[™È‹›X]š[™×ÚÛYH‹™š]š[™È‹ˆ™˜[×Û[Øš[]WÜØY™]H‹šÛYWÜØY™]H‹™š[˜[˜ÚX[ÜØY™]H‹œİ\\š\Ú[Û—Û™YYÈ‹ˆœØY™]WÜİ\\š\Ú[Ûˆ‹ˆKˆ›YYXØ[İ™X]Y[ØÛÛ[Z]HˆÂˆ›YYXØ[‹›YYXØ][Ûˆ‹›YYXØ][Û—Üİ\Ü‹™X]Y[‹˜\Ú[Y[È‹ˆ˜\Ú[Y[‹™XYÛ›ÜÚ\È‹\İÈ‹›YYXØ[ØÛÛœÚY\˜][ÛœÈ‹™X]Y[ØÛÛ[Z]H‹ˆKˆ˜Ø\™YÚ]™\—ØØ\XÚ]HˆÂˆ˜Ø\™YÚ]™\—ØØ\XÚ]H‹˜Ø\™YÚ]™\—İÙ[™Z[™È‹˜Ø\™YÚ]™\—Üİ˜Z[ˆ‹˜Ø\™YÚ]™\—ÛØY‹ˆœ™\Ü]H‹˜Ø\™YÚ]™\—Üİ\Ü‹ˆKˆ›Û™×İ\›WØØ\™WÜ™\\˜][ÛˆˆÂˆ›Û™×İ\›WØØ\™H‹˜Ø\™Wİ˜[œÚ][Ûˆ‹™]\™WÜ[›š[™È‹˜Y˜[˜ÙWØØ\™H‹ˆœXÙ[Y[‹›Û™×İ\›WØØ\™WÜ™\\˜][Ûˆ‹ˆKŸB‚‚™YˆØ][[Û—ØØ]YÛÜJ][NˆXİÜİ‹[WJHOˆİˆ›Û™N‚ˆˆˆÛ\ÜÚYHÛ›Hœ›ÛH^XÚ]İXİ\™YšY[ÎÈ™]™\ˆ[™™\ˆœ›ÛH›ÜÙKİ]Kˆˆˆ‚ˆØ[™Y]\ÎˆÙ]Üİ—HHÙ]
 
+BˆšY[ÈH
+˜]šX]H‹›ØœÙ\˜][Û—ØØ]YÛÜH‹™]™[İ\H‹™˜Xİİ\H‹›ÛÜİ\H‹ˆ™ÛXZ[ˆ‹˜][[Û—ÙÛXZ[ˆ‹œİXš™Xİİ\H‹œÛİ\˜ÙH‹˜Ú[™ÙWİ\HŠBˆ›ÜˆÙ^H[ˆšY[Î‚ˆ˜[YHHİ^
+][K™Ù]
+Ù^JJBˆYˆ˜[YN‚ˆØ[™Y]\Ë˜Y
+˜[YKœœÜ]
+‹ˆ‹JVËLWKœ™\XÙJ‹H‹—ÈŠKœ™\XÙJˆ‹—ÈŠJBˆ™\İYH][K™Ù]
+œ™XÛÜ™ÈŠBˆYˆ\Ú[œİ[˜ÙJ™\İY\İ
+N‚ˆ›Üˆ™XÛÜ™[ˆ™\İY‚ˆYˆ\Ú[œİ[˜ÙJ™XÛÜ™Xİ
+N‚ˆ›ÜˆÙ^H[ˆšY[Î‚ˆ˜[YHHİ^
+™XÛÜ™™Ù]
+Ù^JJBˆYˆ˜[YN‚ˆØ[™Y]\Ë˜Y
+˜[YKœœÜ]
+‹ˆ‹JVËLWKœ™\XÙJ‹H‹—ÈŠKœ™\XÙJˆ‹—ÈŠJBˆX]Ú\ÈHØØ]YÛÜH›ÜˆØ]YÛÜK[X\Ù\È[ˆĞĞUQÓÔ–WÑ’QSËš][\Ê
+HYˆØ[™Y]\Ëš[\œÙXİ[ÛŠ[X\Ù\ÊWBˆ™]\›ˆX]Ú\ÖÌHYˆ[ŠX]Ú\ÊHOHH[ÙH›Û™B‚‚™YˆİÚ]Ø][[Û—ØÛÛ˜Xİ
+][\Îˆ\İÙXİÜİ‹[WWK]™[ˆİŠHOˆ\İÙXİÜİ‹[WWN‚ˆXÛÜ˜]YH×Bˆ›ÜˆÜšYÚ[˜[[ˆ][\Î‚ˆ][HHXİ
+ÜšYÚ[˜[
+Bˆ][VÈ˜][[Û—Û]™[—HH]™[ˆ][VÈ˜][[Û—ØØ]YÛÜH—HHØ][[Û—ØØ]YÛÜJ][JBˆ][VÈ˜][[Û—ØØ]YÛÜWÜİ]\È—HH˜Û\ÜÚYšYYÙœ›ÛWÜİXİ\™YÜ™XÛÜ™ˆYˆ][VÈ˜][[Û—ØØ]YÛÜH—H[ÙH››İÙ[›İYÚÜİXİ\™YÚ[™›Ü›X][Ûˆ‚ˆXÛÜ˜]Y˜\[™
+][JBˆ™]\›ˆXÛÜ˜]Y‚‚™YˆZ[ØØ\™WØ][[Û—Ø\ÜÙ\ÜÛY[
 
-def _pattern_source_ids(item: dict[str, Any]) -> list[str]:
-    """Use linked evidence where present; otherwise identify a caregiver observation by its own record ID."""
-    linked = _evidence_ids(item)
-    if linked:
-        return linked
-    if item.get("source") == "caregiver_observations" and item.get("id"):
-        return [str(item["id"])]
-    return []
+‹™XÛÜ™Îˆ\İÙXİÜİ‹[WWKÜ[—ÛÛÜÎˆ\İÙXİÜİ‹[WWKˆ[˜Ù\Z[Y\Îˆ\İÙXİÜİ‹[WWKZ\ÜÚ[™×Ú[™›Ü›X][Ûˆ\İÙXİÜİ‹[WWKˆ˜\Ù[[™WÚ][\Îˆ\İÙXİÜİ‹[WWH›Û™HH›Û™K\œÚ\İYØÚ[™Ù\Îˆ\İÙXİÜİ‹[WWH›Û™HH›Û™K\×ÛÙˆ[HH›Û™KÛİ\˜ÙWØÛİ™\˜YÙNˆXİÜİ‹[WH›Û™HH›Û™JHOˆXİÜİ‹[WN‚ˆ›İÈHÙ]][YJ\×ÛÙŠHÜˆ]][YK››İÊ[Y^›Û™K]ÊBˆ[[YYX]K[\Ü[Y™\œ™YÛÜØÛ\šYšXØ][ÛœÈHÛÜ[—ÛÛÜÙXÚ\Ú[ÛœÊÜ[—ÛÛÜË›İÊBˆ[\Ü[™^[™
+Ü]\›—Ü™]šY]ÜÊ™XÛÜ™Ë˜\Ù[[™WÚ][\ÈÜˆ×K›İÊJBˆ\œÚ\İYÚ[\Ü[\œÚ\İYØÛ\šYšXØ][ÛˆHÜ\œÚ\İYØÚ[™ÙWÙXÚ\Ú[ÛœÊ\œÚ\İYØÚ[™Ù\ÈÜˆ×JBˆÛİ™\˜YÙHHÛİ\˜ÙWØÛİ™\˜YÙHÜˆßBˆYˆÛİ™\˜YÙK™Ù]
+œ\œÚ\İYØÚ[™ÙWÜÛİ\˜ÙWØ]˜Z[X›HŠH\È˜[ÙN‚ˆ\œÚ\İYØÛ\šYšXØ][Û‹˜\[™
+ÂˆœÛİ\˜ÙHˆ˜Ú[™Ù\È‹ˆœ™XÛÜ™ÚYˆœÛİ\˜ÙK][˜]˜Z[X›H‹ˆ]HˆØ\™KXÚ[™ÙH\İÜHÛİ[›İ™HÚXÚÙY‹ˆ˜Ø]YÛÜHˆ›™YY×ØÛ\šYšXØ][Ûˆ‹ˆœ™X\ÛÛˆˆ
+ˆ•HØ]™YÚ[™ÙKZ\İÜHÛİ\˜ÙH\È[˜]˜Z[X›HÜˆ]È™\]Z\™YšY[È\™H[˜ÛÛ\]Kˆ‚ˆ”ÛÛ[“ÔÈØ[››İÛÛ™š\›HÚ]\ˆ\™H\™H™XÛÜ™YÚ[™Ù\È[[\ÈÛİ\˜ÙH\È™\İÜ™Yˆ‚ˆ
+KˆJBˆYˆÛİ™\˜YÙK™Ù]
+œ\œÚ\İYØÚ[™ÙWÚ\İÜWØ›İ[™YŠN‚ˆÈÙY\[™]šYX[H\œÚ\İYØ\™K\ÚYÛšYšXØ[˜ÙHØ[™Y]\Èš\ÚX›K‚ˆÈHÙ\\˜]H›İXÙH™]™[È\È›İ[™Y\İœ›ÛH™Z[™ÈZ\İZÙ[‚ˆÈ›ÜˆHÛÛ\]H™]šY]ÈÙˆ]™\HXİ]™HÚ[™ÙK‚ˆ›Üˆ][H[ˆ\œÚ\İYÚ[\Ü[‚ˆ][VÈš\İÜWØÛÛ\][™\ÜÈ—HH˜›İ[™Y‚ˆ][VÈœ™X\ÛÛˆ—HH
+ˆİŠ][K™Ù]
+œ™X\ÛÛˆŠHÜˆˆŠBˆ
+ÈˆHİ™\˜[Ú[™ÙH\İ\È[˜ÛÛ\]NÈİ\ˆØ]™YÚ[™Ù\ÈX^H›İ™HÚİÛ‹ˆ‚ˆ
+Kœİš\
 
+Bˆ\œÚ\İYØÛ\šYšXØ][Û‹˜\[™
+ÂˆœÛİ\˜ÙHˆ˜Ú[™Ù\È‹ˆœ™XÛÜ™ÚYˆ˜›İ[™YZ\İÜH‹ˆ]Hˆ”ÛÛYHØ]™YØ\™HÚ[™Ù\È™YYHÚY\ˆ™]šY]È‹ˆ˜Ø]YÛÜHˆ›™YY×ØÛ\šYšXØ][Ûˆ‹ˆœ™X\ÛÛˆˆ
+ˆ“[Ü™HXİ]™HØ\™KXÚ[™ÙH™XÛÜ™È^\İ[ˆ\È™]šY]ÈÛİ[^[Z[™Kˆ‚ˆ•H\İX^H™H[˜ÛÛ\]NÈ™]šY]ÈH[Ú[™ÙH\İÜH™Y›Ü™H™[Z[™ÈÛˆ]Èš[Üš]Y\Ëˆ‚ˆ
+KˆJBˆ[\Ü[™^[™
+\œÚ\İYÚ[\Ü[
+BˆÛ\šYšXØ][ÛˆHÊ›ÛÜØÛ\šYšXØ][ÛœË
+œ\œÚ\İYØÛ\šYšXØ][Û—Bˆ›Üˆ][H[ˆÊ[˜Ù\Z[Y\Ë
+›Z\ÜÚ[™×Ú[™›Ü›X][Û—N‚ˆYˆİ^
+][K™Ù]
+œİ]\ÈŠHÜˆ][K™Ù]
+›Y™XŞXÛWÜİ]\ÈŠJH[ˆÓÔÑQÔÕUTÑTÎ‚ˆÛÛ[YBˆÛ\šYšXØ][Û‹˜\[™
+Âˆ
+Š—Ü™XÛÜ™Ü™YŠ][JK˜Ø]YÛÜHˆ›™YY×ØÛ\šYšXØ][Ûˆ‹ˆœ™X\ÛÛˆˆHØ]™Y[˜Ù\Z[KÛÛ™›XİÜˆ[™›Ü›X][ÛˆØ\™[XZ[œÈ[œ™\ÛÛ™YˆHZ\ÜÚ[™ÈÜˆÛÛ\][™È[™›Ü›X][ÛˆX^HÚ[™ÙHÚ]Úİ[\[ˆ™^ˆ‹ˆJBˆÈÙY\[XšYİ[İ\ÈÜˆ^XÚ]H[˜Ù\Z[ˆØœÙ\˜][ÛœÈš\ÚX›K]È›İˆÈ][HÛÛšX]HÈHÚ[™ÙH]\›ˆÜˆ\ØØ[][Û‹‚ˆ›Üˆ][H[ˆ™XÛÜ™Î‚ˆYˆ][K™Ù]
+œÛİ\˜ÙHŠH›İ[ˆÈ™]šY[˜ÙWÛØœÙ\˜][ÛœÈ‹˜Ø\™YÚ]™\—ÛØœÙ\˜][ÛœÈŸN‚ˆÛÛ[YBˆ\\İ[ZXÈHİ^
+][K™Ù]
+™\\İ[ZX×Üİ]\ÈŠHÜˆ][K™Ù]
+™\\İ[ZX×Üİ]HŠJBˆYˆ\\İ[ZXÈ›İ[ˆÈ[˜Ù\Z[ˆ‹˜ÛÛ™›Xİ[™È‹›Z\ÜÚ[™È‹š[™™\œ™YŸH[™›İ][K™Ù]
+šYÙWÛX\šÙ\ˆŠH[™›İ][K™Ù]
+˜[XšYİZ]WÛ›İHŠN‚ˆÛÛ[YBˆYˆİ^
+][K™Ù]
+œİ]\ÈŠHÜˆ][K™Ù]
+›Y™XŞXÛWÜİ]\ÈŠJH[ˆÓÔÑQÔÕUTÑTÎ‚ˆÛÛ[YBˆÛ\šYšXØ][Û‹˜\[™
+Âˆ
+Š—Ü™XÛÜ™Ü™YŠ][JK˜Ø]YÛÜHˆ›™YY×ØÛ\šYšXØ][Ûˆ‹ˆœ™X\ÛÛˆˆ•\ÈØœÙ\˜][Ûˆ\ÈX\šÙY[˜Ù\Z[‹[™™\œ™YÜˆ[XšYİ[İ\È[ˆHØ]™Y™XÛÜ™ˆÚXÚÈ]ÈYX[š[™È™Y›Ü™H™X][™È]\ÈHÚ[™ÙH[ˆH\œÛÛ‰ÜÈÛÛ™][Û‹ˆ‹ˆJBˆÈÛ™HÛİ\˜ÙH™XÛÜ™X^H\X\ˆ[ˆ[Ü™H[ˆÛ™H[˜Ù\Z[H›Ú™Xİ[Û‹‚ˆÛ\šYšXØ][Û—ØWÜ™XÛÜ™HßBˆ›Üˆ][H[ˆÛ\šYšXØ][Û‚ˆÙ^HH
+İŠ][K™Ù]
+œÛİ\˜ÙHŠHÜˆˆŠKİŠ][K™Ù]
+œ™XÛÜ™ÚYŠHÜˆˆŠJBˆYˆÙ^H›İ[ˆÛ\šYšXØ][Û—ØWÜ™XÛÜ™‚ˆÛ\šYšXØ][Û—ØWÜ™XÛÜ™ÚÙ^WHH][BˆÛ\šYšXØ][ÛˆH\İ
+Û\šYšXØ][Û—ØWÜ™XÛÜ™˜[Y\Ê
+JBˆ[[YYX]KœÛÜ
+Ù^O[[X™H][Nˆ
+Yˆ][K™Ù]
+™YWØ]ŠH[ÙHKİŠ][K™Ù]
+™YWØ]ŠHÜˆˆŠK][VÈœÛİ\˜ÙH—K][VÈœ™XÛÜ™ÚY—JJBˆ[\Ü[œÛÜ
+Ù^O[[X™H][Nˆ
+İŠ][K™Ù]
+›\İÛØœÙ\™YØ]ŠHÜˆ][K™Ù]
+™YWØ]ŠHÜˆˆŠK][K™Ù]
+œÛİ\˜ÙH‹ˆŠK][K™Ù]
+œ™XÛÜ™ÚY‹][K™Ù]
+šY‹ˆŠJJJBˆY™\œ™YœÛÜ
+Ù^O[[X™H][Nˆ
+İŠ][K™Ù]
+œ™]šY]×Ø]ŠHÜˆˆŠK][VÈœÛİ\˜ÙH—K][VÈœ™XÛÜ™ÚY—JJBˆÛ\šYšXØ][Û‹œÛÜ
+Ù^O[[X™H][Nˆ
+][VÈœÛİ\˜ÙH—K][VÈœ™XÛÜ™ÚY—JJBˆXÚ\Ú[Û—ØÛİ[ÈHÂˆ›™YY×Ø][[Û—Û›İÈˆ[Š[[YYX]JKˆš[\Ü[İ×ØY™\ÜÈˆ[Š[\Ü[
+Kˆ˜Ø[—İØZ]İÚ]ÙØİ[Y[YØ˜\Ú\Èˆ[ŠY™\œ™Y
+Kˆ›™YY×ØÛ\šYšXØ][Ûˆˆ[ŠÛ\šYšXØ][ÛŠKˆBˆ[[YYX]HHİÚ]Ø][[Û—ØÛÛ˜Xİ
+[[YYX]VÎŒLKš[[YYX]HŠBˆ[\Ü[HİÚ]Ø][[Û—ØÛÛ˜Xİ
+[\Ü[ÎŒLK›™YY×Ø][[ÛˆŠBˆ›Üˆ][H[ˆ[\Ü[‚ˆYˆ[JÚ][ˆİ\œÈˆ[ˆİ^
+™X\ÛÛŠH›Üˆ™X\ÛÛˆ[ˆ][K™Ù]
+œš[Üš]WØ˜\Ú\È‹×JJN‚ˆ][VÈ˜][[Û—Û]™[—HH\™Ù[‚ˆY™\œ™YHİÚ]Ø][[Û—ØÛÛ˜Xİ
+Y™\œ™YÎŒLKœ›İ][™HŠBˆÛ\šYšXØ][ÛˆHİÚ]Ø][[Û—ØÛÛ˜Xİ
+Û\šYšXØ][Û–ÎŒLK›™YY×Ø][[ÛˆŠBˆ][[Û—Ú][\ÈHÊš[[YYX]K
+š[\Ü[
+˜Û\šYšXØ][Û‹
+™Y™\œ™YBˆ][[Û—Ú][\ËœÛÜ
+Ù^O[[X™H][Nˆ
+ˆÈš[[YYX]Hˆ\™Ù[ˆK›™YY×Ø][[Ûˆˆ‹œ›İ][™HˆßK™Ù]
+][VÈ˜][[Û—Û]™[—K
+Kˆ][K™Ù]
+œÛİ\˜ÙH‹ˆŠK][K™Ù]
+œ™XÛÜ™ÚY‹ˆŠKˆ
+JBˆØ]YÛÜWØÛİ[ÈHØØ]YÛÜNˆİ[JH›Üˆ][H[ˆ][[Û—Ú][\ÈYˆ][K™Ù]
+˜][[Û—ØØ]YÛÜHŠHOHØ]YÛÜJH›ÜˆØ]YÛÜH[ˆÛÜY
+US•SÓ—ĞĞUQÓÔ’QTÊ_Bˆ™]\›ˆÂˆœØÚ[XWİ™\œÚ[ÛˆˆĞT‘WĞUS•SÓ—ÔÓPÖWÕ‘T”ÒSÓ‹˜\×ÛÙˆˆ›İËš\ÛÙ›Ü›X]
 
-def _record_ref(item: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "source": str(item.get("source") or "unknown"),
-        "record_id": str(item.get("id") or ""),
-        "title": str(item.get("title") or item.get("observation_category") or item.get("attribute") or item.get("source") or "Care record")[:240],
-        "occurred_at": item.get("occurred_at") or item.get("observed_at") or item.get("effective_at"),
-        "recorded_at": item.get("recorded_at") or item.get("created_at") or item.get("uploaded_at"),
-        "time_provenance": item.get("time_provenance"),
-        "evidence_ids": _evidence_ids(item),
-    }
-
-
-def _open_loop_decisions(open_loops: list[dict[str, Any]], now: datetime):
-    immediate, important, deferred, clarification = [], [], [], []
-    for loop in open_loops:
-        status = _text(loop.get("recorded_status") or loop.get("status"))
-        if status in CLOSED_STATUSES:
-            continue
-        item = {
-            **_record_ref(loop), "status": status or "unknown", "priority_basis": [],
-            "owner": loop.get("owner"), "due_at": loop.get("due_at"),
-            "review_at": loop.get("review_at"), "deferred_reason": loop.get("deferred_reason"),
-            "consequence_of_delay": loop.get("consequence_of_delay"),
-        }
-        if status not in OPEN_STATUSES:
-            item["category"] = "needs_clarification"
-            item["priority_basis"].append(
-                "The saved follow-up status is missing or unrecognized; SolenOS cannot safely treat it as open or resolved."
-            )
-            clarification.append(item)
-            continue
-        due = _datetime(loop.get("due_at") or loop.get("deadline_at"))
-        explicit_deadline = _text(loop.get("deadline_source")) in {"explicit_user", "recorded_commitment", "system_policy"}
-        overdue = bool(due and explicit_deadline and due <= now)
-        deadline_soon = bool(due and explicit_deadline and now < due <= now + timedelta(hours=24))
-        reasons = loop.get("priority_reasons") if isinstance(loop.get("priority_reasons"), list) else []
-        normalized_reasons = {_text(reason) for reason in reasons}
-        critical_delay = _text(loop.get("priority")) in {"high", "critical"} and _text(CRITICAL_DELAY_REASON) in normalized_reasons
-        if overdue:
-            item["category"] = "needs_attention_now"
-            item["priority_basis"].append("An explicitly sourced deadline has passed.")
-            immediate.append(item)
-        elif critical_delay:
-            item["category"] = "needs_attention_now"
-            item["priority_basis"].append(CRITICAL_DELAY_REASON)
-            immediate.append(item)
-        elif deadline_soon:
-            item["category"] = "important_to_address"
-            item["priority_basis"].append("An explicitly sourced follow-up deadline is within 24 hours.")
-            important.append(item)
-        elif status == "deferred":
-            review_at = _datetime(loop.get("review_at"))
-            if loop.get("deferred_reason") and review_at and review_at > now:
-                item["category"] = "can_wait_with_documented_basis"
-                item["priority_basis"].append("A postponement reason and future review date are recorded; this is not a safety assessment.")
-                deferred.append(item)
-            else:
-                item["category"] = "needs_clarification"
-                item["priority_basis"].append("The item was postponed without a current, future review basis.")
-                clarification.append(item)
-        elif _text(loop.get("uncertainty")).lower() in {
-            "unknown", "uncertain", "conflicting", "missing", "unverified",
-            "not_assessed", "unassessed", "not_recorded",
-        }:
-            item["category"] = "needs_clarification"
-            item["priority_basis"].append(
-                "We do not yet have enough information to tell whether this needs action or can wait."
-            )
-            clarification.append(item)
-        elif normalized_reasons.intersection({
-            _text("Competing claims remain unresolved"),
-            _text("Required information is still missing"),
-        }) or "persisted deadline has passed" in normalized_reasons:
-            item["category"] = "needs_clarification"
-            item["priority_basis"].extend(str(reason) for reason in reasons)
-            clarification.append(item)
-        elif _text(loop.get("priority")) in {"high", "critical"} and not reasons:
-            item["category"] = "needs_clarification"
-            item["priority_basis"].append("The saved priority is high, but its explicit escalation basis is missing.")
-            clarification.append(item)
-        else:
-            item["category"] = "important_to_address"
-            item["priority_basis"].extend(
-                str(reason) for reason in reasons
-                if _text(reason) in {
-                    _text("A mandatory prerequisite is unresolved"),
-                    _text("Inactive item requires human review; this is not closure"),
-                    _text("Explicit follow-up deadline is within 24 hours"),
-                }
-            )
-            if not item["priority_basis"]:
-                item["priority_basis"].append("This follow-up is still open.")
-            important.append(item)
-    return immediate, important, deferred, clarification
-
-def _observation_value(item: dict[str, Any]) -> str:
-    value = ""
-    for key in ("observed_value", "normalized_value", "value_text", "fact_value", "asserted_value", "current_state", "description", "observation_content", "title"):
-        value = _text(item.get(key))
-        if value:
-            break
-    if not value:
-        return ""
-    units = _text(item.get("units"))
-    return f"{value} [{units}]" if units else value
-
-
-def _subject_key(item: dict[str, Any]) -> str:
-    return _text(item.get("subject_id") or item.get("person_id")) or _text(item.get("subject_label") or item.get("subject_type"))
-
-
-def _pattern_reviews(records: list[dict[str, Any]], baseline_items: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
-    # A correction points from the newer observation to the older observation.
-    # Exclude the superseded row, not the correcting row.
-    superseded_ids = {
-        str(item.get("supersedes_observation_id"))
-        for item in records
-        if item.get("source") == "evidence_observations" and item.get("supersedes_observation_id")
-    } | {
-        str(item.get("id"))
-        for item in records
-        if item.get("source") == "facts" and item.get("superseded_by_fact_id") and item.get("id")
-    }
-    eligible = []
-    for item in records:
-        source = item.get("source")
-        if source not in {"evidence_observations", "facts", "caregiver_observations"}:
-            continue
-        if item.get("negated") is True:
-            continue
-        epistemic = _text(item.get("epistemic_status") or item.get("epistemic_state"))
-        # Only directly reported, observed, or verified structured records can
-        # form a change pattern. Inference, uncertainty, and conflict are not
-        # promoted into apparent facts by aggregation.
-        if epistemic not in {"reported", "observed", "verified"}:
-            continue
-        if str(item.get("id") or "") in superseded_ids:
-            continue
-        if _text(item.get("assertion_status")) in {"rejected", "superseded", "retracted", "withdrawn"}:
-            continue
-        if item.get("hedge_marker") or item.get("ambiguity_note"):
-            continue
-        if _text(item.get("status") or item.get("lifecycle_status")) in CLOSED_STATUSES:
-            continue
-        attribute = _text(item.get("attribute") or item.get("observation_category") or item.get("event_type") or item.get("fact_type"))
-        subject = _subject_key(item)
-        # Do not substitute record time for event time: an observation without
-        # an explicit observed_at cannot be placed in a temporal pattern.
-        occurred = _datetime(item.get("occurred_at") or item.get("observed_at") or item.get("effective_at"))
-        if not attribute or not subject or not occurred or occurred > now or occurred < now - timedelta(days=MAX_PATTERN_WINDOW_DAYS) or not _pattern_source_ids(item):
-            continue
-        eligible.append((subject, attribute, occurred, item))
-
-    by_subject, by_subject_attribute = defaultdict(list), defaultdict(list)
-    for subject, attribute, occurred, item in eligible:
-        by_subject[subject].append((attribute, occurred, item))
-        by_subject_attribute[(subject, attribute)].append((occurred, item))
-
-    reviews, emitted = [], set()
-    baseline_by_key: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    baseline_ids = set()
-    for baseline in baseline_items:
-        # A baseline must be explicitly marked by the persisted LCR projection
-        # and itself be a source-attributed, non-inferred record.
-        if baseline.get("baseline_basis") != "explicit_persisted_baseline_marker":
-            continue
-        if _text(baseline.get("epistemic_status") or baseline.get("epistemic_state")) not in {"reported", "observed", "verified"}:
-            continue
-        if baseline.get("negated") is True or baseline.get("hedge_marker") or baseline.get("ambiguity_note"):
-            continue
-        subject = _subject_key(baseline)
-        attribute = _text(baseline.get("attribute") or baseline.get("event_type") or baseline.get("fact_type"))
-        value = _observation_value(baseline)
-        if subject and attribute and value and _evidence_ids(baseline):
-            baseline_by_key[(subject, attribute)].append(baseline)
-            if baseline.get("id"):
-                baseline_ids.add(str(baseline["id"]))
-
-    for (subject, attribute), entries in by_subject_attribute.items():
-        baseline_rows = baseline_by_key.get((subject, attribute), [])
-        current_entries = [(when, item) for when, item in entries if str(item.get("id") or "") not in baseline_ids]
-        baseline_values = {_observation_value(item) for item in baseline_rows if _observation_value(item)}
-        baseline_evidence_ids = {
-            evidence_id for baseline in baseline_rows for evidence_id in _evidence_ids(baseline)
-        }
-        changed_entries = [
-            (when, item) for when, item in current_entries
-            if _observation_value(item) and baseline_values
-            and _observation_value(item) not in baseline_values
-            # Repeated projections of one source note do not establish a new change.
-            and bool(set(_evidence_ids(item)) - baseline_evidence_ids)
-        ]
-        if changed_entries:
-            current_refs = [_record_ref(item) for _, item in changed_entries]
-            baseline_refs = [_record_ref(item) for item in baseline_rows]
-            refs = baseline_refs + current_refs
-            reviews.append({
-                "id": f"baseline-change:{subject}:{attribute}",
-                "category": "important_to_address",
-                "title": str(changed_entries[-1][1].get("subject_label") or attribute)[:240],
-                "reason": "A recent source-linked observation differs from an explicitly recorded personal baseline. Review the change in context; this does not establish clinical severity or cause.",
-                "pattern_type": "explicit_baseline_deviation",
-                "record_count": len(current_refs),
-                "records": refs,
-                "evidence_ids": sorted({e for ref in refs for e in ref["evidence_ids"]}),
-                "first_observed_at": current_refs[0]["occurred_at"],
-                "last_observed_at": current_refs[-1]["occurred_at"],
-            })
-            emitted.add((subject, attribute))
-
-    for (subject, attribute), entries in by_subject_attribute.items():
-        distinct = {str(item.get("id")): item for _, item in entries if item.get("id")}
-        distinct_evidence_ids = {source_id for _, item in entries for source_id in _pattern_source_ids(item)}
-        values = {_observation_value(item) for _, item in entries if _observation_value(item)}
-        if (subject, attribute) in emitted or len(distinct) < 2 or len(distinct_evidence_ids) < 2:
-            continue
-        if not values or (len(values) < 2 and not all(item.get("source") == "caregiver_observations" for _, item in entries)):
-            continue
-        entries.sort(key=lambda pair: pair[0])
-        refs = [_record_ref(item) for _, item in entries]
-        caregiver_topic_only = all(item.get("source") == "caregiver_observations" for _, item in entries)
-        pattern_type = "repeated_caregiver_observation_topic" if caregiver_topic_only and len(values) == 1 else "repeated_attribute_with_changed_values"
-        reason = (
-            "More than one caregiver observation was recorded for this topic on separate occasions within 14 days. Review the notes together; repetition alone does not establish a change, cause, or clinical significance."
-            if pattern_type == "repeated_caregiver_observation_topic"
-            else "Different values for the same recorded observation appear in distinct linked source records within 14 days. Review the sequence against the person's documented baseline; this does not establish independent corroboration, cause, or clinical severity."
-        )
-        reviews.append({
-            "id": f"repeated:{subject}:{attribute}", "category": "important_to_address",
-            "title": str(entries[-1][1].get("subject_label") or attribute)[:240],
-            "reason": reason,
-            "pattern_type": pattern_type, "record_count": len(distinct),
-            "records": refs, "evidence_ids": sorted({e for ref in refs for e in ref["evidence_ids"]}),
-            "first_observed_at": refs[0]["occurred_at"], "last_observed_at": refs[-1]["occurred_at"],
-        })
-        emitted.add((subject, attribute))
-
-    for subject, entries in by_subject.items():
-        attributes = {attribute for attribute, _, _ in entries}
-        days = {occurred.date() for _, occurred, _ in entries}
-        distinct_evidence_ids = {source_id for _, _, item in entries for source_id in _pattern_source_ids(item)}
-        if len(entries) < 3 or len(attributes) < 3 or len(days) < 2 or len(distinct_evidence_ids) < 2 or any((subject, a) in emitted for a in attributes):
-            continue
-        refs = [_record_ref(item) for _, _, item in sorted(entries, key=lambda row: row[1])]
-        reviews.append({
-            "id": f"cluster:{subject}", "category": "important_to_address",
-            "title": "Several different care observations recorded close together",
-            "reason": "Several distinct observations were recorded across at least two days within 14 days. Review them together; their relationship and clinical significance are not established.",
-            "pattern_type": "multi_attribute_observation_cluster", "record_count": len(refs),
-            "records": refs, "evidence_ids": sorted({e for ref in refs for e in ref["evidence_ids"]}),
-            "first_observed_at": refs[0]["occurred_at"], "last_observed_at": refs[-1]["occurred_at"],
-        })
-    return reviews
-
-
-def _persisted_change_decisions(changes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    important, clarification = [], []
-    for change in changes:
-        verdict = _text(change.get("significance_verdict"))
-        if verdict not in {"meaningful_candidate", "insufficient_evidence"}:
-            continue
-        if _text(change.get("confirmation_status")) in {"rejected", "dismissed", "cancelled", "withdrawn", "superseded"}:
-            continue
-        attention_candidate = change.get("attention_candidate") is True
-        follow_up_candidate = change.get("follow_up_candidate") is True
-        if not (attention_candidate or follow_up_candidate):
-            continue
-        records = change.get("records") if isinstance(change.get("records"), list) else []
-        evidence_ids = sorted({
-            str(evidence_id)
-            for record in records if isinstance(record, dict)
-            for evidence_id in (record.get("evidence_ids") or []) if evidence_id
-        })
-        source_record_ids = sorted({
-            str(record.get("record_id")) for record in records
-            if isinstance(record, dict) and record.get("record_id")
-        })
-        coverage_complete = (
-            change.get("baseline_coverage_status") == "covered"
-            and change.get("current_coverage_status") == "covered"
-            and change.get("baseline_is_stable") is True
-            and change.get("baseline_history_completeness") == "complete"
-        )
-        expected_source_record_count = int(change.get("expected_source_record_count") or 0)
-        source_complete = bool(source_record_ids) and expected_source_record_count > 0 and len(source_record_ids) == expected_source_record_count
-        history_complete = coverage_complete and source_complete
-        item = {
-            "id": str(change.get("id") or ""),
-            "source": "persisted_change",
-            "record_id": str(change.get("id") or ""),
-            "title": str(change.get("title") or "Recorded care change")[:240],
-            "change_type": change.get("change_type"),
-            "change_direction": change.get("change_direction"),
-            "previous_state": change.get("previous_state"),
-            "current_state": change.get("current_state"),
-            "category": "important_to_address",
-            "care_significance": "attention_candidate" if attention_candidate else "follow_up_candidate",
-            "significance_verdict": verdict,
-            "significance_assessment_id": change.get("significance_assessment_id"),
-            "significance_assessment_status": _text(change.get("significance_assessment_status")) or "not_recorded",
-            "evidence_status": _text(change.get("evidence_status")) or "unknown",
-            "evidence_confidence": change.get("evidence_confidence"),
-            "significance_confidence": change.get("significance_confidence"),
-            "confidence_interpretation": "uncalibrated_score_not_probability",
-            "assessment_dimensions": change.get("assessment_dimensions") if isinstance(change.get("assessment_dimensions"), list) else [],
-            "attention_candidate": attention_candidate,
-            "follow_up_candidate": follow_up_candidate,
-            "action_status": _text(change.get("action_status")) or "not_recorded",
-            "linked_follow_up_outcome_status": _text(change.get("linked_follow_up_outcome_status")) or "not_recorded",
-            "linked_follow_up_id": change.get("linked_follow_up_id"),
-            "history_completeness": "complete" if history_complete else "partial_or_unknown",
-            "reason": str(change.get("explanation") or "A saved change assessment needs review.")[:2400],
-            "evidence_ids": evidence_ids,
-            "source_record_ids": source_record_ids,
-            "records": records,
-            "record_count": len(records),
-            "baseline_coverage_status": change.get("baseline_coverage_status"),
-            "current_coverage_status": change.get("current_coverage_status"),
-        }
-        assessment_status = item["significance_assessment_status"]
-        if assessment_status in {"schema_unavailable", "missing_or_inactive", "target_mismatch"}:
-            item["reason"] += " The saved review details for this possible change are not available right now. The original care information remains in the record."
-        elif assessment_status == "not_recorded":
-            item["reason"] += " This possible change has not had a separate importance review yet. It is based on the saved care information."
-        if item["action_status"] == "closed" and item["linked_follow_up_outcome_status"] in {"outcome_unknown", "unknown", "not_recorded"}:
-            item["reason"] += " The follow-up was closed, but no result was recorded."
-        if attention_candidate and not history_complete:
-            # A candidate without a complete baseline and source set cannot be
-            # elevated as an important change. Keep it visible for clarification.
-            item["category"] = "needs_clarification"
-            item["care_significance"] = "unverified_attention_candidate"
-            item["reason"] += (
-                " The baseline or source history is incomplete. Confirm the missing care history "
-                "before treating this as an important change."
-            )
-            clarification.append(item)
-            continue
-        if not history_complete:
-            item["reason"] += (
-                " The available history is incomplete, so the size and timing of the change remain uncertain. "
-                "The recorded follow-up remains visible."
-            )
-        else:
-            item["reason"] += " This is a review prompt based on the recorded history, not a diagnosis or a causal conclusion."
-        important.append(item)
-    return important, clarification
-
-def build_care_attention_assessment(*, records: list[dict[str, Any]], open_loops: list[dict[str, Any]],
-    uncertainties: list[dict[str, Any]], missing_information: list[dict[str, Any]],
-    baseline_items: list[dict[str, Any]] | None = None, persisted_changes: list[dict[str, Any]] | None = None, as_of: Any = None, source_coverage: dict[str, Any] | None = None) -> dict[str, Any]:
-    now = _datetime(as_of) or datetime.now(timezone.utc)
-    immediate, important, deferred, loop_clarifications = _open_loop_decisions(open_loops, now)
-    important.extend(_pattern_reviews(records, baseline_items or [], now))
-    persisted_important, persisted_clarification = _persisted_change_decisions(persisted_changes or [])
-    coverage = source_coverage or {}
-    if coverage.get("persisted_change_source_available") is False:
-        persisted_clarification.append({
-            "source": "changes",
-            "record_id": "source-unavailable",
-            "title": "Care-change history could not be checked",
-            "category": "needs_clarification",
-            "reason": (
-                "The saved change-history source is unavailable or its required fields are incomplete. "
-                "SolenOS cannot confirm whether there are recorded changes until this source is restored."
-            ),
-        })
-    if coverage.get("persisted_change_history_bounded"):
-        # Keep individually persisted care-significance candidates visible.
-        # The separate notice prevents this bounded list from being mistaken
-        # for a complete review of every active change.
-        for item in persisted_important:
-            item["history_completeness"] = "bounded"
-            item["reason"] = (
-                str(item.get("reason") or "")
-                + " The overall change list is incomplete; other saved changes may not be shown."
-            ).strip()
-        persisted_clarification.append({
-            "source": "changes",
-            "record_id": "bounded-history",
-            "title": "Some saved care changes need a wider review",
-            "category": "needs_clarification",
-            "reason": (
-                "More active care-change records exist than this review could examine. "
-                "The list may be incomplete; review the full change history before relying on its priorities."
-            ),
-        })
-    important.extend(persisted_important)
-    clarification = [*loop_clarifications, *persisted_clarification]
-    for item in [*uncertainties, *missing_information]:
-        if _text(item.get("status") or item.get("lifecycle_status")) in CLOSED_STATUSES:
-            continue
-        clarification.append({
-            **_record_ref(item), "category": "needs_clarification",
-            "reason": "A saved uncertainty, conflict, or information gap remains unresolved. The missing or competing information may change what should happen next.",
-        })
-    # Keep ambiguous or explicitly uncertain observations visible, but do not
-    # let them contribute to a change pattern or escalation.
-    for item in records:
-        if item.get("source") not in {"evidence_observations", "caregiver_observations"}:
-            continue
-        epistemic = _text(item.get("epistemic_status") or item.get("epistemic_state"))
-        if epistemic not in {"uncertain", "conflicting", "missing", "inferred"} and not item.get("hedge_marker") and not item.get("ambiguity_note"):
-            continue
-        if _text(item.get("status") or item.get("lifecycle_status")) in CLOSED_STATUSES:
-            continue
-        clarification.append({
-            **_record_ref(item), "category": "needs_clarification",
-            "reason": "This observation is marked uncertain, inferred, or ambiguous in the saved record. Check its meaning before treating it as a change in the person's condition.",
-        })
-    # One source record may appear in more than one uncertainty projection.
-    clarification_by_record = {}
-    for item in clarification:
-        key = (str(item.get("source") or ""), str(item.get("record_id") or ""))
-        if key not in clarification_by_record:
-            clarification_by_record[key] = item
-    clarification = list(clarification_by_record.values())
-    immediate.sort(key=lambda item: (0 if item.get("due_at") else 1, str(item.get("due_at") or ""), item["source"], item["record_id"]))
-    important.sort(key=lambda item: (str(item.get("last_observed_at") or item.get("due_at") or ""), item.get("source", ""), item.get("record_id", item.get("id", ""))))
-    deferred.sort(key=lambda item: (str(item.get("review_at") or ""), item["source"], item["record_id"]))
-    clarification.sort(key=lambda item: (item["source"], item["record_id"]))
-    return {
-        "schema_version": CARE_ATTENTION_POLICY_VERSION, "as_of": now.isoformat(),
-        "status": "bounded_evidence_assessment",
-        "needs_attention_now": immediate[:100], "important_to_address": important[:100],
-        "can_wait_with_documented_basis": deferred[:100], "needs_clarification": clarification[:100],
-        "counts": {"needs_attention_now": len(immediate), "important_to_address": len(important),
-                   "can_wait_with_documented_basis": len(deferred), "needs_clarification": len(clarification)},
-        "source_coverage": source_coverage or {},
-        "policy": {
-            "urgent_escalation": "Only an explicitly sourced overdue deadline or an explicitly recorded critical consequence can promote an open loop to needs_attention_now.",
-            "baseline_and_patterns": "Only repeated, source-linked structured observations are grouped. Patterns prompt review; they do not establish deterioration, diagnosis, or causation.",
-            "deferral": "A future review date and recorded postponement reason are required for the documented-deferral category. This does not establish safety.",
-            "uncertainty": "Unresolved conflicts and missing information remain visible as clarification needs; absence of evidence is not reassurance.",
-            "explanations": "Every item carries source record identifiers, timestamps, and linked evidence identifiers where available.",
-        },
-        "limitations": ["This is not a clinical diagnosis or validated clinical triage tool.",
-            "Source history may be incomplete or bounded; a missing record does not mean an event did not occur.",
-            "Critical warning signs still require appropriate emergency or professional guidance outside this ranking."],
-    }
+Kˆœİ]\Èˆ˜›İ[™YÙ]šY[˜ÙWØ\ÜÙ\ÜÛY[‹ˆ›™YY×Ø][[Û—Û›İÈˆ[[YYX]Kš[\Ü[İ×ØY™\ÜÈˆ[\Ü[ˆ˜Ø[—İØZ]İÚ]ÙØİ[Y[YØ˜\Ú\ÈˆY™\œ™Y›™YY×ØÛ\šYšXØ][ÛˆˆÛ\šYšXØ][Û‹ˆ˜][[Û—Ú][\Èˆ][[Û—Ú][\Ëˆ˜][[Û—ØØ]YÛÜšY\ÈˆÛÜY
+US•SÓ—ĞĞUQÓÔ’QTÊKˆ˜][[Û—ØØ]YÛÜWØÛİ[ÈˆØ]YÛÜWØÛİ[Ëˆ˜][[Û—Û]™[ØÛİ[ÈˆÛ]™[ˆİ[JH›Üˆ][H[ˆ][[Û—Ú][\ÈYˆ][VÈ˜][[Û—Û]™[—HOH]™[
+H›Üˆ]™[[ˆ
+š[[YYX]H‹\™Ù[‹›™YY×Ø][[Ûˆ‹œ›İ][™HŠ_Kˆ˜Ûİ[ÈˆXÚ\Ú[Û—ØÛİ[Ëˆ˜][[Û—Ú][\×Ø›İ[™Yˆ[J˜[YHˆL›Üˆ˜[YH[ˆXÚ\Ú[Û—ØÛİ[Ë˜[Y\Ê
+JKˆœÛİ\˜ÙWØÛİ™\˜YÙHˆÛİ\˜ÙWØÛİ™\˜YÙHÜˆßKˆœÛXŞHˆÂˆ\™Ù[Ù\ØØ[][Ûˆˆ“Û›H[ˆ^XÚ]HÛİ\˜ÙYİ™\™YHXY[™HÜˆ[ˆ^XÚ]H™XÛÜ™YÜš]XØ[ÛÛœÙ\]Y[˜ÙHØ[ˆ›Û[İH[ˆÜ[ˆÛÜÈ™YY×Ø][[Û—Û›İËˆ‹ˆ˜˜\Ù[[™WØ[™Ü]\›œÈˆ“Û›H™\X]YÛİ\˜ÙK[[šÙYİXİ\™YØœÙ\˜][ÛœÈ\™HÜ›İ\Yˆ]\›œÈ›Û\™]šY]ÎÈ^HÈ›İ\İX›\Ú]\š[Ü˜][Û‹XYÛ›ÜÚ\ËÜˆØ]\Ø][Û‹ˆ‹ˆ™Y™\œ˜[ˆH]\™H™]šY]È]H[™™XÛÜ™YÜİÛ™[Y[™X\ÛÛˆ\™H™\]Z\™Y›ÜˆHØİ[Y[YYY™\œ˜[Ø]YÛÜKˆ\ÈÙ\È›İ\İX›\ÚØY™]Kˆ‹ˆ[˜Ù\Z[Hˆ•[œ™\ÛÛ™YÛÛ™›XİÈ[™Z\ÜÚ[™È[™›Ü›X][Ûˆ™[XZ[ˆš\ÚX›H\ÈÛ\šYšXØ][Ûˆ™YYÎÈXœÙ[˜ÙHÙˆ]šY[˜ÙH\È›İ™X\Üİ\˜[˜ÙKˆ‹ˆ™^[˜][ÛœÈˆ‘]™\H][HØ\œšY\ÈÛİ\˜ÙH™XÛÜ™Y[YšY\œË[Y\İ[\Ë[™[šÙY]šY[˜ÙHY[YšY\œÈÚ\™H]˜Z[X›Kˆ‹ˆKˆ›[Z]][ÛœÈˆÈ•\È\È›İHÛ[šXØ[XYÛ›ÜÚ\ÈÜˆ˜[Y]YÛ[šXØ[šXYÙHÛÛˆ‹ˆ”Ûİ\˜ÙH\İÜHX^H™H[˜ÛÛ\]HÜˆ›İ[™YÈHZ\ÜÚ[™È™XÛÜ™Ù\È›İYX[ˆ[ˆ]™[Y›İØØİ\‹ˆ‹ˆÜš]XØ[Ø\›š[™ÈÚYÛœÈİ[™\]Z\™H\›ÜšX]H[Y\™Ù[˜ŞHÜˆ›Ù™\ÜÚ[Û˜[İZY[˜ÙHİ]ÚYH\È˜[šÚ[™Ëˆ—KˆB

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from app.services.care_attention_intelligence import build_care_attention_assessment, _record_ref
+from app.services.care_attention_intelligence import build_care_attention_assessment, _record_ref, _attention_category
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
 
@@ -33,662 +33,51 @@ def test_missing_or_unrecognized_open_loop_status_is_not_silently_dropped():
     assert set(by_id) == {"missing-status", "unknown-status"}
     assert by_id["missing-status"]["status"] == "unknown"
     assert by_id["unknown-status"]["status"] == "awaiting_magic"
-    assert all("cannot safely treat it as open or resolved" in item["priority_basis"][0]
-               for item in by_id.values())
-    assert result["needs_attention_now"] == []
-    assert result["important_to_address"] == []
-    assert result["can_wait_with_documented_basis"] == []
-
-
-def test_explicit_overdue_deadline_reopens_even_when_deferred():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[{
-            "id": "loop-1", "source": "open_loop_records", "title": "Follow-up",
-            "recorded_status": "deferred", "deadline_source": "recorded_commitment",
-            "due_at": NOW - timedelta(hours=1), "review_at": NOW + timedelta(days=2),
-            "deferred_reason": "Waiting for appointment", "evidence_ids": ["ev-1"],
-        }], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert [item["record_id"] for item in result["needs_attention_now"]] == ["loop-1"]
-    assert result["can_wait_with_documented_basis"] == []
-
-
-def test_completed_critical_loop_is_never_immediate():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[{
-            "id": "loop-2", "source": "open_loop_records", "title": "Resolved",
-            "recorded_status": "completed", "priority": "critical",
-            "priority_reasons": ["Critical consequence of delay was explicitly recorded"],
-        }], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["needs_attention_now"] == []
-
-
-def test_unknown_open_loop_significance_stays_in_needs_clarification():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[
-            {"id": "unknown-1", "source": "open_loop_records", "title": "Clinic callback",
-             "recorded_status": "open", "uncertainty": "unknown", "priority": "medium"},
-            {"id": "unknown-2", "source": "open_loop_records", "title": "Medication question",
-             "recorded_status": "open", "uncertainty": "unverified", "priority": "normal"},
-        ],
-        uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    clarification = {item["record_id"]: item for item in result["needs_clarification"]}
-    assert set(clarification) == {"unknown-1", "unknown-2"}
-    assert result["needs_attention_now"] == []
-    assert result["important_to_address"] == []
-    assert result["can_wait_with_documented_basis"] == []
-    assert all("enough information" in item["priority_basis"][0] for item in clarification.values())
-
-
-def test_unexplained_high_priority_is_not_automatically_urgent():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[{
-            "id": "loop-3", "source": "open_loop_records", "title": "Review",
-            "recorded_status": "open", "priority": "high", "priority_reasons": [],
-        }], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["needs_attention_now"] == []
-    assert result["important_to_address"] == []
-    assert result["needs_clarification"][0]["category"] == "needs_clarification"
-
-
-def test_documented_future_deferral_does_not_claim_safety():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[{
-            "id": "loop-4", "source": "open_loop_records", "title": "Review",
-            "recorded_status": "deferred", "deferred_reason": "Waiting for scheduled visit",
-            "review_at": NOW + timedelta(days=3),
-        }], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = result["can_wait_with_documented_basis"][0]
-    assert "not a safety assessment" in item["priority_basis"][0]
-
-
-def test_repeated_structured_observations_are_grouped_with_provenance():
-    result = build_care_attention_assessment(
-        records=[
-            {"id": "obs-1", "source": "evidence_observations", "epistemic_status": "reported", "subject_id": "person-1",
-             "subject_label": "Mom", "attribute": "usual_activity", "observed_value": "walks daily",
-             "occurred_at": NOW - timedelta(days=3), "evidence_ids": ["ev-1"]},
-            {"id": "obs-2", "source": "evidence_observations", "epistemic_status": "reported", "subject_id": "person-1",
-             "subject_label": "Mom", "attribute": "usual_activity", "observed_value": "stopped walking",
-             "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["ev-2"]},
-        ], open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = result["important_to_address"][0]
-    assert item["pattern_type"] == "repeated_attribute_with_changed_values"
-    assert item["record_count"] == 2
-    assert item["evidence_ids"] == ["ev-1", "ev-2"]
-    assert len(item["records"]) == 2
-
-
-def test_multi_attribute_cluster_is_reviewed_without_causal_claim():
-    result = build_care_attention_assessment(
-        records=[
-            {"id": f"obs-{i}", "source": "evidence_observations", "epistemic_status": "reported", "subject_id": "person-2",
-             "attribute": f"attribute-{i}", "observed_value": f"value-{i}",
-             "occurred_at": NOW - timedelta(days=i), "evidence_ids": [f"ev-{i}"]}
-            for i in (1, 2, 3)
-        ], open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = next(item for item in result["important_to_address"]
-                if item["pattern_type"] == "multi_attribute_observation_cluster")
-    assert "not established" in item["reason"]
-
-
-def test_unresolved_conflicts_and_gaps_need_clarification():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[],
-        uncertainties=[{"id": "conflict-1", "source": "conflicts", "title": "Reports differ",
-                        "status": "unresolved", "evidence_ids": ["ev-3"]}],
-        missing_information=[{"id": "gap-1", "source": "missing_information",
-                              "title": "Medication instruction", "status": "open"}],
-        as_of=NOW,
-    )
-    assert len(result["needs_clarification"]) == 2
-
-
-
-def test_recent_observation_is_compared_with_only_explicit_personal_baseline():
-    result = build_care_attention_assessment(
-        records=[{
-            "id": "current-1", "source": "evidence_observations", "epistemic_status": "reported", "subject_id": "person-3",
-            "subject_label": "Mom", "attribute": "usual_orientation",
-            "observed_value": "confused about location", "occurred_at": NOW - timedelta(days=1),
-            "evidence_ids": ["ev-current"],
-        }],
-        baseline_items=[{
-            "id": "baseline-1", "source": "evidence_observations", "epistemic_status": "reported", "baseline_basis": "explicit_persisted_baseline_marker", "subject_id": "person-3",
-            "subject_label": "Mom", "attribute": "usual_orientation",
-            "observed_value": "usually knows where she is", "evidence_ids": ["ev-baseline"],
-        }],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = next(item for item in result["important_to_address"]
-                if item["pattern_type"] == "explicit_baseline_deviation")
-    assert item["evidence_ids"] == ["ev-baseline", "ev-current"]
-    assert len(item["records"]) == 2
-    assert "does not establish clinical severity or cause" in item["reason"]
-
-
-def test_no_implicit_baseline_is_created_from_oldest_record():
-    result = build_care_attention_assessment(
-        records=[{
-            "id": "current-2", "source": "evidence_observations", "epistemic_status": "reported", "subject_id": "person-4",
-            "attribute": "usual_orientation", "observed_value": "confused about location",
-            "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["ev-current-2"],
-        }],
-        baseline_items=[], open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert not any(item["pattern_type"] == "explicit_baseline_deviation"
-                   for item in result["important_to_address"])
-
-
-
-def test_deadline_within_24_hours_is_important_not_immediate_or_deferred():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[{
-            "id": "loop-5", "source": "open_loop_records", "title": "Upcoming follow-up",
-            "recorded_status": "deferred", "priority": "high",
-            "priority_reasons": ["Explicit follow-up deadline is within 24 hours"],
-            "deadline_source": "recorded_commitment", "due_at": NOW + timedelta(hours=12),
-            "deferred_reason": "Waiting for appointment", "review_at": NOW + timedelta(days=2),
-        }], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["needs_attention_now"] == []
-    assert result["can_wait_with_documented_basis"] == []
-    item = result["important_to_address"][0]
-    assert item["record_id"] == "loop-5"
-    assert item["category"] == "important_to_address"
-
-
-
-def test_uncertain_inferred_negated_and_superseded_observations_do_not_form_patterns():
-    result = build_care_attention_assessment(
-        records=[
-            {"id": "reported", "source": "evidence_observations", "epistemic_status": "reported",
-             "subject_id": "person-5", "attribute": "mobility", "observed_value": "needs help",
-             "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["ev-reported"]},
-            {"id": "inferred", "source": "evidence_observations", "epistemic_status": "inferred",
-             "subject_id": "person-5", "attribute": "mobility", "observed_value": "cannot walk",
-             "occurred_at": NOW - timedelta(days=2), "evidence_ids": ["ev-inferred"]},
-            {"id": "uncertain", "source": "evidence_observations", "epistemic_status": "uncertain",
-             "subject_id": "person-5", "attribute": "mobility", "observed_value": "may need help",
-             "occurred_at": NOW - timedelta(days=3), "evidence_ids": ["ev-uncertain"]},
-            {"id": "negated", "source": "evidence_observations", "epistemic_status": "reported",
-             "subject_id": "person-5", "attribute": "mobility", "observed_value": "walks independently",
-             "negated": True, "occurred_at": NOW - timedelta(days=4), "evidence_ids": ["ev-negated"]},
-        ],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["important_to_address"] == []
-    clarification_ids = {item["record_id"] for item in result["needs_clarification"]}
-    assert clarification_ids == {"inferred", "uncertain"}
-
-
-def test_correcting_observation_is_used_and_superseded_observation_is_excluded():
-    result = build_care_attention_assessment(
-        records=[
-            {"id": "old", "source": "evidence_observations", "epistemic_status": "reported",
-             "subject_id": "person-6", "attribute": "orientation", "observed_value": "usual",
-             "occurred_at": NOW - timedelta(days=2), "evidence_ids": ["ev-old"]},
-            {"id": "correction", "source": "evidence_observations", "epistemic_status": "reported",
-             "subject_id": "person-6", "attribute": "orientation", "observed_value": "disoriented",
-             "supersedes_observation_id": "old", "correction_rationale": "Corrected after checking source note",
-             "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["ev-correction"]},
-        ],
-        baseline_items=[{
-            "id": "baseline", "source": "evidence_observations", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
-            "subject_id": "person-6", "attribute": "orientation", "observed_value": "usually oriented",
-            "evidence_ids": ["ev-baseline"],
-        }],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = next(item for item in result["important_to_address"]
-                if item["pattern_type"] == "explicit_baseline_deviation")
-    assert [record["record_id"] for record in item["records"]] == ["baseline", "correction"]
-    assert item["evidence_ids"] == ["ev-baseline", "ev-correction"]
-
-
-def test_baseline_without_explicit_persisted_marker_is_not_used():
-    result = build_care_attention_assessment(
-        records=[{
-            "id": "current", "source": "evidence_observations", "epistemic_status": "reported",
-            "subject_id": "person-7", "attribute": "sleep", "observed_value": "awake all night",
-            "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["ev-current"],
-        }],
-        baseline_items=[{
-            "id": "unmarked", "source": "evidence_observations", "epistemic_status": "reported",
-            "subject_id": "person-7", "attribute": "sleep", "observed_value": "usually sleeps",
-            "evidence_ids": ["ev-baseline"],
-        }],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert not any(item["pattern_type"] == "explicit_baseline_deviation"
-                   for item in result["important_to_address"])
-
-
-def test_same_numeric_value_with_different_units_is_a_changed_observation():
-    result = build_care_attention_assessment(
-        records=[{
-            "id": "current-units", "source": "evidence_observations", "epistemic_status": "reported",
-            "subject_id": "person-8", "attribute": "fluid_amount", "observed_value": "5",
-            "units": "ml", "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["ev-current-units"],
-        }],
-        baseline_items=[{
-            "id": "baseline-units", "source": "evidence_observations", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
-            "subject_id": "person-8", "attribute": "fluid_amount", "observed_value": "5",
-            "units": "mg", "evidence_ids": ["ev-baseline-units"],
-        }],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = next(item for item in result["important_to_address"]
-                if item["pattern_type"] == "explicit_baseline_deviation")
-    assert item["record_count"] == 1
-
-
-def test_ambiguous_observation_is_visible_for_clarification_not_pattern_review():
-    result = build_care_attention_assessment(
-        records=[{
-            "id": "ambiguous", "source": "evidence_observations", "epistemic_status": "reported",
-            "subject_id": "person-9", "attribute": "behavior", "observed_value": "worse",
-            "ambiguity_note": "The source does not identify what became worse.",
-            "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["ev-ambiguous"],
-        }],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["important_to_address"] == []
-    assert result["needs_clarification"][0]["record_id"] == "ambiguous"
-
-
-
-def test_typed_fact_comparison_excludes_superseded_fact_row():
-    result = build_care_attention_assessment(
-        records=[
-            {"id": "fact-old", "source": "facts", "epistemic_status": "reported",
-             "subject_id": "person-10", "fact_type": "sleep_duration", "attribute": "sleep_duration",
-             "fact_value": "7 hours", "observed_value": "7 hours",
-             "effective_at": NOW - timedelta(days=3), "superseded_by_fact_id": "fact-new",
-             "evidence_ids": ["ev-fact-old"]},
-            {"id": "fact-new", "source": "facts", "epistemic_status": "reported",
-             "subject_id": "person-10", "fact_type": "sleep_duration", "attribute": "sleep_duration",
-             "fact_value": "3 hours", "observed_value": "3 hours",
-             "effective_at": NOW - timedelta(days=1), "evidence_ids": ["ev-fact-new"]},
-        ],
-        baseline_items=[{
-            "id": "fact-baseline", "source": "facts", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
-            "subject_id": "person-10", "fact_type": "sleep_duration", "attribute": "sleep_duration",
-            "fact_value": "8 hours", "observed_value": "8 hours",
-            "evidence_ids": ["ev-fact-baseline"],
-        }],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = next(item for item in result["important_to_address"]
-                if item["pattern_type"] == "explicit_baseline_deviation")
-    assert [record["record_id"] for record in item["records"]] == ["fact-baseline", "fact-new"]
-
-
-def test_free_text_events_are_not_grouped_as_structured_change_patterns():
-    result = build_care_attention_assessment(
-        records=[
-            {"id": "event-1", "source": "events", "subject_id": "person-11",
-             "event_type": "observation", "title": "A little tired", "occurred_at": NOW - timedelta(days=2),
-             "evidence_ids": ["ev-event-1"]},
-            {"id": "event-2", "source": "events", "subject_id": "person-11",
-             "event_type": "observation", "title": "Very tired", "occurred_at": NOW - timedelta(days=1),
-             "evidence_ids": ["ev-event-2"]},
-        ],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["important_to_address"] == []
-
-
-
-def test_duplicate_projections_of_one_source_do_not_create_repeated_pattern():
-    result = build_care_attention_assessment(
-        records=[
-            {"id": "projection-a", "source": "evidence_observations", "epistemic_status": "reported",
-             "subject_id": "person-12", "attribute": "sleep", "observed_value": "awake",
-             "occurred_at": NOW - timedelta(days=2), "evidence_ids": ["same-source"]},
-            {"id": "projection-b", "source": "evidence_observations", "epistemic_status": "reported",
-             "subject_id": "person-12", "attribute": "sleep", "observed_value": "slept",
-             "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["same-source"]},
-        ],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["important_to_address"] == []
-
-
-def test_baseline_and_current_observation_from_same_source_do_not_create_change():
-    result = build_care_attention_assessment(
-        records=[{
-            "id": "current-same-source", "source": "evidence_observations", "epistemic_status": "reported",
-            "subject_id": "person-13", "attribute": "orientation", "observed_value": "confused",
-            "occurred_at": NOW - timedelta(days=1), "evidence_ids": ["same-source"],
-        }],
-        baseline_items=[{
-            "id": "baseline-same-source", "source": "evidence_observations", "epistemic_status": "reported",
-            "baseline_basis": "explicit_persisted_baseline_marker",
-            "subject_id": "person-13", "attribute": "orientation", "observed_value": "usually oriented",
-            "evidence_ids": ["same-source"],
-        }],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert result["important_to_address"] == []
-
-
-
-def test_persisted_change_is_important_only_with_complete_baseline_and_source_records():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-1", "title": "Mobility", "significance_verdict": "meaningful_candidate",
-        "attention_candidate": True, "follow_up_candidate": True,
-        "baseline_coverage_status": "covered", "current_coverage_status": "covered",
-        "baseline_is_stable": True, "baseline_history_completeness": "complete",
-        "expected_source_record_count": 1,
-        "explanation": "Recorded mobility events increased.",
-        "records": [{"source": "events", "record_id": "event-1", "title": "Fall",
-                     "evidence_ids": ["ev-1"]}],
-    }])
-    assert len(important) == 1
-    assert important[0]["source"] == "persisted_change"
-    assert important[0]["evidence_ids"] == ["ev-1"]
-    assert clarification == []
-
-
-def test_persisted_change_remains_visible_when_baseline_coverage_is_incomplete():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-2", "title": "Sleep", "significance_verdict": "meaningful_candidate",
-        "attention_candidate": True, "follow_up_candidate": True,
-        "baseline_coverage_status": "unknown", "current_coverage_status": "covered",
-        "baseline_is_stable": False, "baseline_history_completeness": "unknown",
-        "explanation": "More sleep events were recorded.",
-        "records": [{"source": "events", "record_id": "event-2", "title": "Night waking",
-                     "evidence_ids": ["ev-2"]}],
-    }])
-    assert important == []
-    assert len(clarification) == 1
-    assert clarification[0]["record_id"] == "change-2"
-    assert clarification[0]["category"] == "needs_clarification"
-    assert "baseline or source history is incomplete" in clarification[0]["reason"]
-
-
-def test_persisted_change_remains_visible_when_source_records_are_unavailable():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-3", "title": "Mobility", "significance_verdict": "meaningful_candidate",
-        "attention_candidate": True, "follow_up_candidate": True,
-        "baseline_coverage_status": "covered", "current_coverage_status": "covered",
-        "baseline_is_stable": True, "baseline_history_completeness": "complete",
-        "explanation": "A recorded change exists.",
-        "records": [],
-    }])
-    assert important == []
-    assert len(clarification) == 1
-    assert clarification[0]["record_id"] == "change-3"
-    assert clarification[0]["category"] == "needs_clarification"
-
-
-def test_follow_up_candidate_remains_visible_with_insufficient_evidence_verdict():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-needs-follow-up", "significance_verdict": "insufficient_evidence",
-        "attention_candidate": False, "follow_up_candidate": True,
-        "baseline_coverage_status": "unknown", "current_coverage_status": "covered",
-        "baseline_is_stable": False, "baseline_history_completeness": "unknown",
-        "expected_source_record_count": 1,
-        "records": [{"source": "events", "record_id": "event-one", "evidence_ids": ["evidence-one"]}],
-    }])
-    assert len(important) == 1
-    assert important[0]["care_significance"] == "follow_up_candidate"
-    assert important[0]["history_completeness"] == "partial_or_unknown"
-    assert important[0]["evidence_ids"] == ["evidence-one"]
-    assert clarification == []
-
-
-def test_rejected_or_not_meaningful_persisted_changes_are_not_surfaced():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([
-        {"id": "change-rejected", "significance_verdict": "meaningful_candidate",
-         "confirmation_status": "rejected", "attention_candidate": True},
-        {"id": "change-not-meaningful", "significance_verdict": "not_meaningful",
-         "follow_up_candidate": True},
-    ])
-    assert important == []
-    assert clarification == []
-
-
-
-def test_persisted_change_accepts_linked_care_event_ids_as_source_records():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-event-source", "significance_verdict": "meaningful_candidate",
-        "attention_candidate": True, "baseline_coverage_status": "covered",
-        "current_coverage_status": "covered", "baseline_is_stable": True,
-        "baseline_history_completeness": "complete",
-        "expected_source_record_count": 1,
-        "records": [{"source": "events", "record_id": "care-event-1", "evidence_ids": []}],
-    }])
-    assert len(important) == 1
-    assert important[0]["source_record_ids"] == ["care-event-1"]
-    assert important[0]["evidence_ids"] == []
-    assert clarification == []
-
-
-
-def test_bounded_persisted_change_history_cannot_produce_complete_priority():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[], uncertainties=[], missing_information=[],
-        persisted_changes=[{
-            "id": "bounded-change", "significance_verdict": "meaningful_candidate",
-            "attention_candidate": True, "baseline_coverage_status": "covered",
-            "current_coverage_status": "covered", "baseline_is_stable": True,
-            "baseline_history_completeness": "complete",
-            "expected_source_record_count": 1,
-            "records": [{"source": "events", "record_id": "event-1", "evidence_ids": []}],
-        }],
-        source_coverage={"persisted_change_history_bounded": True},
-        as_of=NOW,
-    )
-    assert [item["record_id"] for item in result["important_to_address"]] == ["bounded-change"]
-    assert result["important_to_address"][0]["history_completeness"] == "bounded"
-    assert "overall change list is incomplete" in result["important_to_address"][0]["reason"]
-    clarification_by_id = {
-        item["record_id"]: item for item in result["needs_clarification"]
-    }
-    assert "bounded-change" not in clarification_by_id
-    assert clarification_by_id["bounded-history"]["category"] == "needs_clarification"
-
-
-
-def test_bounded_change_history_creates_visible_clarification_notice():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[], uncertainties=[], missing_information=[],
-        source_coverage={"persisted_change_history_bounded": True},
-        as_of=NOW,
-    )
-    item = next(
-        item for item in result["needs_clarification"]
-        if item["record_id"] == "bounded-history"
-    )
-    assert item["source"] == "changes"
-    assert "list may be incomplete" in item["reason"]
-
-
-def test_unavailable_persisted_change_source_is_not_silently_treated_as_no_change():
-    result = build_care_attention_assessment(
-        records=[], open_loops=[], uncertainties=[], missing_information=[],
-        source_coverage={"persisted_change_source_available": False},
-        as_of=NOW,
-    )
-    item = next(
-        item for item in result["needs_clarification"]
-        if item["record_id"] == "source-unavailable"
-    )
-    assert item["source"] == "changes"
-    assert "cannot confirm whether there are recorded changes" in item["reason"]
-
-
-
-def test_persisted_change_remains_visible_when_source_record_coverage_is_partial():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-partial-source", "significance_verdict": "meaningful_candidate",
-        "attention_candidate": True, "baseline_coverage_status": "covered",
-        "current_coverage_status": "covered", "baseline_is_stable": True,
-        "baseline_history_completeness": "complete", "expected_source_record_count": 2,
-        "records": [{"source": "events", "record_id": "event-resolved", "evidence_ids": []}],
-    }])
-    assert important == []
-    assert len(clarification) == 1
-    assert clarification[0]["record_id"] == "change-partial-source"
-    assert clarification[0]["category"] == "needs_clarification"
-    assert "baseline or source history is incomplete" in clarification[0]["reason"]
-
-
-def test_repeated_dementia_caregiver_observations_are_reviewed_without_claiming_change():
-    result = build_care_attention_assessment(
-        records=[
-            {
-                "id": "care-observation-1", "source": "caregiver_observations",
-                "person_id": "person-dementia-1", "observation_category": "dementia.sleep",
-                "description": "Woke several times overnight", "epistemic_status": "observed",
-                "observed_at": NOW - timedelta(days=3), "recorded_at": NOW - timedelta(days=3),
-            },
-            {
-                "id": "care-observation-2", "source": "caregiver_observations",
-                "person_id": "person-dementia-1", "observation_category": "dementia.sleep",
-                "description": "Woke several times overnight", "epistemic_status": "reported",
-                "observed_at": NOW - timedelta(days=1), "recorded_at": NOW - timedelta(days=1),
-            },
-        ],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    item = next(
-        item for item in result["important_to_address"]
-        if item["pattern_type"] == "repeated_caregiver_observation_topic"
-    )
-    assert item["record_count"] == 2
-    assert [record["record_id"] for record in item["records"]] == [
-        "care-observation-1", "care-observation-2"
-    ]
-    assert item["evidence_ids"] == []
-    assert "does not establish a change" in item["reason"]
-
-
-def test_dementia_observation_without_event_time_or_with_uncertainty_is_not_patterned():
-    result = build_care_attention_assessment(
-        records=[
-            {
-                "id": "no-event-time", "source": "caregiver_observations",
-                "person_id": "person-dementia-2", "observation_category": "dementia.wandering",
-                "description": "Went outside", "epistemic_status": "observed",
-                "recorded_at": NOW - timedelta(days=1),
-            },
-            {
-                "id": "uncertain-observation", "source": "caregiver_observations",
-                "person_id": "person-dementia-2", "observation_category": "dementia.wandering",
-                "description": "May have gone outside", "epistemic_status": "uncertain",
-                "observed_at": NOW - timedelta(days=2), "recorded_at": NOW - timedelta(days=2),
-            },
-        ],
-        open_loops=[], uncertainties=[], missing_information=[], as_of=NOW,
-    )
-    assert not any(
-        item.get("pattern_type", "").startswith(("repeated_", "multi_attribute_", "explicit_baseline_"))
-        for item in result["important_to_address"]
-    )
-    clarification_ids = {item["record_id"] for item in result["needs_clarification"]}
-    assert "uncertain-observation" in clarification_ids
-
-
-def test_persisted_change_keeps_evidence_significance_and_follow_up_dimensions_separate():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-dimensions",
-        "significance_verdict": "meaningful_candidate",
-        "significance_assessment_id": "assessment-dimensions",
-        "significance_assessment_status": "linked",
-        "evidence_status": "reported",
-        "evidence_confidence": 0.42,
-        "significance_confidence": 0.61,
-        "assessment_dimensions": [{"name": "frequency", "score": 0.61}],
-        "attention_candidate": True,
-        "follow_up_candidate": True,
-        "action_status": "open",
-        "linked_follow_up_outcome_status": "outcome_unknown",
-        "linked_follow_up_id": "loop-dimensions",
-        "baseline_coverage_status": "unknown",
-        "current_coverage_status": "covered",
-        "baseline_is_stable": False,
-        "baseline_history_completeness": "unknown",
-        "expected_source_record_count": 1,
-        "records": [{
-            "source": "events",
-            "record_id": "event-dimensions",
-            "title": "Repeated waking",
-            "evidence_ids": ["evidence-dimensions"],
-        }],
-        "explanation": "A saved sleep change needs review.",
-    }])
-    # An attention candidate without a stable, complete baseline must remain
-    # visible for clarification; a meaningful-candidate verdict alone is not
-    # enough to elevate it as an important change.
-    assert important == []
-    assert len(clarification) == 1
-    item = clarification[0]
-    assert item["category"] == "needs_clarification"
-    assert item["care_significance"] == "unverified_attention_candidate"
-    assert item["significance_verdict"] == "meaningful_candidate"
-    assert item["significance_assessment_id"] == "assessment-dimensions"
-    assert item["significance_assessment_status"] == "linked"
-    assert item["evidence_status"] == "reported"
-    assert item["evidence_confidence"] == 0.42
-    assert item["significance_confidence"] == 0.61
-    assert item["confidence_interpretation"] == "uncalibrated_score_not_probability"
-    assert item["assessment_dimensions"] == [{"name": "frequency", "score": 0.61}]
-    assert item["action_status"] == "open"
-    assert item["linked_follow_up_outcome_status"] == "outcome_unknown"
-    assert item["linked_follow_up_id"] == "loop-dimensions"
-    assert item["history_completeness"] == "partial_or_unknown"
-
-
-def test_missing_significance_assessment_is_disclosed_without_hiding_saved_follow_up():
-    from app.services.care_attention_intelligence import _persisted_change_decisions
-
-    important, clarification = _persisted_change_decisions([{
-        "id": "change-no-assessment",
-        "significance_verdict": "insufficient_evidence",
-        "significance_assessment_status": "not_recorded",
-        "attention_candidate": False,
-        "follow_up_candidate": True,
-        "action_status": "closed",
-        "linked_follow_up_outcome_status": "outcome_unknown",
-        "linked_follow_up_id": "loop-closed-unknown",
-        "expected_source_record_count": 0,
-        "records": [],
-        "explanation": "A saved follow-up concern remains open.",
-    }])
-    assert len(important) == 1
-    assert important[0]["evidence_status"] == "unknown"
-    assert important[0]["significance_assessment_status"] == "not_recorded"
-    assert "has not had a separate importance review yet" in important[0]["reason"]
-    assert important[0]["action_status"] == "closed"
-    assert important[0]["linked_follow_up_outcome_status"] == "outcome_unknown"
-    assert "follow-up was closed, but no result was recorded" in important[0]["reason"]
-    assert important[0]["history_completeness"] == "partial_or_unknown"
-    assert clarification == []
+    assert all("cannot safely treat it as open or resolved" ÕÈZ®Ëkºwµçkz»§Â+a…æş
+Ş§ûZŠWè­û¥–‹­¦ëH˜˜\Ù[[™WÚ\İÜWØÛÛ\][™\ÜÈˆ˜ÛÛ\]H‹ˆ™^XİYÜÛİ\˜ÙWÜ™XÛÜ™ØÛİ[ˆKˆœ™XÛÜ™ÈˆŞÈœÛİ\˜ÙHˆ™]™[È‹œ™XÛÜ™ÚYˆ™]™[LH‹™]šY[˜ÙWÚYÈˆ×_WKˆWKˆÛİ\˜ÙWØÛİ™\˜YÙO^Èœ\œÚ\İYØÚ[™ÙWÚ\İÜWØ›İ[™YˆY_Kˆ\×ÛÙS“ÕËˆ
+Bˆ\ÜÙ\Ú][VÈœ™XÛÜ™ÚY—H›Üˆ][H[ˆ™\İ[Èš[\Ü[İ×ØY™\ÜÈ—WHOHÈ˜›İ[™YXÚ[™ÙH—Bˆ\ÜÙ\™\İ[Èš[\Ü[İ×ØY™\ÜÈ—VÌVÈš\İÜWØÛÛ\][™\ÜÈ—HOH˜›İ[™Y‚ˆ\ÜÙ\›İ™\˜[Ú[™ÙH\İ\È[˜ÛÛ\]Hˆ[ˆ™\İ[Èš[\Ü[İ×ØY™\ÜÈ—VÌVÈœ™X\ÛÛˆ—BˆÛ\šYšXØ][Û—ØWÚYHÂˆ][VÈœ™XÛÜ™ÚY—Nˆ][H›Üˆ][H[ˆ™\İ[È›™YY×ØÛ\šYšXØ][Ûˆ—BˆBˆ\ÜÙ\˜›İ[™YXÚ[™ÙHˆ›İ[ˆÛ\šYšXØ][Û—ØWÚYˆ\ÜÙ\Û\šYšXØ][Û—ØWÚYÈ˜›İ[™YZ\İÜH—VÈ˜Ø]YÛÜH—HOH›™YY×ØÛ\šYšXØ][Ûˆ‚‚‚‚™Yˆ\İØ›İ[™YØÚ[™ÙWÚ\İÜWØÜ™X]\×İš\ÚX›WØÛ\šYšXØ][Û—Û›İXÙJ
+N‚ˆ™\İ[HZ[ØØ\™WØ][[Û—Ø\ÜÙ\ÜÛY[
+ˆ™XÛÜ™ÏV×KÜ[—ÛÛÜÏV×K[˜Ù\Z[Y\ÏV×KZ\ÜÚ[™×Ú[™›Ü›X][ÛV×KˆÛİ\˜ÙWØÛİ™\˜YÙO^Èœ\œÚ\İYØÚ[™ÙWÚ\İÜWØ›İ[™YˆY_Kˆ\×ÛÙS“ÕËˆ
+Bˆ][HH™^
+ˆ][H›Üˆ][H[ˆ™\İ[È›™YY×ØÛ\šYšXØ][Ûˆ—BˆYˆ][VÈœ™XÛÜ™ÚY—HOH˜›İ[™YZ\İÜH‚ˆ
+Bˆ\ÜÙ\][VÈœÛİ\˜ÙH—HOH˜Ú[™Ù\È‚ˆ\ÜÙ\›\İX^H™H[˜ÛÛ\]Hˆ[ˆ][VÈœ™X\ÛÛˆ—B‚‚™Yˆ\İİ[˜]˜Z[X›WÜ\œÚ\İYØÚ[™ÙWÜÛİ\˜ÙWÚ\×Û›İÜÚ[[Wİ™X]YØ\×Û›×ØÚ[™ÙJ
+N‚ˆ™\İ[HZ[ØØ\™WØ][[Û—Ø\ÜÙ\ÜÛY[
+ˆ™XÛÜ™ÏV×KÜ[—ÛÛÜÏV×K[˜Ù\Z[Y\ÏV×KZ\ÜÚ[™×Ú[™›Ü›X][ÛV×KˆÛİ\˜ÙWØÛİ™\˜YÙO^Èœ\œÚ\İYØÚ[™ÙWÜÛİ\˜ÙWØ]˜Z[X›Hˆ˜[Ù_Kˆ\×ÛÙS“ÕËˆ
+Bˆ][HH™^
+ˆ][H›Üˆ][H[ˆ™\İ[È›™YY×ØÛ\šYšXØ][Ûˆ—BˆYˆ][VÈœ™XÛÜ™ÚY—HOHœÛİ\˜ÙK][˜]˜Z[X›H‚ˆ
+Bˆ\ÜÙ\][VÈœÛİ\˜ÙH—HOH˜Ú[™Ù\È‚ˆ\ÜÙ\˜Ø[››İÛÛ™š\›HÚ]\ˆ\™H\™H™XÛÜ™YÚ[™Ù\Èˆ[ˆ][VÈœ™X\ÛÛˆ—B‚‚‚™Yˆ\İÜ\œÚ\İYØÚ[™ÙWÜ™[XZ[œ×İš\ÚX›WİÚ[—ÜÛİ\˜ÙWÜ™XÛÜ™ØÛİ™\˜YÙWÚ\×Ü\X[
+
+N‚ˆœ›ÛH\œÙ\šXÙ\Ë˜Ø\™WØ][[Û—Ú[[YÙ[˜ÙH[\ÜÜ\œÚ\İYØÚ[™ÙWÙXÚ\Ú[ÛœÂ‚ˆ[\Ü[Û\šYšXØ][ÛˆHÜ\œÚ\İYØÚ[™ÙWÙXÚ\Ú[ÛœÊŞÂˆšYˆ˜Ú[™ÙK\\X[\Ûİ\˜ÙH‹œÚYÛšYšXØ[˜ÙWİ™\™Xİˆ›YX[š[™Ù[ØØ[™Y]H‹ˆ˜][[Û—ØØ[™Y]HˆYK˜˜\Ù[[™WØÛİ™\˜YÙWÜİ]\Èˆ˜Ûİ™\™Y‹ˆ˜İ\œ™[ØÛİ™\˜YÙWÜİ]\Èˆ˜Ûİ™\™Y‹˜˜\Ù[[™WÚ\×ÜİX›HˆYKˆ˜˜\Ù[[™WÚ\İÜWØÛÛ\][™\ÜÈˆ˜ÛÛ\]H‹™^XİYÜÛİ\˜ÙWÜ™XÛÜ™ØÛİ[ˆ‹ˆœ™XÛÜ™ÈˆŞÈœÛİ\˜ÙHˆ™]™[È‹œ™XÛÜ™ÚYˆ™]™[\™\ÛÛ™Y‹™]šY[˜ÙWÚYÈˆ×_WKˆWJBˆ\ÜÙ\[\Ü[OH×Bˆ\ÜÙ\[ŠÛ\šYšXØ][ÛŠHOHBˆ\ÜÙ\Û\šYšXØ][Û–ÌVÈœ™XÛÜ™ÚY—HOH˜Ú[™ÙK\\X[\Ûİ\˜ÙH‚ˆ\ÜÙ\Û\šYšXØ][Û–ÌVÈ˜Ø]YÛÜH—HOH›™YY×ØÛ\šYšXØ][Ûˆ‚ˆ\ÜÙ\˜˜\Ù[[™HÜˆÛİ\˜ÙH\İÜH\È[˜ÛÛ\]Hˆ[ˆÛ\šYšXØ][Û–ÌVÈœ™X\ÛÛˆ—B‚‚™Yˆ\İÜ™\X]YÙ[Y[XWØØ\™YÚ]™\—ÛØœÙ\˜][Ûœ×Ø\™WÜ™]šY]ÙYİÚ]İ]ØÛZ[Z[™×ØÚ[™ÙJ
+N‚ˆ™\İ[HZ[ØØ\™WØ][[Û—Ø\ÜÙ\ÜÛY[
+ˆ™XÛÜ™ÏVÂˆÂˆšYˆ˜Ø\™K[ØœÙ\˜][Û‹LH‹œÛİ\˜ÙHˆ˜Ø\™YÚ]™\—ÛØœÙ\˜][ÛœÈ‹ˆœ\œÛÛ—ÚYˆœ\œÛÛ‹Y[Y[XKLH‹›ØœÙ\˜][Û—ØØ]YÛÜHˆ™[Y[XKœÛY\‹ˆ™\ØÜš\[Ûˆˆ•ÛÚÙHÙ]™\˜[[Y\Èİ™\›šYÚ‹™\\İ[ZX×Üİ]\Èˆ›ØœÙ\™Y‹ˆ›ØœÙ\™YØ]ˆ“ÕÈH[YY[J^\ÏLÊKœ™XÛÜ™YØ]ˆ“ÕÈH[YY[J^\ÏLÊKˆKˆÂˆšYˆ˜Ø\™K[ØœÙ\˜][Û‹Lˆ‹œÛİ\˜ÙHˆ˜Ø\™YÚ]™\—ÛØœÙ\˜][ÛœÈ‹ˆœ\œÛÛ—ÚYˆœ\œÛÛ‹Y[Y[XKLH‹›ØœÙ\˜][Û—ØØ]YÛÜHˆ™[Y[XKœÛY\‹ˆ™\ØÜš\[Ûˆˆ•ÛÚÙHÙ]™\˜[[Y\Èİ™\›šYÚ‹™\\İ[ZX×Üİ]\Èˆœ™\ÜY‹ˆ›ØœÙ\™YØ]ˆ“ÕÈH[YY[J^\ÏLJKœ™XÛÜ™YØ]ˆ“ÕÈH[YY[J^\ÏLJKˆKˆKˆÜ[—ÛÛÜÏV×K[˜Ù\Z[Y\ÏV×KZ\ÜÚ[™×Ú[™›Ü›X][ÛV×K\×ÛÙS“ÕËˆ
+Bˆ][HH™^
+ˆ][H›Üˆ][H[ˆ™\İ[Èš[\Ü[İ×ØY™\ÜÈ—BˆYˆ][VÈœ]\›—İ\H—HOHœ™\X]YØØ\™YÚ]™\—ÛØœÙ\˜][Û—İÜXÈ‚ˆ
+Bˆ\ÜÙ\][VÈœ™XÛÜ™ØÛİ[—HOH‚ˆ\ÜÙ\Ü™XÛÜ™Èœ™XÛÜ™ÚY—H›Üˆ™XÛÜ™[ˆ][VÈœ™XÛÜ™È—WHOHÂˆ˜Ø\™K[ØœÙ\˜][Û‹LH‹˜Ø\™K[ØœÙ\˜][Û‹Lˆ‚ˆBˆ\ÜÙ\][VÈ™]šY[˜ÙWÚYÈ—HOH×Bˆ\ÜÙ\™Ù\È›İ\İX›\ÚHÚ[™ÙHˆ[ˆ][VÈœ™X\ÛÛˆ—B‚‚™Yˆ\İÙ[Y[XWÛØœÙ\˜][Û—İÚ]İ]Ù]™[İ[YWÛÜ—İÚ]İ[˜Ù\Z[WÚ\×Û›İÜ]\›™Y
+
+N‚ˆ™\İ[HZ[ØØ\™WØ][[Û—Ø\ÜÙ\ÜÛY[
+ˆ™XÛÜ™ÏVÂˆÂˆšYˆ››ËY]™[][YH‹œÛİ\˜ÙHˆ˜Ø\™YÚ]™\—ÛØœÙ\˜][ÛœÈ‹ˆœ\œÛÛ—ÚYˆœ\œÛÛ‹Y[Y[XKLˆ‹›ØœÙ\˜][Û—ØØ]YÛÜHˆ™[Y[XKØ[™\š[™È‹ˆ™\ØÜš\[Ûˆˆ•Ù[İ]ÚYH‹™\\İ[ZX×Üİ]\Èˆ›ØœÙ\™Y‹ˆœ™XÛÜ™YØ]ˆ“ÕÈH[YY[J^\ÏLJKˆKˆÂˆšYˆ[˜Ù\Z[‹[ØœÙ\˜][Ûˆ‹œÛİ\˜ÙHˆ˜Ø\™YÚ]™\—ÛØœÙ\˜][ÛœÈ‹ˆœ\œÛÛ—ÚYˆœ\œÛÛ‹Y[Y[XKLˆ‹›ØœÙ\˜][Û—ØØ]YÛÜHˆ™[Y[XKØ[™\š[™È‹ˆ™\ØÜš\[Ûˆˆ“X^H]™HÛÛ™Hİ]ÚYH‹™\\İ[ZX×Üİ]\Èˆ[˜Ù\Z[ˆ‹ˆ›ØœÙ\™YØ]ˆ“ÕÈH[YY[J^\ÏLŠKœ™XÛÜ™YØ]ˆ“ÕÈH[YY[J^\ÏLŠKˆKˆKˆÜ[—ÛÛÜÏV×K[˜Ù\Z[Y\ÏV×KZ\ÜÚ[™×Ú[™›Ü›X][ÛV×K\×ÛÙS“ÕËˆ
+Bˆ\ÜÙ\›İ[Jˆ][K™Ù]
+œ]\›—İ\H‹ˆŠKœİ\İÚ]
+
+œ™\X]YÈ‹›][WØ]šX]WÈ‹™^XÚ]Ø˜\Ù[[™WÈŠJBˆ›Üˆ][H[ˆ™\İ[Èš[\Ü[İ×ØY™\ÜÈ—Bˆ
+BˆÛ\šYšXØ][Û—ÚYÈHÚ][VÈœ™XÛÜ™ÚY—H›Üˆ][H[ˆ™\İ[È›™YY×ØÛ\šYšXØ][Ûˆ—_Bˆ\ÜÙ\[˜Ù\Z[‹[ØœÙ\˜][Ûˆˆ[ˆÛ\šYšXØ][Û—ÚYÂ‚‚™Yˆ\İÜ\œÚ\İYØÚ[™ÙWÚÙY\×Ù]šY[˜ÙWÜÚYÛšYšXØ[˜ÙWØ[™Ù›Ûİ×İ\Ù[Y[œÚ[Ûœ×ÜÙ\\˜]J
+N‚ˆœ›ÛH\œÙ\šXÙ\Ë˜Ø\™WØ][[Û—Ú[[YÙ[˜ÙH[\ÜÜ\œÚ\İYØÚ[™ÙWÙXÚ\Ú[ÛœÂ‚ˆ[\Ü[Û\šYšXØ][ÛˆHÜ\œÚ\İYØÚ[™ÙWÙXÚ\Ú[ÛœÊŞÂˆšYˆ˜Ú[™ÙKY[Y[œÚ[ÛœÈ‹ˆœÚYÛšYšXØ[˜ÙWİ™\™Xİˆ›YX[š[™Ù[ØØ[™Y]H‹ˆœÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[ÚYˆ˜\ÜÙ\ÜÛY[Y[Y[œÚ[ÛœÈ‹ˆœÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[Üİ]\Èˆ›[šÙY‹ˆ™]šY[˜ÙWÜİ]\Èˆœ™\ÜY‹ˆ™]šY[˜ÙWØÛÛ™šY[˜ÙHˆ‹ˆœÚYÛšYšXØ[˜ÙWØÛÛ™šY[˜ÙHˆŒKˆ˜\ÜÙ\ÜÛY[Ù[Y[œÚ[ÛœÈˆŞÈ›˜[YHˆ™œ™\]Y[˜ŞH‹œØÛÜ™HˆŒ_WKˆ˜][[Û—ØØ[™Y]HˆYKˆ™›Ûİ×İ\ØØ[™Y]HˆYKˆ˜Xİ[Û—Üİ]\Èˆ›Ü[ˆ‹ˆ›[šÙYÙ›Ûİ×İ\Ûİ]ÛÛYWÜİ]\Èˆ›İ]ÛÛYWİ[šÛ›İÛˆ‹ˆ›[šÙYÙ›Ûİ×İ\ÚYˆ›ÛÜY[Y[œÚ[ÛœÈ‹ˆ˜˜\Ù[[™WØÛİ™\˜YÙWÜİ]\Èˆ[šÛ›İÛˆ‹ˆ˜İ\œ™[ØÛİ™\˜YÙWÜİ]\Èˆ˜Ûİ™\™Y‹ˆ˜˜\Ù[[™WÚ\×ÜİX›Hˆ˜[ÙKˆ˜˜\Ù[[™WÚ\İÜWØÛÛ\][™\ÜÈˆ[šÛ›İÛˆ‹ˆ™^XİYÜÛİ\˜ÙWÜ™XÛÜ™ØÛİ[ˆKˆœ™XÛÜ™ÈˆŞÂˆœÛİ\˜ÙHˆ™]™[È‹ˆœ™XÛÜ™ÚYˆ™]™[Y[Y[œÚ[ÛœÈ‹ˆ]Hˆ”™\X]YØZÚ[™È‹ˆ™]šY[˜ÙWÚYÈˆÈ™]šY[˜ÙKY[Y[œÚ[ÛœÈ—KˆWKˆ™^[˜][ÛˆˆHØ]™YÛY\Ú[™ÙH™YYÈ™]šY]Ëˆ‹ˆWJBˆÈ[ˆ][[ÛˆØ[™Y]HÚ]İ]HİX›KÛÛ\]H˜\Ù[[™H]\İ™[XZ[‚ˆÈš\ÚX›H›ÜˆÛ\šYšXØ][ÛÈHYX[š[™Ù[XØ[™Y]H™\™Xİ[Û™H\È›İˆÈ[›İYÚÈ[]˜]H]\È[ˆ[\Ü[Ú[™ÙK‚ˆ\ÜÙ\[\Ü[OH×Bˆ\ÜÙ\[ŠÛ\šYšXØ][ÛŠHOHBˆ][HHÛ\šYšXØ][Û–ÌBˆ\ÜÙ\][VÈ˜Ø]YÛÜH—HOH›™YY×ØÛ\šYšXØ][Ûˆ‚ˆ\ÜÙ\][VÈ˜Ø\™WÜÚYÛšYšXØ[˜ÙH—HOH[™\šYšYYØ][[Û—ØØ[™Y]H‚ˆ\ÜÙ\][VÈœÚYÛšYšXØ[˜ÙWİ™\™Xİ—HOH›YX[š[™Ù[ØØ[™Y]H‚ˆ\ÜÙ\][VÈœÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[ÚY—HOH˜\ÜÙ\ÜÛY[Y[Y[œÚ[ÛœÈ‚ˆ\ÜÙ\][VÈœÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[Üİ]\È—HOH›[šÙY‚ˆ\ÜÙ\][VÈ™]šY[˜ÙWÜİ]\È—HOHœ™\ÜY‚ˆ\ÜÙ\][VÈ™]šY[˜ÙWØÛÛ™šY[˜ÙH—HOH‚ˆ\ÜÙ\][VÈœÚYÛšYšXØ[˜ÙWØÛÛ™šY[˜ÙH—HOHŒBˆ\ÜÙ\][VÈ˜ÛÛ™šY[˜ÙWÚ[\œ™]][Ûˆ—HOH[˜Ø[Xœ˜]YÜØÛÜ™WÛ›İÜ›Ø˜Xš[]H‚ˆ\ÜÙ\][VÈ˜\ÜÙ\ÜÛY[Ù[Y[œÚ[ÛœÈ—HOHŞÈ›˜[YHˆ™œ™\]Y[˜ŞH‹œØÛÜ™HˆŒ_WBˆ\ÜÙ\][VÈ˜Xİ[Û—Üİ]\È—HOH›Ü[ˆ‚ˆ\ÜÙ\][VÈ›[šÙYÙ›Ûİ×İ\Ûİ]ÛÛYWÜİ]\È—HOH›İ]ÛÛYWİ[šÛ›İÛˆ‚ˆ\ÜÙ\][VÈ›[šÙYÙ›Ûİ×İ\ÚY—HOH›ÛÜY[Y[œÚ[ÛœÈ‚ˆ\ÜÙ\][VÈš\İÜWØÛÛ\][™\ÜÈ—HOHœ\X[ÛÜ—İ[šÛ›İÛˆ‚‚‚™Yˆ\İÛZ\ÜÚ[™×ÜÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[Ú\×Ù\ØÛÜÙYİÚ]İ]ÚY[™×ÜØ]™YÙ›Ûİ×İ\
+
+N‚ˆœ›ÛH\œÙ\šXÙ\Ë˜Ø\™WØ][[Û—Ú[[YÙ[˜ÙH[\ÜÜ\œÚ\İYØÚ[™ÙWÙXÚ\Ú[ÛœÂ‚ˆ[\Ü[Û\šYšXØ][ÛˆHÜ\œÚ\İYØÚ[™ÙWÙXÚ\Ú[ÛœÊŞÂˆšYˆ˜Ú[™ÙK[›ËX\ÜÙ\ÜÛY[‹ˆœÚYÛšYšXØ[˜ÙWİ™\™Xİˆš[œİY™šXÚY[Ù]šY[˜ÙH‹ˆœÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[Üİ]\Èˆ››İÜ™XÛÜ™Y‹ˆ˜][[Û—ØØ[™Y]Hˆ˜[ÙKˆ™›Ûİ×İ\ØØ[™Y]HˆYKˆ˜Xİ[Û—Üİ]\Èˆ˜ÛÜÙY‹ˆ›[šÙYÙ›Ûİ×İ\Ûİ]ÛÛYWÜİ]\Èˆ›İ]ÛÛYWİ[šÛ›İÛˆ‹ˆ›[šÙYÙ›Ûİ×İ\ÚYˆ›ÛÜXÛÜÙY][šÛ›İÛˆ‹ˆ™^XİYÜÛİ\˜ÙWÜ™XÛÜ™ØÛİ[ˆˆœ™XÛÜ™Èˆ×Kˆ™^[˜][ÛˆˆHØ]™Y›ÛİË]\ÛÛ˜Ù\›ˆ™[XZ[œÈÜ[‹ˆ‹ˆWJBˆ\ÜÙ\[Š[\Ü[
+HOHBˆ\ÜÙ\[\Ü[ÌVÈ™]šY[˜ÙWÜİ]\È—HOH[šÛ›İÛˆ‚ˆ\ÜÙ\[\Ü[ÌVÈœÚYÛšYšXØ[˜ÙWØ\ÜÙ\ÜÛY[Üİ]\È—HOH››İÜ™XÛÜ™Y‚ˆ\ÜÙ\š\È›İYHÙ\\˜]H[\Ü[˜ÙH™]šY]ÈY]ˆ[ˆ[\Ü[ÌVÈœ™X\ÛÛˆ—Bˆ\ÜÙ\[\Ü[ÌVÈ˜Xİ[Û—Üİ]\È—HOH˜ÛÜÙY‚ˆ\ÜÙ\[\Ü[ÌVÈ›[šÙYÙ›Ûİ×İ\Ûİ]ÛÛYWÜİ]\È—HOH›İ]ÛÛYWİ[šÛ›İÛˆ‚ˆ\ÜÙ\™›ÛİË]\Ø\ÈÛÜÙY]›È™\İ[Ø\È™XÛÜ™Yˆ[ˆ[\Ü[ÌVÈœ™X\ÛÛˆ—Bˆ\ÜÙ\[\Ü[ÌVÈš\İÜWØÛÛ\][™\ÜÈ—HOHœ\X[ÛÜ—İ[šÛ›İÛˆ‚ˆ\ÜÙ\Û\šYšXØ][ÛˆOH×B‚‚™Yˆ\İÜÚ^Ø][[Û—ØØ]YÛÜšY\×Ø[™Ù›İ\—Û]™[×Ø\™WÙ^ÜÙYİÚ]İ]ÙİY\ÜÚ[™Ê
+N‚ˆ™\İ[HZ[ØØ\™WØ][[Û—Ø\ÜÙ\ÜÛY[
+ˆ™XÛÜ™ÏVÂˆÈšYˆœÛY\XÚ[™ÙKLH‹œÛİ\˜ÙHˆ™]šY[˜ÙWÛØœÙ\˜][ÛœÈ‹˜]šX]HˆœÛY\‹ˆ™\\İ[ZX×Üİ]\Èˆœ™\ÜY‹œİXš™XİÚYˆœ\œÛÛ‹LH‹›ØœÙ\™Yİ˜[YHˆ\İX[ÛY\‹ˆ›ØØİ\œ™YØ]ˆ“ÕÈH[YY[J^\ÏLÊK™]šY[˜ÙWÚYÈˆÈ™]‹\ÛY\LH—_KˆÈšYˆœÛY\XÚ[™ÙKLˆ‹œÛİ\˜ÙHˆ™]šY[˜ÙWÛØœÙ\˜][ÛœÈ‹˜]šX]HˆœÛY\‹ˆ™\\İ[ZX×Üİ]\Èˆœ™\ÜY‹œİXš™XİÚYˆœ\œÛÛ‹LH‹›ØœÙ\™Yİ˜[YHˆ˜]ØZÙH]šYÚ‹ˆ›ØØİ\œ™YØ]ˆ“ÕÈH[YY[J^\ÏLJK™]šY[˜ÙWÚYÈˆÈ™]‹\ÛY\Lˆ—_KˆKˆÜ[—ÛÛÜÏVÂˆÈšYˆš[[YYX]K[YYXØ[‹œÛİ\˜ÙHˆ›Ü[—ÛÛÜÜ™XÛÜ™È‹›ÛÜİ\Hˆ›YYXØ][Ûˆ‹ˆœ™XÛÜ™YÜİ]\Èˆ›Ü[ˆ‹™XY[™WÜÛİ\˜ÙHˆœ™XÛÜ™YØÛÛ[Z]Y[‹™YWØ]ˆ“ÕÈH[YY[JZ[]\ÏLJ_KˆÈšYˆ\™Ù[X\Ú[Y[‹œÛİ\˜ÙHˆ›Ü[—ÛÛÜÜ™XÛÜ™È‹›ÛÜİ\Hˆ˜\Ú[Y[‹ˆœ™XÛÜ™YÜİ]\Èˆ›Ü[ˆ‹™XY[™WÜÛİ\˜ÙHˆœ™XÛÜ™YØÛÛ[Z]Y[‹™YWØ]ˆ“ÕÈ
+È[YY[Jİ\œÏLŠ_KˆÈšYˆœ›İ][™K\ØY™]H‹œÛİ\˜ÙHˆ›Ü[—ÛÛÜÜ™XÛÜ™È‹›ÛÜİ\HˆœØY™]H‹ˆœ™XÛÜ™YÜİ]\Èˆ™Y™\œ™Y‹™Y™\œ™YÜ™X\ÛÛˆˆ•ØZ][™È›ÜˆYÜ™YY™]šY]È‹ˆœ™]šY]×Ø]ˆ“ÕÈ
+È[YY[J^\ÏLŠ_KˆKˆ[˜Ù\Z[Y\ÏVŞÈšYˆ˜Ø\™YÚ]™\‹YØ\‹œÛİ\˜ÙHˆ˜Ø\™YÚ]™\—ØØ\XÚ]H‹œİ]\Èˆ›Ü[ˆŸWKˆZ\ÜÚ[™×Ú[™›Ü›X][ÛV×K\×ÛÙS“ÕËˆ
+Bˆ\ÜÙ\Ù]
+™\İ[È˜][[Û—ØØ]YÛÜšY\È—JHOHÂˆœ\ÚXØ[İÙ[™Z[™È‹˜ÛÙÛš]]™WØ™Z]š[Ü˜[ØÚ[™Ù\È‹œØY™]WÜİ\\š\Ú[Ûˆ‹ˆ›YYXØ[İ™X]Y[ØÛÛ[Z]H‹˜Ø\™YÚ]™\—ØØ\XÚ]H‹›Û™×İ\›WØØ\™WÜ™\\˜][Ûˆ‹ˆBˆ\ÜÙ\Ù]
+™\İ[È˜][[Û—Û]™[ØÛİ[È—JHOHÈš[[YYX]H‹\™Ù[‹›™YY×Ø][[Ûˆ‹œ›İ][™HŸBˆWÚYHÚ][K™Ù]
+œ™XÛÜ™ÚYŠHÜˆ][K™Ù]
+šYŠNˆ][H›Üˆ][H[ˆ™\İ[È˜][[Û—Ú][\È—_Bˆ\ÜÙ\WÚYÈš[[YYX]K[YYXØ[—VÈ˜][[Û—Û]™[—HOHš[[YYX]H‚ˆ\ÜÙ\WÚYÈš[[YYX]K[YYXØ[—VÈ˜][[Û—ØØ]YÛÜH—HOH›YYXØ[İ™X]Y[ØÛÛ[Z]H‚ˆ\ÜÙ\WÚYÈ\™Ù[X\Ú[Y[—VÈ˜][[Û—Û]™[—HOH\™Ù[‚ˆ\ÜÙ\WÚYÈ\™Ù[X\Ú[Y[—VÈ˜][[Û—ØØ]YÛÜH—HOH›YYXØ[İ™X]Y[ØÛÛ[Z]H‚ˆ\ÜÙ\WÚYÈœ›İ][™K\ØY™]H—VÈ˜][[Û—Û]™[—HOHœ›İ][™H‚ˆ\ÜÙ\WÚYÈœ›İ][™K\ØY™]H—VÈ˜][[Û—ØØ]YÛÜH—HOHœØY™]WÜİ\\š\Ú[Ûˆ‚ˆ\ÜÙ\WÚYÈ˜Ø\™YÚ]™\‹YØ\—VÈ˜][[Û—ØØ]YÛÜH—HOH˜Ø\™YÚ]™\—ØØ\XÚ]H‚ˆ\ÜÙ\[J][VÈ˜][[Û—ØØ]YÛÜH—HOHœ\ÚXØ[İÙ[™Z[™Èˆ›Üˆ][H[ˆ™\İ[È˜][[Û—Ú][\È—JB‚‚™Yˆ\İİ[˜Û\ÜÚYšYYØ][[Û—Ú][WÚ\×Ü™\Ù\™YØ[™Û™]™\—Ø\ÜÚYÛ™YØWÙİY\ÜÙYØØ]YÛÜJ
+N‚ˆ™\İ[HZ[ØØ\™WØ][[Û—Ø\ÜÙ\ÜÛY[
+ˆ™XÛÜ™ÏV×KÜ[—ÛÛÜÏVŞÂˆšYˆ[šÛ›İÛ‹YÛXZ[ˆ‹œÛİ\˜ÙHˆ›Ü[—ÛÛÜÜ™XÛÜ™È‹›ÛÜİ\Hˆ[›X\Yİ\H‹ˆœ™XÛÜ™YÜİ]\Èˆ›Ü[ˆ‹[˜Ù\Z[Hˆ[šÛ›İÛˆ‹ˆWK[˜Ù\Z[Y\ÏV×KZ\ÜÚ[™×Ú[™›Ü›X][ÛV×K\×ÛÙS“ÕËˆ
+Bˆ][HH™^
+›İÈ›Üˆ›İÈ[ˆ™\İ[È˜][[Û—Ú][\È—HYˆ›İÖÈœ™XÛÜ™ÚY—HOH[šÛ›İÛ‹YÛXZ[ˆŠBˆ\ÜÙ\][VÈ˜][[Û—ØØ]YÛÜH—H\È›Û™Bˆ\ÜÙ\][VÈ˜][[Û—ØØ]YÛÜWÜİ]\È—HOH››İÙ[›İYÚÜİXİ\™YÚ[™›Ü›X][Ûˆ‚ˆ\ÜÙ\][VÈ˜][[Û—Û]™[—HOH›™YY×Ø][[Ûˆ‚‚‚™Yˆ\İÙXXÚØ][[Û—ØØ]YÛÜWÜ™\]Z\™\×Ø[—Ù^XÚ]ÜİXİ\™YÙšY[
+
+N‚ˆØ\Ù\ÈHÂˆœÛY\ˆœ\ÚXØ[İÙ[™Z[™È‹ˆ›Y[[ÜWÛÜšY[][Ûˆˆ˜ÛÙÛš]]™WØ™Z]š[Ü˜[ØÚ[™Ù\È‹ˆØ[™\š[™×ÙÙ][™×ÛÜİˆœØY™]WÜİ\\š\Ú[Ûˆ‹ˆ›YYXØ][Û—Üİ\Üˆ›YYXØ[İ™X]Y[ØÛÛ[Z]H‹ˆ˜Ø\™YÚ]™\—ØØ\XÚ]Hˆ˜Ø\™YÚ]™\—ØØ\XÚ]H‹ˆ›Û™×İ\›WØØ\™Hˆ›Û™×İ\›WØØ\™WÜ™\\˜][Ûˆ‹ˆBˆ›ÜˆšY[^XİY[ˆØ\Ù\Ëš][\Ê
+N‚ˆ\ÜÙ\Ø][[Û—ØØ]YÛÜJÈ˜]šX]HˆšY[JHOH^XİYˆ\ÜÙ\Ø][[Û—ØØ]YÛÜJÈ]Hˆ“YYXØ][Ûˆ\ÜİYHŸJH\È›Û™Bˆ\ÜÙ\Ø][[Û—ØØ]YÛÜJÈ˜]šX]HˆœÛY\‹›ÛÜİ\Hˆ›YYXØ][ÛˆŸJH\È›Û™B

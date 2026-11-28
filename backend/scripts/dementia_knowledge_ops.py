@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from app.core.database import SessionLocal
@@ -26,6 +26,7 @@ from app.services.dementia_knowledge import (
     review_knowledge_item,
     review_source_revision,
 )
+from app.services.dementia_source_ingestion import fetch_publisher_source
 
 
 def _date(value: str | None) -> date | None:
@@ -34,8 +35,8 @@ def _date(value: str | None) -> date | None:
 
 def _datetime(value: str | None) -> datetime:
     if not value:
-        return datetime.now(timezone.utc)
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return datetime.now(UTC)
+    parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise argparse.ArgumentTypeError("timestamps must include a timezone offset")
     return parsed
@@ -97,6 +98,9 @@ def _build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--retrieved-at", help="ISO timestamp with timezone; defaults to current UTC.")
     ingest.add_argument("--published-on")
     ingest.add_argument("--publisher-reviewed-on")
+
+    ingest_url = sub.add_parser("ingest-source-url", help="Fetch the registered publisher URL and store an unreviewed revision.")
+    ingest_url.add_argument("--source-id", required=True)
 
     review_source = sub.add_parser("review-source", help="Approve/reject an exact source revision.")
     review_source.add_argument("--revision-id", required=True)
@@ -165,6 +169,32 @@ def main() -> int:
                 "content_sha256": revision.content_sha256,
                 "characters": len(revision.content_text),
                 "review_required": True,
+            })
+            return 0
+
+        if args.command == "ingest-source-url":
+            source = db.get(DementiaKnowledgeSource, args.source_id)
+            if source is None:
+                raise ValueError("unknown_knowledge_source")
+            fetched = fetch_publisher_source(source.canonical_url)
+            revision = ingest_source_revision(
+                db,
+                args.source_id,
+                fetched["content_text"],
+                retrieved_at=datetime.now(UTC),
+                extraction_method=fetched["extraction_method"],
+                source_version=fetched["source_version"] or None,
+            )
+            db.commit()
+            _print({
+                "status": revision.review_status,
+                "source_id": revision.source_id,
+                "source_revision_id": revision.id,
+                "content_sha256": revision.content_sha256,
+                "characters": len(revision.content_text),
+                "extraction_method": revision.extraction_method,
+                "review_required": True,
+                "available_to_companion": False,
             })
             return 0
 
