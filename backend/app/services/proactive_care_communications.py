@@ -116,9 +116,9 @@ def _create_open_loop_due_notifications(
         high_priority = overdue or deadline <= timestamp + OPEN_LOOP_PUSH_WINDOW
         title = "A care follow-up is overdue" if overdue else "A care follow-up is due soon"
         body = (
-            f'The recorded follow-up "{loop.title}" is past its deadline. Review it under Needs attention.'
+            "A recorded follow-up is past its deadline. Review it under Needs attention."
             if overdue else
-            f'The recorded follow-up "{loop.title}" is due within 24 hours. Review it under Needs attention.'
+            "A recorded follow-up is due within 24 hours. Review it under Needs attention."
         )
         priority = "high" if high_priority else "normal"
         existing = db.query(CareNotification).filter(
