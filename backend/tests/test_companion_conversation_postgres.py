@@ -2389,3 +2389,16 @@ def test_companion_history_keeps_valid_person_scoped_freshness_assessment_source
         "record_id": assessment_id,
     }]
 
+    with Session() as db:
+        evidence = db.query(Evidence).filter_by(id=evidence_id, person_id=person_id).one()
+        evidence.evidence_status = "deleted_by_caregiver"
+        db.commit()
+
+    history_after_deletion = client.get(f"/api/v1/conversation/{session_id}", headers=headers)
+    assert history_after_deletion.status_code == 200, history_after_deletion.text
+    assistant_after_deletion = next(
+        item for item in history_after_deletion.json()["messages"] if item["role"] == "assistant"
+    )
+    assert assistant_after_deletion["text"] == "This earlier response is unavailable because one or more saved sources have changed or are no longer available."
+    assert assistant_after_deletion["source_record_refs"] == []
+
