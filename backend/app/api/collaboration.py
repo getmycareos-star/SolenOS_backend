@@ -13455,6 +13455,21 @@ def _companion_history_source_restrictions(db: Session, person_id: str, rows: li
                 ).with_for_update().all()
                 available_by_model[model] = {str(item.id) for item in available_rows}
                 continue
+            if hasattr(model, "evidence_id") and hasattr(model, "person_id"):
+                # An assessment or observation is not an independent access
+                # grant to its underlying source. A caregiver-deleted evidence
+                # item invalidates the derived record for Companion disclosure.
+                available_rows = db.query(model.id).join(
+                    EvidenceModel, model.evidence_id == EvidenceModel.id,
+                ).filter(
+                    model.person_id == str(person_id),
+                    EvidenceModel.person_id == str(person_id),
+                    EvidenceModel.evidence_status.is_(None)
+                    | (func.lower(EvidenceModel.evidence_status) != "deleted_by_caregiver"),
+                    model.id.in_(ids),
+                ).with_for_update().all()
+                available_by_model[model] = {str(item[0]) for item in available_rows}
+                continue
             if not hasattr(model, "person_id"):
                 available_by_model[model] = set()
                 continue
