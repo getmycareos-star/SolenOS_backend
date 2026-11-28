@@ -45,6 +45,7 @@ def test_capture_candidates_keep_only_verbatim_source_grounded_observations(monk
             },
         ],
         "open_questions": [
+            "The LCR Delta Engine found two open loops.",
             "Was this unusual?",
             "Was breakfast completed?",
             "Is there more context?",
@@ -78,6 +79,7 @@ def test_capture_candidates_keep_only_verbatim_source_grounded_observations(monk
     assert all(item["source_evidence_id"] == "evidence-456" for item in result["observations"])
     assert all(item["source_quote"] in source for item in result["observations"])
     assert len(result["open_questions"]) == 3
+    assert all("LCR" not in question and "Delta Engine" not in question for question in result["open_questions"])
     assert captured["kwargs"]["response_format"] == "json"
     assert captured["kwargs"]["options"]["temperature"] == 0
     assert "SOLENOS_WORKFLOW_ID: care_claim_extraction." in captured["messages"][0]["content"]
