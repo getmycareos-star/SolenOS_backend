@@ -359,6 +359,104 @@ def _require_registered_knowledge_reviewer(
     raise ValueError("knowledge_reviewer_not_authorized")
 
 
+def assign_knowledge_review(
+    db,
+    target_type: str,
+    target_id: str,
+    *,
+    reviewer_id: str,
+    reviewer_qualification: str,
+    assigned_by: str,
+    assignment_rationale: str,
+    due_on: date,
+    assigned_at: datetime | None = None,
+):
+    """Assign an exact source revision or draft item to a credential-registered reviewer."""
+    from app.models.dementia_knowledge import (
+        DementiaKnowledgeItem,
+        DementiaKnowledgeReviewAssignment,
+        DementiaKnowledgeSourceRevision,
+    )
+
+    if target_type not in {"source_revision", "knowledge_item"}:
+        raise ValueError("invalid_knowledge_review_assignment_target")
+    if not isinstance(target_id, str) or not target_id.strip():
+        raise ValueError("knowledge_review_assignment_target_required")
+    if not assigned_by.strip() or len(assignment_rationale.strip()) < 12:
+        raise ValueError("knowledge_review_assignment_attestation_incomplete")
+    timestamp = assigned_at or datetime.now(timezone.utc)
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        raise ValueError("assigned_at_must_be_timezone_aware")
+    if timestamp > datetime.now(timezone.utc):
+        raise ValueError("assigned_at_cannot_be_future")
+    if due_on is None or due_on < timestamp.date():
+        raise ValueError("knowledge_review_assignment_due_date_invalid")
+
+    reviewer = _require_registered_knowledge_reviewer(
+        reviewer_id, reviewer_qualification, reviewed_at=timestamp,
+    )
+    if target_type == "source_revision":
+        target = db.get(DementiaKnowledgeSourceRevision, target_id)
+        if target is None:
+            raise ValueError("unknown_source_revision")
+        if _content_sha256(target.content_text.strip()) != target.content_sha256:
+            raise ValueError("source_revision_hash_mismatch")
+        if target.review_status in {"reviewed", "rejected"}:
+            raise ValueError("source_revision_already_reviewed")
+    else:
+        target = db.get(DementiaKnowledgeItem, target_id)
+        if target is None:
+            raise ValueError("unknown_knowledge_item")
+        if _content_sha256(target.content.strip()) != target.content_sha256:
+            raise ValueError("knowledge_item_hash_mismatch")
+        if target.status in {"approved", "retired"}:
+            raise ValueError("knowledge_item_already_reviewed")
+
+    active = db.query(DementiaKnowledgeReviewAssignment).filter(
+        DementiaKnowledgeReviewAssignment.target_type == target_type,
+        DementiaKnowledgeReviewAssignment.target_id == target_id,
+        DementiaKnowledgeReviewAssignment.status == "assigned",
+    ).with_for_update().all()
+    for previous in active:
+        previous.status = "revoked"
+        previous.closed_at = timestamp
+        previous.closed_reason = "Reassigned: " + assignment_rationale.strip()
+    db.flush()
+
+    assignment = DementiaKnowledgeReviewAssignment(
+        target_type=target_type,
+        target_id=target_id,
+        reviewer_id=reviewer["reviewer_id"],
+        reviewer_qualification=reviewer["qualification"],
+        assigned_by=assigned_by.strip()[:180],
+        assignment_rationale=assignment_rationale.strip(),
+        assigned_at=timestamp,
+        due_on=due_on,
+        status="assigned",
+    )
+    db.add(assignment)
+    db.flush()
+    return assignment
+
+
+def _require_assigned_knowledge_reviewer(
+    db, target_type: str, target_id: str, reviewer_id: str, reviewed_at: datetime,
+):
+    from app.models.dementia_knowledge import DementiaKnowledgeReviewAssignment
+
+    assignment = db.query(DementiaKnowledgeReviewAssignment).filter(
+        DementiaKnowledgeReviewAssignment.target_type == target_type,
+        DementiaKnowledgeReviewAssignment.target_id == target_id,
+        DementiaKnowledgeReviewAssignment.reviewer_id == reviewer_id.strip(),
+        DementiaKnowledgeReviewAssignment.status == "assigned",
+        DementiaKnowledgeReviewAssignment.assigned_at <= reviewed_at,
+        DementiaKnowledgeReviewAssignment.due_on >= reviewed_at.date(),
+    ).with_for_update().first()
+    if assignment is None:
+        raise ValueError("knowledge_review_assignment_required")
+    return assignment
+
+
 def review_source_revision(
     db,
     revision_id: str,
@@ -400,6 +498,7 @@ def review_source_revision(
     _require_registered_knowledge_reviewer(
         reviewer_id, reviewer_qualification, reviewed_at=timestamp,
     )
+    assignment = _require_assigned_knowledge_reviewer(db, "source_revision", revision_id, reviewer_id, timestamp)
     review = DementiaKnowledgeSourceReview(
         source_revision_id=revision.id,
         content_sha256=revision.content_sha256,
@@ -417,6 +516,9 @@ def review_source_revision(
     revision.reviewed_at = timestamp
     revision.review_due_on = review_due_on
     source = db.get(DementiaKnowledgeSource, revision.source_id)
+    assignment.status = "completed"
+    assignment.closed_at = timestamp
+    assignment.closed_reason = f"Source review decision: {decision}"
     if source is not None:
         if source.status == SourceStatus.RETIRED:
             raise ValueError("retired_knowledge_source")
@@ -530,6 +632,7 @@ def review_knowledge_item(
     _require_registered_knowledge_reviewer(
         reviewer_id, reviewer_qualification, reviewed_at=timestamp,
     )
+    assignment = _require_assigned_knowledge_reviewer(db, "knowledge_item", item_id, reviewer_id, timestamp)
     if decision == "approved":
         if review_due_on is None or review_due_on < timestamp.date():
             raise ValueError("approved_knowledge_requires_future_review_date")
@@ -577,6 +680,9 @@ def review_knowledge_item(
         reviewed_at=timestamp,
     )
     db.add(review)
+    assignment.status = "completed"
+    assignment.closed_at = timestamp
+    assignment.closed_reason = f"Knowledge item review decision: {decision}"
     item.status = KnowledgeStatus.APPROVED if decision == "approved" else KnowledgeStatus.RETIRED
     item.reviewed_by = reviewer_id.strip()[:180]
     item.reviewer_qualification = reviewer_qualification.strip()[:180]
