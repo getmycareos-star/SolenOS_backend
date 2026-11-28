@@ -10,15 +10,14 @@ the planned PostgreSQL-backed knowledge lifecycle or clinical review programme.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime, timezone
 import hashlib
 import json
 import os
-from enum import StrEnum
 import re
-from typing import Iterable
-
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from enum import StrEnum
 
 KNOWLEDGE_CATALOG_VERSION = "1.0.0"
 
@@ -255,7 +254,11 @@ def ingest_source_revision(
 ):
     """Persist exact retrieved source text as an unreviewed immutable revision."""
     from sqlalchemy import select
-    from app.models.dementia_knowledge import DementiaKnowledgeSource, DementiaKnowledgeSourceRevision
+
+    from app.models.dementia_knowledge import (
+        DementiaKnowledgeSource,
+        DementiaKnowledgeSourceRevision,
+    )
 
     source = db.get(DementiaKnowledgeSource, source_id)
     if source is None:
@@ -373,8 +376,9 @@ def review_source_revision(
     this method records the attestation but does not credential-check it.
     """
     from app.models.dementia_knowledge import (
-        DementiaKnowledgeSource, DementiaKnowledgeSourceRevision,
+        DementiaKnowledgeSource,
         DementiaKnowledgeSourceReview,
+        DementiaKnowledgeSourceRevision,
     )
 
     revision = db.get(DementiaKnowledgeSourceRevision, revision_id)
@@ -445,8 +449,10 @@ def create_knowledge_item(
 ):
     """Create a draft item with source-revision-bound supporting excerpts."""
     from app.models.dementia_knowledge import (
-        DementiaKnowledgeDomain, DementiaKnowledgeItem,
-        DementiaKnowledgeItemSource, DementiaKnowledgeSourceRevision,
+        DementiaKnowledgeDomain,
+        DementiaKnowledgeItem,
+        DementiaKnowledgeItemSource,
+        DementiaKnowledgeSourceRevision,
     )
 
     if db.get(DementiaKnowledgeDomain, domain_id) is None:
@@ -500,8 +506,10 @@ def review_knowledge_item(
 ):
     """Append a decision tied to exact item/source hashes; no silent overwrite."""
     from app.models.dementia_knowledge import (
-        DementiaKnowledgeItem, DementiaKnowledgeItemSource,
-        DementiaKnowledgeReview, DementiaKnowledgeSource,
+        DementiaKnowledgeItem,
+        DementiaKnowledgeItemSource,
+        DementiaKnowledgeReview,
+        DementiaKnowledgeSource,
         DementiaKnowledgeSourceRevision,
     )
 
@@ -588,8 +596,10 @@ def retrieve_approved_knowledge(
 ) -> tuple[dict, ...]:
     """Return only current, hash-valid, source-linked, reviewed education."""
     from app.models.dementia_knowledge import (
-        DementiaKnowledgeItem, DementiaKnowledgeItemSource,
-        DementiaKnowledgeSource, DementiaKnowledgeSourceRevision,
+        DementiaKnowledgeItem,
+        DementiaKnowledgeItemSource,
+        DementiaKnowledgeSource,
+        DementiaKnowledgeSourceRevision,
     )
 
     now = datetime.now(timezone.utc)
