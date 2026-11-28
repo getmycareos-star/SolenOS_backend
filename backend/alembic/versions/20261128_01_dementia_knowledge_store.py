@@ -109,6 +109,7 @@ def upgrade() -> None:
             sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         )
     if not any(index.get("name") == "ix_dementia_knowledge_source_reviews_revision_time" for index in inspect(bind).get_indexes("dementia_knowledge_source_reviews")):
+        op.create_index("ix_dementia_knowledge_source_reviews_revision_time", "dementia_knowledge_source_reviews", ["source_revision_id", "reviewed_at"])
     if not inspect(bind).has_table("dementia_knowledge_items"):
         op.create_table(
             "dementia_knowledge_items",
