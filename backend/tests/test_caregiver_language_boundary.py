@@ -59,7 +59,7 @@ def test_lcr_context_value_errors_do_not_return_raw_exception_text():
         source_path = Path("app/api/collaboration.py")
     source = source_path.read_text(encoding="utf-8")
     start = source.index("def _build_unified_lcr_context_or_422")
-    end = source.index("\\ndef _should_fetch_full_lcr_context_pages", start)
+    end = source.index("\ndef _should_fetch_full_lcr_context_pages", start)
     wrapper = source[start:end]
     assert "detail=str(exc)" not in wrapper
     assert "We couldn't prepare that care information." in wrapper
