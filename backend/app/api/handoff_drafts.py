@@ -59,6 +59,7 @@ ALLOWED_HANDOFF_SECTION_LABELS = {
     "Daily Care information",
     "Relevant care history",
     "Information from documents",
+    "Document-derived information",  # Legacy label retained for saved drafts.
     "Existing decisions and recorded outcomes",
     "Current concerns and unresolved questions",
     "Upcoming care commitments",
@@ -2363,7 +2364,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         elif item["source_table"] in {"open_questions", "information_gaps", "uncertainty_assessments"}:
             section = "Missing information and information gaps"
         elif item["source_table"] in {"capture_analyses", "evidence_uploads"}:
-            section = "Document-derived information"
+            section = "Information from documents"
         elif item["source_table"] == "actions":
             section = "Care actions and outcomes"
         elif item["source_table"] == "care_events" or item["source_type"] == "daily_care_observation":
