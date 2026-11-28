@@ -159,6 +159,7 @@ class DementiaKnowledgeReviewAssignment(Base):
             "target_type", "target_id",
             unique=True,
             postgresql_where=text("status = 'assigned'"),
+            sqlite_where=text("status = 'assigned'"),
         ),
     )
 

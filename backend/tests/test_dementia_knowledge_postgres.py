@@ -17,7 +17,6 @@ from app.models.dementia_knowledge import (
     DementiaKnowledgeItem,
     DementiaKnowledgeItemSource,
     DementiaKnowledgeReview,
-    DementiaKnowledgeReviewAssignment,
     DementiaKnowledgeSource,
     DementiaKnowledgeSourceRevision,
     DementiaKnowledgeSourceReview,

@@ -14,7 +14,6 @@ from app.core.database import SessionLocal
 from app.models.dementia_knowledge import (
     DementiaKnowledgeDomain,
     DementiaKnowledgeItem,
-    DementiaKnowledgeReviewAssignment,
     DementiaKnowledgeSource,
     DementiaKnowledgeSourceRevision,
 )
