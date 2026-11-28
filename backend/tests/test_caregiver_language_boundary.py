@@ -23,6 +23,14 @@ from app.services.caregiver_language_boundary import (
         "Tika extraction is unavailable.",
         "The hidden reasoning is not part of the answer.",
         "Request ID: 123e4567-e89b-42d3-a456-426614174000.",
+        "The Delta Engine found two conflicting observations.",
+        "The open loops still need reconciliation.",
+        "This longitudinal assessment has low confidence.",
+        "The evidence lineage is incomplete.",
+        "The freshness assessment is overdue.",
+        "The change intelligence detected a new pattern.",
+        "The confidence level is 0.82.",
+        "This is a living care record.",
     ],
 )
 def test_internal_implementation_language_is_rejected(text):
