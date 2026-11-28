@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -179,3 +179,59 @@ def test_companion_knowledge_provenance_exposes_source_links_without_copying_edu
     assert build_companion_knowledge_provenance([], status="available") == {
         "status": "no_approved_match", "items": []
     }
+
+
+def test_knowledge_review_requires_privileged_verified_reviewer_registry(monkeypatch):
+    from app.services.dementia_knowledge import _require_registered_knowledge_reviewer
+
+    reviewed_at = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.delenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", raising=False)
+    with pytest.raises(ValueError, match="knowledge_reviewer_registry_unconfigured"):
+        _require_registered_knowledge_reviewer(
+            "reviewer-1", "qualified dementia reviewer", reviewed_at=reviewed_at
+        )
+
+    monkeypatch.setenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", """{
+      "reviewers": [{
+        "reviewer_id": "reviewer-1",
+        "qualification": "qualified dementia reviewer",
+        "credential_reference": "credential-ref-1",
+        "credential_verified": true,
+        "verified_at": "2026-11-01T00:00:00+00:00",
+        "valid_until": "2027-11-28",
+        "active": true
+      }]
+    }""")
+    result = _require_registered_knowledge_reviewer(
+        "reviewer-1", "qualified dementia reviewer", reviewed_at=reviewed_at
+    )
+    assert result["credential_reference"] == "credential-ref-1"
+    with pytest.raises(ValueError, match="knowledge_reviewer_not_authorized"):
+        _require_registered_knowledge_reviewer(
+            "self-asserted-reviewer", "qualified dementia reviewer", reviewed_at=reviewed_at
+        )
+    with pytest.raises(ValueError, match="knowledge_reviewer_not_authorized"):
+        _require_registered_knowledge_reviewer(
+            "reviewer-1", "unverified qualification", reviewed_at=reviewed_at
+        )
+
+
+def test_knowledge_review_rejects_expired_or_unverified_registry_entries(monkeypatch):
+    from app.services.dementia_knowledge import _require_registered_knowledge_reviewer
+
+    monkeypatch.setenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", """{
+      "reviewers": [{
+        "reviewer_id": "reviewer-1",
+        "qualification": "qualified dementia reviewer",
+        "credential_reference": "credential-ref-1",
+        "credential_verified": false,
+        "verified_at": "2026-11-01T00:00:00+00:00",
+        "valid_until": "2025-11-28",
+        "active": true
+      }]
+    }""")
+    with pytest.raises(ValueError, match="knowledge_reviewer_not_authorized"):
+        _require_registered_knowledge_reviewer(
+            "reviewer-1", "qualified dementia reviewer",
+            reviewed_at=datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc),
+        )
