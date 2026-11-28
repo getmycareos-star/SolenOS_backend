@@ -829,6 +829,6 @@ def test_daily_care_generated_copy_guard_runs_before_proposal_persistence():
     persistence = endpoint.index("analysis = CaptureAnalysis(")
     assert guard < persistence
     assert "contains_internal_caregiver_language(str(candidate_copy))" in endpoint
-    assert "No LCR changes were made." in endpoint
+    assert "Your saved care information has not changed." in endpoint
 
 
