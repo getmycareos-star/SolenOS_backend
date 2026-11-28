@@ -840,6 +840,7 @@ def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Sessi
             completion_evidence,
             person_id=person_id,
             completing_caregiver_id=current_profile.id,
+            completing_session_caregiver_id=session_caregiver_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

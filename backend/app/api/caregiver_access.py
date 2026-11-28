@@ -643,6 +643,9 @@ def list_responsibility_transfers(request: Request, db: Session = Depends(get_db
             "status": item.status,
             "created_at": item.created_at.isoformat() if item.created_at else None,
             "accepted_at": item.accepted_at.isoformat() if item.accepted_at else None,
+            "completed_at": item.completed_at.isoformat() if item.completed_at else None,
+            "completed_by_caregiver_id": item.completed_by_caregiver_id,
+            "completion_evidence": item.completion_evidence,
         })
     return result
 

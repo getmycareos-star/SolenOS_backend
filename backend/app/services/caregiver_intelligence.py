@@ -230,6 +230,7 @@ class CaregiverIntelligenceService:
         *,
         person_id: str,
         completing_caregiver_id: str,
+        completing_session_caregiver_id: Optional[str] = None,
     ) -> Optional[CaregiverHandoff]:
         evidence = str(completion_evidence or "").strip()
         if not evidence:
@@ -251,10 +252,26 @@ class CaregiverIntelligenceService:
             raise ValueError("This handoff has already been completed; submit a correction instead")
         if handoff.acceptance_status != HandoffAcceptanceStatus.ACCEPTED:
             raise ValueError("Accept this handoff before recording its completion")
+        completed_at = _utc_now()
+        transfer_id_prefix = "caregiver_access.responsibility_transfer:"
+        if str(handoff.provenance or "").startswith(transfer_id_prefix):
+            from app.models.caregiver_access import CaregiverResponsibilityTransfer
+            transfer_id = str(handoff.provenance)[len(transfer_id_prefix):]
+            transfer = self.db.query(CaregiverResponsibilityTransfer).filter(
+                CaregiverResponsibilityTransfer.id == transfer_id,
+                CaregiverResponsibilityTransfer.person_id == person_id,
+                CaregiverResponsibilityTransfer.to_caregiver_profile_id == completing_caregiver_id,
+            ).with_for_update().first()
+            if transfer is None or transfer.status != "accepted":
+                raise ValueError("The linked family transfer is no longer awaiting completion")
+            transfer.status = "completed"
+            transfer.completed_at = completed_at
+            transfer.completed_by_caregiver_id = completing_session_caregiver_id
+            transfer.completion_evidence = evidence
         handoff.acceptance_status = HandoffAcceptanceStatus.EXECUTED
         handoff.completion_evidence = evidence
         handoff.completed_by_caregiver_id = completing_caregiver_id
-        handoff.completed_at = _utc_now()
+        handoff.completed_at = completed_at
         handoff.updated_by_caregiver_id = completing_caregiver_id
         handoff.is_completed = True
         self.db.commit()
