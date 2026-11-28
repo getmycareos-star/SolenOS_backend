@@ -19,6 +19,7 @@ def upgrade() -> None:
         sa.Column("person_id", sa.String(length=36), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
         sa.Column("workflow", sa.String(length=120), nullable=False),
         sa.Column("idempotency_key", sa.String(length=64), nullable=False),
+        sa.Column("request_fingerprint", sa.String(length=64), nullable=False),
         sa.Column("source_refs", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
         sa.Column("stage_statuses", sa.JSON(), nullable=False, server_default=sa.text("'{}'")),
         sa.Column("status", sa.String(length=40), nullable=False),

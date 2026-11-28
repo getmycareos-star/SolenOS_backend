@@ -426,7 +426,7 @@ def execute_care_continuity_reconciliation(
         not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 256
     ):
         raise CareContinuityExecutionError("An idempotency key must contain 1–256 characters")
-    fingerprint = _execution_fingerprint({
+    request_fingerprint = _execution_fingerprint({
         "person_id": person_id,
         "workflow": workflow,
         "source_refs": source_refs,
@@ -434,8 +434,16 @@ def execute_care_continuity_reconciliation(
         "stage_statuses": stages,
         "reconcile_lcr": bool(reconcile_lcr),
         "reference_time": _stable_value(reference_time),
-        "caller_idempotency_key": idempotency_key.strip() if isinstance(idempotency_key, str) else None,
     })
+    idempotency_fingerprint = (
+        _execution_fingerprint({
+            "person_id": person_id,
+            "workflow": workflow,
+            "caller_idempotency_key": idempotency_key.strip(),
+        })
+        if isinstance(idempotency_key, str)
+        else request_fingerprint
+    )
 
     # Serialize same-key executions inside PostgreSQL's caller-owned transaction.
     # This prevents two concurrent retries from both passing the receipt lookup.
@@ -444,7 +452,7 @@ def execute_care_continuity_reconciliation(
         if getattr(getattr(bind, "dialect", None), "name", None) == "postgresql":
             db.execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
-                {"lock_key": f"care-continuity-execution:{person_id}:{workflow}:{fingerprint}"},
+                {"lock_key": f"care-continuity-execution:{person_id}:{workflow}:{idempotency_fingerprint}"},
             )
     except AttributeError:
         # Lightweight unit-test sessions may not expose a SQLAlchemy bind.
@@ -453,9 +461,13 @@ def execute_care_continuity_reconciliation(
     existing_receipt = db.query(CareContinuityExecutionReceipt).filter(
         CareContinuityExecutionReceipt.person_id == person_id,
         CareContinuityExecutionReceipt.workflow == workflow,
-        CareContinuityExecutionReceipt.idempotency_key == fingerprint,
+        CareContinuityExecutionReceipt.idempotency_key == idempotency_fingerprint,
     ).first()
     if existing_receipt is not None:
+        if existing_receipt.request_fingerprint != request_fingerprint:
+            raise CareContinuityExecutionError(
+                "This idempotency key was already used for a different care operation"
+            )
         return _receipt_result(existing_receipt, replay=True)
 
     failed_source_stage = any(stages.get(name) == "failed" for name in ("extraction", "assessment"))
@@ -471,7 +483,8 @@ def execute_care_continuity_reconciliation(
         id=str(uuid.uuid4()),
         person_id=person_id,
         workflow=workflow,
-        idempotency_key=fingerprint,
+        idempotency_key=idempotency_fingerprint,
+        request_fingerprint=request_fingerprint,
         source_refs=source_refs,
         stage_statuses=stages,
         status=lifecycle_status,

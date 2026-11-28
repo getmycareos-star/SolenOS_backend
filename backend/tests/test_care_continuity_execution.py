@@ -1078,3 +1078,54 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
             db.execute(delete(Person.__table__).where(Person.id == person_id))
             db.commit()
         engine.dispose()
+
+
+def test_reusing_explicit_idempotency_key_for_different_source_is_rejected():
+    from app.models.care_continuity import CareContinuityExecutionReceipt
+    from app.services.care_continuity_execution import CareContinuityExecutionError
+
+    person = SimpleNamespace(id="person-1")
+    event_one = SimpleNamespace(id="event-1", evidence_ids=["evidence-1"])
+    evidence_one = SimpleNamespace(id="evidence-1", person_id="person-1")
+    first_db = _session({Person: person, CareEvent: event_one, Evidence: evidence_one})
+    first = execution.execute_care_continuity_reconciliation(
+        first_db,
+        "person-1",
+        workflow="daily_capture_review",
+        source_event_id="event-1",
+        source_evidence_id="evidence-1",
+        idempotency_key="same-request-key",
+        reconcile_lcr=False,
+    )
+    receipt = first_db.add.call_args.args[0]
+    assert first["idempotency_key"] == receipt.idempotency_key
+
+    event_two = SimpleNamespace(id="event-2", evidence_ids=["evidence-2"])
+    evidence_two = SimpleNamespace(id="evidence-2", person_id="person-1")
+    existing = SimpleNamespace(
+        id=receipt.id,
+        person_id=receipt.person_id,
+        workflow=receipt.workflow,
+        idempotency_key=receipt.idempotency_key,
+        request_fingerprint=receipt.request_fingerprint,
+        source_refs=receipt.source_refs,
+        stage_statuses=receipt.stage_statuses,
+        status=receipt.status,
+        transaction_owner=receipt.transaction_owner,
+    )
+    replay_db = _session({
+        Person: person,
+        CareEvent: event_two,
+        Evidence: evidence_two,
+        CareContinuityExecutionReceipt: existing,
+    })
+    with pytest.raises(CareContinuityExecutionError, match="different care operation"):
+        execution.execute_care_continuity_reconciliation(
+            replay_db,
+            "person-1",
+            workflow="daily_capture_review",
+            source_event_id="event-2",
+            source_evidence_id="evidence-2",
+            idempotency_key="same-request-key",
+            reconcile_lcr=False,
+        )

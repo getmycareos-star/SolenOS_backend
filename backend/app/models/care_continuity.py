@@ -37,6 +37,7 @@ class CareContinuityExecutionReceipt(Base):
     person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     workflow = Column(String(120), nullable=False)
     idempotency_key = Column(String(64), nullable=False)
+    request_fingerprint = Column(String(64), nullable=False)
     source_refs = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
     stage_statuses = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
     status = Column(String(40), nullable=False)
