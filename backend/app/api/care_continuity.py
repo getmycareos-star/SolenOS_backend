@@ -40,6 +40,7 @@ from app.schemas.observation_coverage import ObservationCoverageCreate
 from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.individual_care_understanding import classify_baseline_candidate
 from pydantic import ValidationError
 from app.models.care_continuity import EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
 from app.schemas.care_continuity import EvidenceClaimAssessmentCreate, EvidenceClaimAssessmentResponse
@@ -3224,6 +3225,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
         and str(item.get("status") or item.get("lifecycle_status") or "").lower() not in closed_statuses
     }
     baseline_items = []
+    baseline_review_items = []
     open_loop_sources = {
         "conflicts": "conflict_review",
         "reconciliations": "reconciliation_review",
@@ -3318,17 +3320,26 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
             summary_item["superseded_by_fact_id"] = item.get("superseded_by_fact_id")
         if uncertainty_analysis is not None:
             summary_item["uncertainty_analysis"] = uncertainty_analysis
-        baseline_marker = (
-            item.get("is_baseline") is True
-            or item.get("baseline_confirmed") is True
-            or str(item.get("record_role") or "").lower() in {"baseline", "usual_state", "usual_pattern"}
-            or str(item.get("baseline_type") or "").lower() in {"baseline", "usual_state", "usual_pattern"}
-        )
-        if baseline_marker and status not in closed_statuses:
+        baseline_candidate = classify_baseline_candidate(source, item, status)
+        if baseline_candidate == "established":
             baseline_items.append({
                 **summary_item,
-                "baseline_basis": "explicit_persisted_baseline_marker",
-                "interpretation_limit": "A baseline is included only when the source record explicitly marks it as baseline/usual state; no population norm is assumed.",
+                "baseline_basis": (
+                    "caregiver_accepted_assertion"
+                    if source == "assertions"
+                    else "caregiver_authored_persisted_record"
+                ),
+                "interpretation_limit": "This is a caregiver-established description of what is usual for this person, not a medical assessment or population norm.",
+            })
+        elif baseline_candidate == "pending_review":
+            baseline_review_items.append({
+                **summary_item,
+                "baseline_review_status": "caregiver_review_required",
+                "review_reason": (
+                    "An extracted observation cannot establish an individual baseline without caregiver review."
+                    if source == "evidence_observations"
+                    else "This record is marked as a possible baseline but does not yet have the required caregiver approval or authorship."
+                ),
             })
         if source in {"conflicts", "reconciliations", "uncertainties", "uncertainty_assessments", "information_gaps", "missing_information", "open_questions"} and status not in closed_statuses:
             (uncertainty_items if source in {"conflicts", "reconciliations", "uncertainties", "uncertainty_assessments"} else missing_items).append(summary_item)
@@ -3448,12 +3459,13 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
     capabilities["baseline_establishment"] = {
         "source_names": capability_specs["baseline_establishment"],
         "record_count": len(baseline_items),
-        "evidence_state": "supported_by_persisted_records" if baseline_items else "insufficient_evidence",
+        "pending_review_count": len(baseline_review_items),
+        "evidence_state": "supported_by_persisted_records" if baseline_items else "awaiting_caregiver_review" if baseline_review_items else "insufficient_evidence",
         "unavailable_sources": [
             source_name for source_name in capability_specs["baseline_establishment"]
             if (sources.get(source_name) or {}).get("status") == "unavailable_schema"
         ],
-        "interpretation_limit": "Ordinary historical records do not automatically establish an individual baseline.",
+        "interpretation_limit": "AI-extracted observations and unreviewed assertions cannot establish an individual baseline.",
     }
     capabilities["observation_coverage_awareness"] = {
         "source_names": ["observation_coverage"],
@@ -3616,8 +3628,11 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
         },
         {
             "dimension": "individual_baseline",
-            "status": "explicitly_recorded" if baseline_items else "not_established",
-            "basis": {"explicit_baseline_records": len(baseline_items)},
+            "status": "explicitly_recorded" if baseline_items else "awaiting_caregiver_review" if baseline_review_items else "not_established",
+            "basis": {
+                "caregiver_established_baselines": len(baseline_items),
+                "pending_caregiver_review": len(baseline_review_items),
+            },
         },
         {
             "dimension": "unresolved_items",
@@ -3640,6 +3655,8 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
         quality_blockers.append("some_records_lack_explicit_evidence_links")
     if not baseline_items:
         quality_blockers.append("individual_baseline_not_established")
+    if baseline_review_items:
+        quality_blockers.append("individual_baseline_requires_caregiver_review")
     if temporally_unanchored_count:
         quality_blockers.append("trajectory_entries_without_any_timestamp")
     if record_time_only_count:
@@ -4059,10 +4076,13 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
             "bounded": True,
         },
         "baseline_assessment": {
-            "status": "explicit_baseline_records_available" if baseline_items else "not_established",
+            "status": "explicit_baseline_records_available" if baseline_items else "awaiting_caregiver_review" if baseline_review_items else "not_established",
             "items": baseline_items[:100],
             "count": len(baseline_items),
             "has_more": len(baseline_items) > 100,
+            "pending_review_items": baseline_review_items[:100],
+            "pending_review_count": len(baseline_review_items),
+            "pending_review_has_more": len(baseline_review_items) > 100,
             "source_of_truth": "explicitly_marked_persisted_lcr_records",
             "limitation": "The earliest available record is not automatically the person's baseline; absence of an explicit baseline leaves baseline unknown.",
         },
