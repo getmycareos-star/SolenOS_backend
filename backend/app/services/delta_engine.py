@@ -279,7 +279,7 @@ def _caregiver_summary_or_safe_fallback(value: Any) -> str:
     """Keep model-generated change explanations out of the UI if jargon leaks."""
     if isinstance(value, str) and value.strip() and not contains_internal_caregiver_language(value):
         return value.strip()
-    return "We couldn't prepare a clear explanation for this update. Review the saved information and its original notes."
+    return "We couldn't prepare a clear explanation for this update. Review the saved information and its original source."
 
 
 def _safe_assertion_source_context(value: Any) -> dict[str, Any]:
