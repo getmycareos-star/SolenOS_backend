@@ -810,6 +810,9 @@ def test_daily_care_generated_copy_guard_rejects_internal_terms_and_keeps_plain_
     assert daily_qwen._daily_care_generated_copy_is_safe("The open loops still need attention.") is False
     assert daily_qwen._daily_care_generated_copy_is_safe("Your mother slept poorly last night.") is True
     assert daily_qwen._daily_care_generated_copy_is_safe("   ") is False
+    fallback = daily_qwen._qwen_gateway_failure_payload(503, {})
+    assert fallback is not None
+    assert daily_qwen._daily_care_generated_copy_is_safe(fallback["answer"]) is True
 
 
 def test_daily_care_generated_copy_guard_runs_before_proposal_persistence():
