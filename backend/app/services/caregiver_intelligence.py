@@ -235,6 +235,8 @@ class CaregiverIntelligenceService:
         evidence = str(completion_evidence or "").strip()
         if not evidence:
             raise ValueError("Record what was completed before closing this handoff")
+        if len(evidence) > 2000:
+            raise ValueError("Completion notes must be 2,000 characters or fewer")
         query = self.db.query(CaregiverHandoff).filter(
             CaregiverHandoff.id == handoff_id,
             CaregiverHandoff.person_id == person_id,

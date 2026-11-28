@@ -833,6 +833,8 @@ def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Sessi
     completion_evidence = payload.get("completion_evidence")
     if not isinstance(completion_evidence, str) or not completion_evidence.strip():
         raise HTTPException(status_code=422, detail="Record what was completed before closing this handoff")
+    if len(completion_evidence) > 2000:
+        raise HTTPException(status_code=422, detail="Completion notes must be 2,000 characters or fewer")
     service = CaregiverIntelligenceService(db)
     try:
         handoff = service.complete_handoff(
