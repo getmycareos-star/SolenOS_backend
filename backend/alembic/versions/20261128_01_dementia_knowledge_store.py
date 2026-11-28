@@ -222,18 +222,20 @@ def upgrade() -> None:
     domains = [dict(domain_id=x[0], title=x[1], description=x[2], display_order=x[3]) for x in DOMAINS]
     sources = [dict(source_id=x[0], publisher=x[1], title=x[2], canonical_url=x[3], evidence_class=x[4], jurisdiction=x[5], published_on=x[6], publisher_reviewed_on=x[7], status=x[8], scope=x[9]) for x in SOURCES]
     bind.execute(sa.text("""
-        INSERT INTO dementia_knowledge_domains (domain_id, title, description, display_order)
-        VALUES (:domain_id, :title, :description, :display_order)
+        INSERT INTO dementia_knowledge_domains (domain_id, title, description, display_order, created_at)
+        VALUES (:domain_id, :title, :description, :display_order, CURRENT_TIMESTAMP)
         ON CONFLICT (domain_id) DO NOTHING
     """), domains)
     bind.execute(sa.text("""
         INSERT INTO dementia_knowledge_sources (
             source_id, publisher, title, canonical_url, evidence_class,
-            jurisdiction, published_on, publisher_reviewed_on, status, scope
+            jurisdiction, published_on, publisher_reviewed_on, status, scope,
+            created_at, updated_at
         )
         VALUES (
             :source_id, :publisher, :title, :canonical_url, :evidence_class,
-            :jurisdiction, :published_on, :publisher_reviewed_on, :status, :scope
+            :jurisdiction, :published_on, :publisher_reviewed_on, :status, :scope,
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
         )
         ON CONFLICT (source_id) DO NOTHING
     """), sources)
