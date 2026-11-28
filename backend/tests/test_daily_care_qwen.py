@@ -739,7 +739,7 @@ def test_daily_care_gateway_failure_fallback_is_safe_and_nonwriting(
     assert payload["history_scope"] == {"scope": "person_history", "complete": False}
     assert payload["review_required"] is True
     assert payload["written_to_lcr"] is False
-    assert "No LCR changes were made" in payload["answer"]
+    assert "Your saved care information has not changed" in payload["answer"]
 
 
 def test_daily_care_gateway_fallback_does_not_swallow_unrelated_http_errors():
