@@ -235,3 +235,26 @@ def test_knowledge_review_rejects_expired_or_unverified_registry_entries(monkeyp
             "reviewer-1", "qualified dementia reviewer",
             reviewed_at=datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc),
         )
+
+
+def test_verified_reviewer_registry_does_not_make_future_approval_self_activate(monkeypatch):
+    from app.services.dementia_knowledge import _require_registered_knowledge_reviewer
+
+    monkeypatch.setenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", """{
+      "reviewers": [{
+        "reviewer_id": "reviewer-future",
+        "qualification": "qualified dementia reviewer",
+        "credential_reference": "credential-ref-future",
+        "credential_verified": true,
+        "verified_at": "2026-11-01T00:00:00+00:00",
+        "valid_until": "2027-11-28",
+        "active": true
+      }]
+    }""")
+    future_review = datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="reviewed_at_cannot_be_future"):
+        _require_registered_knowledge_reviewer(
+            "reviewer-future",
+            "qualified dementia reviewer",
+            reviewed_at=future_review,
+        )
