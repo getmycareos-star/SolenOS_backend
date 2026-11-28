@@ -804,3 +804,28 @@ def test_daily_care_never_reduces_safety_response_reservation_after_context_reje
 
     assert response.status_code == 413
     assert attempts == [256]
+
+def test_daily_care_generated_copy_guard_rejects_internal_terms_and_keeps_plain_language():
+    assert daily_qwen._daily_care_generated_copy_is_safe("The Delta Engine found two changes.") is False
+    assert daily_qwen._daily_care_generated_copy_is_safe("The open loops still need attention.") is False
+    assert daily_qwen._daily_care_generated_copy_is_safe("Your mother slept poorly last night.") is True
+    assert daily_qwen._daily_care_generated_copy_is_safe("   ") is False
+
+
+def test_daily_care_generated_copy_guard_runs_before_proposal_persistence():
+    from pathlib import Path
+
+    source_path = Path("backend/app/api/daily_care_intelligence.py")
+    if not source_path.exists():
+        source_path = Path("app/api/daily_care_intelligence.py")
+    source = source_path.read_text(encoding="utf-8")
+    start = source.index('@router.post("/ask")')
+    end = source.index('@router.post("/proposals/{analysis_id}/{proposal_index}/review")', start)
+    endpoint = source[start:end]
+    guard = endpoint.index("if not _daily_care_generated_copy_is_safe(parsed[\"answer\"]):")
+    persistence = endpoint.index("analysis = CaptureAnalysis(")
+    assert guard < persistence
+    assert "contains_internal_caregiver_language(str(candidate_copy))" in endpoint
+    assert "No LCR changes were made." in endpoint
+
+
