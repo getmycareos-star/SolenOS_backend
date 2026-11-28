@@ -891,7 +891,7 @@ def _handoff_claim_provenance(content: dict, source_snapshot: dict) -> dict:
         "coverage": "all_claims_have_source_quotes" if claims and unmatched == 0 else "some_claims_unmatched" if claims else "no_generated_claims",
         "unmatched_statement_count": unmatched,
         "claims": claims,
-        "interpretation_limit": "Matching a quote confirms that the words appear in the saved note or document. It does not prove that the summary means exactly the same thing. Review each summary against its original source before sharing.",
+        "interpretation_limit": "Matching a quote confirms that those words appear in the saved care information. It does not prove that the summary means exactly the same thing. Review each summary against its original source before sharing.",
     }
 
 
@@ -2645,7 +2645,7 @@ def _generate_grounded_handoff(
             "generation_contract": "qwen_paraphrase_with_exact_source_quote",
             "semantic_entailment_status": "caregiver_review_required",
             "interpretation_limit": (
-                "Matching a quote confirms that the words appear in the saved note or document. It does not prove "
+                "Matching a quote confirms that those words appear in the saved care information. It does not prove "
                 "that the summary means exactly the same thing. Review each summary against its original source before sharing. "
                 + (f"{rejected_item_count} unsupported or invalid model item(s) were excluded." if rejected_item_count else "")
             ),
