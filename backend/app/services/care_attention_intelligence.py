@@ -217,7 +217,10 @@ def _pattern_reviews(records: list[dict[str, Any]], baseline_items: list[dict[st
     for baseline in baseline_items:
         # A baseline must be explicitly marked by the persisted LCR projection
         # and itself be a source-attributed, non-inferred record.
-        if baseline.get("baseline_basis") != "explicit_persisted_baseline_marker":
+        if baseline.get("baseline_basis") not in {
+            "caregiver_accepted_assertion",
+            "caregiver_authored_persisted_record",
+        }:
             continue
         if _text(baseline.get("epistemic_status") or baseline.get("epistemic_state")) not in {"reported", "observed", "verified"}:
             continue

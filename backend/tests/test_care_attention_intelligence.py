@@ -160,7 +160,7 @@ def test_recent_observation_is_compared_with_only_explicit_personal_baseline():
             "evidence_ids": ["ev-current"],
         }],
         baseline_items=[{
-            "id": "baseline-1", "source": "evidence_observations", "epistemic_status": "reported", "baseline_basis": "explicit_persisted_baseline_marker", "subject_id": "person-3",
+            "id": "baseline-1", "source": "evidence_observations", "epistemic_status": "reported", "baseline_basis": "caregiver_accepted_assertion", "subject_id": "person-3",
             "subject_label": "Mom", "attribute": "usual_orientation",
             "observed_value": "usually knows where she is", "evidence_ids": ["ev-baseline"],
         }],
@@ -758,3 +758,36 @@ def test_each_attention_category_requires_an_explicit_structured_field():
         assert _attention_category({"attribute": field}) == expected
     assert _attention_category({"title": "Medication issue"}) is None
     assert _attention_category({"attribute": "sleep", "loop_type": "medication"}) is None
+
+
+def test_unreviewed_or_legacy_baseline_markers_cannot_trigger_personal_change_comparisons():
+    result = build_care_attention_assessment(
+        records=[{
+            "id": "current-unreviewed",
+            "source": "evidence_observations",
+            "epistemic_status": "reported",
+            "subject_id": "person-5",
+            "attribute": "usual_sleep",
+            "observed_value": "awake several times",
+            "occurred_at": NOW - timedelta(days=1),
+            "evidence_ids": ["ev-current-unreviewed"],
+        }],
+        baseline_items=[{
+            "id": "candidate-baseline",
+            "source": "evidence_observations",
+            "epistemic_status": "reported",
+            "baseline_basis": "explicit_persisted_baseline_marker",
+            "subject_id": "person-5",
+            "attribute": "usual_sleep",
+            "observed_value": "usually sleeps through the night",
+            "evidence_ids": ["ev-baseline-candidate"],
+        }],
+        open_loops=[],
+        uncertainties=[],
+        missing_information=[],
+        as_of=NOW,
+    )
+    assert not any(
+        item["pattern_type"] == "explicit_baseline_deviation"
+        for item in result["important_to_address"]
+    )
