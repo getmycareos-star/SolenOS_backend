@@ -15,12 +15,16 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    table_name = "care_continuity_execution_receipts"
-    inspector = inspect(bind)
+    if bind.dialect.name != "postgresql":
+        raise RuntimeError("Care-continuity execution receipts require PostgreSQL.")
 
-    if not inspector.has_table(table_name):
+    # Earlier durable-schema migrations call Base.metadata.create_all() with the
+    # current model registry. That can create this table before this revision is
+    # reached. Validate and complete that schema instead of creating it twice.
+    inspector = sa.inspect(bind)
+    if not inspector.has_table("care_continuity_execution_receipts"):
         op.create_table(
-            table_name,
+            "care_continuity_execution_receipts",
             sa.Column("id", sa.String(length=36), primary_key=True),
             sa.Column("person_id", sa.String(length=36), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
             sa.Column("workflow", sa.String(length=120), nullable=False),
@@ -36,47 +40,47 @@ def upgrade() -> None:
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "workflow", "idempotency_key", name="uq_care_continuity_execution_idempotency"),
         )
-    else:
-        existing_columns = {column["name"] for column in inspector.get_columns(table_name)}
-        if "request_fingerprint" not in existing_columns:
-            op.add_column(table_name, sa.Column("request_fingerprint", sa.String(length=64), nullable=True))
-            op.execute(sa.text(
-                "UPDATE care_continuity_execution_receipts "
-                "SET request_fingerprint = idempotency_key "
-                "WHERE request_fingerprint IS NULL"
-            ))
-            op.alter_column(
-                table_name,
-                "request_fingerprint",
-                existing_type=sa.String(length=64),
-                nullable=False,
-            )
 
-    inspector = inspect(bind)
-    unique_names = {item.get("name") for item in inspector.get_unique_constraints(table_name)}
-    if "uq_care_continuity_execution_idempotency" not in unique_names:
-        op.create_unique_constraint(
-            "uq_care_continuity_execution_idempotency",
-            table_name,
-            ["person_id", "workflow", "idempotency_key"],
+    inspector = sa.inspect(bind)
+    columns = {column["name"] for column in inspector.get_columns("care_continuity_execution_receipts")}
+    required_columns = {
+        "id", "person_id", "workflow", "idempotency_key", "request_fingerprint",
+        "source_refs", "stage_statuses", "status", "reconciliation_requested",
+        "reconciliation_staged_at", "transaction_owner", "receipt_version", "created_at",
+    }
+    missing_columns = required_columns - columns
+    if missing_columns:
+        raise RuntimeError(
+            "care_continuity_execution_receipts is missing required columns: "
+            + ", ".join(sorted(missing_columns))
         )
 
-    index_names = {item.get("name") for item in inspect(bind).get_indexes(table_name)}
-    if "ix_care_continuity_execution_person_created" not in index_names:
+    indexes = {item["name"] for item in inspector.get_indexes("care_continuity_execution_receipts")}
+    if "ix_care_continuity_execution_person_created" not in indexes:
         op.create_index(
             "ix_care_continuity_execution_person_created",
-            table_name,
+            "care_continuity_execution_receipts",
             ["person_id", "created_at"],
         )
-    if "ix_care_continuity_execution_status_created" not in index_names:
+    if "ix_care_continuity_execution_status_created" not in indexes:
         op.create_index(
             "ix_care_continuity_execution_status_created",
-            table_name,
+            "care_continuity_execution_receipts",
             ["status", "created_at"],
+        )
+
+    unique_constraints = {
+        item["name"] for item in inspector.get_unique_constraints("care_continuity_execution_receipts")
+    }
+    if "uq_care_continuity_execution_idempotency" not in unique_constraints:
+        op.create_unique_constraint(
+            "uq_care_continuity_execution_idempotency",
+            "care_continuity_execution_receipts",
+            ["person_id", "workflow", "idempotency_key"],
         )
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    if inspect(bind).has_table("care_continuity_execution_receipts"):
-        op.drop_table("care_continuity_execution_receipts")
+    # The table may have been created by the earlier durable-schema create_all
+    # revision. Retain it on downgrade rather than risk deleting live receipts.
+    return
