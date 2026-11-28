@@ -53,7 +53,7 @@ def test_shared_coordinator_validates_lineage_and_leaves_transaction_to_caller(m
         source_evidence_id="evidence-1",
     )
 
-    assert result["contract_version"] == "1.0"
+    assert result["contract_version"] == "1.1"
     assert result["stages"]["source_preservation"] == "verified"
     assert result["stages"]["evidence"] == "verified"
     assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
