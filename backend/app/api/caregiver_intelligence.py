@@ -829,7 +829,7 @@ def accept_handoff(handoff_id: str, request: Request, acceptance_evidence: Optio
 @router.post("/caregiver-handoffs/{handoff_id}/complete")
 def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Session = Depends(get_db)):
     person_id, session_caregiver_id, current_profile = _session_profile(request, db)
-    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
+    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_responsibilities")
     completion_evidence = payload.get("completion_evidence")
     if not isinstance(completion_evidence, str) or not completion_evidence.strip():
         raise HTTPException(status_code=422, detail="Record what was completed before closing this handoff")

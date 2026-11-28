@@ -559,6 +559,19 @@ def test_postgres_responsibility_transfer_requires_acceptance_and_preserves_hist
                 assert stored_handoff.is_completed is False
                 handoff_id = stored_handoff.id
 
+            # Completion uses responsibility-management permission, not the
+            # separate handoff-sharing permission.
+            with Session() as db:
+                receiver_grant = db.query(CaregiverAccessGrant).filter_by(
+                    person_id=person_id,
+                    caregiver_id=primary_body["caregiver"]["id"],
+                ).one()
+                receiver_grant.permissions = [
+                    permission for permission in (receiver_grant.permissions or [])
+                    if permission != "manage_handoffs"
+                ]
+                db.commit()
+
             # Only the receiving caregiver can complete the accepted transfer.
             unauthorized_completion = client.post(
                 f"/api/v1/caregiver-handoffs/{handoff_id}/complete",
