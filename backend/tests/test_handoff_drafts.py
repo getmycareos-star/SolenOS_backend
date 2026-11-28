@@ -1431,6 +1431,23 @@ def test_qwen_handoff_generation_rejects_fabricated_source_reference(monkeypatch
     assert "invented-id" not in result["sections"][0]["source_ref"]
 
 
+def test_source_only_document_section_uses_an_allowed_caregiver_label():
+    import app.api.handoff_drafts as handoff_drafts
+
+    result = handoff_drafts._source_only_handoff_fallback([{
+        "source_table": "evidence_uploads",
+        "source_id": "document-1",
+        "source_type": "document",
+        "epistemic_status": "caregiver_reported",
+        "record_status": "recorded",
+        "event_at": None,
+        "recorded_at": None,
+        "text": "The discharge summary records a follow-up appointment.",
+    }], "provider_unavailable")
+    assert result["sections"][0]["section"] == "Information from documents"
+    assert result["sections"][0]["section"] in handoff_drafts.ALLOWED_HANDOFF_SECTION_LABELS
+
+
 def test_qwen_handoff_generation_rejects_internal_language_and_preserves_original_source(monkeypatch):
     import json
     import app.api.handoff_drafts as handoff_drafts
