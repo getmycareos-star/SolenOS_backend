@@ -359,6 +359,61 @@ def test_proactive_notifications_require_person_scoped_evidence_and_explicit_que
         db.close()
         Base.metadata.drop_all(bind=engine)
 
+def test_care_change_notification_uses_plain_labels_for_internal_subject_types():
+    from types import SimpleNamespace
+    from app.services import proactive_care_communications as communications
+
+    message = communications._care_change_message(
+        None,
+        "person-1",
+        SimpleNamespace(
+            subject_type="care_record_summary",
+            comparison_window_start=None,
+            comparison_window_end=None,
+        ),
+        [],
+    )
+    assert "possible change in care information" in message
+    assert "care_record_summary" not in message
+    assert "Living Care Record" not in message
+
+
+def test_generated_question_notifications_filter_internal_terms_but_preserve_caregiver_words():
+    from types import SimpleNamespace
+    from app.services import proactive_care_communications as communications
+
+    generated = communications._necessary_question_message(
+        None,
+        "person-1",
+        SimpleNamespace(
+            question="The LCR Delta Engine needs reconciliation.",
+            created_by_caregiver_id=None,
+            intended_answerer_role=None,
+            intended_answerer_label=None,
+            evidence_ids=[],
+            context=[],
+        ),
+    )
+    assert "LCR" not in generated
+    assert "Delta Engine" not in generated
+    assert "A care question needs an answer." in generated
+
+    original = "I want to ask about the LCR note I wrote."
+    caregiver_authored = communications._necessary_question_message(
+        None,
+        "person-1",
+        SimpleNamespace(
+            question=original,
+            created_by_caregiver_id="caregiver-1",
+            intended_answerer_role=None,
+            intended_answerer_label=None,
+            evidence_ids=[],
+            context=[],
+        ),
+    )
+    assert original in caregiver_authored
+
+
 def test_proactive_question_notifications_preserve_critical_and_limit_ordinary():
     engine = create_engine(
         "sqlite:///:memory:",
