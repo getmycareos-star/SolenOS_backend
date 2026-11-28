@@ -264,7 +264,11 @@ class CaregiverIntelligenceService:
     def get_pending_handoffs(self, person_id: str, caregiver_id: Optional[str] = None) -> List[CaregiverHandoff]:
         query = self.db.query(CaregiverHandoff).filter(
             CaregiverHandoff.person_id == person_id,
-            CaregiverHandoff.acceptance_status == HandoffAcceptanceStatus.UNCONFIRMED,
+            CaregiverHandoff.acceptance_status.in_((
+                HandoffAcceptanceStatus.UNCONFIRMED,
+                HandoffAcceptanceStatus.ACCEPTED,
+            )),
+            CaregiverHandoff.is_completed.is_(False),
         )
         if caregiver_id:
             query = query.filter(CaregiverHandoff.to_caregiver_id == caregiver_id)

@@ -854,3 +854,27 @@ def test_handoff_completion_retry_is_idempotent_for_same_receiver_and_evidence()
 
     assert result is handoff
     db.commit.assert_not_called()
+
+
+def test_handoff_inbox_keeps_accepted_but_uncompleted_responsibilities_visible():
+    from app.core.caregiver_enums import HandoffAcceptanceStatus
+    from app.services.caregiver_intelligence import CaregiverIntelligenceService
+
+    accepted = SimpleNamespace(
+        id="handoff-5",
+        acceptance_status=HandoffAcceptanceStatus.ACCEPTED,
+        is_completed=False,
+    )
+    query = Mock()
+    query.filter.return_value = query
+    query.all.return_value = [accepted]
+    db = Mock()
+    db.query.return_value = query
+
+    result = CaregiverIntelligenceService(db).get_pending_handoffs(
+        "person-1",
+        "caregiver-b",
+    )
+
+    assert result == [accepted]
+    assert query.filter.call_count == 2
