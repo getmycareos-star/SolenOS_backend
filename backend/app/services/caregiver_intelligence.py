@@ -205,9 +205,11 @@ class CaregiverIntelligenceService:
         handoff = query.first()
         if not handoff:
             return None
+        # Acceptance transfers awareness/ownership; it does not prove that the
+        # assigned responsibility was carried out. Completion is a separate,
+        # evidence-backed state and must never be inferred from acceptance.
         handoff.acceptance_status = HandoffAcceptanceStatus.ACCEPTED
         handoff.acceptance_evidence = acceptance_evidence
-        handoff.is_completed = True
         self.db.commit()
         self.db.refresh(handoff)
         return handoff

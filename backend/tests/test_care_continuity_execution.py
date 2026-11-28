@@ -714,3 +714,36 @@ def test_terminal_assertion_lifecycle_always_overrides_freshness(
 
     assert result["status"] == "historical"
     assert "must not be presented as current" in result["explanation"]
+
+
+def test_accepting_handoff_does_not_mark_responsibility_completed():
+    from app.core.caregiver_enums import HandoffAcceptanceStatus
+    from app.services.caregiver_intelligence import CaregiverIntelligenceService
+
+    handoff = SimpleNamespace(
+        id="handoff-1",
+        acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+        acceptance_evidence=None,
+        is_completed=False,
+        completion_evidence=None,
+    )
+    query = Mock()
+    query.filter.return_value = query
+    query.first.return_value = handoff
+    db = Mock()
+    db.query.return_value = query
+
+    result = CaregiverIntelligenceService(db).accept_handoff(
+        "handoff-1",
+        "I have reviewed the handoff.",
+        person_id="person-1",
+        accepting_caregiver_id="caregiver-b",
+    )
+
+    assert result is handoff
+    assert handoff.acceptance_status == HandoffAcceptanceStatus.ACCEPTED
+    assert handoff.acceptance_evidence == "I have reviewed the handoff."
+    assert handoff.is_completed is False
+    assert handoff.completion_evidence is None
+    db.commit.assert_called_once_with()
+    db.refresh.assert_called_once_with(handoff)
