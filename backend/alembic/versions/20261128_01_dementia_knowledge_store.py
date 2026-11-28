@@ -175,14 +175,13 @@ def upgrade() -> None:
         )
     if not any(index.get("name") == "ix_dementia_knowledge_reviews_item_time" for index in inspect(bind).get_indexes("dementia_knowledge_reviews")):
         op.create_index("ix_dementia_knowledge_reviews_item_time", "dementia_knowledge_reviews", ["knowledge_item_id", "reviewed_at"])
-    op.create_index("ix_dementia_knowledge_source_reviews_revision_time", "dementia_knowledge_source_reviews", ["source_revision_id", "reviewed_at"])
     op.execute("""
         CREATE OR REPLACE FUNCTION reject_dementia_knowledge_review_mutation()
         RETURNS trigger AS $
         BEGIN
             RAISE EXCEPTION 'Dementia knowledge review records are append-only';
         END;
-        $ LANGUAGE plpgsql
+        $$ LANGUAGE plpgsql
     """)
     op.execute("DROP TRIGGER IF EXISTS trg_dementia_knowledge_reviews_immutable ON dementia_knowledge_reviews")
     op.execute("""
@@ -211,7 +210,7 @@ def upgrade() -> None:
             END IF;
             RETURN NEW;
         END;
-        $ LANGUAGE plpgsql
+        $$ LANGUAGE plpgsql
     """)
     op.execute("DROP TRIGGER IF EXISTS trg_dementia_knowledge_source_revision_content_immutable ON dementia_knowledge_source_revisions")
     op.execute("""
