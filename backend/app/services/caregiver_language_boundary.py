@@ -58,7 +58,20 @@ _INTERNAL_LANGUAGE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"verified|unverified|conflicting|missing|withdrawn|superseded)_[a-z0-9_]+\b",
             re.IGNORECASE,
         ),
-    ),
+    ),,
+    (
+        "machine_readable_status",
+        re.compile(
+            r"\b(?:status|state|error|code|reason|result)\s*[:=]\s*['\"]?"
+            r"(?:pending|processing|failed|unavailable|partial|rejected|accepted|verified|"
+            r"unverified|conflicting|missing|withdrawn|superseded|in_progress|pending_review|"
+            r"review_required|source_unavailable|not_found|success|error|internal_server_error)"
+            r"\b"
+            r"|\{\s*['\"]?(?:status|state|error|code|detail|request_id|person_id|source_id)"
+            r"['\"]?\s*:",
+            re.IGNORECASE,
+        ),
+    )
 )
 
 
