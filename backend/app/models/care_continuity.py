@@ -34,7 +34,9 @@ class CareContinuityExecutionReceipt(Base):
     )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    # Match persons.id exactly: caregiver/person identifiers are opaque strings,
+    # not necessarily UUIDs or limited to 36 characters.
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     workflow = Column(String(120), nullable=False)
     idempotency_key = Column(String(64), nullable=False)
     request_fingerprint = Column(String(64), nullable=False)
