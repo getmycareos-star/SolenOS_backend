@@ -387,6 +387,31 @@ def execute_care_continuity_reconciliation(
                 )
             stages[name] = value
 
+    failed_source_stage = any(stages.get(name) == "failed" for name in ("extraction", "assessment"))
+    pending_source_stage = any(stages.get(name) == "pending" for name in ("extraction", "assessment"))
+    pending_caregiver_review = stages.get("review") in {"required", "pending"}
+    should_reconcile = bool(
+        reconcile_lcr
+        and not failed_source_stage
+        and not pending_source_stage
+        and not pending_caregiver_review
+    )
+    if failed_source_stage:
+        stages["reconciliation"] = "blocked_by_failed_source_stage"
+        lifecycle_status = "blocked_by_failed_source_stage"
+    elif pending_source_stage:
+        stages["reconciliation"] = "blocked_pending_source_processing"
+        lifecycle_status = "awaiting_source_processing"
+    elif pending_caregiver_review:
+        stages["reconciliation"] = "blocked_pending_caregiver_review"
+        lifecycle_status = "awaiting_review"
+    elif should_reconcile:
+        stages["reconciliation"] = "staged_in_caller_transaction"
+        lifecycle_status = "reconciliation_staged"
+    else:
+        stages["reconciliation"] = "not_applicable_read_only_output"
+        lifecycle_status = "read_only_output"
+
     source_refs = {
         "source_caregiver_id": resolved_source_caregiver_id,
         "source_event_ids": sorted(event_ids),
@@ -469,31 +494,6 @@ def execute_care_continuity_reconciliation(
                 "This idempotency key was already used for a different care operation"
             )
         return _receipt_result(existing_receipt, replay=True)
-
-    failed_source_stage = any(stages.get(name) == "failed" for name in ("extraction", "assessment"))
-    pending_source_stage = any(stages.get(name) == "pending" for name in ("extraction", "assessment"))
-    pending_caregiver_review = stages.get("review") in {"required", "pending"}
-    should_reconcile = bool(
-        reconcile_lcr
-        and not failed_source_stage
-        and not pending_source_stage
-        and not pending_caregiver_review
-    )
-    if failed_source_stage:
-        stages["reconciliation"] = "blocked_by_failed_source_stage"
-        lifecycle_status = "blocked_by_failed_source_stage"
-    elif pending_source_stage:
-        stages["reconciliation"] = "blocked_pending_source_processing"
-        lifecycle_status = "awaiting_source_processing"
-    elif pending_caregiver_review:
-        stages["reconciliation"] = "blocked_pending_caregiver_review"
-        lifecycle_status = "awaiting_review"
-    elif should_reconcile:
-        stages["reconciliation"] = "staged_in_caller_transaction"
-        lifecycle_status = "reconciliation_staged"
-    else:
-        stages["reconciliation"] = "not_applicable_read_only_output"
-        lifecycle_status = "read_only_output"
 
     receipt = CareContinuityExecutionReceipt(
         id=str(uuid.uuid4()),
