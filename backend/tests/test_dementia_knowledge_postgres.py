@@ -4,6 +4,7 @@ No SQLite fallback or in-memory substitute is used. Tests require the real
 PostgreSQL migration schema and clean up only their uniquely scoped fixture rows.
 """
 from datetime import date, datetime, timezone
+import json
 import os
 import uuid
 
@@ -40,7 +41,29 @@ AS_OF = date(2026, 11, 28)
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
 
 
-def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval():
+def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(monkeypatch):
+    monkeypatch.setenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", json.dumps({
+        "reviewers": [
+            {
+                "reviewer_id": "reviewer-test-001",
+                "qualification": "qualified dementia-care content reviewer",
+                "credential_reference": "test-credential-source-001",
+                "credential_verified": True,
+                "verified_at": "2026-11-01T00:00:00+00:00",
+                "valid_until": "2027-11-28",
+                "active": True,
+            },
+            {
+                "reviewer_id": "reviewer-test-002",
+                "qualification": "qualified dementia-care content reviewer",
+                "credential_reference": "test-credential-item-002",
+                "credential_verified": True,
+                "verified_at": "2026-11-01T00:00:00+00:00",
+                "valid_until": "2027-11-28",
+                "active": True,
+            },
+        ],
+    }))
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
