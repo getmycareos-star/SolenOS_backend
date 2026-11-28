@@ -125,6 +125,29 @@ def test_greeting_context_does_not_treat_default_utc_as_caregiver_local_time():
     assert context["greeting_period"] == "neutral"
 
 
+def test_source_quoted_history_translates_internal_assertion_field_names():
+    import json
+    from app.api import collaboration
+
+    source = "Her sleep has been worse since last Friday."
+    context_line = "Caregiver-attributed LCR assertion (status preserved): " + json.dumps({
+        "source_type": "assertions",
+        "caregiver_attributed": True,
+        "status": "caregiver_reviewed",
+        "field": "care_observation",
+        "value": source,
+        "source_text": source,
+    })
+    answer = collaboration._care_history_extractive_answer(
+        "What have I told you about her sleep?",
+        [context_line],
+    )
+    assert answer is not None
+    assert source in answer
+    assert "Care observation" in answer
+    assert "care_observation" not in answer
+
+
 def test_companion_rejects_fabricated_long_source_quotations():
     source = "Caregiver reported that Mum left breakfast untouched."
     fabricated = 'The saved note says “Mum ate all of her breakfast and felt well afterward.”'
