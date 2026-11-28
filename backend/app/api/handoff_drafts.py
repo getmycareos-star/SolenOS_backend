@@ -896,14 +896,15 @@ def _handoff_claim_provenance(content: dict, source_snapshot: dict) -> dict:
     }
 
 
-def _validate_draft_quotes(content: dict, source_snapshot: dict) -> bool:
+def _draft_quote_validation_error(content: dict, source_snapshot: dict) -> str | None:
+    """Return an internal reason when a saved handoff draft loses source grounding."""
     generation = content.get("generation") if isinstance(content, dict) else None
     sections = generation.get("sections") if isinstance(generation, dict) else None
     if not isinstance(sections, list):
-        return False
+        return "generation_sections_missing"
     notes = content.get("caregiver_notes", []) if isinstance(content, dict) else []
     if not isinstance(notes, list) or len(notes) > 20:
-        return False
+        return "caregiver_notes_invalid"
     for note in notes:
         if (
             not isinstance(note, dict)
@@ -912,40 +913,41 @@ def _validate_draft_quotes(content: dict, source_snapshot: dict) -> bool:
             or not note["text"].strip()
             or len(note["text"]) > 2000
         ):
-            return False
+            return "caregiver_note_attribution_invalid"
     source_records = source_snapshot.get("source_records", [])
     source_by_ref = {
-        f"{row.get('source_table')}:{row.get('source_id')}": row
+        str(row.get("source_table")) + ":" + str(row.get("source_id")): row
         for row in source_records if isinstance(row, dict)
     }
     if not sections:
-        return False
+        return "generation_sections_empty"
     for item in sections:
         if not isinstance(item, dict):
-            return False
+            return "generation_section_invalid"
         source = source_by_ref.get(item.get("source_ref"))
         quote = item.get("supporting_quote")
         summary = item.get("summary")
         section = item.get("section")
+        if not source:
+            return "generation_source_reference_not_in_snapshot"
+        if not isinstance(section, str) or section not in ALLOWED_HANDOFF_SECTION_LABELS:
+            return "generation_section_label_invalid"
+        if not isinstance(summary, str) or not summary.strip():
+            return "generation_summary_missing"
+        if not isinstance(quote, str) or not quote.strip():
+            return "generation_supporting_quote_missing"
+        if quote not in str(source.get("text") or ""):
+            return "generation_supporting_quote_not_in_source"
         if (
-            not source
-            or not isinstance(section, str)
-            or section not in ALLOWED_HANDOFF_SECTION_LABELS
-            or not isinstance(summary, str)
-            or not summary.strip()
-            or not isinstance(quote, str)
-            or not quote.strip()
-            or quote not in str(source.get("text") or "")
-            # A source-only fallback is explicitly extractive. Do not let an
-            # edited paraphrase retain the "no paraphrase" provenance label.
-            or (
-                generation.get("status") == "source_only_fallback"
-                and summary.strip() != quote.strip()
-            )
+            generation.get("status") == "source_only_fallback"
+            and summary.strip() != quote.strip()
         ):
-            return False
-    return True
+            return "source_only_summary_not_verbatim"
+    return None
 
+
+def _validate_draft_quotes(content: dict, source_snapshot: dict) -> bool:
+    return _draft_quote_validation_error(content, source_snapshot) is None
 
 
 def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
@@ -1385,7 +1387,9 @@ def save_handoff_draft_revision(
     serialized = json.dumps(edited_content, ensure_ascii=False, separators=(",", ":"), default=str)
     if len(serialized) > 40000:
         raise HTTPException(status_code=413, detail="Draft content exceeds the supported size")
-    if not _validate_draft_quotes(edited_content, draft.source_snapshot or {}):
+    quote_validation_error = _draft_quote_validation_error(edited_content, draft.source_snapshot or {})
+    if quote_validation_error:
+        logger.warning("handoff_draft_quote_validation_rejected reason=%s", quote_validation_error)
         raise HTTPException(status_code=422, detail="Draft contains unsupported text or source references; only exact retrieved quotations can be saved as grounded content")
     content_hash = _draft_content_hash(edited_content)
     if content_hash == _draft_content_hash(draft.structured_content or {}):
