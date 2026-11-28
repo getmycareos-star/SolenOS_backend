@@ -39,10 +39,15 @@ def test_registered_source_url_must_be_https_and_have_a_host():
 
 
 def test_fetch_rejects_redirect_to_unregistered_host(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.dementia_source_ingestion.socket.getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, ("93.184.216.34", 443))],
+    )
     class Response:
         def __init__(self):
             self.url = "https://attacker.example/copied-content"
-            self.headers = {"content-type": "text/plain"}
+            self.headers = {"content-type": "text/plain", "location": "https://attacker.example/copied-content"}
+            self.status_code = 302
         def __enter__(self):
             return self
         def __exit__(self, *args):
@@ -64,4 +69,13 @@ def test_fetch_rejects_redirect_to_unregistered_host(monkeypatch):
 
     monkeypatch.setattr("app.services.dementia_source_ingestion.httpx.Client", Client)
     with pytest.raises(ValueError, match="redirected_outside"):
+        fetch_publisher_source("https://publisher.example/dementia")
+
+
+def test_fetch_rejects_publisher_hostname_resolving_to_private_address(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.dementia_source_ingestion.socket.getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, ("10.0.0.8", 443))],
+    )
+    with pytest.raises(ValueError, match="host_not_public"):
         fetch_publisher_source("https://publisher.example/dementia")

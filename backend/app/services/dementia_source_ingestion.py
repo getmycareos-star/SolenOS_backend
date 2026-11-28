@@ -7,6 +7,7 @@ for Companion retrieval.
 from __future__ import annotations
 
 import ipaddress
+import socket
 from html.parser import HTMLParser
 from io import BytesIO
 from typing import ClassVar
@@ -16,6 +17,24 @@ import httpx
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 20.0
+
+
+def _assert_public_dns(host: str) -> None:
+    """Fail closed when a publisher hostname resolves to any non-public address."""
+    try:
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError("knowledge_source_host_dns_unavailable") from exc
+    addresses = {answer[4][0].split("%", 1)[0] for answer in answers}
+    if not addresses:
+        raise ValueError("knowledge_source_host_dns_unavailable")
+    for value in addresses:
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError as exc:
+            raise ValueError("knowledge_source_host_dns_invalid") from exc
+        if not address.is_global:
+            raise ValueError("knowledge_source_host_not_public")
 
 
 class _ReadableHTML(HTMLParser):
@@ -91,26 +110,45 @@ def fetch_publisher_source(canonical_url: str) -> dict[str, str]:
     rejected. Returned content is suitable only for an unreviewed revision.
     """
     expected_host = _normalized_host(canonical_url)
+    _assert_public_dns(expected_host)
+    # Disable ambient proxy configuration and automatic redirects. Each redirect
+    # is validated before the next request, and may not leave the registered host.
     with httpx.Client(
         timeout=REQUEST_TIMEOUT_SECONDS,
-        follow_redirects=True,
-        max_redirects=5,
+        follow_redirects=False,
+        trust_env=False,
         headers={"User-Agent": "SolenOS-Knowledge-Ingestion/1.0 (+https://solenosai.netlify.app)"},
     ) as client:
-        with client.stream("GET", canonical_url) as response:
-            final_host = _normalized_host(str(response.url))
-            if final_host != expected_host:
+        current_url = canonical_url
+        for _ in range(6):
+            current_host = _normalized_host(current_url)
+            if current_host != expected_host:
                 raise ValueError("knowledge_source_redirected_outside_registered_publisher")
-            response.raise_for_status()
-            chunks = []
-            total_bytes = 0
-            for chunk in response.iter_bytes():
-                total_bytes += len(chunk)
-                if total_bytes > MAX_SOURCE_BYTES:
-                    raise ValueError("knowledge_source_exceeds_size_limit")
-                chunks.append(chunk)
-            content = b"".join(chunks)
-            headers = response.headers
+            _assert_public_dns(current_host)
+            with client.stream("GET", current_url) as response:
+                if response.status_code in {301, 302, 303, 307, 308}:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise ValueError("knowledge_source_redirect_missing_location")
+                    from urllib.parse import urljoin
+                    current_url = urljoin(current_url, location)
+                    continue
+                response.raise_for_status()
+                final_host = _normalized_host(str(response.url))
+                if final_host != expected_host:
+                    raise ValueError("knowledge_source_redirected_outside_registered_publisher")
+                chunks = []
+                total_bytes = 0
+                for chunk in response.iter_bytes():
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_SOURCE_BYTES:
+                        raise ValueError("knowledge_source_exceeds_size_limit")
+                    chunks.append(chunk)
+                content = b"".join(chunks)
+                headers = dict(response.headers)
+                break
+        else:
+            raise ValueError("knowledge_source_too_many_redirects")
         text, method = _extract_response(content, headers.get("content-type", ""))
         return {
             "content_text": text,
