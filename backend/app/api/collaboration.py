@@ -10749,7 +10749,12 @@ async def companion_message(
         # A direct "what have I told you about X?" question must retain
         # caregiver-reviewed assertions even when lexical ranking would discard
         # the source label or field name. Match only explicit user-topic terms.
-        if _CARE_HISTORY_INTENT_PATTERN.search(user_text or "") and direct_terms:
+        if _CARE_HISTORY_INTENT_PATTERN.search(user_text or "") and requested_history_terms:
+            # Use the topic vocabulary recognized by the history-question
+            # classifier, not the generic retrieval stopword list. This keeps
+            # direct questions such as "what have I told you about her sleep?"
+            # connected to the caregiver-reviewed assertion even when the
+            # generic ranker changes which words it considers useful.
             care_history_assertions = db.query(CareAssertion).filter(
                 CareAssertion.person_id == person_id,
                 or_(
@@ -10765,7 +10770,7 @@ async def companion_message(
                         CareAssertion.field, CareAssertion.asserted_value,
                         CareAssertion.source_label, CareAssertion.source_text,
                     )
-                    for term in direct_terms
+                    for term in requested_history_terms
                 ]),
             ).order_by(CareAssertion.recorded_at.desc()).limit(20).all()
             retained_assertion_ids = set(_context_record_ids(assertion_context, "assertion_id"))
