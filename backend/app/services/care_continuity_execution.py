@@ -471,14 +471,30 @@ def execute_care_continuity_reconciliation(
         return _receipt_result(existing_receipt, replay=True)
 
     failed_source_stage = any(stages.get(name) == "failed" for name in ("extraction", "assessment"))
+    pending_source_stage = any(stages.get(name) == "pending" for name in ("extraction", "assessment"))
+    pending_caregiver_review = stages.get("review") in {"required", "pending"}
+    should_reconcile = bool(
+        reconcile_lcr
+        and not failed_source_stage
+        and not pending_source_stage
+        and not pending_caregiver_review
+    )
     if failed_source_stage:
         stages["reconciliation"] = "blocked_by_failed_source_stage"
-    lifecycle_status = (
-        "blocked_by_failed_source_stage" if failed_source_stage
-        else "awaiting_review" if any(stages.get(name) in {"pending", "required"} for name in ("extraction", "assessment", "review"))
-        else "reconciliation_staged" if reconcile_lcr
-        else "read_only_output"
-    )
+        lifecycle_status = "blocked_by_failed_source_stage"
+    elif pending_source_stage:
+        stages["reconciliation"] = "blocked_pending_source_processing"
+        lifecycle_status = "awaiting_source_processing"
+    elif pending_caregiver_review:
+        stages["reconciliation"] = "blocked_pending_caregiver_review"
+        lifecycle_status = "awaiting_review"
+    elif should_reconcile:
+        stages["reconciliation"] = "staged_in_caller_transaction"
+        lifecycle_status = "reconciliation_staged"
+    else:
+        stages["reconciliation"] = "not_applicable_read_only_output"
+        lifecycle_status = "read_only_output"
+
     receipt = CareContinuityExecutionReceipt(
         id=str(uuid.uuid4()),
         person_id=person_id,
@@ -489,15 +505,15 @@ def execute_care_continuity_reconciliation(
         stage_statuses=stages,
         status=lifecycle_status,
         reconciliation_requested=bool(reconcile_lcr),
-        reconciliation_staged_at=datetime.now(timezone.utc) if reconcile_lcr and not failed_source_stage else None,
+        reconciliation_staged_at=datetime.now(timezone.utc) if should_reconcile else None,
         transaction_owner="caller",
     )
     db.add(receipt)
 
     # The receipt and any LCR reconciliation share the caller's transaction.
-    # A failed extraction/assessment preserves the source but cannot promote it.
+    # Incomplete extraction, assessment, or caregiver review cannot promote it.
     db.flush()
-    if reconcile_lcr and not failed_source_stage:
+    if should_reconcile:
         reconcile_person_change_intelligence(
             db, person_id, reference_time,
             protected_assertion_ids=[source_assertion_id] if source_assertion_id else None,

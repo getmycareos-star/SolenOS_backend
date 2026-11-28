@@ -1134,3 +1134,72 @@ def test_reusing_explicit_idempotency_key_for_different_source_is_rejected():
             idempotency_key="same-request-key",
             reconcile_lcr=False,
         )
+
+
+def test_shared_coordinator_blocks_reconciliation_until_caregiver_review_is_complete(monkeypatch):
+    person = SimpleNamespace(id="person-1")
+    event = SimpleNamespace(id="event-1", person_id="person-1", created_by_caregiver_id="caregiver-1", evidence_ids=[])
+    db = _session({Person: person, CareEvent: event})
+    reconcile = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconcile)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-1",
+        workflow="capture_review",
+        source_caregiver_id="caregiver-1",
+        source_event_id="event-1",
+        stage_statuses={"extraction": "available", "assessment": "available", "review": "pending"},
+    )
+
+    receipt = db.add.call_args.args[0]
+    assert result["lifecycle_status"] == "awaiting_review"
+    assert receipt.stage_statuses["reconciliation"] == "blocked_pending_caregiver_review"
+    assert receipt.reconciliation_staged_at is None
+    reconcile.assert_not_called()
+
+
+def test_shared_coordinator_blocks_reconciliation_while_extraction_or_assessment_is_pending(monkeypatch):
+    person = SimpleNamespace(id="person-1")
+    event = SimpleNamespace(id="event-1", person_id="person-1", created_by_caregiver_id="caregiver-1", evidence_ids=[])
+    db = _session({Person: person, CareEvent: event})
+    reconcile = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconcile)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-1",
+        workflow="document_extraction",
+        source_caregiver_id="caregiver-1",
+        source_event_id="event-1",
+        stage_statuses={"extraction": "pending", "assessment": "available", "review": "not_required"},
+    )
+
+    receipt = db.add.call_args.args[0]
+    assert result["lifecycle_status"] == "awaiting_source_processing"
+    assert receipt.stage_statuses["reconciliation"] == "blocked_pending_source_processing"
+    assert receipt.reconciliation_staged_at is None
+    reconcile.assert_not_called()
+
+
+def test_shared_coordinator_reconciles_only_after_required_stages_are_complete(monkeypatch):
+    person = SimpleNamespace(id="person-1")
+    event = SimpleNamespace(id="event-1", person_id="person-1", created_by_caregiver_id="caregiver-1", evidence_ids=[])
+    db = _session({Person: person, CareEvent: event})
+    reconcile = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconcile)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-1",
+        workflow="capture_review",
+        source_caregiver_id="caregiver-1",
+        source_event_id="event-1",
+        stage_statuses={"extraction": "available", "assessment": "available", "review": "completed"},
+    )
+
+    receipt = db.add.call_args.args[0]
+    assert result["lifecycle_status"] == "reconciliation_staged"
+    assert receipt.stage_statuses["reconciliation"] == "staged_in_caller_transaction"
+    assert receipt.reconciliation_staged_at is not None
+    reconcile.assert_called_once()
