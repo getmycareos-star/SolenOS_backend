@@ -291,6 +291,66 @@ def ingest_source_revision(
     return revision
 
 
+def _require_registered_knowledge_reviewer(
+    reviewer_id: str,
+    reviewer_qualification: str,
+    *,
+    reviewed_at: datetime,
+) -> dict:
+    """Require a privileged, deployment-configured reviewer credential record.
+
+    Credential verification occurs outside the application. Only a privileged
+    operator may populate this environment registry after checking the
+    credential with its issuing body. A caller-supplied qualification alone is
+    never sufficient to approve clinical or caregiver education.
+    """
+    raw_registry = os.getenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", "").strip()
+    if not raw_registry:
+        raise ValueError("knowledge_reviewer_registry_unconfigured")
+    try:
+        parsed = json.loads(raw_registry)
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError("knowledge_reviewer_registry_invalid") from exc
+    entries = parsed.get("reviewers") if isinstance(parsed, dict) else parsed
+    if not isinstance(entries, list):
+        raise ValueError("knowledge_reviewer_registry_invalid")
+    normalized_id = str(reviewer_id or "").strip()
+    normalized_qualification = str(reviewer_qualification or "").strip()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if (
+            str(entry.get("reviewer_id") or "").strip() != normalized_id
+            or str(entry.get("qualification") or "").strip() != normalized_qualification
+            or entry.get("credential_verified") is not True
+            or not str(entry.get("credential_reference") or "").strip()
+            or entry.get("active") is not True
+        ):
+            continue
+        try:
+            verified_at = datetime.fromisoformat(
+                str(entry.get("verified_at") or "").replace("Z", "+00:00")
+            )
+            valid_until = date.fromisoformat(str(entry.get("valid_until") or ""))
+        except ValueError:
+            continue
+        if (
+            verified_at.tzinfo is None
+            or verified_at.utcoffset() is None
+            or verified_at > reviewed_at
+            or valid_until < reviewed_at.date()
+        ):
+            continue
+        return {
+            "reviewer_id": normalized_id,
+            "qualification": normalized_qualification,
+            "credential_reference": str(entry["credential_reference"]).strip()[:180],
+            "verified_at": verified_at,
+            "valid_until": valid_until,
+        }
+    raise ValueError("knowledge_reviewer_not_authorized")
+
+
 def review_source_revision(
     db,
     revision_id: str,
@@ -326,6 +386,9 @@ def review_source_revision(
         raise ValueError("reviewed_at_must_be_timezone_aware")
     if decision == "approved" and (review_due_on is None or review_due_on < timestamp.date()):
         raise ValueError("approved_source_requires_future_review_date")
+    _require_registered_knowledge_reviewer(
+        reviewer_id, reviewer_qualification, reviewed_at=timestamp,
+    )
     review = DementiaKnowledgeSourceReview(
         source_revision_id=revision.id,
         content_sha256=revision.content_sha256,
@@ -447,6 +510,9 @@ def review_knowledge_item(
     timestamp = reviewed_at or datetime.now(timezone.utc)
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("reviewed_at_must_be_timezone_aware")
+    _require_registered_knowledge_reviewer(
+        reviewer_id, reviewer_qualification, reviewed_at=timestamp,
+    )
     if decision == "approved":
         if review_due_on is None or review_due_on < timestamp.date():
             raise ValueError("approved_knowledge_requires_future_review_date")
