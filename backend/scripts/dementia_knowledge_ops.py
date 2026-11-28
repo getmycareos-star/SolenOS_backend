@@ -14,11 +14,13 @@ from app.core.database import SessionLocal
 from app.models.dementia_knowledge import (
     DementiaKnowledgeDomain,
     DementiaKnowledgeItem,
+    DementiaKnowledgeReviewAssignment,
     DementiaKnowledgeSource,
     DementiaKnowledgeSourceRevision,
 )
 from app.services.dementia_knowledge import (
     EvidenceClass,
+    assign_knowledge_review,
     create_knowledge_item,
     format_approved_knowledge_for_companion,
     ingest_source_revision,
@@ -102,7 +104,17 @@ def _build_parser() -> argparse.ArgumentParser:
     ingest_url = sub.add_parser("ingest-source-url", help="Fetch the registered publisher URL and store an unreviewed revision.")
     ingest_url.add_argument("--source-id", required=True)
 
-    review_source = sub.add_parser("review-source", help="Approve/reject an exact source revision.")
+    assign_review = sub.add_parser("assign-review", help="Assign an exact source revision or draft item to a credential-registered reviewer.")
+    assign_review.add_argument("--target-type", required=True, choices=["source_revision", "knowledge_item"])
+    assign_review.add_argument("--target-id", required=True)
+    assign_review.add_argument("--reviewer-id", required=True)
+    assign_review.add_argument("--reviewer-qualification", required=True)
+    assign_review.add_argument("--assigned-by", required=True)
+    assign_review.add_argument("--rationale", required=True)
+    assign_review.add_argument("--due-on", required=True)
+    assign_review.add_argument("--assigned-at", help="ISO timestamp with timezone; defaults to current UTC.")
+
+    review_source = sub.add_parser("review-source", help="Approve/reject an exact source revision assigned to the reviewer.")
     review_source.add_argument("--revision-id", required=True)
     review_source.add_argument("--reviewer-id", required=True)
     review_source.add_argument("--reviewer-qualification", required=True)
@@ -195,6 +207,29 @@ def main() -> int:
                 "extraction_method": revision.extraction_method,
                 "review_required": True,
                 "available_to_companion": False,
+            })
+            return 0
+
+        if args.command == "assign-review":
+            assignment = assign_knowledge_review(
+                db,
+                args.target_type,
+                args.target_id,
+                reviewer_id=args.reviewer_id,
+                reviewer_qualification=args.reviewer_qualification,
+                assigned_by=args.assigned_by,
+                assignment_rationale=args.rationale,
+                due_on=_date(args.due_on),
+                assigned_at=_datetime(args.assigned_at),
+            )
+            db.commit()
+            _print({
+                "assignment_id": assignment.id,
+                "target_type": assignment.target_type,
+                "target_id": assignment.target_id,
+                "reviewer_id": assignment.reviewer_id,
+                "status": assignment.status,
+                "due_on": assignment.due_on,
             })
             return 0
 
