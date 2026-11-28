@@ -44,113 +44,129 @@ def upgrade() -> None:
     if bind.dialect.name != "postgresql":
         raise RuntimeError("Dementia knowledge persistence requires PostgreSQL.")
 
-    op.create_table(
-        "dementia_knowledge_domains",
+    if not inspect(bind).has_table("dementia_knowledge_domains"):
+        op.create_table(
+            "dementia_knowledge_domains",
         sa.Column("domain_id", sa.String(64), primary_key=True),
         sa.Column("title", sa.String(180), nullable=False),
         sa.Column("description", sa.Text(), nullable=False),
         sa.Column("display_order", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     )
-    op.create_table(
-        "dementia_knowledge_sources",
-        sa.Column("source_id", sa.String(80), primary_key=True),
-        sa.Column("publisher", sa.String(240), nullable=False),
-        sa.Column("title", sa.String(400), nullable=False),
-        sa.Column("canonical_url", sa.Text(), nullable=False),
-        sa.Column("evidence_class", sa.String(48), nullable=False),
-        sa.Column("jurisdiction", sa.String(80), nullable=False),
-        sa.Column("published_on", sa.Date(), nullable=True),
-        sa.Column("publisher_reviewed_on", sa.Date(), nullable=True),
-        sa.Column("status", sa.String(40), nullable=False, server_default="catalogued_not_ingested"),
-        sa.Column("scope", sa.Text(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-    )
-    op.create_index("ix_dementia_knowledge_sources_status", "dementia_knowledge_sources", ["status"])
-    op.create_table(
-        "dementia_knowledge_source_revisions",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("source_id", sa.String(80), sa.ForeignKey("dementia_knowledge_sources.source_id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("source_version", sa.String(120), nullable=True),
-        sa.Column("content_text", sa.Text(), nullable=False),
-        sa.Column("content_sha256", sa.String(64), nullable=False),
-        sa.Column("extraction_method", sa.String(80), nullable=False),
-        sa.Column("retrieved_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("publisher_published_on", sa.Date(), nullable=True),
-        sa.Column("publisher_reviewed_on", sa.Date(), nullable=True),
-        sa.Column("review_status", sa.String(40), nullable=False, server_default="ingested_not_reviewed"),
-        sa.Column("reviewed_by", sa.String(180), nullable=True),
-        sa.Column("reviewer_qualification", sa.String(180), nullable=True),
-        sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("review_due_on", sa.Date(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.UniqueConstraint("source_id", "content_sha256", name="uq_dementia_knowledge_source_revision_hash"),
-    )
-    op.create_index("ix_dementia_knowledge_source_revision_source_time", "dementia_knowledge_source_revisions", ["source_id", "retrieved_at"])
-    op.create_index("ix_dementia_knowledge_source_revision_status", "dementia_knowledge_source_revisions", ["review_status", "review_due_on"])
-    op.create_table(
-        "dementia_knowledge_source_reviews",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("source_revision_id", sa.String(36), sa.ForeignKey("dementia_knowledge_source_revisions.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("content_sha256", sa.String(64), nullable=False),
-        sa.Column("decision", sa.String(24), nullable=False),
-        sa.Column("reviewer_id", sa.String(180), nullable=False),
-        sa.Column("reviewer_qualification", sa.String(180), nullable=False),
-        sa.Column("rationale", sa.Text(), nullable=False),
-        sa.Column("review_due_on", sa.Date(), nullable=True),
-        sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-    )
-    op.create_index("ix_dementia_knowledge_source_reviews_revision_time", "dementia_knowledge_source_reviews", ["source_revision_id", "reviewed_at"])
-    op.create_table(
-        "dementia_knowledge_items",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("item_key", sa.String(120), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
-        sa.Column("domain_id", sa.String(64), sa.ForeignKey("dementia_knowledge_domains.domain_id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("title", sa.String(300), nullable=False),
-        sa.Column("content", sa.Text(), nullable=False),
-        sa.Column("content_sha256", sa.String(64), nullable=False),
-        sa.Column("evidence_class", sa.String(48), nullable=False),
-        sa.Column("jurisdiction", sa.String(80), nullable=False),
-        sa.Column("applicable_context", sa.Text(), nullable=False),
-        sa.Column("limitations", sa.Text(), nullable=False),
-        sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
-        sa.Column("reviewed_by", sa.String(180), nullable=True),
-        sa.Column("reviewer_qualification", sa.String(180), nullable=True),
-        sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("review_due_on", sa.Date(), nullable=True),
-        sa.Column("supersedes_item_id", sa.String(36), sa.ForeignKey("dementia_knowledge_items.id", ondelete="RESTRICT"), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.UniqueConstraint("item_key", "version", name="uq_dementia_knowledge_item_key_version"),
-    )
-    op.create_index("ix_dementia_knowledge_item_status_domain", "dementia_knowledge_items", ["status", "domain_id"])
-    op.create_index("ix_dementia_knowledge_item_review_due", "dementia_knowledge_items", ["status", "review_due_on"])
-    op.create_table(
-        "dementia_knowledge_item_sources",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("knowledge_item_id", sa.String(36), sa.ForeignKey("dementia_knowledge_items.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("source_revision_id", sa.String(36), sa.ForeignKey("dementia_knowledge_source_revisions.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("supporting_excerpt", sa.Text(), nullable=False),
-        sa.Column("source_locator", sa.String(240), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.UniqueConstraint("knowledge_item_id", "source_revision_id", name="uq_dementia_knowledge_item_source_revision"),
-    )
-    op.create_index("ix_dementia_knowledge_item_source_item", "dementia_knowledge_item_sources", ["knowledge_item_id"])
-    op.create_table(
-        "dementia_knowledge_reviews",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("knowledge_item_id", sa.String(36), sa.ForeignKey("dementia_knowledge_items.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("content_sha256", sa.String(64), nullable=False),
-        sa.Column("decision", sa.String(24), nullable=False),
-        sa.Column("reviewer_id", sa.String(180), nullable=False),
-        sa.Column("reviewer_qualification", sa.String(180), nullable=False),
-        sa.Column("rationale", sa.Text(), nullable=False),
-        sa.Column("review_due_on", sa.Date(), nullable=True),
-        sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-    )
-    op.create_index("ix_dementia_knowledge_reviews_item_time", "dementia_knowledge_reviews", ["knowledge_item_id", "reviewed_at"])
+    if not inspect(bind).has_table("dementia_knowledge_sources"):
+        op.create_table(
+            "dementia_knowledge_sources",
+            sa.Column("source_id", sa.String(80), primary_key=True),
+            sa.Column("publisher", sa.String(240), nullable=False),
+            sa.Column("title", sa.String(400), nullable=False),
+            sa.Column("canonical_url", sa.Text(), nullable=False),
+            sa.Column("evidence_class", sa.String(48), nullable=False),
+            sa.Column("jurisdiction", sa.String(80), nullable=False),
+            sa.Column("published_on", sa.Date(), nullable=True),
+            sa.Column("publisher_reviewed_on", sa.Date(), nullable=True),
+            sa.Column("status", sa.String(40), nullable=False, server_default="catalogued_not_ingested"),
+            sa.Column("scope", sa.Text(), nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        )
+    if not any(index.get("name") == "ix_dementia_knowledge_sources_status" for index in inspect(bind).get_indexes("dementia_knowledge_sources")):
+        op.create_index("ix_dementia_knowledge_sources_status", "dementia_knowledge_sources", ["status"])
+    if not inspect(bind).has_table("dementia_knowledge_source_revisions"):
+        op.create_table(
+            "dementia_knowledge_source_revisions",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("source_id", sa.String(80), sa.ForeignKey("dementia_knowledge_sources.source_id", ondelete="RESTRICT"), nullable=False),
+            sa.Column("source_version", sa.String(120), nullable=True),
+            sa.Column("content_text", sa.Text(), nullable=False),
+            sa.Column("content_sha256", sa.String(64), nullable=False),
+            sa.Column("extraction_method", sa.String(80), nullable=False),
+            sa.Column("retrieved_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("publisher_published_on", sa.Date(), nullable=True),
+            sa.Column("publisher_reviewed_on", sa.Date(), nullable=True),
+            sa.Column("review_status", sa.String(40), nullable=False, server_default="ingested_not_reviewed"),
+            sa.Column("reviewed_by", sa.String(180), nullable=True),
+            sa.Column("reviewer_qualification", sa.String(180), nullable=True),
+            sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("review_due_on", sa.Date(), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("source_id", "content_sha256", name="uq_dementia_knowledge_source_revision_hash"),
+        )
+    if not any(index.get("name") == "ix_dementia_knowledge_source_revision_source_time" for index in inspect(bind).get_indexes("dementia_knowledge_source_revisions")):
+        op.create_index("ix_dementia_knowledge_source_revision_source_time", "dementia_knowledge_source_revisions", ["source_id", "retrieved_at"])
+    if not any(index.get("name") == "ix_dementia_knowledge_source_revision_status" for index in inspect(bind).get_indexes("dementia_knowledge_source_revisions")):
+        op.create_index("ix_dementia_knowledge_source_revision_status", "dementia_knowledge_source_revisions", ["review_status", "review_due_on"])
+    if not inspect(bind).has_table("dementia_knowledge_source_reviews"):
+        op.create_table(
+            "dementia_knowledge_source_reviews",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("source_revision_id", sa.String(36), sa.ForeignKey("dementia_knowledge_source_revisions.id", ondelete="RESTRICT"), nullable=False),
+            sa.Column("content_sha256", sa.String(64), nullable=False),
+            sa.Column("decision", sa.String(24), nullable=False),
+            sa.Column("reviewer_id", sa.String(180), nullable=False),
+            sa.Column("reviewer_qualification", sa.String(180), nullable=False),
+            sa.Column("rationale", sa.Text(), nullable=False),
+            sa.Column("review_due_on", sa.Date(), nullable=True),
+            sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        )
+    if not any(index.get("name") == "ix_dementia_knowledge_source_reviews_revision_time" for index in inspect(bind).get_indexes("dementia_knowledge_source_reviews")):
+        if not any(index.get("name") == "ix_dementia_knowledge_source_reviews_revision_time" for index in inspect(bind).get_indexes("dementia_knowledge_source_reviews")):
+        op.create_index("ix_dementia_knowledge_source_reviews_revision_time", "dementia_knowledge_source_reviews", ["source_revision_id", "reviewed_at"])
+    if not inspect(bind).has_table("dementia_knowledge_items"):
+        op.create_table(
+            "dementia_knowledge_items",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("item_key", sa.String(120), nullable=False),
+            sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
+            sa.Column("domain_id", sa.String(64), sa.ForeignKey("dementia_knowledge_domains.domain_id", ondelete="RESTRICT"), nullable=False),
+            sa.Column("title", sa.String(300), nullable=False),
+            sa.Column("content", sa.Text(), nullable=False),
+            sa.Column("content_sha256", sa.String(64), nullable=False),
+            sa.Column("evidence_class", sa.String(48), nullable=False),
+            sa.Column("jurisdiction", sa.String(80), nullable=False),
+            sa.Column("applicable_context", sa.Text(), nullable=False),
+            sa.Column("limitations", sa.Text(), nullable=False),
+            sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
+            sa.Column("reviewed_by", sa.String(180), nullable=True),
+            sa.Column("reviewer_qualification", sa.String(180), nullable=True),
+            sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("review_due_on", sa.Date(), nullable=True),
+            sa.Column("supersedes_item_id", sa.String(36), sa.ForeignKey("dementia_knowledge_items.id", ondelete="RESTRICT"), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("item_key", "version", name="uq_dementia_knowledge_item_key_version"),
+        )
+    if not any(index.get("name") == "ix_dementia_knowledge_item_status_domain" for index in inspect(bind).get_indexes("dementia_knowledge_items")):
+        op.create_index("ix_dementia_knowledge_item_status_domain", "dementia_knowledge_items", ["status", "domain_id"])
+    if not any(index.get("name") == "ix_dementia_knowledge_item_review_due" for index in inspect(bind).get_indexes("dementia_knowledge_items")):
+        op.create_index("ix_dementia_knowledge_item_review_due", "dementia_knowledge_items", ["status", "review_due_on"])
+    if not inspect(bind).has_table("dementia_knowledge_item_sources"):
+        op.create_table(
+            "dementia_knowledge_item_sources",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("knowledge_item_id", sa.String(36), sa.ForeignKey("dementia_knowledge_items.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("source_revision_id", sa.String(36), sa.ForeignKey("dementia_knowledge_source_revisions.id", ondelete="RESTRICT"), nullable=False),
+            sa.Column("supporting_excerpt", sa.Text(), nullable=False),
+            sa.Column("source_locator", sa.String(240), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("knowledge_item_id", "source_revision_id", name="uq_dementia_knowledge_item_source_revision"),
+        )
+    if not any(index.get("name") == "ix_dementia_knowledge_item_source_item" for index in inspect(bind).get_indexes("dementia_knowledge_item_sources")):
+        op.create_index("ix_dementia_knowledge_item_source_item", "dementia_knowledge_item_sources", ["knowledge_item_id"])
+    if not inspect(bind).has_table("dementia_knowledge_reviews"):
+        op.create_table(
+            "dementia_knowledge_reviews",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("knowledge_item_id", sa.String(36), sa.ForeignKey("dementia_knowledge_items.id", ondelete="RESTRICT"), nullable=False),
+            sa.Column("content_sha256", sa.String(64), nullable=False),
+            sa.Column("decision", sa.String(24), nullable=False),
+            sa.Column("reviewer_id", sa.String(180), nullable=False),
+            sa.Column("reviewer_qualification", sa.String(180), nullable=False),
+            sa.Column("rationale", sa.Text(), nullable=False),
+            sa.Column("review_due_on", sa.Date(), nullable=True),
+            sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        )
+    if not any(index.get("name") == "ix_dementia_knowledge_reviews_item_time" for index in inspect(bind).get_indexes("dementia_knowledge_reviews")):
+        op.create_index("ix_dementia_knowledge_reviews_item_time", "dementia_knowledge_reviews", ["knowledge_item_id", "reviewed_at"])
     op.create_table(
         "dementia_knowledge_source_reviews",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -165,25 +181,27 @@ def upgrade() -> None:
     )
     op.create_index("ix_dementia_knowledge_source_reviews_revision_time", "dementia_knowledge_source_reviews", ["source_revision_id", "reviewed_at"])
     op.execute("""
-        CREATE FUNCTION reject_dementia_knowledge_review_mutation()
+        CREATE OR REPLACE FUNCTION reject_dementia_knowledge_review_mutation()
         RETURNS trigger AS $
         BEGIN
             RAISE EXCEPTION 'Dementia knowledge review records are append-only';
         END;
         $ LANGUAGE plpgsql
     """)
+    op.execute("DROP TRIGGER IF EXISTS trg_dementia_knowledge_reviews_immutable ON dementia_knowledge_reviews")
     op.execute("""
         CREATE TRIGGER trg_dementia_knowledge_reviews_immutable
         BEFORE UPDATE OR DELETE ON dementia_knowledge_reviews
         FOR EACH ROW EXECUTE FUNCTION reject_dementia_knowledge_review_mutation()
     """)
+    op.execute("DROP TRIGGER IF EXISTS trg_dementia_knowledge_source_reviews_immutable ON dementia_knowledge_source_reviews")
     op.execute("""
         CREATE TRIGGER trg_dementia_knowledge_source_reviews_immutable
         BEFORE UPDATE OR DELETE ON dementia_knowledge_source_reviews
         FOR EACH ROW EXECUTE FUNCTION reject_dementia_knowledge_review_mutation()
     """)
     op.execute("""
-        CREATE FUNCTION protect_dementia_knowledge_source_revision_content()
+        CREATE OR REPLACE FUNCTION protect_dementia_knowledge_source_revision_content()
         RETURNS trigger AS $
         BEGIN
             IF NEW.source_id IS DISTINCT FROM OLD.source_id
@@ -199,6 +217,7 @@ def upgrade() -> None:
         END;
         $ LANGUAGE plpgsql
     """)
+    op.execute("DROP TRIGGER IF EXISTS trg_dementia_knowledge_source_revision_content_immutable ON dementia_knowledge_source_revisions")
     op.execute("""
         CREATE TRIGGER trg_dementia_knowledge_source_revision_content_immutable
         BEFORE UPDATE ON dementia_knowledge_source_revisions
@@ -207,8 +226,22 @@ def upgrade() -> None:
 
     domains = [dict(domain_id=x[0], title=x[1], description=x[2], display_order=x[3]) for x in DOMAINS]
     sources = [dict(source_id=x[0], publisher=x[1], title=x[2], canonical_url=x[3], evidence_class=x[4], jurisdiction=x[5], published_on=x[6], publisher_reviewed_on=x[7], status=x[8], scope=x[9]) for x in SOURCES]
-    op.bulk_insert(sa.table("dementia_knowledge_domains", sa.column("domain_id"), sa.column("title"), sa.column("description"), sa.column("display_order")), domains)
-    op.bulk_insert(sa.table("dementia_knowledge_sources", sa.column("source_id"), sa.column("publisher"), sa.column("title"), sa.column("canonical_url"), sa.column("evidence_class"), sa.column("jurisdiction"), sa.column("published_on"), sa.column("publisher_reviewed_on"), sa.column("status"), sa.column("scope")), sources)
+    bind.execute(sa.text("""
+        INSERT INTO dementia_knowledge_domains (domain_id, title, description, display_order)
+        VALUES (:domain_id, :title, :description, :display_order)
+        ON CONFLICT (domain_id) DO NOTHING
+    """), domains)
+    bind.execute(sa.text("""
+        INSERT INTO dementia_knowledge_sources (
+            source_id, publisher, title, canonical_url, evidence_class,
+            jurisdiction, published_on, publisher_reviewed_on, status, scope
+        )
+        VALUES (
+            :source_id, :publisher, :title, :canonical_url, :evidence_class,
+            :jurisdiction, :published_on, :publisher_reviewed_on, :status, :scope
+        )
+        ON CONFLICT (source_id) DO NOTHING
+    """), sources)
 
 
 def downgrade() -> None:
