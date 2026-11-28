@@ -51,8 +51,8 @@ def _qwen_gateway_failure_payload(status_code: int, history_scope: dict) -> dict
     return {
         "status": "qwen_invalid_response" if status_code == 502 else "qwen_unavailable",
         "answer": (
-            "Daily Care records remain available, but the AI could not return a usable answer. "
-            "No LCR changes were made. Try again later."
+            "Daily Care information is still available, but we couldn't prepare an answer. "
+            "Your saved care information has not changed. Please try again later."
         ),
         "source_records": [],
         "proposal_analysis_id": None,
@@ -790,7 +790,7 @@ async def ask_daily_care_qwen(
     except (ValueError, TypeError, json.JSONDecodeError):
         return {
             "status": "qwen_invalid_response",
-            "answer": "Daily Care records remain available, but Qwen did not return a usable grounded response. No LCR changes were made.",
+            "answer": "Daily Care information is still available, but we couldn't prepare a clear answer. Your saved care information has not changed. Please try again.",
             "source_records": [],
             "proposal_analysis_id": None,
             "proposals": [],
