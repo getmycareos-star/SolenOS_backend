@@ -542,7 +542,7 @@ def update_caregiver_involvement(caregiver_id: str, status: str, request: Reques
     try:
         involvement_status = CaregiverInvolvementStatus(status)
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid involvement status: {status}")
+        raise HTTPException(status_code=400, detail="Please choose a valid caregiver involvement option.")
     profile = service.update_caregiver_involvement(caregiver_id, involvement_status)
     if not profile:
         raise HTTPException(status_code=404, detail="Caregiver profile not found")
