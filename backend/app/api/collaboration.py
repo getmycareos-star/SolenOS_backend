@@ -13024,8 +13024,8 @@ async def companion_message(
         ),
         "claim_provenance": claim_provenance,
         "dementia_knowledge": build_companion_knowledge_provenance(
-            [] if response_was_grounding_fallback else dementia_knowledge_items,
-            status="not_included" if response_was_grounding_fallback else dementia_knowledge_status,
+            dementia_knowledge_items if ai_generated else [],
+            status=dementia_knowledge_status if ai_generated else "not_included",
         ),
     }
     # Lease ownership is a fencing token: a request whose lease expired
