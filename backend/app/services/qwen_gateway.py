@@ -23,6 +23,7 @@ from fastapi import HTTPException
 from app.core.database import SessionLocal
 from app.models import qwen_background_job as _qwen_background_job  # noqa: F401
 from app.models.ai_output_governance import AIInferenceMetric
+from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.qwen_system_prompt import (
     SOLENOS_OPERATING_CONTRACT_VERSION,
     apply_solenos_system_contract,
@@ -977,6 +978,10 @@ def extract_review_candidates(
             break
         if isinstance(question, str) and question.strip():
             normalized_question = question.strip()[:300]
+            # Open questions are model-authored caregiver copy, unlike the
+            # verbatim subject/observation/source_quote fields above.
+            if contains_internal_caregiver_language(normalized_question):
+                continue
             if normalized_question not in clean_questions:
                 clean_questions.append(normalized_question)
     return {"observations": observations, "open_questions": clean_questions}
