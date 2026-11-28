@@ -57,7 +57,7 @@ def test_closed_or_superseded_baseline_candidate_is_not_active():
 
 def test_accepted_assertion_removes_its_source_observation_from_pending_baseline_review():
     from app.services.individual_care_understanding import (
-        accepted_baseline_observation_ids,
+        reviewed_baseline_observation_ids,
         classify_baseline_candidate,
     )
 
@@ -69,14 +69,14 @@ def test_accepted_assertion_removes_its_source_observation_from_pending_baseline
         "updated_by_caregiver_id": "caregiver-2",
         "source_context": {"source_observation_id": "observation-1"},
     }]
-    accepted_ids = accepted_baseline_observation_ids(accepted_assertions)
+    reviewed_ids = reviewed_baseline_observation_ids(accepted_assertions)
     candidate = {
         "id": "observation-1",
         "is_baseline": True,
         "epistemic_status": "observed",
         "created_by_caregiver_id": "caregiver-1",
     }
-    assert classify_baseline_candidate("evidence_observations", candidate, "observed", accepted_ids) is None
+    assert classify_baseline_candidate("evidence_observations", candidate, "observed", reviewed_ids) is None
 
 
 def test_inferred_or_uncertain_assertion_cannot_establish_a_baseline():
@@ -88,3 +88,21 @@ def test_inferred_or_uncertain_assertion_cannot_establish_a_baseline():
         "updated_by_caregiver_id": "caregiver-2",
     }
     assert classify_baseline_candidate("assertions", candidate, "accepted") == "pending_review"
+
+
+def test_rejected_or_superseded_baseline_review_does_not_reopen_source_observation():
+    from app.services.individual_care_understanding import (
+        reviewed_baseline_observation_ids,
+        classify_baseline_candidate,
+    )
+
+    reviewed_assertions = [{
+        "is_baseline": True,
+        "assertion_status": "rejected",
+        "updated_by_caregiver_id": "caregiver-2",
+        "source_context": {"source_observation_id": "observation-2"},
+    }]
+    reviewed_ids = reviewed_baseline_observation_ids(reviewed_assertions)
+    candidate = {"id": "observation-2", "is_baseline": True}
+    assert classify_baseline_candidate("evidence_observations", candidate, "observed", reviewed_ids) is None
+    assert classify_baseline_candidate("assertions", {"is_baseline": True}, "rejected") is None

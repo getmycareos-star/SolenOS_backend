@@ -454,7 +454,13 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         ).first()
         if source_observation is None:
             raise HTTPException(status_code=422, detail="source_observation_id must belong to the same care record")
-        if source_observation.negated is True or source_observation.epistemic_status in {"inferred", "uncertain", "conflicting", "missing"}:
+        if (
+            source_observation.negated is True
+            or source_observation.epistemic_status not in {"observed", "reported"}
+            or bool(source_observation.hedge_marker)
+            or bool(source_observation.ambiguity_note)
+            or not source_observation.evidence_id
+        ):
             raise HTTPException(status_code=422, detail="This observation needs clarification before it can become an individual baseline")
         if payload.evidence_ids and source_observation.evidence_id not in payload.evidence_ids:
             raise HTTPException(status_code=422, detail="The selected observation and supporting evidence do not match")

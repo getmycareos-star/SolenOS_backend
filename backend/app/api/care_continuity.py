@@ -40,7 +40,7 @@ from app.schemas.observation_coverage import ObservationCoverageCreate
 from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-from app.services.individual_care_understanding import accepted_baseline_observation_ids, classify_baseline_candidate
+from app.services.individual_care_understanding import reviewed_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
 from app.models.care_continuity import EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
 from app.schemas.care_continuity import EvidenceClaimAssessmentCreate, EvidenceClaimAssessmentResponse
@@ -3225,7 +3225,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
         and str(item.get("status") or item.get("lifecycle_status") or "").lower() not in closed_statuses
     }
     assertion_source_items = (sources.get("assertions") or {}).get("items") or []
-    accepted_observation_ids = accepted_baseline_observation_ids([
+    reviewed_observation_ids = reviewed_baseline_observation_ids([
         item for item in assertion_source_items if isinstance(item, dict)
     ])
     baseline_items = []
@@ -3340,7 +3340,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
             summary_item["superseded_by_fact_id"] = item.get("superseded_by_fact_id")
         if uncertainty_analysis is not None:
             summary_item["uncertainty_analysis"] = uncertainty_analysis
-        baseline_candidate = classify_baseline_candidate(source, item, status, accepted_observation_ids)
+        baseline_candidate = classify_baseline_candidate(source, item, status, reviewed_observation_ids)
         if baseline_candidate == "established":
             baseline_items.append({
                 **summary_item,

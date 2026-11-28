@@ -12,7 +12,7 @@ from typing import Any
 APPROVED_BASELINE_STATUSES = {"accepted", "caregiver_reviewed", "verified"}
 CLOSED_STATUSES = {
     "resolved", "closed", "completed", "answered", "reconciled", "withdrawn",
-    "retracted", "superseded", "cancelled", "dismissed", "not_applicable", "known",
+    "retracted", "superseded", "rejected", "cancelled", "dismissed", "not_applicable", "known",
 }
 CAREGIVER_AUTHORED_SOURCES = {
     "caregiver_observations",
@@ -40,21 +40,23 @@ def _has_caregiver_actor(item: dict[str, Any]) -> bool:
     )
 
 
-def accepted_baseline_observation_ids(assertions: list[dict[str, Any]]) -> set[str]:
-    accepted = set()
+def reviewed_baseline_observation_ids(assertions: list[dict[str, Any]]) -> set[str]:
+    reviewed = set()
+    terminal_review_statuses = APPROVED_BASELINE_STATUSES | {
+        "superseded", "retracted", "rejected", "withdrawn",
+    }
     for item in assertions:
         status = str(item.get("assertion_status") or item.get("status") or "").strip().lower()
         source_context = item.get("source_context") if isinstance(item.get("source_context"), dict) else {}
         source_observation_id = item.get("source_observation_id") or source_context.get("source_observation_id")
         if (
             item.get("is_baseline") is True
-            and status in APPROVED_BASELINE_STATUSES
-            and (item.get("reviewed_by_caregiver_id") or item.get("updated_by_caregiver_id"))
+            and status in terminal_review_statuses
+            and (item.get("reviewed_by_caregiver_id") or item.get("updated_by_caregiver_id") or status in {"superseded", "retracted", "rejected", "withdrawn"})
             and source_observation_id
-            and str(item.get("epistemic_state") or "").lower() not in {"inferred", "uncertain", "conflicting", "missing"}
         ):
-            accepted.add(str(source_observation_id))
-    return accepted
+            reviewed.add(str(source_observation_id))
+    return reviewed
 
 
 def classify_baseline_candidate(
