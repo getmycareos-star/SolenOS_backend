@@ -18,6 +18,7 @@ from app.models.change import Change
 from app.models.notifications import CareNotification, CarePushDelivery
 from app.models.open_loop import OpenLoopRecord
 from app.models.uncertainty import OpenQuestion
+from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.care_continuity import (
     has_caregiver_visible_answerer,
     has_valid_caregiver_necessity,
@@ -115,9 +116,9 @@ def _create_open_loop_due_notifications(
         high_priority = overdue or deadline <= timestamp + OPEN_LOOP_PUSH_WINDOW
         title = "A care follow-up is overdue" if overdue else "A care follow-up is due soon"
         body = (
-            f'The recorded follow-up "{loop.title}" is past its deadline. Review it in Open Loops.'
+            f'The recorded follow-up "{loop.title}" is past its deadline. Review it under Needs attention.'
             if overdue else
-            f'The recorded follow-up "{loop.title}" is due within 24 hours. Review it in Open Loops.'
+            f'The recorded follow-up "{loop.title}" is due within 24 hours. Review it under Needs attention.'
         )
         priority = "high" if high_priority else "normal"
         existing = db.query(CareNotification).filter(
@@ -228,7 +229,7 @@ def _evidence_source_summary(db: Session, person_id: str, evidence_ids: list[str
             "document": "document",
             "appointment": "appointment record",
             "handoff": "care handoff",
-        }.get(kind, kind.replace("_", " ") or "care record")
+        }.get(kind, "saved care information")
         source_date = _display_date(row.occurred_at or row.uploaded_at)
         labels.append(f"{label} ({source_date})" if source_date else label)
     labels = list(dict.fromkeys(labels))
@@ -238,9 +239,20 @@ def _evidence_source_summary(db: Session, person_id: str, evidence_ids: list[str
 
 
 def _care_change_message(db: Session, person_id: str, change: Change, evidence_ids: list[str]) -> str:
-    subject = (change.subject_type or "").replace("_", " ").strip()
-    if not subject or subject.casefold() in {"person", "care"}:
-        subject = "care information"
+    subject_key = str(change.subject_type or "").strip().casefold()
+    subject = {
+        "sleep": "sleep",
+        "medication": "medication",
+        "appetite": "appetite",
+        "mobility": "movement",
+        "mood": "mood",
+        "hydration": "hydration",
+        "care": "care information",
+        "person": "care information",
+        "care_observation": "care information",
+        "care_record_summary": "care information",
+        "daily_care": "daily care",
+    }.get(subject_key, "care information")
     start = _display_date(change.comparison_window_start)
     end = _display_date(change.comparison_window_end)
     period = f" from {start} to {end}" if start and end else (
@@ -250,7 +262,7 @@ def _care_change_message(db: Session, person_id: str, change: Change, evidence_i
     source_sentence = f" Supporting records: {sources}." if sources else ""
     return (
         f"The saved care record shows a possible change in {subject}{period}."
-        f"{source_sentence} Review the entries in your Living Care Record. "
+        f"{source_sentence} Review the saved details and where they came from. "
         "This is an observation from saved records, not a diagnosis."
     )
 
@@ -278,7 +290,21 @@ def _necessary_question_message(db: Session, person_id: str, question: OpenQuest
         answer_guidance = " Record what you personally observed or reported. If you're not sure, say so."
     else:
         answer_guidance = " The right person to answer is not clear yet. Do not guess; leave this open until someone can confirm."
-    return f"{question.question}{source_sentence}{answer_guidance}{conflict_sentence}"
+    question_text = question.question
+    if (
+        not question.created_by_caregiver_id
+        and contains_internal_caregiver_language(question_text)
+    ):
+        question_text = "A care question needs an answer. Review the saved information."
+    if answerer_label := question.intended_answerer_label:
+        if contains_internal_caregiver_language(str(answerer_label)):
+            answerer_guidance = {
+                "professional": "your care professional",
+                "other_caregiver": "the other caregiver",
+            }.get(question.intended_answerer_role or "", "")
+            if answerer_guidance:
+                answer_guidance = f" Best person to ask: {answerer_guidance}. Add what they share when available."
+    return f"{question_text}{source_sentence}{answer_guidance}{conflict_sentence}"
 
 
 
