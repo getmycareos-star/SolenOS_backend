@@ -40,7 +40,7 @@ from app.schemas.observation_coverage import ObservationCoverageCreate
 from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-from app.services.individual_care_understanding import classify_baseline_candidate
+from app.services.individual_care_understanding import accepted_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
 from app.models.care_continuity import EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
 from app.schemas.care_continuity import EvidenceClaimAssessmentCreate, EvidenceClaimAssessmentResponse
@@ -3224,6 +3224,10 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
         and item.get("source_id")
         and str(item.get("status") or item.get("lifecycle_status") or "").lower() not in closed_statuses
     }
+    assertion_source_items = (sources.get("assertions") or {}).get("items") or []
+    accepted_observation_ids = accepted_baseline_observation_ids([
+        item for item in assertion_source_items if isinstance(item, dict)
+    ])
     baseline_items = []
     baseline_review_items = []
     open_loop_sources = {
@@ -3272,6 +3276,22 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
             "gap_reason": item.get("gap_reason"),
             "lifecycle_status": item.get("lifecycle_status") or item.get("status"),
             "description": item.get("description"),
+            "attribute": item.get("attribute") or item.get("field"),
+            "value_text": item.get("value_text") or item.get("asserted_value") or item.get("observed_value"),
+            "source_passage": item.get("source_passage") or item.get("source_text"),
+            "source_context": item.get("source_context") if isinstance(item.get("source_context"), dict) else None,
+            "source_observation_id": item.get("id") if source == "evidence_observations" else (
+                (item.get("source_context") or {}).get("source_observation_id")
+                if isinstance(item.get("source_context"), dict) else None
+            ),
+            "source_event_id": item.get("source_event_id"),
+            "evidence_ids": item.get("evidence_ids") or ([item.get("evidence_id")] if item.get("evidence_id") else []),
+            "observed_at": item.get("observed_at") or item.get("occurred_at"),
+            "observer_label": item.get("observer_label") or item.get("reported_by_label"),
+            "negated": item.get("negated"),
+            "hedge_marker": item.get("hedge_marker"),
+            "ambiguity_note": item.get("ambiguity_note"),
+            "extraction_method": item.get("extraction_method"),
             "expected_by": item.get("expected_by"),
             "resolution_date": item.get("resolution_date"),
             "source_label": item.get("source_label") or "Source label not recorded",
@@ -3320,7 +3340,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
             summary_item["superseded_by_fact_id"] = item.get("superseded_by_fact_id")
         if uncertainty_analysis is not None:
             summary_item["uncertainty_analysis"] = uncertainty_analysis
-        baseline_candidate = classify_baseline_candidate(source, item, status)
+        baseline_candidate = classify_baseline_candidate(source, item, status, accepted_observation_ids)
         if baseline_candidate == "established":
             baseline_items.append({
                 **summary_item,

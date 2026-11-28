@@ -40,7 +40,29 @@ def _has_caregiver_actor(item: dict[str, Any]) -> bool:
     )
 
 
-def classify_baseline_candidate(source: str, item: dict[str, Any], status: str) -> str | None:
+def accepted_baseline_observation_ids(assertions: list[dict[str, Any]]) -> set[str]:
+    accepted = set()
+    for item in assertions:
+        status = str(item.get("assertion_status") or item.get("status") or "").strip().lower()
+        source_context = item.get("source_context") if isinstance(item.get("source_context"), dict) else {}
+        source_observation_id = item.get("source_observation_id") or source_context.get("source_observation_id")
+        if (
+            item.get("is_baseline") is True
+            and status in APPROVED_BASELINE_STATUSES
+            and (item.get("reviewed_by_caregiver_id") or item.get("updated_by_caregiver_id"))
+            and source_observation_id
+            and str(item.get("epistemic_state") or "").lower() not in {"inferred", "uncertain", "conflicting", "missing"}
+        ):
+            accepted.add(str(source_observation_id))
+    return accepted
+
+
+def classify_baseline_candidate(
+    source: str,
+    item: dict[str, Any],
+    status: str,
+    accepted_observation_ids: set[str] | None = None,
+) -> str | None:
     """Return established, pending_review, or None without inferring a baseline.
 
     Evidence observations are model-extracted and therefore remain candidates
@@ -54,9 +76,11 @@ def classify_baseline_candidate(source: str, item: dict[str, Any], status: str) 
         return None
 
     if source == "evidence_observations":
-        return "pending_review"
+        return None if str(item.get("id") or "") in (accepted_observation_ids or set()) else "pending_review"
 
     if source == "assertions":
+        if str(item.get("epistemic_state") or "").lower() in {"inferred", "uncertain", "conflicting", "missing"}:
+            return "pending_review"
         if (
             normalized_status in APPROVED_BASELINE_STATUSES
             and (item.get("reviewed_by_caregiver_id") or item.get("updated_by_caregiver_id"))

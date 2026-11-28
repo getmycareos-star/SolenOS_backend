@@ -53,3 +53,38 @@ def test_closed_or_superseded_baseline_candidate_is_not_active():
         "updated_by_caregiver_id": "caregiver-2",
     }
     assert classify_baseline_candidate("assertions", candidate, "superseded") is None
+
+
+def test_accepted_assertion_removes_its_source_observation_from_pending_baseline_review():
+    from app.services.individual_care_understanding import (
+        accepted_baseline_observation_ids,
+        classify_baseline_candidate,
+    )
+
+    accepted_assertions = [{
+        "id": "assertion-1",
+        "is_baseline": True,
+        "assertion_status": "accepted",
+        "epistemic_state": "reported",
+        "updated_by_caregiver_id": "caregiver-2",
+        "source_context": {"source_observation_id": "observation-1"},
+    }]
+    accepted_ids = accepted_baseline_observation_ids(accepted_assertions)
+    candidate = {
+        "id": "observation-1",
+        "is_baseline": True,
+        "epistemic_status": "observed",
+        "created_by_caregiver_id": "caregiver-1",
+    }
+    assert classify_baseline_candidate("evidence_observations", candidate, "observed", accepted_ids) is None
+
+
+def test_inferred_or_uncertain_assertion_cannot_establish_a_baseline():
+    from app.services.individual_care_understanding import classify_baseline_candidate
+
+    candidate = {
+        "is_baseline": True,
+        "epistemic_state": "inferred",
+        "updated_by_caregiver_id": "caregiver-2",
+    }
+    assert classify_baseline_candidate("assertions", candidate, "accepted") == "pending_review"

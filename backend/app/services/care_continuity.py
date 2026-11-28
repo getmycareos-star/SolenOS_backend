@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import MetaData, Table, desc, func, insert, inspect, select, text
 from sqlalchemy.orm import Session
 
-from app.models.care_continuity import CareActionOutcome, CareAssertion, CareStateRevision
+from app.models.care_continuity import CareActionOutcome, CareAssertion, CareStateRevision, EvidenceObservation
 from app.models.care import CareEvent, Evidence
 from app.models.action import Action
 from app.models.open_loop import OpenLoopRecord
@@ -445,9 +445,35 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         raise HTTPException(status_code=422, detail="Conflicting and missing are derived record states and cannot be assigned to an individual assertion")
     if assertion_status not in {"reported", "accepted", "review_required", "caregiver_reviewed"}:
         raise ValueError("assertion_status must be assigned by a trusted review workflow")
-    assertion = CareAssertion(**payload.model_dump())
-    if source_context is not None:
-        assertion.source_context = source_context
+    effective_payload = payload
+    effective_source_context = dict(source_context or {})
+    if payload.source_observation_id:
+        source_observation = db.query(EvidenceObservation).filter(
+            EvidenceObservation.id == payload.source_observation_id,
+            EvidenceObservation.person_id == payload.person_id,
+        ).first()
+        if source_observation is None:
+            raise HTTPException(status_code=422, detail="source_observation_id must belong to the same care record")
+        if source_observation.negated is True or source_observation.epistemic_status in {"inferred", "uncertain", "conflicting", "missing"}:
+            raise HTTPException(status_code=422, detail="This observation needs clarification before it can become an individual baseline")
+        if payload.evidence_ids and source_observation.evidence_id not in payload.evidence_ids:
+            raise HTTPException(status_code=422, detail="The selected observation and supporting evidence do not match")
+        evidence_ids = list(dict.fromkeys([*(payload.evidence_ids or []), source_observation.evidence_id]))
+        effective_payload = payload.model_copy(update={
+            "evidence_ids": evidence_ids,
+            "source_text": payload.source_text or source_observation.source_passage,
+            "observed_at": payload.observed_at or source_observation.observed_at or source_observation.occurred_at,
+        })
+        effective_source_context.update({
+            "source_observation_id": str(source_observation.id),
+            "source_observation_evidence_id": str(source_observation.evidence_id),
+            "source_observation_extraction_method": source_observation.extraction_method,
+            "source_observation_recorded_at": source_observation.recorded_at.isoformat() if source_observation.recorded_at else None,
+        })
+    assertion_data = effective_payload.model_dump(exclude={"source_observation_id"})
+    assertion = CareAssertion(**assertion_data)
+    if effective_source_context:
+        assertion.source_context = effective_source_context
     assertion.assertion_status = assertion_status
     # AI proposal lineage is an interpretation, never a caregiver report or verified fact.
     if payload.source_proposal_id:
@@ -459,13 +485,13 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         ).first()
         if source_event is None:
             raise HTTPException(status_code=422, detail="source_event_id must belong to the same care record")
-    if payload.evidence_ids:
+    if effective_payload.evidence_ids:
         evidence_rows = db.query(Evidence.id).filter(
             Evidence.person_id == payload.person_id,
-            Evidence.id.in_(payload.evidence_ids),
+            Evidence.id.in_(effective_payload.evidence_ids),
         ).all()
         found = {row[0] for row in evidence_rows}
-        if found != set(payload.evidence_ids):
+        if found != set(effective_payload.evidence_ids):
             raise HTTPException(status_code=422, detail="Every evidence ID must exist and belong to the same care record")
     db.add(assertion)
     db.flush()
@@ -494,7 +520,7 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
     if conflicts:
         evidence_ids = list(dict.fromkeys(
             [item for peer in conflicts for item in (peer.evidence_ids or [])]
-            + list(payload.evidence_ids or [])
+            + list(effective_payload.evidence_ids or [])
         ))
         descriptions = sorted(set([peer.asserted_value for peer in conflicts] + [assertion.asserted_value]))
         contradiction = (

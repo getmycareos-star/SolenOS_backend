@@ -12,6 +12,7 @@ class CareAssertionCreate(BaseModel):
     epistemic_state: Literal["reported", "observed", "verified", "inferred", "uncertain", "conflicting", "missing"] = "reported"
     asserted_value: str = Field(min_length=1, max_length=4000)
     source_event_id: Optional[str] = None
+    source_observation_id: Optional[str] = None
     source_label: str = Field(min_length=1, max_length=160)
     source_text: Optional[str] = Field(default=None, max_length=12000)
     evidence_ids: List[str] = Field(default_factory=list, max_length=100)
@@ -32,6 +33,7 @@ class CareAssertionCreate(BaseModel):
             self.source_event_id
             or self.source_proposal_id
             or self.source_message_id
+            or self.source_observation_id
             or self.evidence_ids
             or (self.source_text or "").strip()
         ):
