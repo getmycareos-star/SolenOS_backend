@@ -51,6 +51,21 @@ def test_empty_generated_response_is_rejected():
     assert caregiver_language_violations("   ") == ("empty_response",)
 
 
+def test_lcr_context_value_errors_do_not_return_raw_exception_text():
+    from pathlib import Path
+
+    source_path = Path("backend/app/api/collaboration.py")
+    if not source_path.exists():
+        source_path = Path("app/api/collaboration.py")
+    source = source_path.read_text(encoding="utf-8")
+    start = source.index("def _build_unified_lcr_context_or_422")
+    end = source.index("\\ndef _should_fetch_full_lcr_context_pages", start)
+    wrapper = source[start:end]
+    assert "detail=str(exc)" not in wrapper
+    assert "We couldn't prepare that care information." in wrapper
+    assert "logger.info(" in wrapper
+
+
 def test_companion_validator_runs_language_guard_independently_of_formatting_checks():
     from pathlib import Path
 
