@@ -177,7 +177,7 @@ def upgrade() -> None:
         op.create_index("ix_dementia_knowledge_reviews_item_time", "dementia_knowledge_reviews", ["knowledge_item_id", "reviewed_at"])
     op.execute("""
         CREATE OR REPLACE FUNCTION reject_dementia_knowledge_review_mutation()
-        RETURNS trigger AS $
+        RETURNS trigger AS $$
         BEGIN
             RAISE EXCEPTION 'Dementia knowledge review records are append-only';
         END;
@@ -197,7 +197,7 @@ def upgrade() -> None:
     """)
     op.execute("""
         CREATE OR REPLACE FUNCTION protect_dementia_knowledge_source_revision_content()
-        RETURNS trigger AS $
+        RETURNS trigger AS $$
         BEGIN
             IF NEW.source_id IS DISTINCT FROM OLD.source_id
                OR NEW.source_version IS DISTINCT FROM OLD.source_version
