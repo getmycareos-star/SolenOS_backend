@@ -119,6 +119,17 @@ def test_api_error_boundary_scans_nested_error_details():
     assert caregiver_safe_api_error_detail(500, detail) == "We couldn’t complete that request. Please try again."
 
 
+def test_api_error_boundary_scans_error_payload_keys_as_well_as_values():
+    from app.services.caregiver_language_boundary import caregiver_safe_api_error_detail
+
+    detail = {
+        "message": "Please try again.",
+        "person_id": "abc123",
+        "context": {"caregiver_access_grant_id": "grant-123"},
+    }
+    assert caregiver_safe_api_error_detail(500, detail) == "We couldn’t complete that request. Please try again."
+
+
 def test_read_only_lcr_orientation_rejects_internal_language_before_returning_reply():
     from pathlib import Path
 
