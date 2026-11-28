@@ -26,10 +26,10 @@ _INTERNAL_LANGUAGE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "internal_product_vocabulary",
         re.compile(
-            r"\\b(?:delta engine|open loops|living care record|lcr|longitudinal|"
+            r"\b(?:delta engine|open loops|living care record|lcr|longitudinal|"
             r"corroborat(?:e|ion|ed|ing)|triangulat(?:e|ion)|assessment coverage|"
             r"freshness assessment|evidence lineage|change intelligence|"
-            r"confidence (?:score|level|threshold)|machine-readable metadata)\\b",
+            r"confidence (?:score|level|threshold)|machine-readable metadata)\b",
             re.IGNORECASE,
         ),
     ),
