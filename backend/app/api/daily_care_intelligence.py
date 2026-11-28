@@ -810,7 +810,7 @@ async def ask_daily_care_qwen(
             if not proposed_value or not source_ids:
                 continue
             proposals.append({
-                "title": str(item.get("title") or "Suggested LCR update")[:240],
+                "title": str(item.get("title") or "Suggested care update")[:240],
                 "field": str(item.get("field") or "daily_care_observation")[:120],
                 "proposed_value": proposed_value,
                 "source_ids": source_ids,
