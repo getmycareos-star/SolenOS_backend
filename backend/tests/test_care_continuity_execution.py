@@ -464,6 +464,7 @@ def test_shared_coordinator_validates_multiple_persisted_source_events(monkeypat
         _Query(person),
         _Query(event_one),
         _Query(event_two),
+        _Query(None),  # no prior idempotency receipt
     ]
     reconciled = Mock()
     monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
