@@ -8,7 +8,7 @@ from threading import Barrier
 from urllib.parse import urlparse
 
 import pytest
-from sqlalchemy import create_engine, delete, insert
+from sqlalchemy import create_engine, delete, insert, inspect
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
@@ -921,6 +921,7 @@ def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_
         person_id=receipt.person_id,
         workflow=receipt.workflow,
         idempotency_key=receipt.idempotency_key,
+        request_fingerprint=receipt.request_fingerprint,
         source_refs=receipt.source_refs,
         stage_statuses=receipt.stage_statuses,
         status=receipt.status,
@@ -999,6 +1000,10 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
         pytest.skip("requires a disposable PostgreSQL test database")
 
     engine = create_engine(database_url, pool_pre_ping=True)
+    inspector = inspect(engine)
+    if not inspector.has_table("persons") or not inspector.has_table("care_continuity_execution_receipts"):
+        engine.dispose()
+        pytest.skip("requires the migrated PostgreSQL care schema")
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"receipt-person-{suffix}"
