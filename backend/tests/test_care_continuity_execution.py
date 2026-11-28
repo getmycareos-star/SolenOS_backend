@@ -880,3 +880,105 @@ def test_handoff_inbox_keeps_accepted_but_uncompleted_responsibilities_visible()
 
     assert result == [accepted]
     assert query.filter.call_count == 2
+
+
+def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_reconciling(monkeypatch):
+    from app.models.care_continuity import CareContinuityExecutionReceipt
+
+    person = SimpleNamespace(id="person-1")
+    event = SimpleNamespace(id="event-1", evidence_ids=["evidence-1"])
+    evidence = SimpleNamespace(id="evidence-1", person_id="person-1")
+    first_db = _session({Person: person, CareEvent: event, Evidence: evidence})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    first = execution.execute_care_continuity_reconciliation(
+        first_db,
+        "person-1",
+        workflow="daily_capture_review",
+        source_event_id="event-1",
+        source_evidence_id="evidence-1",
+    )
+
+    receipt = first_db.add.call_args.args[0]
+    assert isinstance(receipt, CareContinuityExecutionReceipt)
+    assert first["execution_receipt_id"] == receipt.id
+    assert first["idempotency_key"] == receipt.idempotency_key
+    assert first["lifecycle_status"] == "reconciliation_staged"
+    assert first["idempotent_replay"] is False
+    reconciled.assert_called_once()
+
+    replay_receipt = SimpleNamespace(
+        id=receipt.id,
+        person_id=receipt.person_id,
+        workflow=receipt.workflow,
+        idempotency_key=receipt.idempotency_key,
+        source_refs=receipt.source_refs,
+        stage_statuses=receipt.stage_statuses,
+        status=receipt.status,
+        transaction_owner=receipt.transaction_owner,
+    )
+    replay_db = _session({
+        Person: person,
+        CareEvent: event,
+        Evidence: evidence,
+        CareContinuityExecutionReceipt: replay_receipt,
+    })
+    replay_reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", replay_reconciled)
+
+    replay = execution.execute_care_continuity_reconciliation(
+        replay_db,
+        "person-1",
+        workflow="daily_capture_review",
+        source_event_id="event-1",
+        source_evidence_id="evidence-1",
+    )
+
+    assert replay["execution_receipt_id"] == receipt.id
+    assert replay["idempotent_replay"] is True
+    replay_reconciled.assert_not_called()
+    replay_db.add.assert_not_called()
+
+
+def test_failed_extraction_or_assessment_blocks_lcr_reconciliation_and_is_recorded(monkeypatch):
+    person = SimpleNamespace(id="person-1")
+    event = SimpleNamespace(id="event-1", evidence_ids=["evidence-1"])
+    evidence = SimpleNamespace(id="evidence-1", person_id="person-1")
+    db = _session({Person: person, CareEvent: event, Evidence: evidence})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-1",
+        workflow="daily_capture_review",
+        source_event_id="event-1",
+        source_evidence_id="evidence-1",
+        stage_statuses={"extraction": "failed"},
+    )
+
+    receipt = db.add.call_args.args[0]
+    assert result["lifecycle_status"] == "blocked_by_failed_source_stage"
+    assert result["stages"]["reconciliation"] == "blocked_by_failed_source_stage"
+    assert receipt.status == "blocked_by_failed_source_stage"
+    reconciled.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_execution_fingerprint_is_stable_for_reordered_source_ids():
+    from app.services.care_continuity_execution import _execution_fingerprint
+
+    first = _execution_fingerprint({
+        "person_id": "person-1",
+        "workflow": "daily_capture_review",
+        "source_refs": {"source_event_ids": ["event-1", "event-2"]},
+        "stage_statuses": {"extraction": "available", "review": "not_required"},
+    })
+    second = _execution_fingerprint({
+        "person_id": "person-1",
+        "workflow": "daily_capture_review",
+        "source_refs": {"source_event_ids": ["event-1", "event-2"]},
+        "stage_statuses": {"review": "not_required", "extraction": "available"},
+    })
+    assert first == second

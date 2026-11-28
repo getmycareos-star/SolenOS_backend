@@ -21,6 +21,41 @@ from app.core.database import Base
 from app.core.types import JSONList
 
 
+class CareContinuityExecutionReceipt(Base):
+    """Append-only idempotency and stage receipt for a care-continuity execution."""
+    __tablename__ = "care_continuity_execution_receipts"
+    __table_args__ = (
+        UniqueConstraint(
+            "person_id", "workflow", "idempotency_key",
+            name="uq_care_continuity_execution_idempotency",
+        ),
+        Index("ix_care_continuity_execution_person_created", "person_id", "created_at"),
+        Index("ix_care_continuity_execution_status_created", "status", "created_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    workflow = Column(String(120), nullable=False)
+    idempotency_key = Column(String(64), nullable=False)
+    source_refs = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
+    stage_statuses = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
+    status = Column(String(40), nullable=False)
+    reconciliation_requested = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    reconciliation_staged_at = Column(DateTime(timezone=True), nullable=True)
+    transaction_owner = Column(String(16), nullable=False, default="caller", server_default="caller")
+    receipt_version = Column(String(40), nullable=False, default="care-continuity-execution.v1", server_default="care-continuity-execution.v1")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+@event.listens_for(Session, "before_flush")
+def _enforce_execution_receipt_append_only(session, flush_context, instances):
+    cls = CareContinuityExecutionReceipt
+    if any(isinstance(obj, cls) for obj in session.dirty):
+        raise ValueError("Care-continuity execution receipts are append-only")
+    if any(isinstance(obj, cls) for obj in session.deleted):
+        raise ValueError("Care-continuity execution receipts cannot be deleted")
+
+
 class CareRecordRelationship(Base):
     """Explicit non-merging relationship between two care-record entities."""
 

@@ -6,14 +6,18 @@ commits or rolls back: the API caller owns the surrounding transaction.
 """
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
+import json
+import uuid
+from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Correction, Evidence, Person
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services.change_intelligence_reconciliation import (
@@ -23,6 +27,58 @@ from app.services.change_intelligence_reconciliation import (
 
 class CareContinuityExecutionError(ValueError):
     """Raised when a workflow cannot prove its persisted source lineage."""
+
+
+def _stable_value(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, dict):
+        return {str(key): _stable_value(value[key]) for key in sorted(value)}
+    if isinstance(value, (list, tuple, set)):
+        return [_stable_value(item) for item in value]
+    enum_value = getattr(value, "value", None)
+    return enum_value if enum_value is not None else str(value)
+
+
+def _row_state(row: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    return {field: _stable_value(getattr(row, field, None)) for field in fields}
+
+
+def _execution_fingerprint(payload: dict[str, Any]) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) -> dict[str, Any]:
+    refs = receipt.source_refs or {}
+    event_ids = list(refs.get("source_event_ids") or [])
+    evidence_ids = list(refs.get("source_evidence_ids") or [])
+    return {
+        "contract_version": "1.1",
+        "workflow": receipt.workflow,
+        "person_id": receipt.person_id,
+        "source_caregiver_id": refs.get("source_caregiver_id"),
+        "source_event_id": event_ids[0] if len(event_ids) == 1 else None,
+        "source_event_ids": event_ids,
+        "source_evidence_id": evidence_ids[0] if len(evidence_ids) == 1 else None,
+        "source_evidence_ids": evidence_ids,
+        "source_message_id": refs.get("source_message_id"),
+        "source_conversation_id": refs.get("source_conversation_id"),
+        "correction_id": refs.get("correction_id"),
+        "source_assertion_id": refs.get("source_assertion_id"),
+        "source_appointment_workspace_id": refs.get("source_appointment_workspace_id"),
+        "source_appointment_workspace_revision_id": refs.get("source_appointment_workspace_revision_id"),
+        "source_handoff_draft_id": refs.get("source_handoff_draft_id"),
+        "source_handoff_draft_revision_number": refs.get("source_handoff_draft_revision_number"),
+        "stages": receipt.stage_statuses or {},
+        "lifecycle_status": receipt.status,
+        "execution_receipt_id": receipt.id,
+        "idempotency_key": receipt.idempotency_key,
+        "idempotent_replay": replay,
+        "transaction_owner": receipt.transaction_owner,
+    }
 
 
 def execute_care_continuity_reconciliation(
@@ -46,6 +102,7 @@ def execute_care_continuity_reconciliation(
     reconcile_lcr: bool = True,
     reference_time: datetime | None = None,
     stage_statuses: dict[str, str] | None = None,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
     """Validate persisted lineage and stage the shared LCR reconciliation.
 
@@ -330,25 +387,10 @@ def execute_care_continuity_reconciliation(
                 )
             stages[name] = value
 
-    # Make pending assertions/review decisions visible to reconciliation in
-    # this same unit of work. The caller retains commit/rollback ownership.
-    db.flush()
-    if reconcile_lcr:
-        reconcile_person_change_intelligence(
-            db, person_id, reference_time,
-            protected_assertion_ids=[source_assertion_id] if source_assertion_id else None,
-        )
-        db.flush()
-
-    return {
-        "contract_version": "1.0",
-        "workflow": workflow,
-        "person_id": person_id,
+    source_refs = {
         "source_caregiver_id": resolved_source_caregiver_id,
-        "source_event_id": source_event_id or (event_ids[0] if len(event_ids) == 1 else None),
-        "source_event_ids": event_ids,
-        "source_evidence_id": source_evidence_id or (evidence_ids[0] if len(evidence_ids) == 1 else None),
-        "source_evidence_ids": evidence_ids,
+        "source_event_ids": sorted(event_ids),
+        "source_evidence_ids": sorted(evidence_ids),
         "source_message_id": source_message_id,
         "source_conversation_id": source_conversation_id,
         "correction_id": correction_id,
@@ -357,6 +399,96 @@ def execute_care_continuity_reconciliation(
         "source_appointment_workspace_revision_id": source_appointment_workspace_revision_id,
         "source_handoff_draft_id": source_handoff_draft_id,
         "source_handoff_draft_revision_number": source_handoff_draft_revision_number,
-        "stages": stages,
-        "transaction_owner": "caller",
     }
+    source_state = {
+        "events": [
+            _row_state(event, ("id", "event_type", "occurred_at", "event_time", "created_at", "updated_at", "evidence_ids", "status"))
+            for event in events
+        ],
+        "evidence": [
+            _row_state(item, ("id", "evidence_status", "uploaded_at", "recorded_at", "original_filename", "source_type", "reported_at", "file_hash"))
+            for item in evidence_rows
+        ],
+        "assertion": _row_state(assertion, ("id", "assertion_status", "epistemic_state", "asserted_value", "is_baseline", "updated_by_caregiver_id", "recorded_at")) if assertion is not None else None,
+        "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "correction_text", "corrected_content")) if correction is not None else None,
+        "message": (
+            {
+                "id": message.id,
+                "role": message.role,
+                "created_at": _stable_value(getattr(message, "created_at", None)),
+                "content_fingerprint": hashlib.sha256(str(getattr(message, "content", "") or "").encode("utf-8")).hexdigest(),
+            } if message is not None else None
+        ),
+        "appointment_revision": _row_state(appointment_revision, ("id", "revision_number", "changed_at", "created_at")) if appointment_revision is not None else None,
+        "handoff_revision": _row_state(handoff_revision, ("draft_id", "revision_number", "created_at")) if handoff_revision is not None else None,
+    }
+    if idempotency_key is not None and (
+        not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 256
+    ):
+        raise CareContinuityExecutionError("An idempotency key must contain 1–256 characters")
+    fingerprint = _execution_fingerprint({
+        "person_id": person_id,
+        "workflow": workflow,
+        "source_refs": source_refs,
+        "source_state": source_state,
+        "stage_statuses": stages,
+        "reconcile_lcr": bool(reconcile_lcr),
+        "reference_time": _stable_value(reference_time),
+        "caller_idempotency_key": idempotency_key.strip() if isinstance(idempotency_key, str) else None,
+    })
+
+    # Serialize same-key executions inside PostgreSQL's caller-owned transaction.
+    # This prevents two concurrent retries from both passing the receipt lookup.
+    try:
+        bind = db.get_bind()
+        if getattr(getattr(bind, "dialect", None), "name", None) == "postgresql":
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+                {"lock_key": f"care-continuity-execution:{person_id}:{workflow}:{fingerprint}"},
+            )
+    except AttributeError:
+        # Lightweight unit-test sessions may not expose a SQLAlchemy bind.
+        pass
+
+    existing_receipt = db.query(CareContinuityExecutionReceipt).filter(
+        CareContinuityExecutionReceipt.person_id == person_id,
+        CareContinuityExecutionReceipt.workflow == workflow,
+        CareContinuityExecutionReceipt.idempotency_key == fingerprint,
+    ).first()
+    if existing_receipt is not None:
+        return _receipt_result(existing_receipt, replay=True)
+
+    failed_source_stage = any(stages.get(name) == "failed" for name in ("extraction", "assessment"))
+    if failed_source_stage:
+        stages["reconciliation"] = "blocked_by_failed_source_stage"
+    lifecycle_status = (
+        "blocked_by_failed_source_stage" if failed_source_stage
+        else "awaiting_review" if any(stages.get(name) in {"pending", "required"} for name in ("extraction", "assessment", "review"))
+        else "reconciliation_staged" if reconcile_lcr
+        else "read_only_output"
+    )
+    receipt = CareContinuityExecutionReceipt(
+        id=str(uuid.uuid4()),
+        person_id=person_id,
+        workflow=workflow,
+        idempotency_key=fingerprint,
+        source_refs=source_refs,
+        stage_statuses=stages,
+        status=lifecycle_status,
+        reconciliation_requested=bool(reconcile_lcr),
+        reconciliation_staged_at=datetime.now(timezone.utc) if reconcile_lcr and not failed_source_stage else None,
+        transaction_owner="caller",
+    )
+    db.add(receipt)
+
+    # The receipt and any LCR reconciliation share the caller's transaction.
+    # A failed extraction/assessment preserves the source but cannot promote it.
+    db.flush()
+    if reconcile_lcr and not failed_source_stage:
+        reconcile_person_change_intelligence(
+            db, person_id, reference_time,
+            protected_assertion_ids=[source_assertion_id] if source_assertion_id else None,
+        )
+        db.flush()
+
+    return _receipt_result(receipt, replay=False)
