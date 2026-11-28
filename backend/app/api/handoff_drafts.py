@@ -34,6 +34,7 @@ from app.models.capture_analysis import CaptureAnalysis
 from app.models.collaboration import EvidenceUpload
 from app.models.care_continuity import EvidenceSourceRelationship, CareAssertion, EvidenceObservation, CareRecordRelationship
 from app.services.qwen_gateway import get_ollama_config, qwen_chat
+from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.response_length_policy import resolve_response_length_policy, count_response_words
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.lcr_context import build_lcr_context
@@ -890,7 +891,7 @@ def _handoff_claim_provenance(content: dict, source_snapshot: dict) -> dict:
         "coverage": "all_claims_have_source_quotes" if claims and unmatched == 0 else "some_claims_unmatched" if claims else "no_generated_claims",
         "unmatched_statement_count": unmatched,
         "claims": claims,
-        "interpretation_limit": "A source quote is matched to the saved LCR snapshot. This does not establish clinical truth or prove semantic entailment of the AI paraphrase; caregiver review remains mandatory.",
+        "interpretation_limit": "Matching a quote confirms that the words appear in the saved note or document. It does not prove that the summary means exactly the same thing. Review each summary against its original source before sharing.",
     }
 
 
@@ -2606,6 +2607,7 @@ def _generate_grounded_handoff(
                 or section.strip() not in ALLOWED_HANDOFF_SECTION_LABELS
                 or not isinstance(summary, str)
                 or not summary.strip()
+                or contains_internal_caregiver_language(summary)
                 or len(summary.strip()) > 900
                 or not isinstance(supporting_quote, str)
                 or not supporting_quote.strip()
@@ -2643,8 +2645,8 @@ def _generate_grounded_handoff(
             "generation_contract": "qwen_paraphrase_with_exact_source_quote",
             "semantic_entailment_status": "caregiver_review_required",
             "interpretation_limit": (
-                "Exact source-quote matching confirms the quote exists in the snapshot; it does not prove "
-                "that every paraphrase is semantically entailed. Review the summary against its source before sharing. "
+                "Matching a quote confirms that the words appear in the saved note or document. It does not prove "
+                "that the summary means exactly the same thing. Review each summary against its original source before sharing. "
                 + (f"{rejected_item_count} unsupported or invalid model item(s) were excluded." if rejected_item_count else "")
             ),
         }
@@ -3160,13 +3162,13 @@ def prepare_handoff_draft(
         )
         if lineage_scope["truncated"]:
             evidence_lineage["interpretation_limit"] += (
-                " Provenance retrieval reached a safety bound; unreturned lineage is unknown, not absent."
+                " We could only check some of the saved links between these records. We do not know whether other links exist."
             )
     except Exception:
         logger.exception("Handoff evidence lineage retrieval failed")
         evidence_lineage = {
             "status": "failed", "groups": [], "evidence_ids_considered": referenced_evidence_ids,
-            "interpretation_limit": "Evidence lineage could not be verified; missing lineage must not be interpreted as absent.",
+            "interpretation_limit": "We couldn't check how these records are connected. Missing links do not prove there is no connection.",
             "scope_truncated": False, "lineage_nodes_examined": 0, "relationship_records_examined": 0,
         }
         evidence_lineage_status = "failed"
@@ -3177,7 +3179,7 @@ def prepare_handoff_draft(
             else "lineage_scope_reached_safety_bound" if evidence_lineage_status == "partial"
             else None
         ),
-        "label": "Evidence provenance and lineage",
+        "label": "Where this information came from",
         "count": len(evidence_lineage.get("groups", [])),
     }
 
