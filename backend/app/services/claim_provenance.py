@@ -407,7 +407,7 @@ _CLAIM_ATTRIBUTION_RE = re.compile(
     r"(?:caregiver|family|patient|professional|clinician|document|note|record)[- ](?:reported|observed|documented)|"
     r"(?:was|were|is|are|has been|had been)\s+(?:reported|observed|documented|noted|recorded)|"
     r"(?:caregiver|family|patient|person|professional|clinician|doctor|nurse|staff|document|note|record|"
-    r"[A-Z][A-Za-z'’-]{1,30})\s+(?:reported|reports|observed|documented|said|says|noted|recorded|stated))\b",
+    r"[A-Z][A-Za-z'’-]{1,30})\s+(?:reported|reports|observed|documented|said|says|noted|recorded|stated|withdrew|withdraws|corrected|retracted))\b",
     re.IGNORECASE,
 )
 _CLAIM_NEGATION_RE = re.compile(
