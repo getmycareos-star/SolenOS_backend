@@ -15,7 +15,24 @@ database_url = configure_database_url(settings.database_url, railway_runtime=RAI
 
 # SQLite-only connection arguments must not leak into PostgreSQL.
 connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-engine = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
+# The default SQLAlchemy QueuePool (5 connections + 10 overflow) was exhausted
+# by real caregiver browser journeys that load several LCR-backed panels at
+# once. Keep PostgreSQL concurrency bounded but large enough for normal page
+# fan-out and background recovery workers. Operators can tune these per
+# deployment without changing code; SQLite retains its own pool defaults.
+pool_options = {}
+if database_url.startswith(("postgresql://", "postgresql+")):
+    pool_options = {
+        "pool_size": max(1, int(os.getenv("DATABASE_POOL_SIZE", "10"))),
+        "max_overflow": max(0, int(os.getenv("DATABASE_MAX_OVERFLOW", "10"))),
+        "pool_timeout": max(1, int(os.getenv("DATABASE_POOL_TIMEOUT", "30"))),
+    }
+engine = create_engine(
+    database_url,
+    connect_args=connect_args,
+    pool_pre_ping=True,
+    **pool_options,
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
