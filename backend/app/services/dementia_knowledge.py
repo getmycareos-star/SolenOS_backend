@@ -556,6 +556,7 @@ def create_knowledge_item(
         DementiaKnowledgeDomain,
         DementiaKnowledgeItem,
         DementiaKnowledgeItemSource,
+        DementiaKnowledgeReviewAssignment,
         DementiaKnowledgeSourceRevision,
     )
 
@@ -577,6 +578,20 @@ def create_knowledge_item(
     ).order_by(DementiaKnowledgeItem.version.desc()).with_for_update().first()
     if latest is not None and latest.domain_id != domain_id:
         raise ValueError("knowledge_item_version_domain_mismatch")
+    if latest is not None and latest.status in {KnowledgeStatus.DRAFT, KnowledgeStatus.REVIEW_REQUIRED}:
+        # A newer draft makes an older unapproved draft stale. Retain the old
+        # text and review history, but close its outstanding assignment so a
+        # reviewer cannot spend time approving a version that can never publish.
+        assignments = db.query(DementiaKnowledgeReviewAssignment).filter(
+            DementiaKnowledgeReviewAssignment.target_type == "knowledge_item",
+            DementiaKnowledgeReviewAssignment.target_id == latest.id,
+            DementiaKnowledgeReviewAssignment.status == "assigned",
+        ).with_for_update().all()
+        for assignment in assignments:
+            assignment.status = "revoked"
+            assignment.closed_at = datetime.now(timezone.utc)
+            assignment.closed_reason = "Superseded by a newer knowledge item version."
+        latest.status = KnowledgeStatus.RETIRED
     next_version = (latest.version + 1) if latest is not None else 1
     item = DementiaKnowledgeItem(
         item_key=normalized_item_key,
