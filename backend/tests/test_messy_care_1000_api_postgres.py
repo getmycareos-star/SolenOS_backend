@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
@@ -32,6 +32,24 @@ pytestmark = pytest.mark.skipif(
 )
 
 SCENARIO_COUNT = 1_000
+
+
+def test_active_assessment_scope_index_matches_persisted_lookup():
+    """The repeated assessment lookup must use its complete PostgreSQL scope key."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    try:
+        indexes = {
+            item["name"]: item
+            for item in inspect(engine).get_indexes("uncertainty_assessments")
+        }
+        expected_columns = [
+            "person_id", "subject_type", "subject_id", "field", "is_active"
+        ]
+        index = indexes.get("ix_uncertainty_assessments_active_scope")
+        assert index is not None, "active assessment scope index is missing"
+        assert index.get("column_names") == expected_columns, index
+    finally:
+        engine.dispose()
 
 
 def _primary_access_grant(person_id: str, caregiver_id: str) -> CaregiverAccessGrant:
