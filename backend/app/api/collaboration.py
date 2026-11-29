@@ -99,6 +99,7 @@ from app.services.unified_lcr_retrieval import (
 )
 from app.services.dementia_knowledge import (
     build_companion_knowledge_provenance,
+    companion_education_availability_instruction,
     format_approved_knowledge_for_companion,
     retrieve_approved_knowledge,
 )
@@ -11210,6 +11211,7 @@ async def companion_message(
                     dementia_knowledge_status = "retrieval_failed"
             else:
                 dementia_knowledge_status = "schema_unavailable"
+            system_prompt += "\n\n" + companion_education_availability_instruction(dementia_knowledge_status)
             education_context = format_approved_knowledge_for_companion(
                 dementia_knowledge_items
             )
@@ -11217,7 +11219,7 @@ async def companion_message(
                 system_prompt += (
                     "\n\n" + education_context
                     + "\nKeep general education separate from this person's LCR evidence. "
-                    "If the education source does not answer the question, say what remains unknown. "
+                    "If the education source does not directly support the answer, say what remains unknown. "
                     "When using an educational item, name its source in the caregiver-facing answer."
                 )
 
