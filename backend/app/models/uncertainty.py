@@ -130,6 +130,16 @@ class Contradiction(Base):
 
 class UncertaintyAssessment(Base):
     __tablename__ = "uncertainty_assessments"
+    __table_args__ = (
+        Index(
+            "ix_uncertainty_assessments_active_scope",
+            "person_id",
+            "subject_type",
+            "subject_id",
+            "field",
+            "is_active",
+        ),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
     subject_type = Column(String, nullable=False)
