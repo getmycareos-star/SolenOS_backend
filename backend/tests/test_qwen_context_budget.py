@@ -67,7 +67,7 @@ def test_qwen_context_budget_retries_with_balanced_source_context(monkeypatch):
 def test_daily_capture_extraction_prompt_fits_the_real_qwen_input_budget(monkeypatch):
     from app.services import qwen_gateway
     from app.services.qwen_specialized_prompts import apply_specialized_intelligence
-    from app.services.qwen_system_prompt import apply_solenos_system_contract
+    from app.services.qwen_system_prompt import apply_solenos_context_budget_contract
 
     captured = {}
 
@@ -83,11 +83,12 @@ def test_daily_capture_extraction_prompt_fits_the_real_qwen_input_budget(monkeyp
         workflow_id="daily_capture",
     )
 
-    prepared = apply_solenos_system_contract(
-        apply_specialized_intelligence(captured["messages"])
+    input_budget = 4096 - int(captured["kwargs"]["options"]["num_predict"]) - 128
+    prepared = apply_solenos_context_budget_contract(
+        apply_specialized_intelligence(captured["messages"]),
+        max_prompt_tokens=input_budget,
     )
     estimate = qwen_gateway._estimate_prompt_tokens(prepared)
-    input_budget = 4096 - int(captured["kwargs"]["options"]["num_predict"]) - 128
     assert estimate < input_budget, {
         "estimated_prompt_tokens": estimate,
         "input_budget": input_budget,
@@ -207,7 +208,7 @@ def test_qwen_context_budget_never_reduces_safety_response_reservation(monkeypat
 def test_focused_first_visit_assist_prompt_fits_configured_qwen_context():
     from app.services import qwen_gateway
     from app.services.qwen_specialized_prompts import apply_specialized_intelligence
-    from app.services.qwen_system_prompt import apply_solenos_system_contract
+    from app.services.qwen_system_prompt import apply_solenos_context_budget_contract
 
     coverage = {
         "schema_status": "complete",
@@ -243,9 +244,12 @@ def test_focused_first_visit_assist_prompt_fits_configured_qwen_context():
         {"role": "system", "content": prefix + "No matching recorded context was found."},
         {"role": "user", "content": "Interpret this newly saved caregiver-reported event using only authorized care information."},
     ]
-    prepared = apply_solenos_system_contract(apply_specialized_intelligence(messages))
-    estimate = qwen_gateway._estimate_prompt_tokens(prepared)
     input_budget = 4096 - 128 - 128
+    prepared = apply_solenos_context_budget_contract(
+        apply_specialized_intelligence(messages),
+        max_prompt_tokens=input_budget,
+    )
+    estimate = qwen_gateway._estimate_prompt_tokens(prepared)
     assert estimate <= input_budget, {
         "estimated_prompt_tokens": estimate,
         "input_budget": input_budget,
@@ -290,7 +294,7 @@ def test_companion_retrieval_coverage_keeps_gaps_without_listing_all_available_s
 def test_real_companion_first_visit_prompt_fits_4096_token_window_with_care_context():
     from app.services.qwen_gateway import _enforce_prompt_context_budget
     from app.services.qwen_specialized_prompts import apply_specialized_intelligence
-    from app.services.qwen_system_prompt import apply_solenos_system_contract
+    from app.services.qwen_system_prompt import apply_solenos_context_budget_contract
 
     coverage = collaboration._compact_lcr_retrieval_coverage({
         "schema_status": "available",
@@ -335,7 +339,10 @@ def test_real_companion_first_visit_prompt_fits_4096_token_window_with_care_cont
         {"role": "system", "content": prefix + context_line},
         {"role": "user", "content": "What did I just record?"},
     ])
-    assembled = apply_solenos_system_contract(routed)
+    assembled = apply_solenos_context_budget_contract(
+        routed,
+        max_prompt_tokens=4096 - 256 - 128,
+    )
 
     _enforce_prompt_context_budget(assembled, num_ctx=4096, num_predict=256)
     assert "unavailable_schema" in assembled[0]["content"]
