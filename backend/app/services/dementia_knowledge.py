@@ -375,6 +375,7 @@ def assign_knowledge_review(
     from app.models.dementia_knowledge import (
         DementiaKnowledgeItem,
         DementiaKnowledgeReviewAssignment,
+        DementiaKnowledgeSource,
         DementiaKnowledgeSourceRevision,
     )
 
@@ -401,6 +402,9 @@ def assign_knowledge_review(
             raise ValueError("unknown_source_revision")
         if _content_sha256(target.content_text.strip()) != target.content_sha256:
             raise ValueError("source_revision_hash_mismatch")
+        source = db.get(DementiaKnowledgeSource, target.source_id)
+        if source is not None and source.status == SourceStatus.RETIRED:
+            raise ValueError("retired_knowledge_source")
         if target.review_status in {"reviewed", "rejected"}:
             raise ValueError("source_revision_already_reviewed")
     else:
@@ -468,11 +472,7 @@ def review_source_revision(
     decision: str = "approved",
     reviewed_at: datetime | None = None,
 ):
-    """Append a source review tied to the exact ingested content hash.
-
-    The operator workflow must authenticate reviewer identity and qualification;
-    this method records the attestation but does not credential-check it.
-    """
+    """Append an assigned, credential-verified source review tied to its exact content hash."""
     from app.models.dementia_knowledge import (
         DementiaKnowledgeSource,
         DementiaKnowledgeSourceReview,
@@ -498,7 +498,12 @@ def review_source_revision(
     _require_registered_knowledge_reviewer(
         reviewer_id, reviewer_qualification, reviewed_at=timestamp,
     )
-    assignment = _require_assigned_knowledge_reviewer(db, "source_revision", revision_id, reviewer_id, timestamp)
+    assignment = _require_assigned_knowledge_reviewer(
+        db, "source_revision", revision_id, reviewer_id, timestamp
+    )
+    source = db.get(DementiaKnowledgeSource, revision.source_id)
+    if source is not None and source.status == SourceStatus.RETIRED:
+        raise ValueError("retired_knowledge_source")
     review = DementiaKnowledgeSourceReview(
         source_revision_id=revision.id,
         content_sha256=revision.content_sha256,
@@ -515,13 +520,10 @@ def review_source_revision(
     revision.reviewer_qualification = reviewer_qualification.strip()[:180]
     revision.reviewed_at = timestamp
     revision.review_due_on = review_due_on
-    source = db.get(DementiaKnowledgeSource, revision.source_id)
     assignment.status = "completed"
     assignment.closed_at = timestamp
     assignment.closed_reason = f"Source review decision: {decision}"
     if source is not None:
-        if source.status == SourceStatus.RETIRED:
-            raise ValueError("retired_knowledge_source")
         latest_revision = db.query(DementiaKnowledgeSourceRevision).filter(
             DementiaKnowledgeSourceRevision.source_id == source.source_id
         ).order_by(
