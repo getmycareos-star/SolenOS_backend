@@ -24,6 +24,7 @@ from app.models.capture_analysis import CaptureAnalysis
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.uncertainty import Contradiction
 from app.models.qwen_background_job import QwenBackgroundJob
 from app.schemas.capture_review import CaptureCandidateReview
 from app.services.lcr_context import build_lcr_context
@@ -558,6 +559,7 @@ def test_daily_care_qwen_proposal_acceptance_deduplicates_across_analyses_postgr
     source_ids = [event_id, evidence_id]
     second_source_ids = [second_event_id, second_evidence_id]
     proposed_value = "Mum woke twice overnight."
+    conflicting_value = "Mum slept through the night."
 
     try:
         with Session(engine) as db:
@@ -656,7 +658,7 @@ def test_daily_care_qwen_proposal_acceptance_deduplicates_across_analyses_postgr
                         "proposals": [{
                             "title": "Sleep observation",
                             "field": "sleep",
-                            "proposed_value": proposed_value,
+                            "proposed_value": conflicting_value if index == 2 else proposed_value,
                             "source_ids": proposal_source_ids,
                             "uncertainty": "Caregiver report; not independently verified.",
                             "reason": "Preserve the reported sleep observation in the longitudinal record.",
@@ -749,7 +751,17 @@ def test_daily_care_qwen_proposal_acceptance_deduplicates_across_analyses_postgr
             assert assertions_by_source[event_id].evidence_ids == [evidence_id]
             assert assertions_by_source[second_event_id].id == second_assertion_id
             assert assertions_by_source[second_event_id].evidence_ids == [second_evidence_id]
-            assert all(row.asserted_value == proposed_value for row in assertions)
+            assert assertions_by_source[event_id].asserted_value == proposed_value
+            assert assertions_by_source[second_event_id].asserted_value == conflicting_value
+            contradiction = db.query(Contradiction).filter(
+                Contradiction.person_id == person_id,
+                Contradiction.subject_type == "person",
+                Contradiction.subject_id == person_id,
+                Contradiction.field == "sleep",
+            ).one()
+            assert contradiction.resolution_status == "unresolved"
+            assert set(contradiction.source_assertion_ids) == {assertion_id, second_assertion_id}
+            assert set(contradiction.evidence_ids) == {evidence_id, second_evidence_id}
             saved_analyses = db.query(CaptureAnalysis).filter(
                 CaptureAnalysis.id.in_(analysis_ids)
             ).all()
