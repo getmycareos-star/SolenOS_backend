@@ -705,8 +705,8 @@ jobs:
           caregiver_id=$(python -c 'import json,sys; print(json.load(sys.stdin)["caregiver"]["id"])' <<< "$session")
           auth_header="Authorization: Bearer $token"
 
-          echo "QWEN_E2E: wait for bundled model to finish downloading and become available"
-          model_ready=0
+          echo "QWEN_E2E: wait for the bundled model to be installed"
+          model_installed=0
           for attempt in $(seq 1 90); do
             status_code=$(curl --silent --show-error --output /tmp/qwen-status.json --write-out '%{http_code}' --connect-timeout 3 --max-time 5 -H "$auth_header" \
               http://127.0.0.1:8080/api/v1/assistant/status || true)
@@ -714,25 +714,82 @@ jobs:
           import json
           try:
               d = json.load(open("/tmp/qwen-status.json"))
-              assert d.get("available") is True
               assert d.get("provider") == "local_ollama"
               assert d.get("inference_api") == "ollama_native_http"
               assert d.get("hosted_inference_api") is False
               assert d.get("model") == "qwen3.5:4b"
+              assert d.get("model_installed") is True
           except Exception:
               raise SystemExit(1)
           PY
             then
-              model_ready=1
+              model_installed=1
               break
             fi
             sleep 5
           done
-          if [ "$model_ready" -ne 1 ]; then
+          if [ "$model_installed" -ne 1 ]; then
             cat /tmp/qwen-status.json >&2 || true
-            echo "Bundled Qwen model did not become available within 15 minutes." >&2
+            echo "Bundled Qwen model was not installed within 7.5 minutes." >&2
             exit 1
           fi
+
+          # Availability is inference-verified, not merely model-installed.
+          # Make the first real authenticated inference before requiring that
+          # readiness state; otherwise CI waits forever for its own next step.
+          echo "QWEN_E2E: first authenticated real Qwen inference verifies runtime readiness"
+          probe_ready=0
+          for attempt in $(seq 1 4); do
+            probe_status=$(curl --silent --show-error --output /tmp/qwen-readiness-probe.json --write-out '%{http_code}' --max-time 240 \
+              -H "$auth_header" -H "Content-Type: application/json" \
+              -d '{"workflow":"companion","text":"Reply briefly that you are ready to help organize care information."}' \
+              http://127.0.0.1:8080/api/v1/assistant/assist || true)
+            if [ "$probe_status" = "200" ] && python - <<'PY'
+          import json
+          try:
+              d = json.load(open("/tmp/qwen-readiness-probe.json"))
+              assert d.get("workflow") == "companion"
+              assert d.get("ai_generated") is True
+              assert d.get("provider_status") == "available"
+              assert d.get("review_required") is True
+              assert d.get("written_to_lcr") is False
+              assert d.get("persistence") == "read_only_assistance"
+              assert isinstance(d.get("reply"), str) and d["reply"].strip()
+          except Exception:
+              raise SystemExit(1)
+          PY
+            then
+              probe_ready=1
+              break
+            fi
+            echo "Initial Qwen inference probe failed (HTTP $probe_status, attempt $attempt/4)." >&2
+            cat /tmp/qwen-readiness-probe.json >&2 || true
+            sleep 5
+          done
+          if [ "$probe_ready" -ne 1 ]; then
+            echo "Bundled Qwen model failed its first authenticated inference probe." >&2
+            exit 1
+          fi
+
+          status_code=$(curl --silent --show-error --output /tmp/qwen-status.json --write-out '%{http_code}' --connect-timeout 3 --max-time 10 -H "$auth_header" \
+            http://127.0.0.1:8080/api/v1/assistant/status || true)
+          if [ "$status_code" != "200" ]; then
+            cat /tmp/qwen-status.json >&2 || true
+            echo "Qwen status endpoint failed after successful inference." >&2
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          d = json.load(open("/tmp/qwen-status.json"))
+          assert d.get("available") is True, d
+          assert d.get("model_installed") is True, d
+          assert d.get("inference_verified") is True, d
+          assert d.get("provider") == "local_ollama", d
+          assert d.get("inference_api") == "ollama_native_http", d
+          assert d.get("hosted_inference_api") is False, d
+          assert d.get("model") == "qwen3.5:4b", d
+          print("QWEN_RUNTIME_INFERENCE_VERIFIED=PASS")
+          PY
 
           echo "QWEN_E2E: dedicated Daily Care history retrieval and real Qwen answer"
           # Keep the dedicated Daily Care test record separate from the empty-record
