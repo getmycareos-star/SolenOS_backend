@@ -4689,6 +4689,9 @@ def _person_scoped_rows(
     limit: int = 100,
     offset: int = 0,
     stable_ascending: bool = False,
+    field_prefix: str | None = None,
+    before_recorded_at: datetime | None = None,
+    before_id: str | None = None,
 ):
     scoped_person_id, _ = _scoped_identity(request, db)
     if str(person_id) != str(scoped_person_id):
@@ -4700,6 +4703,21 @@ def _person_scoped_rows(
     if "person_id" not in table.c:
         raise HTTPException(status_code=422, detail="Resource is not person-scoped")
     query = select(table).where(table.c.person_id == scoped_person_id)
+    if field_prefix is not None:
+        if "field" not in table.c or not field_prefix.strip():
+            raise HTTPException(status_code=422, detail="A valid assertion field prefix is required")
+        query = query.where(table.c.field.startswith(field_prefix.strip(), autoescape=True))
+    if (before_recorded_at is None) != (before_id is None):
+        raise HTTPException(status_code=422, detail="Both assertion history cursor values are required")
+    if before_recorded_at is not None:
+        if before_recorded_at.tzinfo is None or before_recorded_at.utcoffset() is None:
+            raise HTTPException(status_code=422, detail="Assertion history cursor must include a timezone")
+        if "recorded_at" not in table.c or "id" not in table.c:
+            raise HTTPException(status_code=422, detail="This resource does not support assertion history cursors")
+        query = query.where(or_(
+            table.c.recorded_at < before_recorded_at,
+            and_(table.c.recorded_at == before_recorded_at, table.c.id < before_id),
+        ))
     ordering_key = next(
         (key for key in ("recorded_at", "changed_at", "created_at", "updated_at") if key in table.c),
         None,
@@ -4942,11 +4960,24 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
 
 
 @router.get("/assertions/{person_id}")
-def list_person_assertions(person_id: str, request: Request, limit: int = 100, db: Session = Depends(get_db)):
+def list_person_assertions(
+    person_id: str,
+    request: Request,
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    field_prefix: str | None = Query(default=None, max_length=120),
+    before_recorded_at: datetime | None = Query(default=None),
+    before_id: str | None = Query(default=None, max_length=128),
+    db: Session = Depends(get_db),
+):
     scoped_person_id, _ = _scoped_identity(request, db)
     if str(person_id) != str(scoped_person_id):
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
-    rows = _person_scoped_rows("assertions", person_id, request, db, limit)
+    rows = _person_scoped_rows(
+        "assertions", person_id, request, db,
+        limit=limit, offset=offset, field_prefix=field_prefix,
+        before_recorded_at=before_recorded_at, before_id=before_id,
+    )
     if not rows:
         return rows
     try:
