@@ -874,3 +874,52 @@ def test_qwen_gateway_rejects_non_assistant_upstream_message_role(monkeypatch):
     assert error.value.status_code == 502
     assert error.value.detail["code"] == "invalid_upstream_response"
     assert error.value.detail["reason"] == "unexpected_message_role"
+
+
+def test_qwen_gateway_bounds_concurrent_inference_and_fails_fast_when_queue_is_full(monkeypatch):
+    configure_gateway(monkeypatch)
+    monkeypatch.setenv("QWEN_INFERENCE_QUEUE_TIMEOUT_SECONDS", "0")
+    monkeypatch.setattr(qwen_gateway, "get_ollama_config", lambda: ("http://ollama.internal", "qwen-test", 2.0))
+    monkeypatch.setattr(qwen_gateway, "_begin_inference_metric", lambda *args, **kwargs: "audit-id")
+    completed = []
+    monkeypatch.setattr(
+        qwen_gateway,
+        "_log_inference_result",
+        lambda *args, **kwargs: completed.append((args, kwargs)) or True,
+    )
+
+    acquired = qwen_gateway._INFERENCE_SEMAPHORE.acquire(blocking=False)
+    assert acquired, "test must own the only default inference slot"
+    try:
+        def unexpected_request(*args, **kwargs):
+            raise AssertionError("A saturated inference queue must not call Ollama")
+        monkeypatch.setattr(qwen_gateway.urllib.request, "urlopen", unexpected_request)
+
+        with pytest.raises(HTTPException) as error:
+            qwen_gateway.qwen_chat([{"role": "user", "content": "Use synthetic evidence."}])
+
+        assert error.value.status_code == 503
+        assert error.value.detail["code"] == "inference_capacity_exhausted"
+        assert error.value.headers["Retry-After"] == "5"
+        assert completed
+        assert completed[0][1]["audit_metadata"]["inference_queue_wait_ms"] >= 0
+    finally:
+        qwen_gateway._INFERENCE_SEMAPHORE.release()
+
+
+def test_qwen_gateway_releases_inference_slot_after_transport_failure(monkeypatch):
+    configure_gateway(monkeypatch)
+    monkeypatch.setattr(qwen_gateway, "_begin_inference_metric", lambda *args, **kwargs: "audit-id")
+    monkeypatch.setattr(qwen_gateway, "_log_inference_result", lambda *args, **kwargs: True)
+    monkeypatch.setattr(qwen_gateway, "get_ollama_config", lambda: ("http://ollama.internal", "qwen-test", 2.0))
+    monkeypatch.setenv("OLLAMA_STARTUP_RETRY_SECONDS", "0")
+
+    def fail_request(*args, **kwargs):
+        raise urllib.error.URLError(ConnectionRefusedError("synthetic unavailable runtime"))
+    monkeypatch.setattr(qwen_gateway.urllib.request, "urlopen", fail_request)
+
+    with pytest.raises(HTTPException):
+        qwen_gateway.qwen_chat([{"role": "user", "content": "Use synthetic evidence."}])
+
+    assert qwen_gateway._INFERENCE_SEMAPHORE.acquire(blocking=False)
+    qwen_gateway._INFERENCE_SEMAPHORE.release()
