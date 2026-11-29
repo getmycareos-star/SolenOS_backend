@@ -237,4 +237,6 @@ def test_caregiver_handoff_endpoints_do_not_forward_raw_value_errors():
         assert "detail=str(exc)" not in endpoint
         assert "We couldn't complete that handoff step." in endpoint
     assert "logger = logging.getLogger(__name__)" in source
+    assert "exception_type=%s\", type(exc).__name__)" in source
+    assert "could not be completed: %s\", exc" not in source
 
