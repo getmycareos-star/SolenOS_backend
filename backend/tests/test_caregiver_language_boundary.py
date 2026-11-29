@@ -232,7 +232,7 @@ def test_caregiver_handoff_endpoints_do_not_forward_raw_value_errors():
         '@router.post("/caregiver-handoffs/{handoff_id}/complete")',
     ):
         start = source.index(route)
-        end = source.find("\\n@router.", start + len(route))
+        end = source.find("\n@router.", start + len(route))
         endpoint = source[start:end if end >= 0 else None]
         assert "detail=str(exc)" not in endpoint
         assert "We couldn't complete that handoff step." in endpoint
