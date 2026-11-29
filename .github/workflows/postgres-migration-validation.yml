@@ -84,7 +84,7 @@ jobs:
 
       - name: Run care-continuity coordinator isolation regression tests
         working-directory: backend
-        run: python -m pytest tests/test_care_continuity_execution.py tests/test_baseline_comparison_api.py -q
+        run: python -m pytest tests/test_care_continuity_execution.py -q
 
       - name: Seed pre-trajectory PostgreSQL enum before migration
         run: |
@@ -106,6 +106,10 @@ jobs:
       - name: Upgrade legacy PostgreSQL schema to head
         working-directory: backend
         run: python -m alembic upgrade head
+
+      - name: Verify baseline comparison source isolation on PostgreSQL
+        working-directory: backend
+        run: python -m pytest tests/test_baseline_comparison_api.py -q
 
       - name: Verify dementia knowledge ingestion, reviewer assignment and approved retrieval on PostgreSQL
         working-directory: backend
