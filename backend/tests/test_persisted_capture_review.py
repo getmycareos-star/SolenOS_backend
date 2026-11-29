@@ -810,7 +810,7 @@ def test_daily_capture_extracts_from_saved_evidence_and_persists_execution_stage
     try:
         evidence = db.query(Evidence).filter_by(id=body["evidence_ids"][0]).one()
         analysis = db.query(CaptureAnalysis).filter_by(id=body["qwen_analysis_id"]).one()
-        assert seen == [(analysis.source_text, body["id"], evidence.id, "daily_capture_extraction")]
+        assert seen == [("Caregiver report: Mum slept badly last night.", body["id"], evidence.id, "daily_capture_extraction")]
         assert analysis.source_text
         assert analysis.execution_status["source_preservation"] == "verified"
         assert analysis.execution_status["evidence"] == "verified"
