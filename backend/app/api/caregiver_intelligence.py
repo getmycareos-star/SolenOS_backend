@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime, timezone
 import hashlib
+import logging
 from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.privacy_delivery import AuditLogEvent
@@ -72,6 +73,7 @@ from app.core.caregiver_enums import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class CareRecipientProfileUpdate(BaseModel):
@@ -814,7 +816,11 @@ def accept_handoff(handoff_id: str, request: Request, acceptance_evidence: Optio
     try:
         handoff = service.accept_handoff(handoff_id, acceptance_evidence, person_id=person_id, accepting_caregiver_id=current_profile.id)
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        logger.warning("Caregiver handoff action could not be completed: %s", exc)
+        raise HTTPException(
+            status_code=409,
+            detail="We couldn't complete that handoff step. Please check the handoff details and try again.",
+        ) from exc
     if not handoff:
         raise HTTPException(status_code=404, detail="Handoff not found")
     return {
@@ -845,7 +851,11 @@ def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Sessi
             completing_session_caregiver_id=session_caregiver_id,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        logger.warning("Caregiver handoff action could not be completed: %s", exc)
+        raise HTTPException(
+            status_code=409,
+            detail="We couldn't complete that handoff step. Please check the handoff details and try again.",
+        ) from exc
     if not handoff:
         raise HTTPException(status_code=404, detail="Handoff not found")
     return {
