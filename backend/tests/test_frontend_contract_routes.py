@@ -2268,6 +2268,11 @@ def test_qwen_support_assist_repairs_overlength_document_explanation(monkeypatch
         assert "Revise the draft into a clear, natural, accessible response." in calls[1][0][0]["content"]
         assert response.json()["reply"] == "Please share the document text so I can explain what it says."
         assert response.json()["written_to_lcr"] is False
+        assert response.json()["dementia_knowledge"] == {
+            "status": "not_included",
+            "item_ids": [],
+            "source_revision_ids": [],
+        }
     finally:
         teardown()
 
