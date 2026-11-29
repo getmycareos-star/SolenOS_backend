@@ -84,7 +84,7 @@ jobs:
 
       - name: Run care-continuity coordinator isolation regression tests
         working-directory: backend
-        run: python -m pytest tests/test_care_continuity_execution.py -q
+        run: python -m pytest tests/test_care_continuity_execution.py tests/test_baseline_comparison_api.py -q
 
       - name: Seed pre-trajectory PostgreSQL enum before migration
         run: |
