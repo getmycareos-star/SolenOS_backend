@@ -85,6 +85,8 @@ def test_lcr_context_value_errors_do_not_return_raw_exception_text():
     assert "detail=str(exc)" not in wrapper
     assert "We couldn't prepare that care information." in wrapper
     assert "logger.info(" in wrapper
+    assert "exception_type=%s\", type(exc).__name__)" in wrapper
+    assert "could not be prepared: %s\", exc" not in wrapper
 
 
 def test_companion_validator_runs_language_guard_independently_of_formatting_checks():
