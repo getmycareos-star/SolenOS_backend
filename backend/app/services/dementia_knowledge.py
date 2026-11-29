@@ -567,9 +567,20 @@ def create_knowledge_item(
         raise ValueError("knowledge_item_scope_or_sources_incomplete")
     if len(content.strip()) > 6000:
         raise ValueError("knowledge_item_content_exceeds_limit")
+    normalized_item_key = item_key.strip()[:120]
+    # A knowledge item is immutable once reviewed. New wording or applicability
+    # must be a new version, linked to the exact prior version. Lock the latest
+    # row so concurrent editors cannot silently overwrite the version sequence;
+    # the unique (item_key, version) constraint remains the final race guard.
+    latest = db.query(DementiaKnowledgeItem).filter(
+        DementiaKnowledgeItem.item_key == normalized_item_key,
+    ).order_by(DementiaKnowledgeItem.version.desc()).with_for_update().first()
+    if latest is not None and latest.domain_id != domain_id:
+        raise ValueError("knowledge_item_version_domain_mismatch")
+    next_version = (latest.version + 1) if latest is not None else 1
     item = DementiaKnowledgeItem(
-        item_key=item_key.strip()[:120],
-        version=1,
+        item_key=normalized_item_key,
+        version=next_version,
         domain_id=domain_id,
         title=title.strip()[:300],
         content=content.strip(),
@@ -579,6 +590,7 @@ def create_knowledge_item(
         applicable_context=applicable_context.strip(),
         limitations=limitations.strip(),
         status=KnowledgeStatus.DRAFT,
+        supersedes_item_id=latest.id if latest is not None else None,
     )
     db.add(item)
     db.flush()
@@ -635,6 +647,11 @@ def review_knowledge_item(
         reviewer_id, reviewer_qualification, reviewed_at=timestamp,
     )
     assignment = _require_assigned_knowledge_reviewer(db, "knowledge_item", item_id, reviewer_id, timestamp)
+    latest_version = db.query(DementiaKnowledgeItem).filter(
+        DementiaKnowledgeItem.item_key == item.item_key,
+    ).order_by(DementiaKnowledgeItem.version.desc()).with_for_update().first()
+    if latest_version is None or latest_version.id != item.id:
+        raise ValueError("knowledge_item_version_superseded")
     if decision == "approved":
         if review_due_on is None or review_due_on < timestamp.date():
             raise ValueError("approved_knowledge_requires_future_review_date")
@@ -690,6 +707,16 @@ def review_knowledge_item(
     item.reviewer_qualification = reviewer_qualification.strip()[:180]
     item.reviewed_at = timestamp
     item.review_due_on = review_due_on
+    if decision == "approved":
+        # Retire earlier approved versions only when the replacement itself is
+        # approved. A draft never removes currently reviewed caregiver guidance.
+        prior_approved = db.query(DementiaKnowledgeItem).filter(
+            DementiaKnowledgeItem.item_key == item.item_key,
+            DementiaKnowledgeItem.version < item.version,
+            DementiaKnowledgeItem.status == KnowledgeStatus.APPROVED,
+        ).with_for_update().all()
+        for previous in prior_approved:
+            previous.status = KnowledgeStatus.RETIRED
     db.flush()
     return review
 
@@ -789,6 +816,8 @@ def retrieve_approved_knowledge(
             results.append({
                 "item_id": item.id,
                 "item_key": item.item_key,
+                "version": item.version,
+                "supersedes_item_id": item.supersedes_item_id,
                 "title": item.title,
                 "content": item.content,
                 "domain_id": item.domain_id,
