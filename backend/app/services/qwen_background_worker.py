@@ -509,6 +509,14 @@ async def _process_daily_capture_delta_reconciliation(db, job: QwenBackgroundJob
     return True
 
 
+def _should_bypass_qwen_inference() -> bool:
+    """Keep deterministic CI independent of Ollama; live-Qwen jobs opt in explicitly."""
+    app_env = os.getenv("APP_ENV", "").strip().casefold()
+    live_qwen_required = os.getenv("SOLENOS_REQUIRE_LIVE_QWEN", "").strip().casefold() in {"1", "true", "yes"}
+    test_disable_qwen = os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").strip().casefold() in {"1", "true", "yes"}
+    return (app_env == "test" and test_disable_qwen) or (app_env == "ci" and not live_qwen_required)
+
+
 def _daily_capture_candidate_source_text(
     *,
     original_capture,
@@ -705,10 +713,7 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
     # source/job locks alive and block subsequent Daily Care retries.
     db.rollback()
 
-    test_inference_bypass = (
-        os.getenv("APP_ENV", "").strip().casefold() == "test"
-        and os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").strip().casefold() in {"1", "true", "yes"}
-    )
+    test_inference_bypass = _should_bypass_qwen_inference()
     if quick_check_in_capture or candidate_extraction_not_required or test_inference_bypass:
         # Structured fields already have deterministic source-grounded capture.
         # Only a caregiver-authored free-text note needs model candidate review;
