@@ -241,19 +241,51 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
             due_on=date(2027, 11, 28),
             assigned_at=NOW,
         )
-        review_knowledge_item(
+        third_version = create_knowledge_item(
             db,
-            second_version.id,
+            item_key=first_version.item_key,
+            domain_id=domain_id,
+            title="Clear communication (latest revision)",
+            content="Use short clear sentences, allow time for a response, and reduce background noise when practical.",
+            evidence_class=EvidenceClass.CAREGIVER_EDUCATION,
+            jurisdiction="United States",
+            applicable_context="General caregiver education; adapt to the person's preferences and situation.",
+            limitations="Not a clinical assessment or a substitute for individualized professional advice.",
+            source_references=[{
+                "source_revision_id": revision_id,
+                "supporting_excerpt": "reduce competing background noise when practical",
+                "source_locator": "test section 1, latest item",
+            }],
+        )
+        assert third_version.version == 3
+        assert third_version.supersedes_item_id == second_version.id
+        assert second_version.status == "retired"
+        assert second_assignment.status == "revoked"
+        third_assignment = assign_knowledge_review(
+            db,
+            "knowledge_item",
+            third_version.id,
             reviewer_id="reviewer-test-001",
             reviewer_qualification="qualified dementia-care content reviewer",
-            rationale="Revised text and source excerpt reviewed against the exact version hash.",
+            assigned_by="test-governance-operator",
+            assignment_rationale="Assign the exact latest version for qualified content review.",
+            due_on=date(2027, 11, 28),
+            assigned_at=NOW,
+        )
+        review_knowledge_item(
+            db,
+            third_version.id,
+            reviewer_id="reviewer-test-001",
+            reviewer_qualification="qualified dementia-care content reviewer",
+            rationale="Latest text and source excerpt reviewed against the exact version hash.",
             review_due_on=date(2027, 11, 28),
             decision="approved",
             reviewed_at=NOW,
         )
-        assert second_assignment.status == "completed"
+        assert third_assignment.status == "completed"
         assert first_version.status == "retired"
-        assert second_version.status == "approved"
+        assert second_version.status == "retired"
+        assert third_version.status == "approved"
         db.commit()
         db.close()
         db = Session()
@@ -262,11 +294,12 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
             db, "communication sentences respond", as_of=AS_OF
         )
         assert len(retrieved_versions) == 1
-        assert retrieved_versions[0]["item_id"] == second_version.id
-        assert retrieved_versions[0]["version"] == 2
+        assert retrieved_versions[0]["item_id"] == third_version.id
+        assert retrieved_versions[0]["version"] == 3
+        assert retrieved_versions[0]["supersedes_item_id"] == second_version.id
 
         # A changed item body cannot keep using an approval for the old hash.
-        persisted_item = db.get(DementiaKnowledgeItem, second_version.id)
+        persisted_item = db.get(DementiaKnowledgeItem, third_version.id)
         persisted_item.content = "Changed after approval without a new review."
         db.commit()
         assert retrieve_approved_knowledge(
