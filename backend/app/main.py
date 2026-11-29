@@ -269,6 +269,13 @@ def _warm_orm_schema_verification(app_instance: FastAPI) -> None:
     try:
         if db.get_bind().dialect.name != "postgresql":
             return
+        # Cache the database's table inventory once per process. Readiness
+        # still performs live connectivity, Alembic-head and integrity-trigger
+        # checks, but avoids repeating PostgreSQL catalog reflection on every
+        # Railway probe.
+        app_instance.state.database_table_names = frozenset(
+            inspect(db.get_bind()).get_table_names()
+        )
         differences = database_schema_differences(db.get_bind())
         app_instance.state.orm_schema_differences = differences
         if differences:
@@ -281,12 +288,25 @@ def _warm_orm_schema_verification(app_instance: FastAPI) -> None:
         # Keep the process alive so liveness remains useful during a database
         # outage. /ready retries verification and remains fail-closed.
         app_instance.state.orm_schema_differences = None
+        app_instance.state.database_table_names = None
         logger.warning(
             "Startup ORM schema verification deferred error_type=%s",
             type(exc).__name__,
         )
     finally:
         db.close()
+
+
+def _get_database_table_names(request: Request, bind) -> frozenset[str]:
+    """Reuse the startup-reflected table inventory for readiness checks."""
+    if bind.dialect.name != "postgresql":
+        return frozenset(inspect(bind).get_table_names())
+
+    cached = getattr(request.app.state, "database_table_names", None)
+    if cached is None:
+        cached = frozenset(inspect(bind).get_table_names())
+        request.app.state.database_table_names = cached
+    return cached
 
 
 def _get_orm_schema_differences(request: Request, bind) -> list[str]:
@@ -2356,8 +2376,7 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
         from sqlalchemy import inspect
 
-        inspector = inspect(db.get_bind())
-        existing_tables = set(inspector.get_table_names())
+        existing_tables = set(_get_database_table_names(request, db.get_bind()))
         required_tables = set(Base.metadata.tables.keys())
         missing_tables = required_tables - existing_tables
     except SQLAlchemyError as exc:
