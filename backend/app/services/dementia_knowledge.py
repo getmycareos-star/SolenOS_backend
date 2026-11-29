@@ -855,6 +855,52 @@ def build_companion_knowledge_provenance(
 
 
 
+
+def companion_education_unavailable_response(question: str, status: str) -> str | None:
+    """Return a deterministic no-guidance answer when a care-education query has no approved source."""
+    normalized = " ".join(str(question or "").casefold().split())
+    if not normalized or str(status or "").strip().casefold() in {"available", "not_included"}:
+        return None
+
+    topics = (
+        "dementia", "alzheimer", "sundowning", "memory", "cognitive", "agitation",
+        "agitated", "wandering", "wander", "sleep", "eating", "appetite", "nutrition",
+        "hydration", "dehydrat", "fluid", "drink", "mobility", "fall", "falls",
+        "personal care", "bathing", "dressing", "communication", "behavio",
+        "distress", "caregiver", "carer", "medication", "medicine", "treatment",
+        "diagnosis", "confusion", "hallucination", "delusion", "long-term care",
+        "safety", "supervision",
+    )
+    if not any(term in normalized for term in topics):
+        return None
+
+    personal_reference = bool(re.search(
+        r"\\b(?:my|our|her|his|she|he|mum|mom|mother|father|dad|grandma|grandmother|"
+        r"grandpa|grandfather|wife|husband|partner|the person|this person)\\b",
+        normalized,
+    ))
+    general_intent = (
+        "what is", "what are", "what does", "how does", "how do", "how can",
+        "why does", "why do", "why is", "what causes", "is it normal",
+        "tips for", "ways to", "how to", "should someone", "can someone",
+    )
+    personal_guidance_intent = (
+        "how can", "how do", "why does", "why do", "why is", "what causes",
+        "is it normal", "what should", "should i", "can i", "what can help",
+        "ways to", "tips for", "how to", "best way to",
+    )
+    intents = personal_guidance_intent if personal_reference else general_intent
+    if not any(intent in normalized for intent in intents):
+        return None
+
+    return (
+        "SolenOS does not currently have approved information for this topic. "
+        "I don't want to guess or give you unreviewed care guidance. "
+        "I can still help review what the care record already says."
+    )
+
+
+
 def companion_education_availability_instruction(status: str) -> str:
     """Prevent model pretraining from substituting for absent approved dementia education."""
     if str(status or "").strip().casefold() == "available":
