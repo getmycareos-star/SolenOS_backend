@@ -1412,6 +1412,35 @@ def test_companion_prompt_prioritizes_direct_answers_and_separates_chat_from_car
         teardown()
 
 
+def test_companion_does_not_use_pretraining_for_unapproved_dementia_education(monkeypatch):
+    client = setup_client(monkeypatch)
+    captured = {}
+
+    def fake_qwen(messages, *, timeout=None, options=None, audit_context=None):
+        captured["messages"] = messages
+        return "SolenOS does not currently have approved information for this topic."
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://ollama.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "qwen_chat", fake_qwen)
+    monkeypatch.setattr(collaboration, "retrieve_approved_knowledge", lambda db, question, limit=3: [])
+    try:
+        token, person_id, _ = create_session(client)
+        response = client.post(
+            "/api/v1/conversation/message",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"person_id": person_id, "text": "What is sundowning?"},
+        )
+        assert response.status_code == 200, response.text
+        prompt = captured["messages"][0]["content"]
+        assert "No approved dementia education item was available" in prompt
+        assert "Do not use model pretraining" in prompt
+        assert "SolenOS does not currently have approved information for this topic" in prompt
+        assert "You may still answer a person-specific factual question from authorized LCR evidence" in prompt
+        assert response.json()["written_to_lcr"] is False
+    finally:
+        teardown()
+
+
 def test_companion_context_filter_excludes_unrelated_records_for_specific_question():
     sleep = 'LCR event evidence: {"event_id":"sleep-1","title":"Sleep history","description":"Restless sleep."}'
     household = 'LCR event evidence: {"event_id":"home-1","title":"Unrelated household note 1","description":"Household activity note."}'
