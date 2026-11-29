@@ -722,6 +722,35 @@ def test_qwen_gateway_rejects_oversized_prompt_before_network_call(monkeypatch):
     assert error.value.detail["estimated_prompt_tokens"] > error.value.detail["input_token_budget"]
 
 
+def test_qwen_gateway_uses_compact_shared_contract_only_when_full_contract_cannot_fit(monkeypatch):
+    configure_gateway(monkeypatch)
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "4096")
+    captured = {}
+
+    def capture_request(request, **kwargs):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse(json.dumps({"message": {"content": "Source claims were prepared for review."}}).encode())
+
+    monkeypatch.setattr(qwen_gateway.urllib.request, "urlopen", capture_request)
+    answer = qwen_gateway.qwen_chat(
+        [
+            {"role": "system", "content": "SOLENOS_WORKFLOW_ID: daily_capture."},
+            {"role": "user", "content": "Caregiver note: " + ("Mum slept poorly last night. " * 35)},
+        ],
+        response_format="json",
+        options={"num_predict": 384},
+    )
+
+    assert answer == "Source claims were prepared for review."
+    system = captured["payload"]["messages"][0]["content"]
+    assert "NON-OVERRIDABLE SHARED EVIDENCE, SAFETY AND AUTHORITY RULES" in system
+    assert "A report, extraction, repetition, or model interpretation is not verification" in system
+    assert "Never diagnose" in system
+    assert "Never silently create, update, accept, withdraw, delete, verify, or resolve an LCR item" in system
+    assert "SOLENOS COMPANION — PRODUCT IDENTITY" not in system
+    assert "Mum slept poorly last night." in captured["payload"]["messages"][1]["content"]
+
+
 def test_qwen_prompt_token_estimator_counts_utf8_and_message_framing():
     messages = [
         {"role": "system", "content": "SolenOS care contract."},

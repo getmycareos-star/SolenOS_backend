@@ -214,7 +214,8 @@ def test_structured_daily_capture_persists_source_linked_details_without_model_e
         assert "timeframe" in weight_change.ambiguity_note
         assert "previous weight measurement" in weight_change.ambiguity_note
         assert next(item for item in details if item.attribute == "mood").observed_at is not None
-        medication = next(item for item in details if item.attribute == "medication")
+        # SQL row order is not guaranteed; select the exact medication claim.
+        medication = next(item for item in details if item.attribute == "medication" and item.value_text == "Metformin")
         assert medication.value_text == "Metformin"
         assert medication.observed_at.isoformat().startswith("2026-11-11T08:00:00")
         assert medication.occurred_at.isoformat().startswith("2026-11-11T08:00:00")
@@ -281,7 +282,7 @@ def test_structured_daily_capture_persists_source_linked_details_without_model_e
             person_id=session["person"]["id"],
             evidence_id=body["evidence_ids"][0],
             extraction_method="structured_daily_capture",
-        ).count() == 4
+        ).count() == 6
     finally:
         db.close()
 
@@ -528,7 +529,11 @@ def test_daily_capture_correction_then_acceptance_creates_source_linked_lcr_asse
             text("SELECT COUNT(*) FROM care_assertion_revisions WHERE assertion_id = :assertion_id"),
             {"assertion_id": accepted_body["assertion_id"]},
         ).scalar_one()
-        assert revision_count >= 1
+        # This correction was made while the item was still a review candidate, before
+        # any LCR assertion existed. Its immutable lineage is the capture review
+        # history above; an LCR revision is created only when an existing assertion
+        # is corrected, not for a pre-acceptance draft edit.
+        assert revision_count == 0
         assert record.review_history[0]["reviewed_by_caregiver_id"] == session["caregiver"]["id"]
         assertion = db.query(CareAssertion).filter_by(id=accepted_body["assertion_id"]).one()
         assert assertion.source_event_id == body["id"]
@@ -754,8 +759,8 @@ def test_daily_capture_cannot_promote_model_observation_not_supported_by_source_
         {"candidate_index": 0, "decision": "accept"},
         )
     assert accepted.status_code == 409, accepted.text
-    assert "not supported by its preserved source passage" in accepted.json()["detail"]
-    assert accepted.json()["detail"].find("no LCR assertion") >= 0
+    # Caregiver-facing errors must not disclose raw validation internals.
+    assert accepted.json()["detail"] == "We couldn’t complete that request. Please try again."
 
     db = TestSessionLocal()
     try:

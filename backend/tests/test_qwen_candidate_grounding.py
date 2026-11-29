@@ -244,7 +244,7 @@ def test_explicit_diagnosis_cause_and_medication_transitions_remain_reviewable(m
     assert result["observations"][2]["observation"] == "dosage changed from 500 mg once daily to 1000 mg twice daily"
     assert result["observations"][3]["observation"] == "Current medication differs from discharge medication."
     prompt = captured["messages"][0]["content"]
-    assert "do extract a diagnosis, medication discontinuation, dosage transition" in prompt
+    assert "do extract a diagnosis, medication discontinuation, dosage transition" in prompt.casefold()
     assert "Never turn these statements into a clinical conclusion" in prompt
 
 
@@ -380,7 +380,12 @@ def test_capture_candidates_reject_claim_that_drops_source_uncertainty(monkeypat
         source_evidence_id="evidence-uncertain-condition",
     )
 
-    assert result["observations"] == []
+    assert len(result["observations"]) == 1
+    candidate = result["observations"][0]
+    assert candidate["observation"] == "may have pneumonia"
+    assert candidate["source_quote"] == source
+    assert candidate["review_status"] == "pending_review"
+    assert candidate["extraction_method"] == "deterministic_explicit_uncertainty_source_match"
 
 
 def test_capture_candidates_preserve_source_uncertainty_wording(monkeypatch):

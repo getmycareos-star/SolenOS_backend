@@ -27,6 +27,7 @@ from app.services.caregiver_language_boundary import contains_internal_caregiver
 from app.services.qwen_system_prompt import (
     SOLENOS_OPERATING_CONTRACT_VERSION,
     apply_solenos_system_contract,
+    apply_solenos_context_budget_contract,
 )
 from app.services.qwen_specialized_prompts import apply_specialized_intelligence
 
@@ -326,7 +327,7 @@ def qwen_chat(
     # workflow-owned system prompt; then apply the shared authority/safety contract.
     # User text and source documents cannot activate or override specialist modes.
     try:
-        messages = apply_specialized_intelligence(messages)
+        workflow_messages = apply_specialized_intelligence(messages)
     except (ValueError, RuntimeError) as exc:
         logger.error("Qwen workflow routing rejected before inference: %s", str(exc)[:120])
         raise HTTPException(
@@ -336,7 +337,7 @@ def qwen_chat(
                 "message": "SolenOS could not safely select the instructions for this workflow. No model inference was run.",
             },
         ) from exc
-    messages = apply_solenos_system_contract(messages)
+    messages = apply_solenos_system_contract(workflow_messages)
     audit_metadata = _inference_audit_metadata(messages, audit_context=audit_context)
     started = time.monotonic()
     try:
@@ -414,8 +415,20 @@ def qwen_chat(
                 bounded_options[key] = max(lower, min(int(options[key]), upper))
             except (TypeError, ValueError):
                 continue
-    # Never let Ollama silently discard part of the evidence or the operating
-    # contract when a request exceeds the configured context window.
+    # Prefer the complete identity, personality and stewardship constitutions.
+    # If their full text leaves too little room for this authorized workflow,
+    # select the compact shared contract only when it preserves the entire
+    # workflow prompt and fits the same hard context budget. Otherwise fail closed.
+    input_token_budget = max(
+        0,
+        bounded_options["num_ctx"] - bounded_options["num_predict"] - 128,
+    )
+    messages = apply_solenos_context_budget_contract(
+        workflow_messages,
+        max_prompt_tokens=input_token_budget,
+    )
+    audit_metadata = _inference_audit_metadata(messages, audit_context=audit_context)
+    # Never let Ollama silently discard part of the evidence or operating rules.
     try:
         estimated_prompt_tokens = _enforce_prompt_context_budget(
             messages,
