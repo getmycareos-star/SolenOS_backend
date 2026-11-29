@@ -91,6 +91,9 @@ class RequestMetricsMiddleware:
             else:
                 outcome = "success"
 
+            db_duration_ms, db_query_count, db_checkout_count, db_connection_lease_ms = (
+                db_metrics.snapshot_details()
+            )
             event = {
                 "event": "http_request",
                 "request_id": request_id,
@@ -98,8 +101,10 @@ class RequestMetricsMiddleware:
                 "route": route_template,
                 "status_code": status_code,
                 "duration_ms": round((time.perf_counter() - started) * 1000, 3),
-                "db_duration_ms": round(db_metrics.snapshot()[0], 3),
-                "db_query_count": db_metrics.snapshot()[1],
+                "db_duration_ms": round(db_duration_ms, 3),
+                "db_query_count": db_query_count,
+                "db_connection_checkout_count": db_checkout_count,
+                "db_connection_lease_ms": round(db_connection_lease_ms, 3),
                 "db_pool": current_pool_metrics(),
                 "outcome": outcome,
                 "error_category": error_category,

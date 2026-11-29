@@ -15,6 +15,8 @@ class RequestDatabaseMetrics:
     def __init__(self) -> None:
         self._duration_ms = 0.0
         self._query_count = 0
+        self._pool_checkout_count = 0
+        self._pool_lease_duration_ms = 0.0
         self._lock = Lock()
 
     def record(self, duration_ms: float) -> None:
@@ -22,9 +24,26 @@ class RequestDatabaseMetrics:
             self._duration_ms += max(0.0, float(duration_ms))
             self._query_count += 1
 
+    def record_pool_checkout(self) -> None:
+        with self._lock:
+            self._pool_checkout_count += 1
+
+    def record_pool_lease(self, duration_ms: float) -> None:
+        with self._lock:
+            self._pool_lease_duration_ms += max(0.0, float(duration_ms))
+
     def snapshot(self) -> tuple[float, int]:
         with self._lock:
             return self._duration_ms, self._query_count
+
+    def snapshot_details(self) -> tuple[float, int, int, float]:
+        with self._lock:
+            return (
+                self._duration_ms,
+                self._query_count,
+                self._pool_checkout_count,
+                self._pool_lease_duration_ms,
+            )
 
 
 request_database_metrics: ContextVar[RequestDatabaseMetrics | None] = ContextVar(

@@ -112,4 +112,37 @@ def test_request_metrics_emits_successful_requests_at_info_level(caplog):
     assert payload["outcome"] == "success"
     assert payload["db_duration_ms"] == 18.75
     assert payload["db_query_count"] == 1
+    assert payload["db_connection_checkout_count"] == 0
+    assert payload["db_connection_lease_ms"] == 0
     assert "db_pool" in payload
+
+
+def test_request_database_metrics_tracks_connection_leases_without_query_data():
+    from app.db_metrics import RequestDatabaseMetrics
+
+    metrics = RequestDatabaseMetrics()
+    metrics.record_pool_checkout()
+    metrics.record_pool_lease(12.5)
+    metrics.record_pool_checkout()
+    metrics.record_pool_lease(7.25)
+
+    assert metrics.snapshot_details() == (0.0, 0, 2, 19.75)
+
+
+def test_database_pool_checkout_and_checkin_are_attributed_to_request():
+    from types import SimpleNamespace
+    from app.core.database import _on_pool_checkout, _on_pool_checkin
+    from app.db_metrics import RequestDatabaseMetrics, request_database_metrics
+
+    metrics = RequestDatabaseMetrics()
+    token = request_database_metrics.set(metrics)
+    connection_record = SimpleNamespace(info={})
+    try:
+        _on_pool_checkout(None, connection_record, None)
+        assert metrics.snapshot_details()[2] == 1
+        _on_pool_checkin(None, connection_record)
+        assert metrics.snapshot_details()[3] >= 0
+        assert "_solenos_request_metrics" not in connection_record.info
+        assert "_solenos_checkout_started_at" not in connection_record.info
+    finally:
+        request_database_metrics.reset(token)

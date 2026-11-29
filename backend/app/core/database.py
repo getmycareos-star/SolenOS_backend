@@ -10,7 +10,11 @@ from fastapi import Request
 
 from app.core.config import get_settings
 from app.core.database_config import configure_database_url, is_railway_runtime
-from app.db_metrics import configure_pool_metrics, record_database_query
+from app.db_metrics import (
+    configure_pool_metrics,
+    record_database_query,
+    request_database_metrics,
+)
 
 settings = get_settings()
 RAILWAY_RUNTIME = is_railway_runtime()
@@ -61,6 +65,29 @@ def _handle_database_error(exception_context):
         _finish_database_query(connection, context)
 
 
+def _finish_pool_checkout(connection_record):
+    started_at = connection_record.info.pop("_solenos_checkout_started_at", None)
+    request_metrics = connection_record.info.pop("_solenos_request_metrics", None)
+    if started_at is not None and request_metrics is not None:
+        request_metrics.record_pool_lease((time.perf_counter() - started_at) * 1000)
+
+
+def _on_pool_checkout(dbapi_connection, connection_record, connection_proxy):
+    request_metrics = request_database_metrics.get()
+    if request_metrics is not None:
+        request_metrics.record_pool_checkout()
+    connection_record.info["_solenos_checkout_started_at"] = time.perf_counter()
+    connection_record.info["_solenos_request_metrics"] = request_metrics
+
+
+def _on_pool_checkin(dbapi_connection, connection_record):
+    _finish_pool_checkout(connection_record)
+
+
+def _on_pool_invalidate(dbapi_connection, connection_record, exception):
+    _finish_pool_checkout(connection_record)
+
+
 def _database_pool_metrics():
     pool = engine.pool
     result = {}
@@ -82,6 +109,9 @@ def _database_pool_metrics():
 event.listen(engine, "before_cursor_execute", _before_cursor_execute)
 event.listen(engine, "after_cursor_execute", _after_cursor_execute)
 event.listen(engine, "handle_error", _handle_database_error)
+event.listen(engine, "checkout", _on_pool_checkout)
+event.listen(engine, "checkin", _on_pool_checkin)
+event.listen(engine, "invalidate", _on_pool_invalidate)
 configure_pool_metrics(_database_pool_metrics)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
