@@ -594,7 +594,7 @@ def test_quick_daily_checkin_rejects_unrecognized_or_unscoped_areas():
             },
         )
         assert response.status_code == 422, response.text
-        assert response.json()["detail"] == "quick_check_in must contain valid, unique selected areas"
+        assert response.json()["detail"] == "We couldn’t process that information. Please check it and try again."
 
         db = TestingSessionLocal()
         assert db.query(CareEvent).filter_by(event_type="quick_daily_checkin").count() == 0
@@ -820,9 +820,7 @@ def test_readiness_rejects_orm_schema_drift(monkeypatch):
     try:
         response = TestClient(app).get("/ready")
         assert response.status_code == 503, response.text
-        assert response.json()["detail"] == (
-            "Database schema does not match the application contract"
-        )
+        assert response.json()["detail"] == "We couldn’t complete that request. Please try again."
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
@@ -850,7 +848,7 @@ def test_readiness_rejects_incomplete_schema():
     try:
         response = TestClient(app).get("/ready")
         assert response.status_code == 503, response.text
-        assert response.json()["detail"] == "Database schema is incomplete"
+        assert response.json()["detail"] == "We couldn’t complete that request. Please try again."
     finally:
         app.dependency_overrides.clear()
         incomplete_engine.dispose()
