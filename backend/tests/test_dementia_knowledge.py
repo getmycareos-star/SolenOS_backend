@@ -258,3 +258,24 @@ def test_verified_reviewer_registry_does_not_make_future_approval_self_activate(
             "qualified dementia reviewer",
             reviewed_at=future_review,
         )
+
+
+def test_personal_dementia_guidance_without_approved_knowledge_fails_closed():
+    from app.services.dementia_knowledge import companion_education_unavailable_response
+
+    response = companion_education_unavailable_response(
+        "What should I do when my mother wanders?", "no_approved_match"
+    )
+
+    assert response is not None
+    assert "does not currently have approved information" in response
+    assert "I don't want to guess" in response
+
+
+def test_personal_guidance_detection_uses_word_boundaries():
+    from app.services.dementia_knowledge import companion_education_unavailable_response
+
+    # "motherboard" must not be interpreted as a family relationship.
+    assert companion_education_unavailable_response(
+        "What should I do about motherboard memory?", "no_approved_match"
+    ) is None
