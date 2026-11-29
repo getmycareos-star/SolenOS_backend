@@ -12,6 +12,7 @@ on:
       - "backend/tests/test_situation.py"
       - "backend/tests/test_persisted_capture_review.py"
       - "backend/tests/test_evidence_review_persistence.py"
+      - "backend/tests/test_lcr_context_enum_search.py"
       - "backend/tests/test_unified_lcr_retrieval.py"
       - "backend/app/main.py"
       - "backend/app/api/anonymous_sessions.py"
