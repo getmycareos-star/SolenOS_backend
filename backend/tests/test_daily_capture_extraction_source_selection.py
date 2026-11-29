@@ -54,3 +54,21 @@ def test_legacy_plain_text_evidence_remains_available_for_candidate_review():
     )
 
     assert selected == note
+
+def test_deterministic_ci_skips_optional_qwen_but_live_qwen_acceptance_does_not(monkeypatch):
+    from app.services.qwen_background_worker import _should_bypass_qwen_inference
+
+    monkeypatch.setenv("APP_ENV", "ci")
+    monkeypatch.setenv("SOLENOS_REQUIRE_LIVE_QWEN", "0")
+    assert _should_bypass_qwen_inference() is True
+
+    monkeypatch.setenv("SOLENOS_REQUIRE_LIVE_QWEN", "1")
+    assert _should_bypass_qwen_inference() is False
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("SOLENOS_REQUIRE_LIVE_QWEN", "0")
+    assert _should_bypass_qwen_inference() is False
+
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "true")
+    assert _should_bypass_qwen_inference() is True
