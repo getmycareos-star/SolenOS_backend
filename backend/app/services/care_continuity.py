@@ -510,7 +510,10 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
             CareAssertion.subject_id == payload.subject_id,
             CareAssertion.field == payload.field,
             CareAssertion.assertion_kind.in_((
-                "current_state", "document_reviewed_observation", "time_bound_observation",
+                "current_state",
+                "document_reviewed_observation",
+                "time_bound_observation",
+                "caregiver_reviewed_daily_care",
             )),
             CareAssertion.id != assertion.id,
             CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
