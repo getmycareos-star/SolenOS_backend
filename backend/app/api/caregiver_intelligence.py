@@ -816,7 +816,7 @@ def accept_handoff(handoff_id: str, request: Request, acceptance_evidence: Optio
     try:
         handoff = service.accept_handoff(handoff_id, acceptance_evidence, person_id=person_id, accepting_caregiver_id=current_profile.id)
     except ValueError as exc:
-        logger.warning("Caregiver handoff action could not be completed: %s", exc)
+        logger.warning("Caregiver handoff action rejected: exception_type=%s", type(exc).__name__)
         raise HTTPException(
             status_code=409,
             detail="We couldn't complete that handoff step. Please check the handoff details and try again.",
@@ -851,7 +851,7 @@ def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Sessi
             completing_session_caregiver_id=session_caregiver_id,
         )
     except ValueError as exc:
-        logger.warning("Caregiver handoff action could not be completed: %s", exc)
+        logger.warning("Caregiver handoff action rejected: exception_type=%s", type(exc).__name__)
         raise HTTPException(
             status_code=409,
             detail="We couldn't complete that handoff step. Please check the handoff details and try again.",
