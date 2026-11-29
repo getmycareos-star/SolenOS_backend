@@ -30,7 +30,7 @@ permissions:
 concurrency:
   # Keep one active isolated PostgreSQL migration run alive until it finishes.
   # GitHub retains only the newest pending run for this concurrency group.
-  group: postgres-migration-validation-current-v2-${{ github.ref }}
+  group: postgres-migration-validation-current-v3-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
