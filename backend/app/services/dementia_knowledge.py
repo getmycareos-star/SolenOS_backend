@@ -854,6 +854,29 @@ def build_companion_knowledge_provenance(
     }
 
 
+
+def companion_education_availability_instruction(status: str) -> str:
+    """Prevent model pretraining from substituting for absent approved dementia education."""
+    if str(status or "").strip().casefold() == "available":
+        return (
+            "GENERAL DEMENTIA EDUCATION BOUNDARY: Answer general dementia education or care-guidance "
+            "questions only with retrieved approved knowledge items that directly support the answer. "
+            "Do not fill gaps, extend beyond their limitations, or answer from model pretraining. "
+            "If the retrieved items do not answer the question, say approved information for this topic "
+            "is not available. You may still answer person-specific factual questions from authorized LCR "
+            "evidence, clearly separating that record from general education."
+        )
+    return (
+        "GENERAL DEMENTIA EDUCATION BOUNDARY: No approved dementia education item was available for this "
+        "request (none matched, retrieval failed, or the knowledge store is unavailable). Do not use model "
+        "pretraining, unreviewed publisher content, or general memory to provide dementia education, care "
+        "guidance, clinical explanations, or recommendations. For a general education question, say that "
+        "SolenOS does not currently have approved information for this topic. You may still answer a "
+        "person-specific factual question from authorized LCR evidence, clearly separating the record from "
+        "general education and identifying missing information. Never imply that an empty or failed retrieval "
+        "proves the information does not exist."
+    )
+
 def format_approved_knowledge_for_companion(items: Iterable[dict]) -> str:
     """Render general education separately from person-specific LCR evidence."""
     rows = list(items)
