@@ -618,9 +618,9 @@ jobs:
               target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
   qwen-image-build:
-    # Keep the heavyweight live-Qwen image/inference check manual; core release gates
-    # run the PostgreSQL integration, backend tests, migration and recovery workflows.
-    if: github.event_name == 'workflow_dispatch'
+    # Run real-Qwen acceptance on every main push; keep manual dispatch available
+    # for an explicit rerun. Do not make the production-model gate silently optional.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
