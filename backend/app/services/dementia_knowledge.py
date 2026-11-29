@@ -875,8 +875,8 @@ def companion_education_unavailable_response(question: str, status: str) -> str 
         return None
 
     personal_reference = bool(re.search(
-        r"\\b(?:my|our|her|his|she|he|mum|mom|mother|father|dad|grandma|grandmother|"
-        r"grandpa|grandfather|wife|husband|partner|the person|this person)\\b",
+        r"\b(?:my|our|her|his|she|he|mum|mom|mother|father|dad|grandma|grandmother|"
+        r"grandpa|grandfather|wife|husband|partner|the person|this person)\b",
         normalized,
     ))
     general_intent = (
