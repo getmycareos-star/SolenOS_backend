@@ -2502,7 +2502,11 @@ def _generate_grounded_handoff(
     ]
     appointment_mode = purpose == "professional_appointment"
     response_length_policy = resolve_response_length_policy("", intent_hint="appointment_preparation" if appointment_mode else "care_handoff")
-    handoff_token_budget = min(int(response_length_policy.token_budget), 160)
+    # Exact source quotes are returned alongside short summaries. A 160-token
+    # ceiling repeatedly cut valid JSON before the final quote/closing braces,
+    # forcing a source-only fallback even when Qwen was available. Keep the
+    # bounded response policy, but reserve enough output for three cited items.
+    handoff_token_budget = min(int(response_length_policy.token_budget), 320)
     audience_guidance = (
         "For a healthcare professional: concise, dated, neutral, attributed, and explicit about uncertainty."
         if audience == "professional" else
