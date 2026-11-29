@@ -783,11 +783,24 @@ async def ask_daily_care_qwen(
                     logger.warning("Daily Care generated proposal rejected by caregiver language boundary field=%s", key)
                     raise ValueError("caregiver_language_rejected")
     except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        logger.warning(
+            "Daily Care Qwen gateway rejected inference status=%s code=%s reason=%s",
+            exc.status_code,
+            str(detail.get("code") or "unspecified")[:80],
+            str(detail.get("reason") or "unspecified")[:80],
+        )
         fallback = _qwen_gateway_failure_payload(exc.status_code, history_scope)
         if fallback is not None:
             return fallback
         raise
-    except (ValueError, TypeError, json.JSONDecodeError):
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        # Record the validation category, never generated content or care data.
+        logger.warning(
+            "Daily Care Qwen response rejected category=%s reason=%s",
+            type(exc).__name__,
+            str(exc)[:120],
+        )
         return {
             "status": "qwen_invalid_response",
             "answer": "Daily Care information is still available, but we couldn't prepare a clear answer. Your saved care information has not changed. Please try again.",
