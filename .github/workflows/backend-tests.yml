@@ -55,7 +55,7 @@ permissions:
 concurrency:
   # The newest main revision supersedes validation of older revisions.
   # Cancel stale active work so current-main acceptance cannot wait behind obsolete runs.
-  group: backend-tests-current-v2-${{ github.ref }}
+  group: backend-tests-current-v3-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
