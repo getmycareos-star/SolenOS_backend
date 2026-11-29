@@ -201,7 +201,7 @@ def _build_unified_lcr_context_or_422(*args, **kwargs):
         # ValueError text may contain raw input, field names, or implementation
         # details. Keep the response stable and caregiver-readable; diagnostics
         # remain available through the exception chain and server logging.
-        logger.info("Companion LCR context request could not be prepared: %s", exc)
+        logger.info("Companion LCR context request rejected: exception_type=%s", type(exc).__name__)
         raise HTTPException(
             status_code=422,
             detail="We couldn't prepare that care information. Please check the details and try again.",
