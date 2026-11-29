@@ -509,6 +509,29 @@ async def _process_daily_capture_delta_reconciliation(db, job: QwenBackgroundJob
     return True
 
 
+def _daily_capture_candidate_source_text(
+    *,
+    original_capture,
+    evidence_payload,
+    evidence_payload_is_json: bool,
+    natural_language_update: bool,
+    fallback_source_text: str,
+) -> str:
+    """Select caregiver-authored prose, never the structured JSON metadata envelope."""
+    note = original_capture.get("notes") if isinstance(original_capture, dict) else None
+    if not isinstance(note, str) or not note.strip():
+        note = evidence_payload.get("original_notes") if isinstance(evidence_payload, dict) else None
+    if isinstance(note, str) and note.strip():
+        return note.strip()
+    # Legacy natural-language captures can store the original sentence directly
+    # in evidence.source_text. Structured JSON without a free-text note has
+    # already been persisted through deterministic field-level capture and
+    # must not be sent to an LLM for duplicate extraction.
+    if (natural_language_update or not evidence_payload_is_json) and isinstance(fallback_source_text, str):
+        return fallback_source_text.strip()
+    return ""
+
+
 async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_state: dict) -> bool:
     """Extract a saved Daily Care report after the caregiver-facing save has committed."""
     # Copy immutable scope before releasing the claim transaction. The worker
@@ -625,6 +648,14 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
     if not isinstance(source_text, str) or not source_text.strip():
         raise ValueError("daily_capture_source_text_missing")
     source_text = source_text[:12_000]
+    candidate_source_text = _daily_capture_candidate_source_text(
+        original_capture=original_capture,
+        evidence_payload=evidence_payload,
+        evidence_payload_is_json=evidence_payload_is_json,
+        natural_language_update=natural_language_update,
+        fallback_source_text=source_text,
+    )[:12_000]
+    candidate_extraction_not_required = not candidate_source_text
 
     analysis = db.query(CaptureAnalysis).filter(
         CaptureAnalysis.person_id == person_id,
@@ -678,16 +709,17 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         os.getenv("APP_ENV", "").strip().casefold() == "test"
         and os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").strip().casefold() in {"1", "true", "yes"}
     )
-    if quick_check_in_capture or test_inference_bypass:
-        # The persisted source report remains authoritative. In deterministic
-        # CI mode, skip model-only candidate extraction rather than requiring
-        # an Ollama service or manufacturing model output. Reconciliation of
-        # the saved event/evidence continues through the deterministic engine.
+    if quick_check_in_capture or candidate_extraction_not_required or test_inference_bypass:
+        # Structured fields already have deterministic source-grounded capture.
+        # Only a caregiver-authored free-text note needs model candidate review;
+        # never send the full JSON metadata envelope to the model. In deterministic
+        # CI mode, skip model-only extraction without manufacturing model output.
+        # Reconciliation of saved event/evidence continues independently.
         candidates = {"observations": [], "open_questions": []}
     else:
         candidates = await asyncio.to_thread(
             extract_review_candidates,
-            source_text,
+            candidate_source_text,
             source_event_id=event_id,
             source_evidence_id=evidence_id,
             workflow_id=workflow,
@@ -702,8 +734,8 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         if not isinstance(candidates, dict) or not isinstance(candidates.get("observations"), list):
             raise ValueError("daily_capture_extraction_invalid")
         candidates = dict(candidates)
-        if natural_language_update:
-            candidates = supplement_source_grounded_daily_observations(source_text, candidates)
+        if candidate_source_text:
+            candidates = supplement_source_grounded_daily_observations(candidate_source_text, candidates)
     candidates["observations"] = [
         {
             **item,
@@ -825,11 +857,12 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         observation_count,
         len(source_text),
     )
-    extraction_status = "not_applicable" if quick_check_in_capture or test_inference_bypass else "available"
-    assessment_status = "not_applicable" if quick_check_in_capture or test_inference_bypass else (
+    model_extraction_skipped = quick_check_in_capture or candidate_extraction_not_required or test_inference_bypass
+    extraction_status = "not_applicable" if model_extraction_skipped else "available"
+    assessment_status = "not_applicable" if model_extraction_skipped else (
         "available" if candidate_count else "not_applicable"
     )
-    review_status = "required" if candidate_count and not (quick_check_in_capture or test_inference_bypass) else "not_required"
+    review_status = "required" if candidate_count and not model_extraction_skipped else "not_required"
 
     # Commit the extraction/assessment receipt before derived reconciliation.
     # If reconciliation or LCR projection later fails, the caregiver's original
