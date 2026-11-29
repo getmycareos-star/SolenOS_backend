@@ -890,7 +890,7 @@ jobs:
           print("LIVE_QWEN_HANDOFF_PERSISTENCE=PASS")
           PY
           daily_question=$(python -c 'import json,sys; print(json.dumps({
-            "question":"What was recorded about breakfast intake? Cite the source ID and date, and say what remains unknown.",
+            "question":"What was recorded about breakfast intake? Identify who recorded it and the date in ordinary caregiver language, and say what remains unknown. Do not include internal IDs, codes, or technical record fields.",
             "history_query":"breakfast",
             "prepare_lcr_proposals":False
           }))')
