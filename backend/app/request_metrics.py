@@ -13,6 +13,12 @@ import time
 import uuid
 from typing import Any, Awaitable, Callable
 
+from app.db_metrics import (
+    current_pool_metrics,
+    request_db_duration_ms,
+    request_db_query_count,
+)
+
 logger = logging.getLogger("solenos.http")
 # Root logging may be WARNING in production; retain successful request events too.
 logger.setLevel(logging.INFO)
@@ -33,6 +39,8 @@ class RequestMetricsMiddleware:
         # Share the same opaque request ID with endpoint-level stage telemetry.
         scope.setdefault("state", {})["request_id"] = request_id
         started = time.perf_counter()
+        db_duration_token = request_db_duration_ms.set(0.0)
+        db_query_count_token = request_db_query_count.set(0)
         status_code: int | None = None
         error_category: str | None = None
         client_disconnected = False
@@ -90,12 +98,19 @@ class RequestMetricsMiddleware:
                 "route": route_template,
                 "status_code": status_code,
                 "duration_ms": round((time.perf_counter() - started) * 1000, 3),
+                "db_duration_ms": round(request_db_duration_ms.get(), 3),
+                "db_query_count": request_db_query_count.get(),
+                "db_pool": current_pool_metrics(),
                 "outcome": outcome,
                 "error_category": error_category,
                 "deployment_commit": os.getenv("RAILWAY_GIT_COMMIT_SHA") or None,
             }
             message = "solenos_http_request " + json.dumps(event, separators=(",", ":"), sort_keys=True)
-            if status_code >= 500 or client_disconnected:
-                logger.warning(message)
-            else:
-                logger.info(message)
+            try:
+                if status_code >= 500 or client_disconnected:
+                    logger.warning(message)
+                else:
+                    logger.info(message)
+            finally:
+                request_db_duration_ms.reset(db_duration_token)
+                request_db_query_count.reset(db_query_count_token)

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.request_metrics import RequestMetricsMiddleware
+from app.db_metrics import request_db_duration_ms, request_db_query_count
 from app.main import _index_event_ids_by_evidence
 
 
@@ -87,6 +88,8 @@ def test_event_evidence_projection_index_preserves_links_in_linear_pass():
 
 def test_request_metrics_emits_successful_requests_at_info_level(caplog):
     async def downstream(scope, receive, send):
+        request_db_duration_ms.set(18.75)
+        request_db_query_count.set(4)
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b"ok"})
 
@@ -107,3 +110,6 @@ def test_request_metrics_emits_successful_requests_at_info_level(caplog):
     assert record.levelno == logging.INFO
     assert payload["status_code"] == 200
     assert payload["outcome"] == "success"
+    assert payload["db_duration_ms"] == 18.75
+    assert payload["db_query_count"] == 4
+    assert "db_pool" in payload

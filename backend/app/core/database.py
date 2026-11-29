@@ -1,7 +1,8 @@
 import os
 import re
 import logging
-from sqlalchemy import create_engine
+import time
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import text
@@ -9,6 +10,7 @@ from fastapi import Request
 
 from app.core.config import get_settings
 from app.core.database_config import configure_database_url, is_railway_runtime
+from app.db_metrics import configure_pool_metrics, record_database_query
 
 settings = get_settings()
 RAILWAY_RUNTIME = is_railway_runtime()
@@ -34,6 +36,54 @@ engine = create_engine(
     pool_pre_ping=True,
     **pool_options,
 )
+
+
+def _before_cursor_execute(connection, cursor, statement, parameters, context, executemany):
+    context._solenos_query_started_at = time.perf_counter()
+
+
+def _finish_database_query(connection, context):
+    started_at = getattr(context, "_solenos_query_started_at", None)
+    if started_at is None:
+        return
+    context._solenos_query_started_at = None
+    record_database_query((time.perf_counter() - started_at) * 1000)
+
+
+def _after_cursor_execute(connection, cursor, statement, parameters, context, executemany):
+    _finish_database_query(connection, context)
+
+
+def _handle_database_error(exception_context):
+    connection = getattr(exception_context, "connection", None)
+    context = getattr(exception_context, "execution_context", None)
+    if connection is not None and context is not None:
+        _finish_database_query(connection, context)
+
+
+def _database_pool_metrics():
+    pool = engine.pool
+    result = {}
+    for output_name, attribute_name in (
+        ("size", "size"),
+        ("checked_out", "checkedout"),
+        ("overflow", "overflow"),
+    ):
+        value = getattr(pool, attribute_name, None)
+        if value is None:
+            continue
+        try:
+            result[output_name] = int(value() if callable(value) else value)
+        except Exception:
+            continue
+    return result
+
+
+event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+event.listen(engine, "after_cursor_execute", _after_cursor_execute)
+event.listen(engine, "handle_error", _handle_database_error)
+configure_pool_metrics(_database_pool_metrics)
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
