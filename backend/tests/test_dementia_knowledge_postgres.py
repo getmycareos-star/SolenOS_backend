@@ -16,6 +16,8 @@ from app.models.dementia_knowledge import (
     DementiaKnowledgeDomain,
     DementiaKnowledgeItem,
     DementiaKnowledgeSource,
+    DementiaKnowledgeSourceRevision,
+    DementiaKnowledgeSourceReview,
 )
 from app.services.dementia_knowledge import (
     EvidenceClass,
@@ -221,6 +223,77 @@ def test_postgres_source_ingestion_review_item_approval_and_companion_retrieval(
         engine.dispose()
 
 
+def test_postgres_retired_source_review_fails_without_mutating_revision_or_assignment(monkeypatch):
+    monkeypatch.setenv("DEMENTIA_KNOWLEDGE_REVIEWER_REGISTRY_JSON", json.dumps({
+        "reviewers": [{
+            "reviewer_id": "reviewer-retired-source-001",
+            "qualification": "qualified dementia-care content reviewer",
+            "credential_reference": "test-credential-retired-source-001",
+            "credential_verified": True,
+            "verified_at": "2026-11-01T00:00:00+00:00",
+            "valid_until": "2027-11-28",
+            "active": True,
+        }],
+    }))
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    source_id = f"test-source-retired-{suffix}"
+    db = Session()
+    try:
+        db.add(DementiaKnowledgeSource(
+            source_id=source_id,
+            publisher="Test publisher",
+            title="Retired test source",
+            canonical_url="https://example.org/retired-dementia-source",
+            evidence_class="caregiver_education",
+            jurisdiction="United States",
+            status="retired",
+            scope="Negative integration test for retired-source review.",
+        ))
+        db.flush()
+        revision = ingest_source_revision(
+            db,
+            source_id,
+            "This exact source text is retained but cannot be newly approved after retirement.",
+            retrieved_at=NOW,
+            extraction_method="test_fixture_exact_text",
+            source_version="retired-v1",
+        )
+        assignment = assign_knowledge_review(
+            db,
+            "source_revision",
+            revision.id,
+            reviewer_id="reviewer-retired-source-001",
+            reviewer_qualification="qualified dementia-care content reviewer",
+            assigned_by="test-governance-operator",
+            assignment_rationale="Assign the retired source revision to verify fail-safe review handling.",
+            due_on=date(2027, 11, 28),
+            assigned_at=NOW,
+        )
+        with pytest.raises(ValueError, match="retired_knowledge_source"):
+            review_source_revision(
+                db,
+                revision.id,
+                reviewer_id="reviewer-retired-source-001",
+                reviewer_qualification="qualified dementia-care content reviewer",
+                rationale="The retired source must not receive a new approval.",
+                review_due_on=date(2027, 11, 28),
+                decision="approved",
+                reviewed_at=NOW,
+            )
+        db.refresh(revision)
+        db.refresh(assignment)
+        assert revision.review_status == "ingested_not_reviewed"
+        assert assignment.status == "assigned"
+        assert db.query(DementiaKnowledgeSourceReview).filter_by(
+            source_revision_id=revision.id
+        ).count() == 0
+        assert db.get(DementiaKnowledgeSource, source_id).status == "retired"
+    finally:
+        db.rollback()
+        db.close()
+        engine.dispose()
 
 def test_postgres_rejects_unreviewed_source_and_missing_exact_excerpt():
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
