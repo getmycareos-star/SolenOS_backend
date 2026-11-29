@@ -628,7 +628,11 @@ def test_shared_coordinator_returns_execution_stage_receipt(monkeypatch):
     assert result["stages"]["extraction"] == "available"
     assert result["stages"]["assessment"] == "pending"
     assert result["stages"]["review"] == "required"
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    # Pending assessment and required caregiver review are hard lifecycle
+    # gates: the coordinator must preserve evidence but must not stage LCR
+    # reconciliation until both gates are satisfied.
+    assert result["stages"]["reconciliation"] == "blocked_pending_caregiver_review"
+    assert result["lifecycle_status"] == "awaiting_review"
     assert result["stages"]["longitudinal_retrieval"] == "not_verified"
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
