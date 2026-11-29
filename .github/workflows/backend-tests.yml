@@ -55,7 +55,8 @@ permissions:
 concurrency:
   # Keep one active disposable-database test run alive until it finishes.
   # GitHub retains only the newest pending run for this concurrency group.
-  group: backend-tests-current-${{ github.ref }}
+  # v2 separates the new acceptance run from an older stalled run holding the prior group.
+  group: backend-tests-current-v2-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
