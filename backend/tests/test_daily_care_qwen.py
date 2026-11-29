@@ -19,6 +19,13 @@ from app.models.collaboration import ConversationMessage, ConversationSession
 
 pytestmark = pytest.mark.session_security
 
+
+def test_daily_care_prompt_keeps_opaque_source_ids_out_of_caregiver_copy():
+    prompt = daily_qwen.DAILY_CARE_QWEN_SYSTEM_PROMPT.casefold()
+    assert "never show opaque source ids" in prompt
+    assert "structured source_records and proposals source_ids fields" in prompt
+    assert "answer with exact source ids and dates" not in prompt
+
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
 engine = (
     create_engine(_test_postgres_url, pool_pre_ping=True)
