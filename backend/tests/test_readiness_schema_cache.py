@@ -1,7 +1,5 @@
 from types import SimpleNamespace
 
-from sqlalchemy import create_engine
-
 from app import main
 
 
@@ -55,11 +53,8 @@ def test_non_postgres_readiness_keeps_direct_schema_verification(monkeypatch):
 
     monkeypatch.setattr(main, "database_schema_differences", verify)
     request = _request_with_cached_schema(["must not be used"])
-    bind = create_engine("sqlite:///:memory:")
+    bind = SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
 
-    try:
-        assert main._get_orm_schema_differences(request, bind) == []
-        assert main._get_orm_schema_differences(request, bind) == []
-        assert len(calls) == 2
-    finally:
-        bind.dispose()
+    assert main._get_orm_schema_differences(request, bind) == []
+    assert main._get_orm_schema_differences(request, bind) == []
+    assert len(calls) == 2
