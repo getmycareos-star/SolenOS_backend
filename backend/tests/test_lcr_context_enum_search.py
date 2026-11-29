@@ -46,11 +46,25 @@ def test_postgresql_native_enum_search_predicate_executes():
     import pytest
     from sqlalchemy import create_engine, select
 
-    database_url = os.environ.get("DATABASE_URL", "")
+    # CI may expose the disposable PostgreSQL DSN under the benchmark- or
+    # test-specific variable while the regular DATABASE_URL is unset or points
+    # at a local unit-test adapter. Prefer any explicitly configured PostgreSQL
+    # DSN; never silently skip this integration case when one is available.
+    candidates = [
+        os.environ.get("DATABASE_URL", ""),
+        os.environ.get("SOLENOS_BENCHMARK_DATABASE_URL", ""),
+        os.environ.get("TEST_POSTGRES_URL", ""),
+    ]
+    database_url = next(
+        (value for value in candidates if value.startswith((
+            "postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://",
+        ))),
+        "",
+    )
     if database_url.startswith("postgresql+psycopg://"):
         database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
-    if not database_url.startswith(("postgresql://", "postgresql+psycopg2://")):
-        pytest.skip("requires a real PostgreSQL DATABASE_URL")
+    if not database_url:
+        pytest.skip("requires a real PostgreSQL DATABASE_URL, SOLENOS_BENCHMARK_DATABASE_URL, or TEST_POSTGRES_URL")
 
     suffix = uuid.uuid4().hex[:16]
     metadata = MetaData()
