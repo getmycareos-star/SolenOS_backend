@@ -14,6 +14,7 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
+from functools import lru_cache
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.api.v1 import router as api_v1_router
@@ -251,11 +252,62 @@ async def privacy_export_expiry_loop():
         await asyncio.sleep(300)
 
 
+@lru_cache(maxsize=1)
+def _expected_alembic_heads() -> frozenset[str]:
+    """Load immutable migration metadata once per application process."""
+    from pathlib import Path
+    from alembic.config import Config as AlembicConfig
+    from alembic.script import ScriptDirectory
+
+    alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
+    return frozenset(ScriptDirectory.from_config(AlembicConfig(str(alembic_ini))).get_heads())
+
+
+def _warm_orm_schema_verification(app_instance: FastAPI) -> None:
+    """Run expensive ORM reflection once before the process begins serving traffic."""
+    db = SessionLocal()
+    try:
+        if db.get_bind().dialect.name != "postgresql":
+            return
+        differences = database_schema_differences(db.get_bind())
+        app_instance.state.orm_schema_differences = differences
+        if differences:
+            logger.error(
+                "Startup ORM schema verification found drift count=%s details=%s",
+                len(differences),
+                differences,
+            )
+    except Exception as exc:
+        # Keep the process alive so liveness remains useful during a database
+        # outage. /ready retries verification and remains fail-closed.
+        app_instance.state.orm_schema_differences = None
+        logger.warning(
+            "Startup ORM schema verification deferred error_type=%s",
+            type(exc).__name__,
+        )
+    finally:
+        db.close()
+
+
+def _get_orm_schema_differences(request: Request, bind) -> list[str]:
+    """Use the startup-verified PostgreSQL schema contract on readiness probes."""
+    if bind.dialect.name != "postgresql":
+        return database_schema_differences(bind)
+
+    cached = getattr(request.app.state, "orm_schema_differences", None)
+    if cached is None:
+        cached = database_schema_differences(bind)
+        request.app.state.orm_schema_differences = cached
+    return cached
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Own background worker tasks for the complete ASGI application lifespan."""
     tasks = []
     try:
+        app.state.orm_schema_differences = None
+        await asyncio.to_thread(_warm_orm_schema_verification, app)
         qwen_worker_enabled = os.getenv("SOLENOS_QWEN_WORKER_ENABLED", "true").strip().lower() not in {
             "0", "false", "no", "off",
         }
@@ -2297,7 +2349,7 @@ def health_check():
 
 
 @app.get("/ready")
-def readiness_check(db: Session = Depends(get_db)):
+def readiness_check(request: Request, db: Session = Depends(get_db)):
     # A successful SELECT 1 proves connectivity only. Also verify that every
     # ORM-managed table is present before advertising the service as ready.
     try:
@@ -2319,11 +2371,10 @@ def readiness_check(db: Session = Depends(get_db)):
         logger.error("Readiness failed: missing ORM tables: %s", sorted(missing_tables))
         raise HTTPException(status_code=503, detail="Database schema is incomplete")
 
-    # A service with schema drift is not safe to receive care writes. All
-    # supported legacy layouts must be reconciled by Alembic before this image
-    # is deployed; never downgrade a schema mismatch to a warning.
+    # Full ORM reflection runs once during startup. Migration heads and the
+    # critical migration-owned structures remain checked on every readiness probe.
     try:
-        differences = database_schema_differences(db.get_bind())
+        differences = _get_orm_schema_differences(request, db.get_bind())
     except Exception as exc:
         logger.exception("Readiness failed: ORM schema verification exception type=%s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Database schema could not be verified") from exc
@@ -2349,13 +2400,7 @@ def readiness_check(db: Session = Depends(get_db)):
     # These reflected tables are not all represented in SQLAlchemy ORM metadata.
     if db.get_bind().dialect.name == "postgresql":
         try:
-            from pathlib import Path
-            from alembic.config import Config as AlembicConfig
-            from alembic.script import ScriptDirectory
-
-            alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
-            script = ScriptDirectory.from_config(AlembicConfig(str(alembic_ini)))
-            expected_heads = set(script.get_heads())
+            expected_heads = set(_expected_alembic_heads())
             applied_heads = {
                 str(row[0])
                 for row in db.execute(text("SELECT version_num FROM alembic_version")).all()
@@ -2424,7 +2469,7 @@ def readiness_check(db: Session = Depends(get_db)):
                 "operational_worker_heartbeats",
             ]) | set(CARE_CONTINUITY_RESOURCES.values())
             missing_migration_tables = sorted(
-                name for name in required_migration_tables if not inspector.has_table(name)
+                name for name in required_migration_tables if name not in existing_tables
             )
             if missing_migration_tables:
                 logger.error(
