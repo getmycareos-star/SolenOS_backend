@@ -171,7 +171,7 @@ def test_postgres_unsearchable_optional_source_marks_projection_incomplete(monke
         assert context["missing_optional_sources"] == []
         assert context["retrieval_scan_complete"] is False
         assert context["retrieval_projection_complete"] is False
-        assert context["history_coverage"] == "partial_source_history"
+        assert context["history_coverage"] == "partial_search_coverage"
         prompt_context = format_lcr_context_for_prompt(context)
         assert '"history_coverage":"partial_source_history"' in prompt_context
         assert "[evidence_reviews; status=unsearchable;" in prompt_context
