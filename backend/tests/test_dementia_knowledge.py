@@ -156,6 +156,7 @@ def test_companion_knowledge_provenance_exposes_source_links_without_copying_edu
 
     result = build_companion_knowledge_provenance([{
         "item_id": "item-1",
+        "version": 4,
         "title": "Communication",
         "domain_id": "communication",
         "content": "This full educational content must not be copied into message metadata.",
@@ -174,6 +175,7 @@ def test_companion_knowledge_provenance_exposes_source_links_without_copying_edu
     assert result["status"] == "available"
     assert result["items"][0]["sources"][0]["publisher"] == "WHO"
     assert result["items"][0]["sources"][0]["source_revision_id"] == "revision-1"
+    assert result["items"][0]["version"] == 4
     assert "content" not in result["items"][0]
     assert "must not be copied" not in str(result)
     assert build_companion_knowledge_provenance([], status="available") == {

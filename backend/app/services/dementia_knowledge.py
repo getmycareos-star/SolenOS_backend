@@ -866,7 +866,7 @@ def build_companion_knowledge_provenance(
             })
         if not sources:
             continue
-        citations.append({
+        citation = {
             "item_id": str(item.get("item_id") or "")[:64],
             "title": str(item.get("title") or "")[:300],
             "domain": str(item.get("domain_id") or "")[:64],
@@ -874,7 +874,11 @@ def build_companion_knowledge_provenance(
             "reviewed_at": str(item.get("reviewed_at") or "")[:64],
             "review_due_on": str(item.get("review_due_on") or "")[:32],
             "sources": sources,
-        })
+        }
+        version = item.get("version")
+        if isinstance(version, int) and not isinstance(version, bool) and version > 0:
+            citation["version"] = version
+        citations.append(citation)
     return {
         "status": "available" if citations else (
             safe_status if safe_status != "available" else "no_approved_match"
@@ -969,6 +973,8 @@ def format_approved_knowledge_for_companion(items: Iterable[dict]) -> str:
         lines.append(json.dumps({
             "knowledge_item_id": item["item_id"],
             "item_key": item["item_key"],
+            "version": item.get("version"),
+            "supersedes_item_id": item.get("supersedes_item_id"),
             "title": item["title"],
             "domain": item["domain_id"],
             "education": item["content"][:1600],
