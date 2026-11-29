@@ -93,6 +93,52 @@ def test_daily_care_lcr_summary_keeps_coverage_not_full_source_rows():
     assert "private body" not in json.dumps(summary)
 
 
+
+def test_daily_care_prompt_bounds_pathological_lcr_metadata_without_dropping_evidence():
+    record = {
+        "source_type": "care_event",
+        "source_id": "event-retained",
+        "occurred_at": "2026-11-29T09:00:00Z",
+        "title": "Breakfast intake",
+        "text": "Caregiver reported that breakfast was partly eaten.",
+    }
+    oversized_context = {
+        "schema_status": "partial",
+        "retrieval_completeness": "partial",
+        "answer_restriction": "partial history " * 500,
+        "missing_required_sources": ["documents " * 100] * 20,
+        "failed_sources": ["appointments " * 100] * 20,
+        "failed_optional_sources": ["notifications " * 100] * 20,
+        "sources": {
+            f"source_{index}": {
+                "status": "unsearchable",
+                "count": 0,
+                "has_more": True,
+                "error_code": "source_unavailable " * 100,
+                "interpretation_limit": "Source history is incomplete. " * 100,
+            }
+            for index in range(20)
+        },
+    }
+
+    prompt, selected, omitted, truncated = _fit_daily_care_prompt_context(
+        "What was recorded about breakfast?",
+        [record],
+        oversized_context,
+        False,
+        matching_records_in_database=1,
+    )
+
+    summary = prompt["retrieval_metadata"]["lcr_context"]
+    assert len(json.dumps(summary, ensure_ascii=False)) <= 1200
+    assert len(json.dumps(prompt, ensure_ascii=False)) <= DAILY_CARE_PROMPT_CONTEXT_BUDGET_CHARS
+    assert selected[0]["source_id"] == "event-retained"
+    assert omitted == 0
+    assert truncated is True
+    assert summary["schema_status"] == "partial"
+    assert summary["retrieval_completeness"] == "partial"
+
+
 def test_daily_care_rejects_oversized_question_instead_of_silently_truncating():
     with pytest.raises(HTTPException) as error:
         _fit_daily_care_prompt_context(
