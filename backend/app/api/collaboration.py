@@ -6592,6 +6592,11 @@ def qwen_care_understanding(payload: QwenCareUnderstandingRequest, request: Requ
 async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: Session = Depends(get_db)):
     """Read-only Qwen support across SolenOS; never mutates the Living Care Record."""
     person_id, caregiver_id = _scope(request, db)
+    # This legacy read-only endpoint does not load the governed dementia-education
+    # corpus. Report that boundary explicitly instead of leaking uninitialized
+    # metadata when serializing its response.
+    dementia_knowledge_items: list[dict] = []
+    dementia_knowledge_status = "not_included"
     require_caregiver_permission(db, person_id, caregiver_id, "view_conversations")
     can_view_documents = True
     try:
