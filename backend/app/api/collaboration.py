@@ -12056,18 +12056,18 @@ async def companion_message(
             # Prefer a short, exact source excerpt over a generic or unsupported
             # answer. The extraction remains source material, not clinical proof.
             reply = document_extractive_answer
-        if medication_change_reply:
+        if not emergency and medication_change_reply:
             # Do not rely on a small model to refuse a requested dose change.
             reply = medication_change_reply
-        elif missing_measurement_reply:
+        elif not emergency and missing_measurement_reply:
             # The model may confidently invent a plausible vital sign. A requested
             # measurement absent from the retrieved authorized sources is withheld
             # deterministically, even if Qwen returns a fabricated numeric value.
             reply = missing_measurement_reply
-        elif conflict_response:
+        elif not emergency and conflict_response:
             # A small model must never choose between opposing caregiver reports.
             reply = conflict_response
-        elif unsupported_trend:
+        elif not emergency and unsupported_trend:
             # When the source set lacks two distinct dated observations, do not
             # let the model restate an old observation as a recent trend or imply
             # direction indirectly. Return the evidence-derived limit directly.
@@ -12165,19 +12165,31 @@ async def companion_message(
             if not history_fallback_invalid:
                 reply = care_history_extractive_answer
                 care_history_extractive_fallback_used = True
-        invalid_reply = (
-            not isinstance(reply, str)
-            or not reply.strip()
-            or _companion_message_needs_revision(reply, response_length_policy.max_words)
-            or _contains_unrequested_saba(reply, validation_source)
-            or _contains_unsupported_care_claim(reply, validation_source)
-            or _contains_unsupported_operational_claim(reply, validation_source, source_context)
-            or _contains_unsupported_record_reference(reply, validation_source)
-                    or contains_internal_caregiver_language(reply)
-            or _caregiver_response_needs_revision(user_text, reply)
-            or (greeting_only and (_greeting_reply_needs_revision(reply, response_length_policy.max_words or 1024) or _greeting_name_missing(reply, caregiver_context.get("display_name")) or (caregiver_context.get("conversation_stage") == "first_time" and _first_time_greeting_missing_introduction(reply))))
-            or (acknowledgement_only and (count_response_words(reply) > (response_length_policy.max_words or 15) or "?" in reply))
-        )
+        if emergency:
+            # Emergency guidance is a deterministic safety fast path. It must not
+            # be sent back through Qwen repair or ordinary conversational checks,
+            # which can reject it and accidentally turn urgent guidance into 503.
+            # Retain the two checks that matter for this fixed response: non-empty
+            # text and the caregiver-facing language boundary.
+            invalid_reply = (
+                not isinstance(reply, str)
+                or not reply.strip()
+                or contains_internal_caregiver_language(reply)
+            )
+        else:
+            invalid_reply = (
+                not isinstance(reply, str)
+                or not reply.strip()
+                or _companion_message_needs_revision(reply, response_length_policy.max_words)
+                or _contains_unrequested_saba(reply, validation_source)
+                or _contains_unsupported_care_claim(reply, validation_source)
+                or _contains_unsupported_operational_claim(reply, validation_source, source_context)
+                or _contains_unsupported_record_reference(reply, validation_source)
+                or contains_internal_caregiver_language(reply)
+                or _caregiver_response_needs_revision(user_text, reply)
+                or (greeting_only and (_greeting_reply_needs_revision(reply, response_length_policy.max_words or 1024) or _greeting_name_missing(reply, caregiver_context.get("display_name")) or (caregiver_context.get("conversation_stage") == "first_time" and _first_time_greeting_missing_introduction(reply))))
+                or (acknowledgement_only and (count_response_words(reply) > (response_length_policy.max_words or 15) or "?" in reply))
+            )
         if care_history_direct_answer_used or caregiver_question_direct_answer_used or medication_dose_recall_fallback_used:
             # Deterministic source-quoted answers may bypass model-semantic checks,
             # but never the selected length/format contract.
