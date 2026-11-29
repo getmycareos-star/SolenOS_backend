@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import pytest
@@ -293,3 +294,87 @@ def test_accepted_care_assertion_withdrawal_preserves_history_and_rejects_stale_
                 "WHERE person_id = :person_id AND assertion_id = :assertion_id"
             ), {"person_id": person_id, "assertion_id": assertion_id}).scalars().all()
             assert revisions_after_retries == [1]
+
+@pytest.mark.session_security
+def test_person_assertion_history_keyset_pagination_preserves_all_baseline_revisions_on_postgres():
+    suffix = uuid.uuid4().hex
+    with TestClient(app) as client:
+        session_response = client.post(
+            "/api/v1/sessions/anonymous",
+            json={"caregiver_name": f"Baseline history caregiver {suffix}"},
+        )
+        assert session_response.status_code == 201, session_response.text
+        session = session_response.json()
+        person_id = session["person"]["id"]
+        headers = {"Authorization": f"Bearer {session['access_token']}"}
+
+        now = datetime.now(timezone.utc)
+        with SessionLocal() as db:
+            for index in range(205):
+                db.add(CareAssertion(
+                    id=str(uuid.uuid4()),
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field=f"dementia_profile.history_{index:03d}",
+                    assertion_kind="current_state",
+                    asserted_value=f"Test-only baseline history record {index}.",
+                    source_label="PostgreSQL pagination test fixture",
+                    source_text="Synthetic non-clinical fixture used only to verify history pagination.",
+                    evidence_ids=[],
+                    assertion_status="accepted",
+                    epistemic_state="reported",
+                    is_baseline=True,
+                    created_by_caregiver_id=session["caregiver"]["id"],
+                    recorded_at=now - timedelta(seconds=index),
+                ))
+            db.add(CareAssertion(
+                id=str(uuid.uuid4()),
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="general_note",
+                assertion_kind="current_state",
+                asserted_value="Unrelated non-profile test note.",
+                source_label="Pagination test fixture",
+                evidence_ids=[],
+                assertion_status="reported",
+                epistemic_state="reported",
+                recorded_at=now + timedelta(seconds=1),
+            ))
+            db.commit()
+            expected_ids = [row.id for row in db.query(CareAssertion).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.field.startswith("dementia_profile."),
+            ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.desc()).all()]
+
+        url = f"/api/v1/care-continuity/assertions/{person_id}"
+        first = client.get(url, headers=headers, params={
+            "limit": 200,
+            "field_prefix": "dementia_profile.",
+        })
+        assert first.status_code == 200, first.text
+        first_rows = first.json()
+        assert len(first_rows) == 200
+        assert all(row["field"].startswith("dementia_profile.") for row in first_rows)
+        last = first_rows[-1]
+
+        second = client.get(url, headers=headers, params={
+            "limit": 200,
+            "field_prefix": "dementia_profile.",
+            "before_recorded_at": last["recorded_at"],
+            "before_id": last["id"],
+        })
+        assert second.status_code == 200, second.text
+        second_rows = second.json()
+        assert len(second_rows) == 5
+        all_rows = first_rows + second_rows
+        assert [row["id"] for row in all_rows] == expected_ids
+        assert len({row["id"] for row in all_rows}) == 205
+
+        incomplete_cursor = client.get(url, headers=headers, params={
+            "limit": 200,
+            "field_prefix": "dementia_profile.",
+            "before_id": last["id"],
+        })
+        assert incomplete_cursor.status_code == 422, incomplete_cursor.text
