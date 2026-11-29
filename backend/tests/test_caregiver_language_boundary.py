@@ -219,3 +219,22 @@ def test_fastapi_error_handlers_apply_the_caregiver_boundary_globally():
     assert '"detail": "Some information is missing or needs to be corrected. Please review it and try again."' in source
     assert "@app.exception_handler(Exception)" in source
     assert '"detail": "We couldn’t complete that request. Please try again."' in source
+
+def test_caregiver_handoff_endpoints_do_not_forward_raw_value_errors():
+    from pathlib import Path
+
+    source_path = Path("backend/app/api/caregiver_intelligence.py")
+    if not source_path.exists():
+        source_path = Path("app/api/caregiver_intelligence.py")
+    source = source_path.read_text(encoding="utf-8")
+    for route in (
+        '@router.post("/caregiver-handoffs/{handoff_id}/accept")',
+        '@router.post("/caregiver-handoffs/{handoff_id}/complete")',
+    ):
+        start = source.index(route)
+        end = source.find("\\n@router.", start + len(route))
+        endpoint = source[start:end if end >= 0 else None]
+        assert "detail=str(exc)" not in endpoint
+        assert "We couldn't complete that handoff step." in endpoint
+    assert "logger = logging.getLogger(__name__)" in source
+
