@@ -555,78 +555,75 @@ def qwen_chat(
     attempt_count = 0
     result = None
     try:
-        try:
-            while True:
-                remaining = retry_deadline - time.monotonic()
-                if attempt_count > 0 and remaining <= 0:
-                    if last_startup_error is not None:
-                        raise last_startup_error
-                    if last_retry_error is not None:
-                        raise last_retry_error
-                    raise TimeoutError("Qwen invocation deadline exhausted")
-                attempt_count += 1
-                audit_metadata["attempt_count"] = attempt_count
-                audit_metadata["transient_http_retry_used"] = transient_http_retry_used
-                attempt_timeout = effective_timeout if attempt_count == 1 else min(effective_timeout, remaining)
-                try:
-                    with urllib.request.urlopen(request, timeout=attempt_timeout) as response:
-                        result = json.loads(response.read().decode("utf-8"))
-                    break
-                except urllib.error.HTTPError as exc:
-                    # One bounded retry covers transient startup/overload responses.
-                    # Missing-model and request errors remain immediate failures.
-                    if exc.code in {429, 500, 502, 503, 504} and not transient_http_retry_used:
-                        transient_http_retry_used = True
-                        last_retry_error = exc
-                        retry_after = None
-                        try:
-                            retry_after = float(exc.headers.get("Retry-After", "0.5"))
-                        except (AttributeError, TypeError, ValueError):
-                            retry_after = 0.5
-                        retry_delay = max(0.0, min(retry_after, 2.0))
-                        exc.close()
-                        remaining = retry_deadline - time.monotonic()
-                        if remaining <= 0:
-                            raise
-                        if retry_delay:
-                            time.sleep(min(retry_delay, remaining))
-                        continue
-                    raise
-                except urllib.error.URLError as exc:
-                    reason = getattr(exc, "reason", exc)
-                    retryable_startup_failure = isinstance(
-                        reason,
-                        (
-                            ConnectionRefusedError,
-                            ConnectionResetError,
-                            ConnectionAbortedError,
-                            BrokenPipeError,
-                            http.client.RemoteDisconnected,
-                        ),
-                    )
-                    remaining = retry_deadline - time.monotonic()
-                    if not retryable_startup_failure or remaining <= 0:
-                        raise
-                    last_startup_error = exc
-                    logger.info("Local Qwen runtime is still starting; retrying inference connection")
-                    time.sleep(min(1.0, remaining))
-                except (
-                    ConnectionRefusedError,
-                    ConnectionResetError,
-                    ConnectionAbortedError,
-                    BrokenPipeError,
-                    http.client.RemoteDisconnected,
-                ) as exc:
-                    # urllib may surface connection-establishment failures directly.
+        while True:
+            remaining = retry_deadline - time.monotonic()
+            if attempt_count > 0 and remaining <= 0:
+                if last_startup_error is not None:
+                    raise last_startup_error
+                if last_retry_error is not None:
+                    raise last_retry_error
+                raise TimeoutError("Qwen invocation deadline exhausted")
+            attempt_count += 1
+            audit_metadata["attempt_count"] = attempt_count
+            audit_metadata["transient_http_retry_used"] = transient_http_retry_used
+            attempt_timeout = effective_timeout if attempt_count == 1 else min(effective_timeout, remaining)
+            try:
+                with urllib.request.urlopen(request, timeout=attempt_timeout) as response:
+                    result = json.loads(response.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as exc:
+                # One bounded retry covers transient startup/overload responses.
+                # Missing-model and request errors remain immediate failures.
+                if exc.code in {429, 500, 502, 503, 504} and not transient_http_retry_used:
+                    transient_http_retry_used = True
+                    last_retry_error = exc
+                    retry_after = None
+                    try:
+                        retry_after = float(exc.headers.get("Retry-After", "0.5"))
+                    except (AttributeError, TypeError, ValueError):
+                        retry_after = 0.5
+                    retry_delay = max(0.0, min(retry_after, 2.0))
+                    exc.close()
                     remaining = retry_deadline - time.monotonic()
                     if remaining <= 0:
                         raise
-                    last_startup_error = exc
-                    logger.info("Local Qwen runtime is still starting; retrying inference connection")
-                    time.sleep(min(1.0, remaining))
-    
-    finally:
-        _INFERENCE_SEMAPHORE.release()
+                    if retry_delay:
+                        time.sleep(min(retry_delay, remaining))
+                    continue
+                raise
+            except urllib.error.URLError as exc:
+                reason = getattr(exc, "reason", exc)
+                retryable_startup_failure = isinstance(
+                    reason,
+                    (
+                        ConnectionRefusedError,
+                        ConnectionResetError,
+                        ConnectionAbortedError,
+                        BrokenPipeError,
+                        http.client.RemoteDisconnected,
+                    ),
+                )
+                remaining = retry_deadline - time.monotonic()
+                if not retryable_startup_failure or remaining <= 0:
+                    raise
+                last_startup_error = exc
+                logger.info("Local Qwen runtime is still starting; retrying inference connection")
+                time.sleep(min(1.0, remaining))
+            except (
+                ConnectionRefusedError,
+                ConnectionResetError,
+                ConnectionAbortedError,
+                BrokenPipeError,
+                http.client.RemoteDisconnected,
+            ) as exc:
+                # urllib may surface connection-establishment failures directly.
+                remaining = retry_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                last_startup_error = exc
+                logger.info("Local Qwen runtime is still starting; retrying inference connection")
+                time.sleep(min(1.0, remaining))
+
     except urllib.error.HTTPError as exc:
         _mark_inference_unverified(model)
         failure_category = "upstream_http_error"
@@ -696,6 +693,8 @@ def qwen_chat(
         failure_category, failure_reason = "runtime_error", type(exc).__name__
         _log_inference_result(model, started, effective_timeout, failure_category, failure_reason, audit_metadata=audit_metadata, audit_id=audit_id)
         raise HTTPException(status_code=503, detail={"code": failure_category, "reason": failure_reason, "message": "SolenOS AI assistance is unavailable."}) from exc
+    finally:
+        _INFERENCE_SEMAPHORE.release()
     # Treat a syntactically valid JSON response with an unexpected shape as
     # an upstream protocol failure. Calling .get() on a list, null, or scalar
     # here would otherwise escape as an unhandled AttributeError and surface
