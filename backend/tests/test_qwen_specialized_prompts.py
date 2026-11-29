@@ -254,6 +254,7 @@ def test_specialist_cap_and_precedence_are_explicit_for_every_runtime_workflow()
 
 def test_each_runtime_workflow_leaves_its_configured_budget_for_care_evidence():
     from app.services.qwen_gateway import _estimate_prompt_tokens
+    from app.services.qwen_system_prompt import apply_solenos_context_budget_contract
 
     for workflow, domains in WORKFLOW_SPECIALISTS.items():
         if "companion" in domains:
@@ -272,9 +273,12 @@ def test_each_runtime_workflow_leaves_its_configured_budget_for_care_evidence():
             },
             {"role": "user", "content": "x" * evidence_chars},
         ]
-        final = apply_solenos_system_contract(apply_specialized_intelligence(messages))
-        estimate = _estimate_prompt_tokens(final)
         input_budget = 4096 - output_tokens - 128
+        final = apply_solenos_context_budget_contract(
+            apply_specialized_intelligence(messages),
+            max_prompt_tokens=input_budget,
+        )
+        estimate = _estimate_prompt_tokens(final)
         assert estimate < input_budget, {
             "workflow": workflow,
             "estimated_prompt_tokens": estimate,
