@@ -508,7 +508,8 @@ def qwen_chat(
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
-    queue_started = time.monotonic()
+    started = time.monotonic()
+    queue_started = started
     queue_timeout = _configured_inference_queue_timeout()
     if not _INFERENCE_SEMAPHORE.acquire(timeout=queue_timeout):
         audit_metadata["inference_queue_wait_ms"] = round(
