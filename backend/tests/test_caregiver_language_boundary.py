@@ -242,3 +242,44 @@ def test_caregiver_handoff_endpoints_do_not_forward_raw_value_errors():
     assert "exception_type=%s\", type(exc).__name__)" in source
     assert "could not be completed: %s\", exc" not in source
 
+@pytest.mark.parametrize("action", ["accept", "complete"])
+def test_handoff_value_error_returns_safe_detail_without_logging_exception_text(monkeypatch, caplog, action):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    import app.api.caregiver_intelligence as api
+
+    monkeypatch.setattr(
+        api,
+        "_session_profile",
+        lambda request, db: ("person-1", "caregiver-1", SimpleNamespace(id="profile-1")),
+    )
+    monkeypatch.setattr(api, "require_caregiver_permission", lambda *args, **kwargs: None)
+
+    class FailingHandoffService:
+        def __init__(self, db):
+            pass
+
+        def accept_handoff(self, *args, **kwargs):
+            raise ValueError("private handoff service diagnostic")
+
+        def complete_handoff(self, *args, **kwargs):
+            raise ValueError("private handoff service diagnostic")
+
+    monkeypatch.setattr(api, "CaregiverIntelligenceService", FailingHandoffService)
+    request = SimpleNamespace(state=SimpleNamespace())
+    with pytest.raises(HTTPException) as raised:
+        if action == "accept":
+            api.accept_handoff("handoff-1", request, None, object())
+        else:
+            api.complete_handoff(
+                "handoff-1",
+                {"completion_evidence": "Caregiver recorded completion."},
+                request,
+                object(),
+            )
+
+    assert raised.value.status_code == 409
+    assert raised.value.detail == "We couldn't complete that handoff step. Please check the handoff details and try again."
+    assert "private handoff service diagnostic" not in caplog.text
+    assert "exception_type=ValueError" in caplog.text
+
