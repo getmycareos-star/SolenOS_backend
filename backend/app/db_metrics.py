@@ -1,28 +1,43 @@
 """Request-scoped, privacy-safe database runtime measurements.
 
-Only aggregate query duration/count and pool occupancy are exposed. SQL text,
-parameters, row contents and care-related identifiers are never captured.
+The ContextVar carries a mutable, lock-protected accumulator so measurements
+remain visible when FastAPI executes synchronous handlers in worker threads.
+SQL text, parameters, rows and care-related identifiers are never captured.
 """
 from __future__ import annotations
 
 from contextvars import ContextVar
+from threading import Lock
 from typing import Callable
 
-request_db_duration_ms: ContextVar[float] = ContextVar(
-    "solenos_request_db_duration_ms", default=0.0
-)
-request_db_query_count: ContextVar[int] = ContextVar(
-    "solenos_request_db_query_count", default=0
+
+class RequestDatabaseMetrics:
+    def __init__(self) -> None:
+        self._duration_ms = 0.0
+        self._query_count = 0
+        self._lock = Lock()
+
+    def record(self, duration_ms: float) -> None:
+        with self._lock:
+            self._duration_ms += max(0.0, float(duration_ms))
+            self._query_count += 1
+
+    def snapshot(self) -> tuple[float, int]:
+        with self._lock:
+            return self._duration_ms, self._query_count
+
+
+request_database_metrics: ContextVar[RequestDatabaseMetrics | None] = ContextVar(
+    "solenos_request_database_metrics", default=None
 )
 
 _pool_metrics_provider: Callable[[], dict[str, int]] | None = None
 
 
 def record_database_query(duration_ms: float) -> None:
-    request_db_duration_ms.set(
-        request_db_duration_ms.get() + max(0.0, float(duration_ms))
-    )
-    request_db_query_count.set(request_db_query_count.get() + 1)
+    metrics = request_database_metrics.get()
+    if metrics is not None:
+        metrics.record(duration_ms)
 
 
 def configure_pool_metrics(provider: Callable[[], dict[str, int]]) -> None:

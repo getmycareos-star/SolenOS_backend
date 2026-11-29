@@ -14,9 +14,9 @@ import uuid
 from typing import Any, Awaitable, Callable
 
 from app.db_metrics import (
+    RequestDatabaseMetrics,
     current_pool_metrics,
-    request_db_duration_ms,
-    request_db_query_count,
+    request_database_metrics,
 )
 
 logger = logging.getLogger("solenos.http")
@@ -39,8 +39,8 @@ class RequestMetricsMiddleware:
         # Share the same opaque request ID with endpoint-level stage telemetry.
         scope.setdefault("state", {})["request_id"] = request_id
         started = time.perf_counter()
-        db_duration_token = request_db_duration_ms.set(0.0)
-        db_query_count_token = request_db_query_count.set(0)
+        db_metrics = RequestDatabaseMetrics()
+        db_metrics_token = request_database_metrics.set(db_metrics)
         status_code: int | None = None
         error_category: str | None = None
         client_disconnected = False
@@ -98,8 +98,8 @@ class RequestMetricsMiddleware:
                 "route": route_template,
                 "status_code": status_code,
                 "duration_ms": round((time.perf_counter() - started) * 1000, 3),
-                "db_duration_ms": round(request_db_duration_ms.get(), 3),
-                "db_query_count": request_db_query_count.get(),
+                "db_duration_ms": round(db_metrics.snapshot()[0], 3),
+                "db_query_count": db_metrics.snapshot()[1],
                 "db_pool": current_pool_metrics(),
                 "outcome": outcome,
                 "error_category": error_category,
@@ -112,5 +112,4 @@ class RequestMetricsMiddleware:
                 else:
                     logger.info(message)
             finally:
-                request_db_duration_ms.reset(db_duration_token)
-                request_db_query_count.reset(db_query_count_token)
+                request_database_metrics.reset(db_metrics_token)
