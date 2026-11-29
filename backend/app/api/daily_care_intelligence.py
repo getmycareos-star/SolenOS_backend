@@ -496,15 +496,30 @@ def _truncate_daily_prompt_value(value: Any, max_string_chars: int) -> tuple[Any
 
 
 def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str, Any]:
+    """Keep retrieval-coverage metadata bounded so it cannot crowd out source evidence."""
     context = context if isinstance(context, dict) else {}
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     source_summary = {}
     core_sources = {"events", "evidence", "facts", "assertions", "decisions", "appointments"}
     failure_states = {"failed", "partial", "partial_source_history", "partial_search_coverage", "unsearchable"}
+
+    def bounded_label(value: Any, maximum: int = 96) -> str | None:
+        if not isinstance(value, str) or not value.strip():
+            return None
+        return value.strip()[:maximum]
+
+    def bounded_names(value: Any) -> list[str]:
+        if not isinstance(value, (list, tuple, set)):
+            return []
+        return list(dict.fromkeys(
+            label for item in value
+            if (label := bounded_label(item, 64)) is not None
+        ))[:8]
+
     for name, source in sources.items():
         if not isinstance(source, dict):
             continue
-        status = source.get("status")
+        status = bounded_label(source.get("status"), 64)
         include_source = (
             name in core_sources
             or status in failure_states
@@ -513,22 +528,50 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
         if not include_source or len(source_summary) >= 10:
             continue
         compact = {}
-        for key in ("status", "count", "has_more", "error_code"):
-            value = source.get(key)
-            if value is not None:
-                compact[key] = value
-        if status in failure_states and source.get("interpretation_limit"):
-            compact["interpretation_limit"] = str(source["interpretation_limit"])[:180]
-        source_summary[str(name)] = compact
-    return {
-        "schema_status": context.get("schema_status"),
-        "retrieval_completeness": context.get("retrieval_completeness"),
-        "answer_restriction": context.get("answer_restriction"),
-        "missing_required_sources": list(context.get("missing_required_sources") or [])[:8],
-        "failed_sources": list(context.get("failed_sources") or [])[:8],
-        "failed_optional_sources": list(context.get("failed_optional_sources") or [])[:8],
+        if status:
+            compact["status"] = status
+        count = source.get("count")
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+            compact["count"] = count
+        if isinstance(source.get("has_more"), bool):
+            compact["has_more"] = source["has_more"]
+        error_code = bounded_label(source.get("error_code"), 64)
+        if error_code:
+            compact["error_code"] = error_code
+        if status in failure_states:
+            interpretation_limit = bounded_label(source.get("interpretation_limit"), 160)
+            if interpretation_limit:
+                compact["interpretation_limit"] = interpretation_limit
+        source_name = bounded_label(str(name), 64)
+        if source_name:
+            source_summary[source_name] = compact
+
+    summary = {
+        "schema_status": bounded_label(context.get("schema_status"), 64),
+        "retrieval_completeness": bounded_label(context.get("retrieval_completeness"), 64),
+        "answer_restriction": bounded_label(context.get("answer_restriction"), 180),
+        "missing_required_sources": bounded_names(context.get("missing_required_sources")),
+        "failed_sources": bounded_names(context.get("failed_sources")),
+        "failed_optional_sources": bounded_names(context.get("failed_optional_sources")),
         "sources": source_summary,
     }
+    # A hard metadata ceiling guarantees room for at least one bounded evidence
+    # record in the Daily Care prompt, even when upstream coverage diagnostics
+    # contain unexpectedly long labels or many failed-source entries.
+    while len(json.dumps(summary, ensure_ascii=False)) > 1200:
+        if summary["failed_optional_sources"]:
+            summary["failed_optional_sources"].pop()
+        elif summary["failed_sources"]:
+            summary["failed_sources"].pop()
+        elif summary["missing_required_sources"]:
+            summary["missing_required_sources"].pop()
+        elif summary["sources"]:
+            summary["sources"].pop(next(reversed(summary["sources"])))
+        elif summary["answer_restriction"]:
+            summary["answer_restriction"] = summary["answer_restriction"][:80]
+        else:
+            break
+    return summary
 
 
 def _fit_daily_care_prompt_context(
