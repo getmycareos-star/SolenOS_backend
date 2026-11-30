@@ -364,7 +364,19 @@ def review_capture_candidate(
         execution["stages"]["longitudinal_retrieval"] = longitudinal_retrieval_status
         analysis.execution_status = dict(execution["stages"])
         db.add(analysis)
-        db.commit()
+        try:
+            # This is a follow-up status write after the accepted assertion and
+            # review decision have already committed atomically. Failure here
+            # must not turn a durable caregiver acceptance into an HTTP error
+            # that invites a duplicate retry.
+            db.commit()
+        except Exception:
+            logger.exception(
+                "Could not persist post-commit longitudinal retrieval status"
+            )
+            db.rollback()
+            longitudinal_retrieval_status = "unavailable"
+            execution["stages"]["longitudinal_retrieval"] = "unavailable"
     db.refresh(analysis)
 
     return {
