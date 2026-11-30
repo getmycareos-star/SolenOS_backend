@@ -122,6 +122,12 @@ def test_daily_care_history_is_paginated_and_scoped_to_authenticated_person():
     assert body1["page"]["total_matching"] == 2
     assert body1["page"]["has_more"] is True
     lcr_coverage = body1["history"]["lcr_context"]
+    # The endpoint must count the full source while materializing only the
+    # offset+limit prefix needed for the global merge.
+    assert body1["history"]["counts"]["events"] == 2
+    assert body1["history"]["counts"]["events_returned_for_merge"] == 1
+    assert body1["history"]["counts"]["database_history_truncated"] is True
+    assert body1["page"]["total_matching_is_exact"] is False
     assert "retrieval_projection_complete" in lcr_coverage
     assert "retrieval_strategy" in lcr_coverage
     event_coverage = lcr_coverage["sources"]["events"]
