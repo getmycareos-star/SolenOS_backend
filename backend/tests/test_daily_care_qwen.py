@@ -26,6 +26,43 @@ def test_daily_care_prompt_keeps_opaque_source_ids_out_of_caregiver_copy():
     assert "structured source_records and proposals source_ids fields" in prompt
     assert "answer with exact source ids and dates" not in prompt
 
+
+def test_daily_care_prompt_keeps_a_source_record_when_coverage_metadata_is_dense():
+    context = {
+        "schema_status": "partial",
+        "retrieval_completeness": "partial",
+        "missing_required_sources": ["documents", "assertions", "appointments"],
+        "failed_sources": ["documents", "appointments"],
+        "failed_optional_sources": ["notifications", "handoffs"],
+        "sources": {
+            name: {"status": "unavailable", "count": 12, "has_more": True,
+                   "error_code": "source_history_unavailable"}
+            for name in (
+                "events", "evidence", "facts", "assertions", "decisions",
+                "appointments", "documents", "handoffs", "notifications",
+            )
+        },
+    }
+    record = {
+        "source_type": "care_event",
+        "source_id": "event-breakfast-1",
+        "occurred_at": "2026-11-30T08:00:00Z",
+        "title": "Breakfast intake",
+        "text": "Breakfast was partly eaten.",
+        "status": "reported",
+    }
+    prompt, selected, omitted, truncated = daily_qwen._fit_daily_care_prompt_context(
+        "What was recorded about breakfast, and what remains unknown?",
+        [record], context, False, matching_records_in_database=1,
+    )
+    assert len(json.dumps(prompt, ensure_ascii=False)) <= daily_qwen.DAILY_CARE_PROMPT_CONTEXT_BUDGET_CHARS
+    assert selected and selected[0]["source_id"] == record["source_id"]
+    assert omitted == 0
+    assert truncated is True
+    assert prompt["retrieval_metadata"]["lcr_context"]["missing_required_sources"]
+
+
+
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
 engine = (
     create_engine(_test_postgres_url, pool_pre_ping=True)
