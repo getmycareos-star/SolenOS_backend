@@ -117,6 +117,7 @@ def _history_bundle(
     query: str | None = None,
     *,
     context_query: str | None = None,
+    history_window: int | None = None,
 ) -> dict:
     # Existing paginated event/evidence reads remain available for the history UI.
     # The shared LCR projection adds facts, assertions, decisions, uncertainty,
@@ -138,11 +139,18 @@ def _history_bundle(
                 clauses.extend([CareEvent.title.ilike(pattern), CareEvent.description.ilike(pattern)])
             from sqlalchemy import or_
             events_q = events_q.filter(or_(*clauses))
-    events = events_q.order_by(CareEvent.occurred_at.desc(), CareEvent.recorded_at.desc()).all()
+    events_total = events_q.order_by(None).count()
+    events_query = events_q.order_by(CareEvent.occurred_at.desc(), CareEvent.recorded_at.desc())
+    if history_window is not None:
+        events_query = events_query.limit(history_window)
+    events = events_query.all()
 
-    corrections = db.query(Correction).filter(
-        Correction.person_id == person_id
-    ).order_by(Correction.created_at.desc()).all()
+    corrections_q = db.query(Correction).filter(Correction.person_id == person_id)
+    corrections_total = corrections_q.order_by(None).count()
+    corrections_query = corrections_q.order_by(Correction.created_at.desc())
+    if history_window is not None:
+        corrections_query = corrections_query.limit(history_window)
+    corrections = corrections_query.all()
 
     # Evidence is shared at the care-record boundary. Document text remains
     # separately permission-gated; caregivers without document access receive
@@ -160,11 +168,18 @@ def _history_bundle(
             evidence_q = evidence_q.filter(or_(*[
                 EvidenceModel.source_text.ilike(f"%{term}%") for term in terms
             ]))
-    evidence = evidence_q.order_by(EvidenceModel.uploaded_at.desc()).all()
+    evidence_total = evidence_q.order_by(None).count()
+    evidence_query = evidence_q.order_by(EvidenceModel.uploaded_at.desc())
+    if history_window is not None:
+        evidence_query = evidence_query.limit(history_window)
+    evidence = evidence_query.all()
 
-    appointments = db.query(Appointment).filter(
-        Appointment.person_id == person_id
-    ).order_by(Appointment.scheduled_at.desc()).all()
+    appointments_q = db.query(Appointment).filter(Appointment.person_id == person_id)
+    appointments_total = appointments_q.order_by(None).count()
+    appointments_query = appointments_q.order_by(Appointment.scheduled_at.desc())
+    if history_window is not None:
+        appointments_query = appointments_query.limit(history_window)
+    appointments = appointments_query.all()
 
     daily_event_ids = [
         str(event.id) for event in events
@@ -175,27 +190,22 @@ def _history_bundle(
     analysis_by_event: dict[str, CaptureAnalysis] = {}
     job_by_event: dict[str, QwenBackgroundJob] = {}
     if daily_event_ids:
-        analyses = db.query(CaptureAnalysis).filter(
-            CaptureAnalysis.person_id == person_id,
-            CaptureAnalysis.source_event_id.in_(daily_event_ids),
-        ).order_by(CaptureAnalysis.created_at.desc()).all()
-        for analysis in analyses:
-            analysis_by_event.setdefault(str(analysis.source_event_id), analysis)
-        jobs = db.query(QwenBackgroundJob).filter(
-            QwenBackgroundJob.person_id == person_id,
-            QwenBackgroundJob.workflow == "daily_capture_extraction",
-            QwenBackgroundJob.source_event_ids_json.in_([
-                json.dumps([event_id]) for event_id in daily_event_ids
-            ]),
-        ).order_by(QwenBackgroundJob.created_at.desc()).all()
-        for job in jobs:
-            try:
-                job_event_ids = json.loads(job.source_event_ids_json or "[]")
-            except (TypeError, ValueError):
-                job_event_ids = []
-            for event_id in job_event_ids:
-                if str(event_id) in daily_event_ids:
-                    job_by_event.setdefault(str(event_id), job)
+        # Resolve only the latest analysis/job for each event on the bounded page.
+        # Per-event LIMIT 1 avoids loading an unbounded retry/re-analysis history.
+        for event_id in daily_event_ids:
+            analysis = db.query(CaptureAnalysis).filter(
+                CaptureAnalysis.person_id == person_id,
+                CaptureAnalysis.source_event_id == event_id,
+            ).order_by(CaptureAnalysis.created_at.desc()).first()
+            if analysis is not None:
+                analysis_by_event[event_id] = analysis
+            job = db.query(QwenBackgroundJob).filter(
+                QwenBackgroundJob.person_id == person_id,
+                QwenBackgroundJob.workflow == "daily_capture_extraction",
+                QwenBackgroundJob.source_event_ids_json == json.dumps([event_id]),
+            ).order_by(QwenBackgroundJob.created_at.desc()).first()
+            if job is not None:
+                job_by_event[event_id] = job
 
     records: list[dict] = []
     for event in events:
@@ -399,10 +409,20 @@ def _history_bundle(
     return {
         "records": records,
         "counts": {
-            "events": len(events),
-            "corrections": len(corrections),
-            "evidence": len(evidence),
-            "appointments": len(appointments),
+            "events": events_total,
+            "corrections": corrections_total,
+            "evidence": evidence_total,
+            "appointments": appointments_total,
+            "events_returned_for_merge": len(events),
+            "corrections_returned_for_merge": len(corrections),
+            "evidence_returned_for_merge": len(evidence),
+            "appointments_returned_for_merge": len(appointments),
+            "database_history_truncated": any((
+                len(events) < events_total,
+                len(corrections) < corrections_total,
+                len(evidence) < evidence_total,
+                len(appointments) < appointments_total,
+            )),
             "lcr_context_records_added": lcr_added,
             "matched_records": len(records),
         },
@@ -454,13 +474,35 @@ def daily_care_history(
     db: Session = Depends(get_db),
 ):
     person_id, caregiver_id = _identity(request, db)
-    bundle = _history_bundle(db, person_id, caregiver_id, query, context_query=query)
+    # Fetch the top offset+limit candidates from each SQL source. This prefix
+    # per source is sufficient to compute the globally ordered page while
+    # bounding ORM materialization rather than loading every matching row.
+    bundle = _history_bundle(
+        db, person_id, caregiver_id, query, context_query=query,
+        history_window=offset + limit,
+    )
     all_records = bundle.pop("records")
     page = all_records[offset:offset + limit]
+    source_truncated = bool(bundle["counts"].get("database_history_truncated"))
+    lcr_truncated = any(
+        not source.get("returned_history_complete", False)
+        for source in bundle.get("lcr_context", {}).get("sources", {}).values()
+    )
+    has_more = (
+        offset + len(page) < len(all_records)
+        or source_truncated
+        or any(source.get("has_more", False) for source in bundle.get("lcr_context", {}).get("sources", {}).values())
+    )
     return {
         "records": page,
-        "page": {"limit": limit, "offset": offset, "returned": len(page), "total_matching": len(all_records),
-                 "has_more": offset + len(page) < len(all_records)},
+        "page": {
+            "limit": limit,
+            "offset": offset,
+            "returned": len(page),
+            "total_matching": len(all_records),
+            "total_matching_is_exact": not source_truncated and not lcr_truncated,
+            "has_more": has_more,
+        },
         "history": bundle,
         "identity_scope": "server_session_person_and_caregiver",
         "notice": "History is paginated. LCR context also includes a bounded subset of facts, assertions, decisions, and unresolved items; see history.lcr_context for source coverage and truncation metadata.",
