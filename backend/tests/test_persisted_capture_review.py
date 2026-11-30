@@ -1050,6 +1050,70 @@ def test_second_authorized_caregiver_can_review_first_caregivers_daily_capture(m
         db.close()
 
 
+def test_accepted_capture_review_is_not_reported_failed_when_followup_status_commit_fails(monkeypatch):
+    from sqlalchemy.orm import Session
+
+    client = TestClient(app)
+    session = create_session(client, "Follow-up status failure recipient")
+    auth = {"Authorization": f"Bearer {session['access_token']}"}
+    quote = "Mum slept poorly last night."
+    monkeypatch.setattr(api_v1_module, "extract_review_candidates", lambda *args, **kwargs: {
+        "observations": [{
+            "subject": "sleep",
+            "observation": quote,
+            "source_quote": quote,
+            "review_status": "pending_review",
+        }],
+        "open_questions": [],
+        "possible_safety_flags": [],
+    })
+    saved = client.post(
+        "/api/v1/daily/log",
+        headers=auth,
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "notes": f"Caregiver report: {quote}",
+            "medications": [],
+            "vitals": [],
+            "scales": [],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    analysis_id = saved.json()["qwen_analysis_id"]
+    process_daily_capture_job(saved.json()["qwen_job_id"], monkeypatch)
+
+    original_commit = Session.commit
+    calls = {"count": 0}
+
+    def fail_second_commit(db):
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("simulated follow-up status persistence failure")
+        return original_commit(db)
+
+    monkeypatch.setattr(Session, "commit", fail_second_commit)
+    accepted = _post_capture_review(
+        client,
+        f"/api/v1/capture/analyses/{analysis_id}/review",
+        auth,
+        {"candidate_index": 0, "decision": "accept"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    body = accepted.json()
+    assert body["written_to_lcr"] is True
+    assert body["longitudinal_retrieval_status"] == "unavailable"
+    assert calls["count"] == 2
+
+    db = TestSessionLocal()
+    try:
+        assert db.query(CareAssertion).filter_by(person_id=session["person"]["id"]).count() == 1
+        persisted = db.query(CaptureAnalysis).filter_by(id=analysis_id).one()
+        assert persisted.candidates["observations"][0]["review_status"] == "accepted"
+    finally:
+        db.close()
+
+
 def test_assertion_acceptance_fails_closed_when_revision_history_is_unavailable():
     client = TestClient(app)
     session = create_session(client, "Revision unavailable reviewer")
