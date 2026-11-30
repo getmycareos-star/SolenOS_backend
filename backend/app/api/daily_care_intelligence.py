@@ -600,17 +600,30 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
     # A hard metadata ceiling guarantees room for at least one bounded evidence
     # record in the Daily Care prompt, even when upstream coverage diagnostics
     # contain unexpectedly long labels or many failed-source entries.
-    while len(json.dumps(summary, ensure_ascii=False)) > 1200:
+    # Keep coverage metadata materially smaller than the evidence budget. The
+    # previous 1,200-character ceiling could consume nearly the entire 1,800-
+    # character prompt allowance on a real record with several source families,
+    # leaving no evidence record for Qwen to answer from.
+    while len(json.dumps(summary, ensure_ascii=False)) > 800:
         if summary["failed_optional_sources"]:
             summary["failed_optional_sources"].pop()
         elif summary["failed_sources"]:
             summary["failed_sources"].pop()
-        elif summary["missing_required_sources"]:
-            summary["missing_required_sources"].pop()
         elif summary["sources"]:
-            summary["sources"].pop(next(reversed(summary["sources"])))
+            removable = next(
+                (name for name in reversed(summary["sources"]) if name not in core_sources),
+                next(reversed(summary["sources"])),
+            )
+            summary["sources"].pop(removable)
         elif summary["answer_restriction"]:
             summary["answer_restriction"] = summary["answer_restriction"][:80]
+        elif summary["missing_required_sources"]:
+            # Retain at least the first missing required source; further names
+            # remain available in the API's full retrieval-coverage metadata.
+            if len(summary["missing_required_sources"]) > 1:
+                summary["missing_required_sources"].pop()
+            else:
+                break
         else:
             break
     return summary
