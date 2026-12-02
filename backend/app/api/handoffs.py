@@ -503,13 +503,13 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
         }
         included_source_keys = set().union(*(scope_source_keys.get(scope_key, set()) for scope_key in payload.scope))
         source_coverage = {key: value for key, value in source_statuses.items() if key in included_source_keys}
-        # Completeness is about the source records actually quoted into this
-        # handoff, not every source adapter that exists in the selected scope.
-        # Keep broader scope coverage visible, but do not let an unrelated
-        # unshared source make this recipient's snapshot appear incomplete.
+        # Completeness must reflect every source adapter covered by the
+        # recipient's selected scope, including unavailable sources that have
+        # no source record to quote (for example, the missing allergy adapter).
+        # Community and other excluded sources are not in included_source_keys.
         source_limitations = [
             item for item in source_snapshot.get("limitations", [])
-            if item.get("source") in shared_source_keys
+            if item.get("source") in included_source_keys
         ]
         partial_sources = [
             {
@@ -521,8 +521,7 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
         ]
         unavailable_scope_sources = [
             key for key, value in source_coverage.items()
-            if key in shared_source_keys
-            and value.get("status") in {"unavailable", "failed"}
+            if value.get("status") in {"unavailable", "failed"}
         ]
         retrieval_complete = not partial_sources and not unavailable_scope_sources
         source_references = [{
