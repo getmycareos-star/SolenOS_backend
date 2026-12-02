@@ -1557,6 +1557,7 @@ def test_appointment_preparation_brief_includes_person_scoped_extracted_document
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["source_coverage"]["documents"] == "available"
+    assert body["source_completeness"]["documents"]["retrieval_complete"] is True
     assert len(body["documents"]) == 1
     assert body["documents"][0]["source_id"] == "appointment-prep-extraction"
     assert body["documents"][0]["source_evidence_id"] == "appointment-prep-document"
@@ -3302,7 +3303,10 @@ def test_appointment_document_links_are_same_person_and_durable(client):
 
     brief = test_client.get("/api/v1/appointment-workspaces/preparation-brief", headers=owner_headers)
     assert brief.status_code == 200, brief.text
-    saved_document = next(item for item in brief.json()["documents"] if item["source_evidence_id"] == own_document_id)
+    brief_body = brief.json()
+    saved_document = next(item for item in brief_body["documents"] if item["source_evidence_id"] == own_document_id)
+    assert brief_body["source_coverage"]["documents"] == "partial"
+    assert brief_body["source_completeness"]["documents"]["retrieval_complete"] is False
     assert saved_document["filename"] == "clinic-letter.pdf"
     assert saved_document["extraction_status"] == "not_started"
     assert saved_document["extracted_text"] is None
