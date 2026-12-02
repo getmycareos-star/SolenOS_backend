@@ -1,16 +1,8 @@
 name: Production readiness monitor
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "backend/app/**"
-      - "backend/alembic/**"
-      - "Dockerfile"
-      - "railway.json"
-      - "start-with-qwen.sh"
-      - ".dockerignore"
-      - ".github/workflows/production-readiness-monitor.yml"
+  # Production deploys are explicitly manual. Main commits must not trigger a
+  # monitor that waits for an unapproved deployment to appear.
   pull_request:
     paths:
       - ".github/workflows/production-readiness-monitor.yml"
@@ -70,65 +62,37 @@ jobs:
           done
           test "$ready" = "1"
 
-      # Source provenance is a core deployment gate, independent of Qwen.
-      # On main/scheduled runs, production must run the current main runtime code.
-      - name: Verify deployed source revision matches main runtime
+      # Production is intentionally pinned to an explicitly approved release.
+      # Main may contain unapproved runtime changes; provenance must be known,
+      # but production is not required to match the moving main head.
+      - name: Verify deployed source revision is a known main ancestor
         if: github.event_name != 'pull_request'
-        timeout-minutes: 17
+        timeout-minutes: 2
         run: |
           set -Eeuo pipefail
-          matched=0
-          deployed_commit=""
-          # A push-triggered monitor may start after a later commit has already
-          # reached production. Compare against the latest main head, not the
-          # older event SHA, or a valid newer deployment is falsely rejected.
           git fetch --no-tags origin main:refs/remotes/origin/main
           main_sha=$(git rev-parse refs/remotes/origin/main)
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" "$main_sha"; then
-            echo "Monitor event commit is no longer an ancestor of current main: event=$GITHUB_SHA main=$main_sha" >&2
+          curl --silent --show-error --fail --max-time 20 'https://solenosbackend-production.up.railway.app/ready' -o /tmp/solenos-ready.json
+          deployed_commit=$(python -c 'import json; print(json.load(open("/tmp/solenos-ready.json")).get("deployment_commit") or "")')
+          if ! [[ "$deployed_commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Production readiness did not expose a valid deployed source commit: '$deployed_commit'" >&2
             exit 1
           fi
-          for attempt in $(seq 1 48); do
-            if ! curl --silent --show-error --fail --max-time 10 'https://solenosbackend-production.up.railway.app/ready' -o /tmp/solenos-ready.json; then
-              echo "Attempt $attempt: production readiness endpoint is not reachable yet."
-              sleep 10
-              continue
-            fi
-            deployed_commit=$(python -c 'import json; print(json.load(open("/tmp/solenos-ready.json")).get("deployment_commit") or "")')
-            if ! [[ "$deployed_commit" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "Attempt $attempt: /ready did not expose a valid Railway source commit: '$deployed_commit'"
-              sleep 10
-              continue
-            fi
-            if ! git merge-base --is-ancestor "$deployed_commit" "$main_sha"; then
-              echo "Attempt $attempt: deployed source is not an ancestor of current main yet: deployed=$deployed_commit main=$main_sha"
-              sleep 10
-              continue
-            fi
-            changed=$(git diff --name-only "$deployed_commit..$main_sha")
-            runtime_changes=$(CHANGED_FILES="$changed" python - <<'PY'
-          import os
-          paths = os.environ["CHANGED_FILES"].splitlines()
-          ignored = ("backend/tests/", "backend/live_tests/", ".github/workflows/", "docs/")
-          print("\n".join(path for path in paths if not path.startswith(ignored)))
-          PY
-          )
-            if [ -n "$runtime_changes" ]; then
-              echo "Attempt $attempt: waiting for Railway to deploy these runtime/migration changes:"
-              printf '%s\n' "$runtime_changes"
-              sleep 10
-              continue
-            fi
-            matched=1
-            break
-          done
-          echo "Production reports source commit: $deployed_commit"
-          echo "Current GitHub main head: $main_sha"
-          test "$matched" = "1" || {
-            echo "Production did not converge to current main runtime within 16 minutes." >&2
+          git cat-file -e "$deployed_commit^{commit}"
+          if ! git merge-base --is-ancestor "$deployed_commit" "$main_sha"; then
+            echo "Production source is not a known ancestor of main: deployed=$deployed_commit main=$main_sha" >&2
             exit 1
-          }
-          echo "PASS: deployed source revision $deployed_commit contains the current main runtime code."
+          fi
+          runtime_changes=$(git diff --name-only "$deployed_commit..$main_sha" | grep -Ev '^(backend/tests/|backend/live_tests/|\.github/workflows/|docs/)' || true)
+          echo "Production deployed source: $deployed_commit"
+          echo "Current main head: $main_sha"
+          if [ -n "$runtime_changes" ]; then
+            echo "Production is intentionally pinned behind unapproved main runtime changes:"
+            printf '%s\\n' "$runtime_changes"
+          else
+            echo "Production contains the current main runtime code."
+          fi
+          echo "PASS: deployed source provenance is known; no deployment was initiated."
 
       - name: Verify privacy export expiry worker heartbeat is fresh
         timeout-minutes: 2
