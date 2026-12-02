@@ -1021,6 +1021,71 @@ def test_approved_persisted_draft_is_attached_atomically_by_existing_handoff_cre
     finally:
         db.close()
 
+    # Defense in depth: the share endpoint must not trust a manually inserted
+    # approved draft when its source snapshot is incomplete and the required
+    # caregiver acknowledgement is absent.
+    incomplete_snapshot = {**source_snapshot, "retrieval_complete": False}
+    incomplete_snapshot["snapshot_sha256"] = _fingerprint({
+        "authority": incomplete_snapshot["authority"],
+        "person_scope": incomplete_snapshot["person_scope"],
+        "source_statuses": incomplete_snapshot["source_statuses"],
+        "source_records": incomplete_snapshot["source_records"],
+        "evidence_lineage": incomplete_snapshot["evidence_lineage"],
+        "limitations": incomplete_snapshot["limitations"],
+        "retrieval_complete": incomplete_snapshot["retrieval_complete"],
+        "partial_sources": incomplete_snapshot["partial_sources"],
+        "window": incomplete_snapshot["window"],
+        "appointment_id": incomplete_snapshot["appointment_id"],
+        "selected_appointment": incomplete_snapshot["selected_appointment"],
+        "snapshot_id": incomplete_snapshot["snapshot_id"],
+        "snapshot_at": incomplete_snapshot["snapshot_at"],
+        "caregiver_scope": incomplete_snapshot["caregiver_scope"],
+    })
+    db = TestSessionLocal()
+    try:
+        db.add(HandoffDraft(
+            id="approved-incomplete-draft-without-ack",
+            person_id=owner["person"]["id"],
+            caregiver_id=owner["caregiver"]["id"],
+            request_id="draft-share-prepare-incomplete-001",
+            request_fingerprint="e" * 64,
+            purpose="family_transition",
+            audience="family",
+            window_days=30,
+            structured_content=content,
+            source_snapshot=incomplete_snapshot,
+            generation_metadata={"provider": "ollama", "model": "qwen-test-fixture"},
+            generation_status="generated",
+            validation_status="exact_quote_reference_validation_passed",
+            review_status="approved_for_sharing",
+            revision_number=1,
+            approved_at=datetime.now(timezone.utc),
+            approved_by_caregiver_id=owner["caregiver"]["id"],
+            approval_revision=1,
+            approval_content_sha256=content_sha,
+            approval_parameters={
+                "recipient_caregiver_ids": [recipient_id],
+                "scope": ["lcr_summary"],
+                "expires_at": None,
+                "reviewed_source_refs": [f"care_events:{source_id}"],
+                "semantic_review_acknowledged": True,
+            },
+        ))
+        db.commit()
+    finally:
+        db.close()
+    refused_incomplete_share = client.post(
+        "/api/v1/handoffs",
+        headers=owner_headers,
+        json={
+            "person_id": owner["person"]["id"],
+            "recipient_caregiver_ids": [recipient_id],
+            "scope": ["lcr_summary"],
+            "draft_id": "approved-incomplete-draft-without-ack",
+        },
+    )
+    assert refused_incomplete_share.status_code == 409, refused_incomplete_share.text
+
     # A new request with recipient or scope changes cannot reuse the approval.
     other_recipient_id, _ = add_caregiver_session(owner["person"]["id"])
     accept_required_consent(owner["person"]["id"], other_recipient_id)
