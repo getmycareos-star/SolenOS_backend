@@ -405,10 +405,16 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
         }
         if not review_was_complete or approved_sharing_parameters != expected_parameters:
             raise HTTPException(status_code=409, detail="Recipients, sharing scope, expiry, or source review differ from the caregiver-approved parameters")
+        source_snapshot = approved_draft.source_snapshot or {}
+        if (
+            isinstance(source_snapshot, dict)
+            and source_snapshot.get("retrieval_complete") is not True
+            and approval_parameters.get("incomplete_sources_acknowledged") is not True
+        ):
+            raise HTTPException(status_code=409, detail="The approved draft does not contain the required acknowledgement for incomplete care information")
         content = approved_draft.structured_content or {}
         generation = content.get("generation") if isinstance(content, dict) else None
         generated_sections = generation.get("sections") if isinstance(generation, dict) else None
-        source_snapshot = approved_draft.source_snapshot or {}
         source_records = source_snapshot.get("source_records", [])
         source_by_ref = {
             f"{row.get('source_table')}:{row.get('source_id')}": row
@@ -545,6 +551,7 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             "prepared_at": approved_draft.created_at.isoformat() if approved_draft.created_at else None,
             "stored_at": datetime.now(timezone.utc).isoformat(),
             "caregiver_reviewed": True,
+            "incomplete_sources_acknowledged": approval_parameters.get("incomplete_sources_acknowledged") is True,
             "review_attestation": "server_verified_persisted_draft_approval",
             "draft_id": approved_draft.id,
             "draft_revision": approved_draft.revision_number,
