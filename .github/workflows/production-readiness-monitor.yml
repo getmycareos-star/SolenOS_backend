@@ -88,7 +88,7 @@ jobs:
           echo "Current main head: $main_sha"
           if [ -n "$runtime_changes" ]; then
             echo "Production is intentionally pinned behind unapproved main runtime changes:"
-            printf '%s\\n' "$runtime_changes"
+            printf '%s\n' "$runtime_changes"
           else
             echo "Production contains the current main runtime code."
           fi
