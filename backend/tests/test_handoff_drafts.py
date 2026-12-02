@@ -1209,6 +1209,7 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
             "expires_at": expiry,
             "reviewed_source_refs": [item["source_ref"] for item in prepared.json()["generation"]["sections"]],
             "semantic_review_acknowledged": True,
+            "incomplete_sources_acknowledged": True,
         },
     )
     assert approved.status_code == 200, approved.text
@@ -1217,6 +1218,7 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     assert approved.json()["approval"]["approval_parameters"]["recipient_caregiver_ids"] == [recipient_id]
     assert approved.json()["approval"]["approval_parameters"]["reviewed_source_refs"]
     assert approved.json()["approval"]["approval_parameters"]["semantic_review_acknowledged"] is True
+    assert approved.json()["approval"]["approval_parameters"]["incomplete_sources_acknowledged"] is True
 
     db = TestSessionLocal()
     try:
