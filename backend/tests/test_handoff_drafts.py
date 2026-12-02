@@ -97,6 +97,9 @@ def test_draft_returns_audience_specific_template_and_explicit_unassessed_sectio
     sections = {section["key"]: section for section in body["template_sections"]}
     assert expected_sections.issubset(sections)
     assert all(section["required_fields"] for section in body["template_sections"])
+    if audience == "family":
+        assert "Recorded medication information and review status" in sections["health_medication"]["required_fields"]
+        assert "Verified medication list" not in sections["health_medication"]["required_fields"]
     # The canonical medication projection is connected; allergy coverage remains unavailable.
     assert body["source_statuses"]["medications"]["status"] == "empty"
     assert body["source_statuses"]["allergies"]["status"] == "unavailable"
