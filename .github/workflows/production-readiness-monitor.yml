@@ -17,8 +17,8 @@ concurrency:
   group: production-readiness-monitor-${{ github.ref }}
   cancel-in-progress: true
 
-# This monitor intentionally runs separately from push CI so a deployment
-# cannot be blocked by a smoke test waiting for that same deployment.
+# This monitor verifies the currently approved production release on a schedule
+# or explicit dispatch; it never assumes that main commits are auto-deployed.
 jobs:
   production-readiness-monitor:
     runs-on: ubuntu-latest
