@@ -46,7 +46,7 @@ def _configured_inference_concurrency() -> int:
 
 def _configured_inference_queue_timeout() -> float:
     try:
-        value = float(os.getenv("QWEN_INFERENCE_QUEUE_TIMEOUT_SECONDS", "5"))
+        value = float(os.getenv("QWEN_INFERENCE_QUEUE_TIMEOUT_SECONDS", "30"))
         return max(0.0, min(value, 30.0))
     except (TypeError, ValueError):
         return 5.0
