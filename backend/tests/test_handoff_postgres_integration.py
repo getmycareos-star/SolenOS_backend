@@ -483,7 +483,10 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     shared_snapshot = recipient_summary.json()["summary"]
     assert shared_snapshot["source_coverage"]["daily_care"]["status"] == "available"
     assert shared_snapshot["source_coverage"]["documents"]["status"] == "available"
-    assert shared_snapshot["retrieval_complete"] is True
+    assert shared_snapshot["source_coverage"]["allergies"]["status"] == "unavailable"
+    assert shared_snapshot["retrieval_complete"] is False
+    assert shared_snapshot["incomplete_sources_acknowledged"] is True
+    assert any(item["source"] == "allergies" and item["status"] == "unavailable" for item in shared_snapshot["limitations"])
     assert shared_snapshot["partial_sources"] == []
     assert len(shared_snapshot["source_references"]) == 2
 
