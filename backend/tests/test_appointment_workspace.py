@@ -3740,3 +3740,23 @@ def test_appointment_preparation_brief_surfaces_person_scoped_follow_up_without_
     assert other_response.json()["person_id"] == other["person"]["id"]
     assert other_response.json()["appointment_related_open_loops"] == []
     assert "Confirm the clinic follow-up date" not in other_response.text
+
+
+@pytest.mark.parametrize(
+    ("source_status", "has_more", "expected"),
+    [
+        ("available", False, True),
+        ("empty", False, True),
+        ("partial", False, False),
+        ("restricted", False, False),
+        ("failed", False, False),
+        ("available", True, False),
+        ("available", None, False),
+    ],
+)
+def test_appointment_document_retrieval_completeness_fails_closed_for_partial_or_unavailable_sources(
+    source_status, has_more, expected
+):
+    from app.api.appointment_workspace import _document_retrieval_complete
+
+    assert _document_retrieval_complete(source_status, has_more) is expected
