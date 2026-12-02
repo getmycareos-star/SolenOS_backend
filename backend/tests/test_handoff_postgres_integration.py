@@ -410,6 +410,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
             "expires_at": expiry,
             "reviewed_source_refs": [item["source_ref"] for item in retrieved.json()["generation"]["sections"]],
             "semantic_review_acknowledged": True,
+            "incomplete_sources_acknowledged": True,
         },
     )
     assert approval.status_code == 200, approval.text
@@ -423,6 +424,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
             "expires_at": expiry,
             "reviewed_source_refs": [item["source_ref"] for item in retrieved.json()["generation"]["sections"]],
             "semantic_review_acknowledged": True,
+            "incomplete_sources_acknowledged": True,
         },
     )
     assert approval_retry.status_code == 200, approval_retry.text
