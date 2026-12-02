@@ -1014,6 +1014,7 @@ def test_approved_persisted_draft_is_attached_atomically_by_existing_handoff_cre
         assert handoff.summary_snapshot["draft_id"] == draft.id
         assert handoff.summary_snapshot["draft_revision"] == 1
         assert handoff.summary_snapshot["review_attestation"] == "server_verified_persisted_draft_approval"
+        assert handoff.summary_snapshot["incomplete_sources_acknowledged"] is False
         assert handoff.summary_snapshot["semantic_grounding_status"] == "exact_quote_and_source_reference_verified_not_semantic_entailment"
         assert handoff.summary_snapshot["sections"]["lcr_summary"].find(quote) >= 0
         assert draft.review_status == "shared"
