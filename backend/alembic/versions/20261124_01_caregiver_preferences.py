@@ -118,35 +118,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    inspector = inspect(bind)
-    if not inspector.has_table("caregivers"):
-        return
-
-    existing = {
-        column["name"] for column in inspector.get_columns("caregivers")
-    }
-    # Only roll back when every preference column is empty or still contains
-    # its migration default. This protects pre-existing preference data while
-    # allowing the disposable PostgreSQL migration round-trip to downgrade.
-    for name in COLUMNS:
-        if name not in existing:
-            continue
-        predicate = (
-            f"{name} IS TRUE"
-            if name == "timezone_configured"
-            else f"{name} IS NOT NULL"
-        )
-        has_saved_value = bind.execute(
-            text(f"SELECT EXISTS (SELECT 1 FROM caregivers WHERE {predicate})")
-        ).scalar()
-        if has_saved_value:
-            raise RuntimeError(
-                "Refusing to downgrade caregiver preferences: "
-                f"caregivers.{name} contains saved data. Preserve it with a "
-                "verified backup or use a reviewed forward fix."
-            )
-
-    for name in reversed(tuple(COLUMNS)):
-        if name in existing:
-            op.drop_column("caregivers", name)
+    # This revision adds preference columns only when absent. It therefore
+    # cannot prove which columns it owns on a legacy database. Even empty
+    # pre-existing columns may be required by an older application version.
+    # Refuse destructive rollback; use a reviewed forward migration instead.
+    raise RuntimeError(
+        "Refusing to downgrade caregiver preferences: column ownership cannot "
+        "be proven and dropping these columns could break existing caregiver data."
+    )
