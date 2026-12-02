@@ -60,6 +60,15 @@ _ALLOWED_STATUS_TRANSITIONS = {
 }
 
 
+def _document_retrieval_complete(source_status: str, has_more: bool | None) -> bool:
+    """Only a successfully queried, fully paged document source is complete.
+
+    Partial OCR, unprocessed uploads, restricted access, failed queries, and
+    truncated result sets must remain visibly incomplete in the LCR projection.
+    """
+    return source_status in {"available", "empty"} and has_more is False
+
+
 def _request_fingerprint(value: dict) -> str:
     canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -1373,7 +1382,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "documents": {
             "returned_count": len(documents),
             "has_more": documents_has_more,
-            "retrieval_complete": document_source_status != "failed" and documents_has_more is False,
+            "retrieval_complete": _document_retrieval_complete(document_source_status, documents_has_more),
             "record_limit": 50,
             "interpretation_limit": "The bound applies to recent extraction records before filtering for document extractions.",
         },
