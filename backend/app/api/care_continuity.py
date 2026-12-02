@@ -1239,7 +1239,7 @@ RESOURCES = {
 WRITABLE = {
     "facts": {"subject_type", "subject_id", "fact_type", "fact_value", "epistemic_status",
               "effective_at", "superseded_by_fact_id", "review_notes"},
-    "assertions": {"subject_type", "subject_id", "field", "assertion_kind", "asserted_value", "source_event_id", "source_label", "source_text", "evidence_ids", "observed_at", "review_after_days", "epistemic_state", "is_baseline", "replace_baseline"},
+    "assertions": {"subject_type", "subject_id", "field", "assertion_kind", "asserted_value", "source_event_id", "source_label", "source_text", "source_context", "event_time_text", "evidence_ids", "observed_at", "review_after_days", "epistemic_state", "is_baseline", "replace_baseline"},
     "fact-evidence": {"fact_id", "evidence_id", "evidence_role", "source_span"},
     "relationships": {"source_type", "source_id", "relationship_type", "target_type", "target_id", "provenance"},
     "delta-items": {"delta_run_id", "item_type", "target_type", "target_id", "before_state",
@@ -4758,8 +4758,11 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
         reason = str(payload.get("reason") or "").strip()
         if expected_status != previous.get("assertion_status"):
             raise HTTPException(status_code=409, detail="This care detail changed after it was displayed. Review the latest version before withdrawing it")
-        if previous.get("assertion_status") not in {"accepted", "caregiver_reviewed"}:
-            raise HTTPException(status_code=409, detail="Only an accepted care detail can be withdrawn")
+        withdrawable_statuses = {"accepted", "caregiver_reviewed"}
+        if str(previous.get("field") or "").startswith("person_voice."):
+            withdrawable_statuses.add("reported")
+        if previous.get("assertion_status") not in withdrawable_statuses:
+            raise HTTPException(status_code=409, detail="This care detail cannot be withdrawn from its current review state")
         if len(reason) < 8 or len(reason) > 1000:
             raise HTTPException(status_code=422, detail="Add a withdrawal reason between 8 and 1,000 characters")
         try:
@@ -6281,11 +6284,43 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
         epistemic_state = str(data.get("epistemic_state") or "reported").strip().lower()
         if epistemic_state not in {"reported", "observed", "verified", "inferred", "uncertain", "conflicting", "missing"}:
             raise HTTPException(status_code=422, detail="Unsupported assertion epistemic state")
-        if epistemic_state in {"verified", "inferred", "conflicting", "missing"}:
+        field_name = str(data.get("field") or "")
+        source_context = data.get("source_context") or {}
+        is_person_voice = field_name.startswith("person_voice.")
+        if is_person_voice:
+            categories = {"personal_preference", "expressed_wish", "communication_preference", "decision_participation", "comfort_distress", "unclassified"}
+            source_kinds = {"direct_expression", "nonverbal_expression", "caregiver_observation", "caregiver_interpretation", "third_party_report"}
+            if field_name.split(".", 1)[1] not in categories:
+                raise HTTPException(status_code=422, detail="Unsupported Person's Voice category")
+            if not isinstance(source_context, dict) or source_context.get("source_kind") not in source_kinds:
+                raise HTTPException(status_code=422, detail="Person's Voice requires a valid source type")
+            if data.get("assertion_kind") != "person_voice":
+                raise HTTPException(status_code=422, detail="Person's Voice records require the person_voice assertion kind")
+            expected_state = "inferred" if source_context["source_kind"] == "caregiver_interpretation" else "reported"
+            if epistemic_state != expected_state:
+                raise HTTPException(status_code=422, detail="Person's Voice evidence state does not match its source type")
+            source_context = dict(source_context)
+            source_context["recorded_by_caregiver_id"] = caregiver_id
+            correction_id = source_context.get("corrects_assertion_id")
+            if correction_id:
+                assertions_table = _table(db, "care_assertions")
+                prior = db.execute(select(assertions_table.c.id).where(
+                    assertions_table.c.id == str(correction_id),
+                    assertions_table.c.person_id == person_id,
+                    assertions_table.c.field == field_name,
+                )).first()
+                if prior is None:
+                    raise HTTPException(status_code=404, detail="Earlier Person's Voice entry was not found in this care record")
+            data["source_context"] = source_context
+        if epistemic_state == "verified" or epistemic_state in {"conflicting", "missing"}:
             raise HTTPException(
                 status_code=422,
-                detail="Verified, inferred, conflicting and missing states must be produced by their authorized review or reconciliation workflow",
+                detail="Verified, conflicting and missing states must be produced by their authorized review or reconciliation workflow",
             )
+        if epistemic_state == "inferred" and not (
+            is_person_voice and source_context.get("source_kind") == "caregiver_interpretation"
+        ):
+            raise HTTPException(status_code=422, detail="Inferred assertions require an authorized interpretation workflow")
         if epistemic_state == "observed" and (
             not data.get("observed_at")
             or not (data.get("source_text") or data.get("evidence_ids"))
@@ -6305,7 +6340,7 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
         if data.get("is_baseline") is True and not replace_baseline:
             raise HTTPException(status_code=422, detail="A starting point must be saved through the individual care profile")
         assertion_kind = data.get("assertion_kind", "current_state")
-        if assertion_kind not in {"current_state", "time_bound_observation", "document_reviewed_observation"}:
+        if assertion_kind not in {"current_state", "time_bound_observation", "document_reviewed_observation", "person_voice"}:
             raise HTTPException(status_code=422, detail="Unsupported assertion kind")
         data["assertion_kind"] = assertion_kind
         # A newly submitted assertion is always a report. Confirmation requires
