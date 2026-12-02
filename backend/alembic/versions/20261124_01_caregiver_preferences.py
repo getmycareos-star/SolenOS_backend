@@ -118,11 +118,35 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # This revision adds columns only when absent, so it cannot distinguish
-    # columns it created from same-named columns that predated the revision.
-    # Dropping them could destroy caregiver preferences. Refuse destructive
-    # rollback; restore from a verified backup or use a reviewed forward fix.
-    raise RuntimeError(
-        "Refusing to downgrade caregiver preferences: column ownership cannot "
-        "be proven and dropping these columns could destroy existing caregiver data."
-    )
+    bind = op.get_bind()
+    inspector = inspect(bind)
+    if not inspector.has_table("caregivers"):
+        return
+
+    existing = {
+        column["name"] for column in inspector.get_columns("caregivers")
+    }
+    # Only roll back when every preference column is empty or still contains
+    # its migration default. This protects pre-existing preference data while
+    # allowing the disposable PostgreSQL migration round-trip to downgrade.
+    for name in COLUMNS:
+        if name not in existing:
+            continue
+        predicate = (
+            f"{name} IS TRUE"
+            if name == "timezone_configured"
+            else f"{name} IS NOT NULL"
+        )
+        has_saved_value = bind.execute(
+            text(f"SELECT EXISTS (SELECT 1 FROM caregivers WHERE {predicate})")
+        ).scalar()
+        if has_saved_value:
+            raise RuntimeError(
+                "Refusing to downgrade caregiver preferences: "
+                f"caregivers.{name} contains saved data. Preserve it with a "
+                "verified backup or use a reviewed forward fix."
+            )
+
+    for name in reversed(tuple(COLUMNS)):
+        if name in existing:
+            op.drop_column("caregivers", name)
