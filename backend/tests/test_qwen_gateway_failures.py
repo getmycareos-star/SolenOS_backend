@@ -31,6 +31,12 @@ def configure_gateway(monkeypatch):
     monkeypatch.setattr(qwen_gateway, "_complete_inference_metric", lambda *args, **kwargs: True)
 
 
+def test_qwen_inference_queue_uses_bounded_wait_by_default(monkeypatch):
+    monkeypatch.delenv("QWEN_INFERENCE_QUEUE_TIMEOUT_SECONDS", raising=False)
+
+    assert qwen_gateway._configured_inference_queue_timeout() == 30.0
+
+
 def test_qwen_gateway_fails_closed_before_model_request_when_audit_start_cannot_persist(monkeypatch):
     configure_gateway(monkeypatch)
     monkeypatch.setattr(qwen_gateway, "_persist_inference_metric", lambda _metric: False)
