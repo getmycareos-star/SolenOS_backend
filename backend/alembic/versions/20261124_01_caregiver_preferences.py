@@ -64,26 +64,32 @@ def upgrade() -> None:
               )
         """))
     if inspector.has_table("caregiver_profiles"):
-        # Keep the legacy caregiver intelligence profile aligned when it still
-        # carries its own untouched UTC default.
-        bind.execute(text("""
-            UPDATE caregiver_profiles
-            SET timezone = (
-                SELECT caregiver.timezone
-                FROM caregivers AS caregiver
-                WHERE caregiver.id = caregiver_profiles.session_caregiver_id
-                  AND caregiver.person_id = caregiver_profiles.person_id
-                  AND caregiver.timezone_configured = TRUE
-                LIMIT 1
-            )
-            WHERE timezone = 'UTC'
-              AND EXISTS (
-                  SELECT 1 FROM caregivers AS caregiver
-                  WHERE caregiver.id = caregiver_profiles.session_caregiver_id
-                    AND caregiver.person_id = caregiver_profiles.person_id
-                    AND caregiver.timezone_configured = TRUE
-              )
-        """))
+        # This legacy mirror is optional and its schema differs across
+        # production-era databases. Only run the reconciliation when every
+        # referenced column exists; never assume table presence implies the
+        # timezone mirror was deployed.
+        profile_columns = {
+            column["name"] for column in inspect(bind).get_columns("caregiver_profiles")
+        }
+        if {"timezone", "session_caregiver_id", "person_id"}.issubset(profile_columns):
+            bind.execute(text("""
+                UPDATE caregiver_profiles
+                SET timezone = (
+                    SELECT caregiver.timezone
+                    FROM caregivers AS caregiver
+                    WHERE caregiver.id = caregiver_profiles.session_caregiver_id
+                      AND caregiver.person_id = caregiver_profiles.person_id
+                      AND caregiver.timezone_configured = TRUE
+                    LIMIT 1
+                )
+                WHERE timezone = 'UTC'
+                  AND EXISTS (
+                      SELECT 1 FROM caregivers AS caregiver
+                      WHERE caregiver.id = caregiver_profiles.session_caregiver_id
+                        AND caregiver.person_id = caregiver_profiles.person_id
+                        AND caregiver.timezone_configured = TRUE
+                  )
+            """))
     final = {column["name"] for column in inspect(bind).get_columns("caregivers")}
     missing = set(COLUMNS) - final
     if missing:
