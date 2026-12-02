@@ -1899,6 +1899,12 @@ async def upload_evidence(
             .all()
         )
         for prior_upload, prior_evidence in prior_documents:
+            prior_metadata = _document_metadata(prior_evidence)
+            # A byte-identical copy is retained as its own evidence artifact,
+            # but it must never become the predecessor for a later version
+            # suggestion. Prefer the canonical source document it duplicates.
+            if prior_metadata.get("duplicate_detected") or prior_metadata.get("duplicate_of_evidence_id"):
+                continue
             prior_normalized = _normalized_document_filename(prior_upload.filename)
             if prior_normalized == normalized_filename and prior_upload.sha256 != digest:
                 possible_version_of_evidence_id = str(prior_evidence.id)
