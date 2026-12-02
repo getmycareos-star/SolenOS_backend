@@ -1570,12 +1570,20 @@ def test_postgres_corrected_filename_suggests_predecessor_without_auto_linking()
                 db, person_id, caregiver_id, "Hospital discharge package.pdf",
                 b"Original discharge date: Monday. Medication status: active.",
             )
+            duplicate_copy = _upload_document_for_lifecycle(
+                db, person_id, caregiver_id, "Hospital discharge package copy.pdf",
+                b"Original discharge date: Monday. Medication status: active.",
+            )
+            assert duplicate_copy["duplicate_detected"] is True
+            assert duplicate_copy["duplicate_of_evidence_id"] == original["evidence_id"]
             corrected = _upload_document_for_lifecycle(
                 db, person_id, caregiver_id, "Hospital discharge package corrected.pdf",
                 b"Corrected discharge date: Tuesday. Medication status: discontinued.",
             )
             assert corrected["duplicate_detected"] is False
-            assert corrected["possible_version_of_evidence_id"] == original["evidence_id"]
+            assert corrected["possible_version_of_evidence_id"] == original["evidence_id"], (
+                "a retained duplicate copy must not displace the canonical original as the version predecessor"
+            )
 
         with Session() as db:
             original_row = db.query(Evidence).filter_by(id=original["evidence_id"], person_id=person_id).one()
