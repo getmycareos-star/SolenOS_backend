@@ -1200,6 +1200,19 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     assert unreviewed_approval.status_code == 422, unreviewed_approval.text
 
     expiry = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    missing_limitations_ack = test_client.post(
+        f"/api/v1/handoff-drafts/{draft_id}/approve",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={
+            "recipient_caregiver_ids": [recipient_id],
+            "scope": ["lcr_summary"],
+            "expires_at": expiry,
+            "reviewed_source_refs": [item["source_ref"] for item in prepared.json()["generation"]["sections"]],
+            "semantic_review_acknowledged": True,
+        },
+    )
+    assert missing_limitations_ack.status_code == 422, missing_limitations_ack.text
+
     approved = test_client.post(
         f"/api/v1/handoff-drafts/{draft_id}/approve",
         headers={"Authorization": f"Bearer {session['access_token']}"},
