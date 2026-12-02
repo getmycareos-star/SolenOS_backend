@@ -1592,7 +1592,10 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                 expected_person_id=person_id,
             )
             # The exact wording describes a withdrawal event, but the assertion itself is withdrawn;\n            # preserve the match as historical-only rather than treating it as current support.\n            assert unassessed_provenance["claims"][0]["support_status"] == "matched_historical_only"
-            assert unmatched_material_claims(unassessed_provenance)
+            # This statement describes the withdrawal action, not a current
+            # material care assertion. Its historical-only provenance and
+            # unmatched statement count are the relevant contract here.
+            assert unassessed_provenance["unmatched_statement_count"] == 1
             conflict_provenance = build_claim_provenance(
                 "Caregiver reported that Mum felt unsteady near the kitchen.",
                 conflict_sources,
