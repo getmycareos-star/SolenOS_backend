@@ -518,6 +518,7 @@ class DraftApprovalRequest(BaseModel):
     expires_at: datetime
     reviewed_source_refs: list[str] = Field(default_factory=list, max_length=100)
     semantic_review_acknowledged: bool = False
+    incomplete_sources_acknowledged: bool = False
 
 
 class DraftRequest(BaseModel):
@@ -1451,6 +1452,12 @@ def approve_handoff_draft(
     freshness = _draft_source_freshness(db, draft)
     if freshness.get("status") != "current":
         raise HTTPException(status_code=409, detail="The draft source snapshot is stale or cannot be revalidated; prepare a new draft before approval")
+    source_snapshot = draft.source_snapshot if isinstance(draft.source_snapshot, dict) else {}
+    if source_snapshot.get("retrieval_complete") is not True and payload.incomplete_sources_acknowledged is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="This handoff has missing, partial, or unavailable care information. Review the listed limitations and explicitly acknowledge them before approval.",
+        )
     if draft.generation_status not in {"generated", "source_only_fallback"} or draft.validation_status != "exact_quote_reference_validation_passed":
         raise HTTPException(status_code=409, detail="A source-linked briefing draft is required before approval")
     if not _validate_draft_quotes(draft.structured_content or {}, draft.source_snapshot or {}):
@@ -1501,6 +1508,7 @@ def approve_handoff_draft(
         "expires_at": expires_at.isoformat(),
         "reviewed_source_refs": sorted(reviewed_source_refs),
         "semantic_review_acknowledged": True,
+        "incomplete_sources_acknowledged": payload.incomplete_sources_acknowledged is True,
     }
     if draft.review_status in {"approved_for_sharing", "shared"}:
         same_approval = (
