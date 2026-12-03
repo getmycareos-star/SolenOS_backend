@@ -2265,6 +2265,7 @@ def current_care_projection(
                     })
     current_items: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
+    non_current_claims = {"blocked": 0, "unknown": 0}
     # A completed correction supersedes the corrected event in this current-care
     # projection only. The original event remains untouched in source history and
     # the Timeline. Pending/legacy corrections remain visible without replacing it.
@@ -2308,8 +2309,13 @@ def current_care_projection(
             return
         if source_name == "facts" and row.get("superseded_by_fact_id"):
             return
-        if source_name == "assertions" and status in {"retracted", "superseded", "withdrawn"}:
-            return
+        if source_name == "assertions":
+            claim_currentness = str(row.get("dependency_currentness") or "unknown").casefold()
+            if claim_currentness in {"blocked", "unknown"}:
+                non_current_claims[claim_currentness] += 1
+                return
+            if status in {"retracted", "superseded", "withdrawn", "rejected"}:
+                return
 
         title_fields = ("title", "topic", "question", "conflict_type", "fact_type", "field", "attribute", "subject_label", "follow_up_kind", "target_type",
                         "observation_category", "decision_text", "description", "event_type")
@@ -2399,9 +2405,12 @@ def current_care_projection(
             "source_event_type": row.get("event_type") if source_name == "events" else None,
             "source_type": str(origin_type)[:80],
             "source_label": str(source_label)[:160] if source_label else "Source label not recorded",
-            "information_status": row.get("information_status") if source_name in {"events", "corrections"} else None,
+            "information_status": row.get("information_status") if source_name in {"events", "corrections", "assertions"} else None,
+            "dependency_currentness": row.get("dependency_currentness") if source_name == "assertions" else None,
+            "dependency_blocking_claim_ids": row.get("dependency_blocking_claim_ids", []) if source_name == "assertions" else [],
+            "dependency_unchecked_claim_ids": row.get("dependency_unchecked_claim_ids", []) if source_name == "assertions" else [],
             "correction_lineage_status": row.get("correction_lineage_status") if source_name in {"events", "corrections"} else None,
-            "interpretation_limit": row.get("interpretation_limit") if source_name in {"events", "corrections"} else None,
+            "interpretation_limit": row.get("interpretation_limit") if source_name in {"events", "corrections", "assertions"} else None,
             "original_author": row.get("original_author") or (primary_source.original_author if primary_source else None),
             "reported_by_label": row.get("reported_by_label") or (primary_source.reported_by_label if primary_source else None),
             "reported_by_caregiver_id": row.get("reported_by_caregiver_id") or row.get("created_by_caregiver_id") or row.get("caregiver_id") or row.get("uploaded_by_caregiver_id") or (primary_source.reported_by_caregiver_id if primary_source else None),
@@ -2737,6 +2746,11 @@ def current_care_projection(
         ),
         "evidence_authorization_status": evidence_authorization_status,
         "evidence_lineage_status": context.get("evidence_lineage", {}).get("status", "not_assessed"),
+        "non_current_claims": non_current_claims,
+        "claim_currentness_status": (
+            "blocked_or_unknown_claims_withheld"
+            if any(non_current_claims.values()) else "checked"
+        ),
         "missing_required_sources": context.get("missing_required_sources", []),
         "missing_optional_sources": context.get("missing_optional_sources", []),
         "items": ordered[:projection_limit],
