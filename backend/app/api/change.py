@@ -694,7 +694,7 @@ def get_change_detail(
                     and dimension.get("score") > 0
                     and dimension.get("label")
                 ]
-                reason_text = "; ".join(dict.fromkeys(reasons)[:3])
+                reason_text = "; ".join(list(dict.fromkeys(reasons))[:3])
                 why_attention = (
                     (
                         "This was flagged for caregiver review because the available records show: "
