@@ -397,6 +397,7 @@ def test_shared_coordinator_validates_appointment_workspace_revision_and_keeps_c
         person_id="person-1",
         changed_by_caregiver_id="caregiver-1",
         revision_number=1,
+        payload={"summary": "Reviewed appointment outcome"},
     )
     db = _session({
         Person: person,
@@ -526,6 +527,8 @@ def test_shared_coordinator_validates_read_only_handoff_draft_without_reconcilia
         person_id="person-1",
         caregiver_id="caregiver-1",
         revision_number=3,
+        content={"sections": []},
+        source_snapshot={"source_records": []},
     )
     db = _session({Person: person, HandoffDraft: draft, HandoffDraftRevision: revision})
     reconciled = Mock()
