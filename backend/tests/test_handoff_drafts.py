@@ -3203,12 +3203,13 @@ def test_handoff_section_does_not_report_no_records_when_a_required_source_faile
 
     assert medication_section["coverage_status"] == expected
 
-def test_generation_omitted_sources_are_deduplicated_and_empty_for_source_only_fallback():
-    from app.api.handoff_drafts import _generation_omitted_source_refs
+def test_snapshot_omitted_sources_are_deduplicated_and_fail_closed_when_truncated():
+    from app.api.handoff_drafts import _snapshot_omitted_model_source_refs
 
-    assert _generation_omitted_source_refs({
-        "generation": {
-            "sources_omitted_from_context_refs": [
+    assert _snapshot_omitted_model_source_refs({
+        "generation_evidence_scope": {
+            "model_sources_omitted_count": 3,
+            "model_sources_omitted_refs": [
                 "care_events:event-1",
                 "care_events:event-2",
                 "care_events:event-1",
@@ -3217,10 +3218,10 @@ def test_generation_omitted_sources_are_deduplicated_and_empty_for_source_only_f
             ]
         }
     }) == ["care_events:event-1", "care_events:event-2"]
-    assert _generation_omitted_source_refs({
-        "generation": {"status": "source_only_fallback"}
-    }) == []
-    assert _generation_omitted_source_refs({
-        "generation": {"sources_omitted_from_context_count": 3}
+    assert _snapshot_omitted_model_source_refs({
+        "generation_evidence_scope": {"model_sources_omitted_count": 3}
     }) == ["omitted_source_references_not_fully_listed"]
-    assert _generation_omitted_source_refs({}) == []
+    assert _snapshot_omitted_model_source_refs({
+        "generation_evidence_scope": {"model_sources_omitted_count": 0}
+    }) == []
+    assert _snapshot_omitted_model_source_refs({}) == []
