@@ -730,3 +730,47 @@ def test_evidence_status_falls_back_to_epistemic_status_when_lifecycle_missing()
     }]}}}
     statuses = _retrieved_source_statuses(context)
     assert statuses[("evidence", "evidence-no-lifecycle")] == "inferred"
+
+
+def test_document_review_event_lineage_is_loaded_from_person_scoped_append_only_table():
+    from app.models.capture_analysis import DocumentReviewEvent
+
+    assessment = SimpleNamespace(
+        id="assessment-document-review", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-document-review", target_type="change",
+        target_id="change-document-review", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment", source_snapshot={},
+    )
+    event_link = SimpleNamespace(
+        assessment_id="assessment-document-review", person_id="person-1",
+        source_type="care_event", source_id="event-document-review",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    review_link = SimpleNamespace(
+        assessment_id="assessment-document-review", person_id="person-1",
+        source_type="document_review_event", source_id="review-event-1",
+        evidence_role="document_review_decision", source_status="accepted",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    review = SimpleNamespace(id="review-event-1", decision="accepted", person_id="person-1")
+
+    class _ReviewDB(_SignificanceDB):
+        def query(self, model):
+            if model is DocumentReviewEvent:
+                return _QueryResult([review])
+            return super().query(model)
+
+    context = {"sources": {"events": {"items": [{
+        "id": "event-document-review", "status": "recorded",
+    }]}}}
+    result = load_relevant_significance_assessments(
+        _ReviewDB(assessment, [event_link, review_link]),
+        "person-1", context, "What has changed recently?",
+    )
+    assert len(result) == 1
+    lineage = result[0]["record"]["evidence_lineage"]
+    review_lineage = next(item for item in lineage if item["source_type"] == "document_review_event")
+    assert review_lineage["current_source_status"] == "append_only_review_decision:accepted"
+    assert review_lineage["lineage_validation"] == "person_scoped_append_only_document_review_event"

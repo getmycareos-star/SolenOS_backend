@@ -12,6 +12,7 @@ from datetime import date, datetime
 from typing import Any
 
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+from app.models.capture_analysis import DocumentReviewEvent
 
 
 _INTENT_PATTERNS = (
@@ -416,6 +417,27 @@ def load_relevant_significance_assessments_with_coverage(
     )
     lineage_query_truncated = len(links) > 500
     links = links[:500]
+    document_review_ids = list(dict.fromkeys(
+        str(link.source_id) for link in links
+        if str(link.source_type or "").strip().casefold() == "document_review_event"
+    ))
+    document_review_statuses: dict[str, str] = {}
+    if document_review_ids:
+        # Review events are append-only and person-scoped. Resolve them from
+        # their authoritative table because the general LCR projection does
+        # not currently expose this event stream.
+        review_rows = (
+            db.query(DocumentReviewEvent)
+            .filter(
+                DocumentReviewEvent.person_id == str(person_id),
+                DocumentReviewEvent.id.in_(document_review_ids),
+            )
+            .all()
+        )
+        document_review_statuses = {
+            str(row.id): str(row.decision or "").strip().casefold()
+            for row in review_rows
+        }
     total_links_by_assessment: dict[str, int] = {}
     links_by_assessment: dict[str, list[dict[str, Any]]] = {}
     for link in links:
@@ -440,6 +462,13 @@ def load_relevant_significance_assessments_with_coverage(
                 continue
             current_status = "snapshot:" + snapshot_status
             lineage_validation = "immutable_assessment_baseline_snapshot"
+
+        elif source_type == "document_review_event":
+            decision = document_review_statuses.get(source_id, "")
+            if not decision or decision != assessment_source_status:
+                continue
+            current_status = "append_only_review_decision:" + decision
+            lineage_validation = "person_scoped_append_only_document_review_event"
 
         elif source_type in {"evidence_review_record", "contradiction", "contradiction_resolution_event"}:
             # These records describe a review/resolution state, not a care fact.
