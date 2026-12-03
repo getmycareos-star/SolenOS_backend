@@ -438,6 +438,15 @@ def load_relevant_significance_assessments_with_coverage(
                 continue
             lineage_validation = "live_review_or_conflict_state_match"
 
+        elif (
+            source_type in {"evidence", "evidence_observation"}
+            and current_status in {"inferred", "unknown"}
+            and current_status == assessment_source_status
+        ):
+            # Preserve an explicitly inferred/unknown source as uncertainty;
+            # do not upgrade it into a verified or confirmed fact.
+            lineage_validation = "live_epistemic_status_preserved"
+
         elif not current_status or not _source_is_currently_usable(
             current_status, assessment_source_status,
         ):

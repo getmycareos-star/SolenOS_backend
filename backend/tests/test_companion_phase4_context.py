@@ -661,3 +661,48 @@ def test_significance_baseline_lineage_is_checked_against_immutable_assessment_s
     baseline = next(item for item in lineage if item["source_type"] == "baseline")
     assert baseline["lineage_validation"] == "immutable_assessment_baseline_snapshot"
     assert baseline["current_source_status"] == "snapshot:covered"
+
+
+def test_significance_lineage_preserves_inferred_and_unknown_evidence_states():
+    assessment = SimpleNamespace(
+        id="assessment-epistemic", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-epistemic", target_type="change",
+        target_id="change-epistemic", verdict="insufficient_evidence", evidence_status="unknown",
+        explanation="The available information is uncertain", dimensions=[],
+        algorithm_version="v1", version=1, reassessment_reason="initial_assessment",
+        source_snapshot={},
+    )
+    event = SimpleNamespace(
+        assessment_id="assessment-epistemic", person_id="person-1",
+        source_type="care_event", source_id="event-epistemic",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    inferred = SimpleNamespace(
+        assessment_id="assessment-epistemic", person_id="person-1",
+        source_type="evidence", source_id="evidence-inferred",
+        evidence_role="supporting_evidence", source_status="inferred",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    unknown = SimpleNamespace(
+        assessment_id="assessment-epistemic", person_id="person-1",
+        source_type="evidence", source_id="evidence-unknown",
+        evidence_role="supporting_evidence", source_status="unknown",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {
+        "events": {"items": [{"id": "event-epistemic", "status": "recorded"}]},
+        "evidence": {"items": [
+            {"id": "evidence-inferred", "evidence_status": "inferred"},
+            {"id": "evidence-unknown", "evidence_status": "unknown"},
+        ]},
+    }}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, [event, inferred, unknown]),
+        "person-1", context, "What remains uncertain?",
+    )
+    assert len(result) == 1
+    by_id = {item["source_id"]: item for item in result[0]["record"]["evidence_lineage"]}
+    assert by_id["evidence-inferred"]["lineage_validation"] == "live_epistemic_status_preserved"
+    assert by_id["evidence-unknown"]["lineage_validation"] == "live_epistemic_status_preserved"
+    assert by_id["evidence-inferred"]["current_source_status"] == "inferred"
