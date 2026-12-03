@@ -96,13 +96,15 @@ def review_qwen_assistance_proposal(
 ):
     """Caregiver explicitly accepts or rejects a source-validated Qwen summary."""
     person_id, caregiver_id = _companion_scope(request, db)
-    require_caregiver_permission(db, person_id, caregiver_id, "view_conversations")
     decision = (payload.decision or "").strip().lower()
     if decision not in {"accept", "reject"}:
         raise HTTPException(status_code=422, detail="Decision must be accept or reject")
+    required_permissions = ["view_conversations"]
     if decision == "accept":
-        require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
-        require_caregiver_permission(db, person_id, caregiver_id, "add_evidence")
+        required_permissions.extend(["view_lcr", "add_evidence"])
+    # Lock the active grant through the proposal decision and its LCR write.
+    # A concurrent revocation must serialize with this review transaction.
+    _lock_caregiver_permissions(db, person_id, caregiver_id, *required_permissions)
     proposal = db.query(AIOutputLCRProposal).filter(
         AIOutputLCRProposal.id == proposal_id,
         AIOutputLCRProposal.person_id == person_id,

@@ -314,6 +314,42 @@ def test_source_backed_qwen_summary_requires_review_and_reconciles_all_sources(m
         assert before.status_code == 200, before.text
         assert generated not in before.text
 
+        # Authorization is rechecked at the decision boundary. Removing the
+        # caregiver's LCR write permission after proposal creation must leave
+        # the proposal pending and must not create an assertion or decision.
+        db = TestingSessionLocal()
+        try:
+            grant = db.query(CaregiverAccessGrant).filter_by(
+                person_id=person_id, caregiver_id=caregiver_id
+            ).one()
+            grant.can_manage_members = False
+            grant.permissions = ["view_conversations"]
+            db.commit()
+        finally:
+            db.close()
+
+        denied = client.post(
+            f"/api/v1/companion/care-updates/qwen/{proposal_id}/review",
+            headers=headers,
+            json={"decision": "accept"},
+        )
+        assert denied.status_code == 403, denied.text
+        db = TestingSessionLocal()
+        try:
+            assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 0
+            pending_proposal = db.query(AIOutputLCRProposal).filter_by(id=proposal_id).one()
+            assert pending_proposal.status == "pending_authorization"
+            untouched_output = db.query(QwenModelOutput).filter_by(id=output_id).one()
+            assert untouched_output.written_to_lcr is False
+            assert db.query(AIOutputLCRDecision).filter_by(proposal_id=proposal_id).count() == 0
+            grant = db.query(CaregiverAccessGrant).filter_by(
+                person_id=person_id, caregiver_id=caregiver_id
+            ).one()
+            grant.permissions = ["view_conversations", "view_lcr", "add_evidence"]
+            db.commit()
+        finally:
+            db.close()
+
         accepted = client.post(
             f"/api/v1/companion/care-updates/qwen/{proposal_id}/review",
             headers=headers,
