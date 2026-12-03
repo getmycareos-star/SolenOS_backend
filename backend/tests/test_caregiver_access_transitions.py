@@ -1064,3 +1064,95 @@ def test_legacy_situation_and_orientation_routes_enforce_operation_permissions()
         },
     )
     assert denied_display_name_change.status_code == 403, denied_display_name_change.text
+
+
+
+def test_documents_only_grant_is_denied_on_every_registered_non_document_v1_operation():
+    """Exercise the live middleware boundary against every mounted v1 route.
+
+    This deliberately tests the global documents-only restriction, not merely
+    the permission helper. New routes are automatically included so route drift
+    cannot silently widen a documents-only caregiver's access.
+    """
+    import re
+
+    from app.main import PUBLIC_V1_ENDPOINTS
+
+    try:
+        from fastapi.routing import iter_route_contexts
+        route_contexts = list(iter_route_contexts(app.routes))
+    except ImportError:
+        route_contexts = list(app.routes)
+
+    client = TestClient(app)
+    primary = create_primary(client)
+    headers = {"Authorization": f"Bearer {primary['access_token']}"}
+
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=primary["person"]["id"],
+            caregiver_id=primary["caregiver"]["id"],
+        ).one()
+        grant.access_scope = "documents_only"
+        grant.permissions = ["view_documents"]
+        grant.can_manage_members = False
+        db.commit()
+    finally:
+        db.close()
+
+    document_scope_prefixes = (
+        "/api/v1/documents",
+        "/api/v1/upload",
+        "/api/v1/evidence",
+        "/api/v1/appointment-workspaces",
+        "/api/v1/appointments",
+        "/api/v1/privacy/requests",
+        "/api/v1/transparency",
+        "/api/v1/sessions/refresh",
+    )
+    reviewer_path = re.compile(
+        r"/api/v1/privacy/requests/(?:reviewer/pending|[^/]+/(?:review|fulfil-export|fulfil-correction|fulfil-deletion))"
+    )
+
+    operations = set()
+    for context in route_contexts:
+        route = getattr(context, "route", context)
+        path = getattr(context, "path", getattr(route, "path", ""))
+        methods = getattr(context, "methods", getattr(route, "methods", None)) or set()
+        if not path.startswith("/api/v1/"):
+            continue
+        for method in methods:
+            method = method.upper()
+            if method not in {"HEAD", "OPTIONS"}:
+                operations.add((path, method))
+
+    expected_denials = []
+    for path, method in sorted(operations):
+        if (path, method) in PUBLIC_V1_ENDPOINTS:
+            continue
+        if path == "/api/v1/sessions/anonymous" and method == "POST":
+            continue
+        if path == "/api/v1/share-intake" and method == "POST":
+            continue
+        if path == "/api/v1/share-intake" and method == "GET":
+            continue
+        if path.startswith("/api/v1/share-intake/") and method == "GET":
+            continue
+        if reviewer_path.fullmatch(path):
+            continue
+        if path.startswith("/api/v1/community"):
+            continue
+        if any(path == prefix or path.startswith(prefix + "/") for prefix in document_scope_prefixes):
+            continue
+
+        request_path = re.sub(r"\{[^}]+\}", "authz-probe-resource-id", path)
+        response = client.request(method, request_path, headers=headers)
+        expected_denials.append((method, path, response.status_code))
+        assert response.status_code == 403, (
+            "A documents-only caregiver reached a non-document API operation: "
+            f"{method} {path} returned {response.status_code}, expected 403. "
+            f"Response: {response.text[:300]}"
+        )
+
+    assert expected_denials, "The route inventory did not exercise any documents-only denial paths."
