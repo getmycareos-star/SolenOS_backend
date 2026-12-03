@@ -356,6 +356,14 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
         ).with_for_update().first()
         if approved_draft is None:
             raise HTTPException(status_code=404, detail="Approved handoff draft not found")
+        if approved_draft.audience == "professional":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Professional-audience drafts cannot be delivered to caregiver recipients. "
+                    "A verified professional identity and purpose-limited delivery boundary are required."
+                ),
+            )
         if approved_draft.review_status != "shared":
             freshness = _draft_source_freshness(db, approved_draft)
             if freshness.get("status") != "current":

@@ -1452,6 +1452,14 @@ def approve_handoff_draft(
     ).with_for_update().first()
     if draft is None:
         raise HTTPException(status_code=404, detail="Handoff draft not found")
+    if draft.audience == "professional":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Professional-audience drafts are review-only. This system does not yet have "
+                "a verified professional recipient identity and purpose-limited delivery boundary."
+            ),
+        )
     freshness = _draft_source_freshness(db, draft)
     if freshness.get("status") != "current":
         raise HTTPException(status_code=409, detail="The draft source snapshot is stale or cannot be revalidated; prepare a new draft before approval")

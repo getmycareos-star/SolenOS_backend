@@ -114,6 +114,49 @@ def test_draft_returns_audience_specific_template_and_explicit_unassessed_sectio
     assert all("still requires review" in section["coverage_note"] for section in body["template_sections"])
 
 
+def test_professional_audience_draft_cannot_be_approved_for_caregiver_delivery(client):
+    from app.models.privacy_delivery import HandoffDraft
+
+    test_client, session = client
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        draft_id = str(uuid.uuid4())
+        db.add(HandoffDraft(
+            id=draft_id,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            request_id=f"professional-boundary-{uuid.uuid4()}",
+            request_fingerprint="a" * 64,
+            purpose="family_transition",
+            audience="professional",
+            window_days=30,
+            structured_content={},
+            source_snapshot={},
+            generation_metadata={},
+            generation_status="generated",
+            validation_status="exact_quote_reference_validation_passed",
+            review_status="pending_review",
+            revision_number=1,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = test_client.post(
+        f"/api/v1/handoff-drafts/{draft_id}/approve",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={
+            "recipient_caregiver_ids": ["not-a-professional-identity"],
+            "scope": ["lcr_summary"],
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert "verified professional recipient identity" in response.json()["detail"].lower()
+
+
 def test_draft_is_read_only_and_only_includes_records_for_session_person(client):
     test_client, session = client
     token = session["access_token"]
