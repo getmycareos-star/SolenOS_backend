@@ -1504,6 +1504,41 @@ def build_lcr_context(
             field_names.insert(0, "id")
         selected_columns = [table.c[name] for name in field_names]
         statement = select(*selected_columns).where(table.c.person_id == str(person_id))
+        if source_name == "contradiction_resolution_events":
+            # person_id on the history row is necessary but not sufficient:
+            # a malformed/orphaned row could point at a contradiction owned by
+            # another person. Require the parent contradiction to belong to
+            # the same person before exposing its rationale or evidence links.
+            contradiction_table = metadata.tables.get("contradictions")
+            if (
+                contradiction_table is None
+                or not {"id", "person_id"}.issubset(contradiction_table.c.keys())
+                or "contradiction_id" not in table.c
+            ):
+                sources[source_name] = {
+                    "status": "unavailable_scope",
+                    "table": table_name,
+                    "items": [],
+                    "returned_count": 0,
+                    "candidate_count": 0,
+                    "candidate_scan_complete": False,
+                    "returned_history_complete": False,
+                    "has_more": False,
+                    "limit": limit,
+                    "interpretation_limit": (
+                        "Resolution history was withheld because its parent contradiction "
+                        "could not be verified as belonging to this care recipient."
+                    ),
+                }
+                missing_optional.append(source_name)
+                continue
+            parent_belongs_to_person = exists(
+                select(1).select_from(contradiction_table).where(
+                    contradiction_table.c.id == table.c.contradiction_id,
+                    contradiction_table.c.person_id == str(person_id),
+                )
+            )
+            statement = statement.where(parent_belongs_to_person)
         if not can_view_documents and source_name == "document_extractions":
             sources[source_name] = {
                 "status": "not_authorized",
