@@ -817,3 +817,26 @@ def test_unresolved_conflicts_are_prioritized_and_partial_remainder_survives_pro
     assert "Evening transfer support is still disputed." in prompt
     assert '"resolution_attention":"unresolved_remainder"' in prompt
     assert '"resolution_history_count":8' in prompt
+
+
+def test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_timestamps():
+    context = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {
+            "contradictions": {"status": "available", "items": [
+                {"id": "conflict-time", "resolution_status": "partially_resolved",
+                 "unresolved_remainder": "The evening schedule remains disputed."}
+            ]},
+            "contradiction_resolution_events": {"status": "available", "items": [
+                {"id": "z-event", "contradiction_id": "conflict-time", "created_at": "2026-12-03T09:00:00",
+                 "new_status": "partially_resolved"},
+                {"id": "a-event", "contradiction_id": "conflict-time", "created_at": "2026-12-03T11:00:00+03:00",
+                 "new_status": "partially_resolved"},
+            ]},
+        },
+    }
+    result = build_historical_understanding(context)
+    history = result["conflicts"][0]["resolution_history"]
+    assert [item["event_id"] for item in history] == ["a-event", "z-event"]
+    assert {item["chronology_order"] for item in history} == {"recorded_timestamp_timezone_unknown"}
