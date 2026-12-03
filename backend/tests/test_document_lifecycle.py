@@ -1611,3 +1611,66 @@ def test_second_authorized_caregiver_can_retrieve_shared_document_extraction(cli
     )
     assert queued.status_code == 202, queued.text
     assert queued.json()["evidence_id"] == evidence_id
+
+
+def test_document_extraction_and_analysis_require_explicit_document_permission(client):
+    test_client, owner = client
+    owner_auth = {"Authorization": f"Bearer {owner['access_token']}"}
+    evidence_id = persist_document(owner, b"Restricted document source text.")
+
+    invitation = test_client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=owner_auth,
+        json={"email": "document-permission@example.test", "expires_in_days": 7},
+    )
+    assert invitation.status_code == 201, invitation.text
+    accepted = test_client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invitation.json()["invitation_token"],
+            "email": "document-permission@example.test",
+            "password": "document-permission-test-password",
+            "name": "Limited document caregiver",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+    limited_auth = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
+
+    # Remove the explicit document permission from the invited, non-admin grant.
+    from app.models.caregiver_access import CaregiverAccessGrant
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=owner["person"]["id"],
+            caregiver_id=accepted.json()["caregiver_id"],
+        ).one()
+        assert grant.can_manage_members is False
+        grant.permissions = [
+            permission for permission in (grant.permissions or [])
+            if permission != "view_documents"
+        ]
+        db.commit()
+    finally:
+        db.close()
+
+    denied_extract = test_client.post(
+        f"/api/v1/documents/{evidence_id}/extract", headers=limited_auth
+    )
+    assert denied_extract.status_code == 403, denied_extract.text
+
+    # Create an analysis as the owner, then prove the limited caregiver cannot
+    # retrieve the derived text through the analysis identifier either.
+    owner_extract = test_client.post(
+        f"/api/v1/documents/{evidence_id}/extract", headers=owner_auth
+    )
+    assert owner_extract.status_code == 201, owner_extract.text
+    analysis_id = owner_extract.json()["analysis_id"]
+    denied_analysis = test_client.get(
+        f"/api/v1/documents/analyses/{analysis_id}", headers=limited_auth
+    )
+    assert denied_analysis.status_code == 403, denied_analysis.text
+
+    owner_analysis = test_client.get(
+        f"/api/v1/documents/analyses/{analysis_id}", headers=owner_auth
+    )
+    assert owner_analysis.status_code == 200, owner_analysis.text
