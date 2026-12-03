@@ -723,6 +723,127 @@ def _claim_dependency_blockers(
     }
 
 
+
+def _claim_source_lifecycle(
+    assertion_rows: list[dict[str, Any]],
+    evidence_rows: list[dict[str, Any]] | None,
+    event_rows: list[dict[str, Any]] | None,
+    *,
+    evidence_schema_ready: bool,
+    event_schema_ready: bool,
+) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """Resolve claim source liveness without confusing missing data with invalid data.
+
+    A claim is blocked only when every declared independent source is known
+    terminal. Any live source preserves support; missing/unreadable references
+    make the result unknown unless another declared source is live.
+    """
+    def ids(value: Any) -> list[str]:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (TypeError, ValueError):
+                return []
+        if not isinstance(value, (list, tuple, set)):
+            return []
+        return list(dict.fromkeys(str(v) for v in value if v))
+
+    evidence_by_id = {str(row["id"]): row for row in (evidence_rows or []) if row.get("id") is not None}
+    events_by_id = {str(row["id"]): row for row in (event_rows or []) if row.get("id") is not None}
+    terminal_evidence = {"deleted_by_caregiver", "withdrawn", "superseded", "retracted", "archived", "historical", "historical_only"}
+    terminal_epistemic = {"withdrawn", "superseded", "retracted"}
+    terminal_events = {"invalidated", "superseded", "retracted", "withdrawn", "deleted"}
+    states: dict[str, str] = {}
+    blockers: dict[str, list[str]] = {}
+    for claim in assertion_rows:
+        claim_id = str(claim.get("id") or "")
+        if not claim_id:
+            continue
+        evidence_ids = ids(claim.get("evidence_ids"))
+        event_id = str(claim.get("source_event_id") or "")
+        declared = bool(evidence_ids or event_id)
+        if not declared:
+            states[claim_id] = "unknown"
+            continue
+        source_states: list[tuple[str, str]] = []
+        if evidence_ids:
+            if not evidence_schema_ready:
+                source_states.extend((source_id, "unknown") for source_id in evidence_ids)
+            else:
+                for source_id in evidence_ids:
+                    row = evidence_by_id.get(source_id)
+                    if row is None:
+                        source_states.append((source_id, "unknown"))
+                        continue
+                    status = str(row.get("evidence_status") or "").casefold()
+                    epistemic = str(row.get("epistemic_status") or "").casefold()
+                    source_states.append((source_id, "blocked" if status in terminal_evidence or epistemic in terminal_epistemic else "current"))
+        if event_id:
+            if not event_schema_ready:
+                source_states.append((event_id, "unknown"))
+            else:
+                row = events_by_id.get(event_id)
+                if row is None:
+                    source_states.append((event_id, "unknown"))
+                else:
+                    status = str(row.get("status") or "").casefold()
+                    source_states.append((event_id, "blocked" if status in terminal_events else "current"))
+        live = [source_id for source_id, state in source_states if state == "current"]
+        unknown = [source_id for source_id, state in source_states if state == "unknown"]
+        dead = [source_id for source_id, state in source_states if state == "blocked"]
+        if live:
+            states[claim_id] = "current"
+        elif unknown:
+            states[claim_id] = "unknown"
+            blockers[claim_id] = unknown
+        else:
+            states[claim_id] = "blocked"
+            blockers[claim_id] = dead
+    return states, blockers
+
+
+def _claim_dependency_unknowns(
+    unknown_source_ids: set[str],
+    dependency_rows: list[dict[str, Any]],
+    assertion_statuses: dict[str, str],
+) -> dict[str, list[str]]:
+    """Propagate uncheckable required lineage without mislabeling it as invalid."""
+    required_by_source: dict[str, set[str]] = {}
+    supports_by_dependent: dict[str, set[str]] = {}
+    for row in dependency_rows:
+        dependent = str(row.get("claim_id") or "")
+        source = str(row.get("depends_on_claim_id") or "")
+        kind = str(row.get("dependency_type") or "").casefold()
+        if not dependent or not source or dependent == source:
+            continue
+        if kind in {"derived_from", "requires"}:
+            required_by_source.setdefault(source, set()).add(dependent)
+        elif kind == "supports":
+            supports_by_dependent.setdefault(dependent, set()).add(source)
+    unknown = {key: {key} for key in unknown_source_ids}
+    changed = True
+    while changed:
+        changed = False
+        for source, dependents in required_by_source.items():
+            if source not in unknown:
+                continue
+            for dependent in dependents:
+                if dependent in assertion_statuses and str(assertion_statuses[dependent]).casefold() in {"rejected", "superseded", "retracted", "withdrawn"}:
+                    continue
+                before = len(unknown.setdefault(dependent, set()))
+                unknown[dependent].update(unknown[source])
+                changed = changed or len(unknown[dependent]) != before
+        for dependent, sources in supports_by_dependent.items():
+            if not sources or not all(source in unknown for source in sources):
+                continue
+            if dependent in assertion_statuses and str(assertion_statuses[dependent]).casefold() in {"rejected", "superseded", "retracted", "withdrawn"}:
+                continue
+            before = len(unknown.setdefault(dependent, set()))
+            for source in sources:
+                unknown[dependent].update(unknown[source])
+            changed = changed or len(unknown[dependent]) != before
+    return {key: sorted(value) for key, value in unknown.items() if key in assertion_statuses and str(assertion_statuses[key]).casefold() not in {"rejected", "superseded", "retracted", "withdrawn"}}
+
 def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, str]:
     if source_name == "events":
         event_status = str(item.get("status") or "").casefold()
@@ -799,6 +920,12 @@ def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, st
             f"evidence_review_{review_type}_{outcome}",
             "This is a caregiver-authored review of source quality or context. It does not independently verify a care fact or clinical instruction.",
         )
+    if source_name == "assertions":
+        dependency_state = str(item.get("dependency_currentness") or "").casefold()
+        if dependency_state == "blocked":
+            return ("dependent_assertion_not_current", "This claim relies on source material that has been withdrawn, superseded, or invalidated. Preserve it as history; do not use it as a current-care statement.")
+        if dependency_state == "unknown":
+            return ("assertion_dependency_currentness_unknown", "The claim's source records or dependency lineage could not be fully checked. Preserve it, but do not present it as current until its sources are reviewed.")
     if source_name == "claim_assessments":
         dependency_state = str(item.get("dependency_currentness") or "").casefold()
         if dependency_state == "blocked":
@@ -2225,13 +2352,76 @@ def build_lcr_context(
                         ).where(dependency_table.c.person_id == str(person_id))
                     ).mappings().all()
                 ]
-                blockers = _claim_dependency_blockers(assertion_statuses, dependency_rows)
+                evidence_table = metadata.tables.get("evidence")
+                event_table = metadata.tables.get("care_events")
+                evidence_schema_ready = evidence_table is not None and {"id", "person_id", "evidence_status", "epistemic_status"}.issubset(evidence_table.c.keys())
+                event_schema_ready = event_table is not None and {"id", "person_id", "status"}.issubset(event_table.c.keys())
+                all_assertions = db.execute(
+                    select(
+                        assertion_table.c.id,
+                        assertion_table.c.assertion_status,
+                        *([assertion_table.c.source_event_id] if "source_event_id" in assertion_table.c else []),
+                        *([assertion_table.c.evidence_ids] if "evidence_ids" in assertion_table.c else []),
+                    ).where(assertion_table.c.person_id == str(person_id))
+                ).mappings().all()
+                source_evidence_ids = set()
+                source_event_ids = set()
+                for row in all_assertions:
+                    raw_ids = row.get("evidence_ids")
+                    if isinstance(raw_ids, str):
+                        try:
+                            raw_ids = json.loads(raw_ids)
+                        except (TypeError, ValueError):
+                            raw_ids = []
+                    if isinstance(raw_ids, (list, tuple, set)):
+                        source_evidence_ids.update(str(value) for value in raw_ids if value)
+                    if row.get("source_event_id"):
+                        source_event_ids.add(str(row["source_event_id"]))
+                evidence_rows = []
+                event_rows = []
+                if source_evidence_ids and evidence_schema_ready:
+                    evidence_rows = [dict(row) for row in db.execute(
+                        select(evidence_table.c.id, evidence_table.c.evidence_status, evidence_table.c.epistemic_status).where(
+                            evidence_table.c.person_id == str(person_id),
+                            evidence_table.c.id.in_(sorted(source_evidence_ids)),
+                        )
+                    ).mappings().all()]
+                if source_event_ids and event_schema_ready:
+                    event_rows = [dict(row) for row in db.execute(
+                        select(event_table.c.id, event_table.c.status).where(
+                            event_table.c.person_id == str(person_id),
+                            event_table.c.id.in_(sorted(source_event_ids)),
+                        )
+                    ).mappings().all()]
+                source_states, source_blockers = _claim_source_lifecycle(
+                    [dict(row) for row in all_assertions],
+                    evidence_rows,
+                    event_rows,
+                    evidence_schema_ready=evidence_schema_ready,
+                    event_schema_ready=event_schema_ready,
+                )
+                terminal_source_claims = {
+                    claim_id for claim_id, state in source_states.items() if state == "blocked"
+                }
+                unknown_source_claims = {
+                    claim_id for claim_id, state in source_states.items() if state == "unknown"
+                }
+                blockers = _claim_dependency_blockers(
+                    {**assertion_statuses, **{claim_id: "withdrawn" for claim_id in terminal_source_claims}},
+                    dependency_rows,
+                )
+                unknowns = _claim_dependency_unknowns(
+                    unknown_source_claims, dependency_rows, assertion_statuses,
+                )
                 for item in assertion_items:
                     claim_id = str(item.get("id") or "")
-                    blocked_by = blockers.get(claim_id, [])
-                    item["dependency_currentness"] = "blocked" if blocked_by else "current"
+                    blocked_by = sorted(set(blockers.get(claim_id, [])) | set(source_blockers.get(claim_id, [])))
+                    unknown_by = unknowns.get(claim_id, [])
+                    item["dependency_currentness"] = "blocked" if blocked_by else ("unknown" if unknown_by else source_states.get(claim_id, "unknown"))
                     if blocked_by:
                         item["dependency_blocking_claim_ids"] = blocked_by
+                    if unknown_by:
+                        item["dependency_unchecked_claim_ids"] = unknown_by
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "assertions", item
                     )
