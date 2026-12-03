@@ -1068,6 +1068,8 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
     message_b = f"assertion-lineage-message-b-{suffix}"
     proposal_misbound = f"assertion-lineage-proposal-misbound-{suffix}"
     proposal_valid = f"assertion-lineage-proposal-valid-{suffix}"
+    appointment_proposal = f"assertion-lineage-appointment-proposal-{suffix}"
+    appointment_evidence = f"assertion-lineage-appointment-evidence-{suffix}"
 
     with SessionLocal() as db:
         try:
@@ -1145,7 +1147,26 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                     source_conversation_id=session_a, source_message_id=message_a,
                     status="pending_authorization",
                 ),
+                AIOutputLCRProposal(
+                    id=appointment_proposal, person_id=person_a, caregiver_id=caregiver_a,
+                    proposal_type="appointment_workspace_outcome",
+                    proposed_change_json={"asserted_value": "Caregiver-reported appointment outcome"},
+                    source_event_ids_json=[], source_evidence_ids_json=[], uncertainty_json={},
+                    status="pending_authorization",
+                ),
             ])
+            db.flush()
+            db.add(Evidence(
+                id=appointment_evidence,
+                person_id=person_a,
+                type="note",
+                evidence_kind="caregiver_report",
+                epistemic_status="caregiver_reported",
+                source_text="Caregiver-reported appointment outcome.",
+                uploaded_by_caregiver_id=caregiver_a,
+                source_type="appointment_workspace_review",
+                ingestion_key=f"appointment-outcome:{appointment_proposal}",
+            ))
             db.flush()
 
             foreign_message = CareAssertionCreate(
@@ -1215,6 +1236,19 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
             linked_assertion = create_assertion(db, linked_event_evidence, commit=False)
             assert linked_assertion.source_event_id == source_event_id
             assert linked_assertion.evidence_ids == [linked_event_evidence_id]
+
+            appointment_assertion_payload = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="appointment_observation",
+                asserted_value="Caregiver-reported appointment outcome",
+                source_label="Caregiver-reviewed appointment workspace",
+                source_text="Caregiver-reported appointment outcome.",
+                source_proposal_id=appointment_proposal,
+                evidence_ids=[appointment_evidence],
+            )
+            appointment_assertion = create_assertion(db, appointment_assertion_payload, commit=False)
+            assert appointment_assertion.source_proposal_id == appointment_proposal
+            assert appointment_assertion.evidence_ids == [appointment_evidence]
 
             deleted_evidence_assertion = CareAssertionCreate(
                 person_id=person_a, subject_type="person", subject_id=person_a,
