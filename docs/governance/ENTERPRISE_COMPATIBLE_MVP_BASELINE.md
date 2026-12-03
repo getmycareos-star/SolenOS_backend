@@ -142,3 +142,39 @@ The two test additions are present on the current main history. They exercise th
 | Phase 7 integrated verification | Not started; requires successful exact-SHA workflow evidence |
 
 No production deployment was performed or authorized by these changes.
+
+
+
+## 10. Cross-person isolation regression increment
+
+Commit `6012bc7d6e14971ff5b8441ef2ce957e14909105` adds the HTTP-level test
+`test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidence`
+to `backend/tests/test_caregiver_access_transitions.py`.
+
+The test creates two independent care-recipient sessions and verifies that the
+first caregiver receives HTTP 403 when attempting to:
+
+- read the second person's evidence collection by substituting the person ID;
+- download the second person's document by substituting its evidence ID;
+- submit a correction whose payload names the second person's person ID.
+
+It also verifies that the second person's own session can still retrieve that
+same document (HTTP 200), so the negative checks are not satisfied by a blanket
+document-download outage.
+
+**Implementation evidence:** The test is committed to backend `main`. The
+test file was re-fetched after the commit and the test function was present.
+
+**Verification:** No GitHub Actions push workflow run was returned for this
+exact commit at the time of inspection. The test has not been executed in this
+environment. It is therefore implementation evidence, not a passing-test
+claim. The previous exact-SHA run queried for
+`d3fe0340de1465cb76f185211d1aecc38714244c` showed all five workflows
+cancelled; none is treated as a pass.
+
+**Remaining authorization work:** This does not complete the route/resource/
+action matrix. It covers three explicit cross-person attack shapes and a
+positive owner control. Child-resource ownership checks across all models,
+document preview/download variants, AI retrieval references, exports,
+appointment/handoff identifiers, reviewer isolation, and operation-specific
+permission checks remain to be exhaustively inventoried and tested.
