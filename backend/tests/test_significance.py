@@ -652,6 +652,14 @@ def test_cold_start_no_baseline_no_false_positive():
         ).first()
         assert sig.significance_confidence < 0.9
         assert sig.evidence_status == EvidenceStatus.REPORTED
+        # A sparse or uncovered history must not be rendered as a zero baseline,
+        # infinite relative change, or a calibrated confidence statement.
+        assert "relative change:" not in (sig.explanation or "").lower()
+        assert "significance confidence" not in (sig.explanation or "").lower()
+        novelty_dimension = next(item for item in sig.dimensions if item["name"] == "novelty")
+        assert "prior absence is not established" in novelty_dimension["label"]
+        magnitude_dimension = next(item for item in sig.dimensions if item["name"] == "magnitude")
+        assert magnitude_dimension["score"] == 0.0
         db.close()
     finally:
         teardown_db()

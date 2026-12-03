@@ -153,7 +153,16 @@ def assess_change(
     subject_type = change.subject_type
     subject_id = change.subject_id
 
-    relative_change = _float(comparison.get("relative_change_percent"))
+    coverage_comparable = (
+        comparison.get("baseline_coverage_status") == "covered"
+        and comparison.get("current_coverage_status") == "covered"
+    )
+    # A rate delta is meaningful only when both observation windows are explicitly
+    # covered. Unknown coverage must never become an infinite or high-magnitude change.
+    relative_change = (
+        _float(comparison.get("relative_change_percent"))
+        if coverage_comparable else None
+    )
     baseline_confidence = comparison.get("baseline_confidence", "moderate")
     try:
         baseline_conf_enum = BaselineConfidence(baseline_confidence)
@@ -176,7 +185,7 @@ def assess_change(
         if math.isinf(relative_change) and current_count > 0:
             magnitude_score = 1.0
 
-    novelty = 1.0 if baseline_event_count == 0 else 0.0
+    novelty = 1.0 if baseline_event_count == 0 and comparison.get("baseline_coverage_status") == "covered" else 0.0
     recurrence = 1.0 if current_count >= 2 else 0.0
 
     event_span_days = 0
@@ -214,12 +223,18 @@ def assess_change(
          "label": "continuous persistence not established by occurrence timestamps",
          "measurement_status": "unknown", "evidence_ids": [e.id for e in events]},
         {"name": "novelty", "score": round(novelty, 3),
-         "label": "no prior event recorded in baseline window" if novelty else "events recorded in baseline window",
+         "label": (
+             "no prior event recorded in explicitly covered baseline window" if novelty
+             else (
+                 "prior absence is not established because baseline coverage is incomplete or unknown"
+                 if baseline_event_count == 0 else "events recorded in baseline window"
+             )
+         ),
          "evidence_ids": [] if novelty else list(evidence_ids)},
         {"name": "recurrence", "score": round(recurrence, 3),
          "label": f"{current_count} events in window", "evidence_ids": [e.id for e in events]},
         {"name": "deviation_from_baseline", "score": round(magnitude_score, 3),
-         "label": "relative to personal baseline", "evidence_ids": list(evidence_ids)},
+         "label": "relative to personal baseline" if coverage_comparable else "not comparable: observation coverage is incomplete or unknown", "evidence_ids": list(evidence_ids)},
         {"name": "clustering", "score": round(clustering, 3),
          "label": "events clustered" if clustering else "not clustered",
          "evidence_ids": [e.id for e in events]},
@@ -272,7 +287,7 @@ def assess_change(
     attention_candidate = (
         verdict == SignificanceVerdict.MEANINGFUL_CANDIDATE
         and evidence_status != EvidenceStatus.CONTRADICTORY
-        and (novelty == 1.0 or recurrence == 1.0 or magnitude_score >= 0.7 or clustering == 1.0)
+        and (novelty == 1.0 or recurrence == 1.0 or magnitude_score >= 0.7 or clustering == 1.0 or functional_score == 1.0)
         and (corroboration_score >= 0.3 or functional_score == 1.0 or persistence_score >= 0.5)
     )
     # Do not turn one uncorroborated, non-functional report into an
@@ -392,6 +407,12 @@ def _decide_verdict(change, baseline_count, current_count, magnitude, recurrence
 
         evidence_factor = 0.5 + 0.5 * evidence_confidence
 
+        # Structured functional-impact events (for example, a recorded fall or
+        # injury) can warrant caregiver review without pretending an unknown
+        # historical baseline is established.
+        if functional_impact and current_count > 0:
+            return SignificanceVerdict.MEANINGFUL_CANDIDATE, round(0.55 * evidence_factor, 3)
+
         # A single unverified report of a non-functional, non-high-signal
         # observation (e.g. "seemed tired today") is insufficient evidence of
         # meaningful change. It may prompt a clarifying question, not attention.
@@ -432,21 +453,36 @@ def _build_explanation(change, baseline, comparison, events, reporters,
     parts = []
     parts.append(f"{change.subject_type} {change.change_type.value} detected.")
     if baseline:
-        parts.append(
-            f"Compared to the baseline window "
-            f"({_iso(baseline.window_start)} to {_iso(baseline.window_end)}): "
-            f"baseline count {baseline.event_count}, current count {change.current_count}."
-        )
+        if (
+            comparison.get("baseline_coverage_status") == "covered"
+            and comparison.get("current_coverage_status") == "covered"
+        ):
+            parts.append(
+                f"Compared to the explicitly covered baseline window "
+                f"({_iso(baseline.window_start)} to {_iso(baseline.window_end)}): "
+                f"baseline count {baseline.event_count}, current count {change.current_count}."
+            )
+        else:
+            parts.append(
+                f"A baseline window exists ({_iso(baseline.window_start)} to {_iso(baseline.window_end)}), "
+                f"but its comparison is limited by observation coverage "
+                f"(baseline: {comparison.get('baseline_coverage_status', 'unknown')}; "
+                f"current: {comparison.get('current_coverage_status', 'unknown')}). "
+                f"The recorded baseline count {baseline.event_count} does not establish prior absence."
+            )
     rel = comparison.get("relative_change_percent")
-    if rel is not None:
+    if rel is not None and (
+        comparison.get("baseline_coverage_status") == "covered"
+        and comparison.get("current_coverage_status") == "covered"
+    ):
         if math.isinf(rel):
-            parts.append("Relative change: infinite (absent -> present).")
+            parts.append("Relative change: infinite (zero recorded in the explicitly covered baseline window to present).")
         else:
             parts.append(f"Relative change: {rel:.1f}%.")
     reporter_txt = f"Reported by {', '.join(reporters)}." if reporters else "No reporter attribution."
     parts.append(reporter_txt)
     parts.append(f"Evidence status: {evidence_status.value}.")
-    parts.append(f"Significance verdict: {verdict.value} (significance confidence {sig_conf:.2f}).")
+    parts.append(f"Significance verdict: {verdict.value}.")
     if possible_context:
         parts.append("Uncertainty / unknowns: " + " | ".join(possible_context) + ".")
     parts.append("This is an interpretation of longitudinal change, not a diagnosis.")
