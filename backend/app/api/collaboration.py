@@ -4273,6 +4273,10 @@ def _context_record_refs(lines: list[str]) -> list[dict[str, str]]:
             )
             if record_id is not None and record_type:
                 reference = {"record_type": str(record_type), "record_id": str(record_id)}
+                if record.get("person_voice_attribution"):
+                    reference["label"] = "Person's own words"
+                elif source_type == "significance_assessments":
+                    reference["label"] = "Review of possible care changes"
                 if reference not in references:
                     references.append(reference)
                 linked_evidence_ids = []
