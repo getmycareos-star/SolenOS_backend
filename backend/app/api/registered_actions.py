@@ -27,7 +27,7 @@ from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.privacy_delivery import AuditLogEvent
 from app.schemas.action import ActionCandidate
 from app.services.action_normalization import ActionNormalizationService
-from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 
 router = APIRouter(tags=["registered care actions"])
 
@@ -533,7 +533,12 @@ def change_registered_action_status(action_id: str, payload: ActionStatusChange,
         # Keep action state, its source-grounded question lifecycle transition,
         # and audit history in one transaction. This also recovers/reassesses
         # after restart because the action status is persisted as the source.
-        reconcile_person_change_intelligence(db, person_id)
+        execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="registered_action_status_changed",
+            source_action_id=str(action.id),
+        )
         db.commit()
     except StaleDataError:
         db.rollback()
