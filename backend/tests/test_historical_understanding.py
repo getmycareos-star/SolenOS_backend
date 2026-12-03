@@ -235,3 +235,16 @@ def test_historical_chronology_uses_caregiver_local_calendar_day():
     assert item["event_day"] == "2026-12-01"
     assert result["event_range"]["from"] == "2026-12-01"
     assert item["chronology_order"] == "date_group_only"
+
+
+def test_two_same_day_observations_do_not_count_as_multi_day_history():
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True,
+           "sources": {"events": {"status": "available", "items": [
+               {"id": "same-day-a", "status": "recorded", "title": "Woke once",
+                "occurred_at": "2026-12-01T02:00:00+00:00", "occurred_at_precision": "exact"},
+               {"id": "same-day-b", "status": "recorded", "title": "Woke again",
+                "occurred_at": "2026-12-01T04:00:00+00:00", "occurred_at_precision": "exact"},
+           ]}}}
+    result = build_historical_understanding(ctx)
+    assert any("multiple event days" in item for item in result["limitations"])
+    assert result["patterns"] == []
