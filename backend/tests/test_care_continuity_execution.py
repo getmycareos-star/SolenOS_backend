@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, delete, insert, inspect
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
+from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
 from app.models.uncertainty import Contradiction
@@ -1426,6 +1427,61 @@ def test_shared_coordinator_rejects_conflict_assertion_lineage_mismatch(monkeypa
             workflow="contradiction_resolution_changed",
             source_contradiction_id=conflict.id,
             source_assertion_ids=["assertion-a"],
+        )
+
+    reconciled.assert_not_called()
+    db.commit.assert_not_called()
+
+def test_shared_coordinator_validates_registered_action_source_and_captures_status(monkeypatch):
+    person = SimpleNamespace(id="person-action")
+    evidence = SimpleNamespace(
+        id="action-evidence", person_id=person.id, evidence_status="active",
+        source_type="caregiver_report", uploaded_at=None, recorded_at=None,
+        source_text_sha256="source-hash",
+    )
+    action = SimpleNamespace(
+        id="action-1", person_id=person.id,
+        source_evidence_id=evidence.id, source_evidence_ids=[],
+        depends_on_event_id=None, status="completed", version=3,
+        approved_at=None, completed_at=None, deferred_until=None,
+        cancelled_at=None, expired_at=None, updated_at=None,
+    )
+    db = _session({
+        Person: person,
+        Action: action,
+        Evidence: evidence,
+    })
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        person.id,
+        workflow="registered_action_status_changed",
+        source_action_id=action.id,
+    )
+
+    assert result["source_action_id"] == action.id
+    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    reconciled.assert_called_once_with(db, person.id, None, protected_assertion_ids=None)
+    db.commit.assert_not_called()
+
+
+def test_shared_coordinator_rejects_registered_action_from_another_person(monkeypatch):
+    person = SimpleNamespace(id="person-action")
+    db = _session({Person: person, Action: None})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    with pytest.raises(
+        execution.CareContinuityExecutionError,
+        match="missing or belongs to another care record",
+    ):
+        execution.execute_care_continuity_reconciliation(
+            db,
+            person.id,
+            workflow="registered_action_status_changed",
+            source_action_id="foreign-action",
         )
 
     reconciled.assert_not_called()
