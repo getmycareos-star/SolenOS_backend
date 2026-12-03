@@ -119,3 +119,26 @@ def test_companion_prompt_preserves_historical_projection_incompleteness():
     assert '"projection_counts":{"evidence":51,"conflicts":24}' in prompt
     assert '"missing_required_sources":["events"]' in prompt
     assert "Missing documentation is not evidence" in prompt
+
+
+def test_companion_prompt_labels_document_extractions_as_unreviewed_sources():
+    prompt = format_lcr_context_for_prompt({
+        "schema_status": "available",
+        "sources": {},
+        "historical_understanding": {
+            "retrieval_status": "insufficient",
+            "document_sources": [{
+                "record_id": "extraction-1",
+                "source_evidence_id": "document-1",
+                "source_type": "document_extractions",
+                "extraction_status": "available",
+                "information_status": "document_extracted_unreviewed",
+                "content": "Discharge summary mentions interrupted sleep.",
+                "interpretation_limit": "Unreviewed source material, not an accepted care fact.",
+            }],
+            "coverage": {"historical_projection_complete": True},
+        },
+    })
+    assert '"record_id":"extraction-1"' in prompt
+    assert '"information_status":"document_extracted_unreviewed"' in prompt
+    assert "not an accepted care fact" in prompt
