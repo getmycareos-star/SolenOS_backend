@@ -1222,6 +1222,16 @@ class UncertaintyEngine:
         evidence_ids = payload.get("evidence_ids") or []
         if len(evidence_ids) != len(set(evidence_ids)):
             raise ValueError("Duplicate evidence IDs are not allowed")
+        source_assertion_ids = payload.get("source_assertion_ids") or []
+        if len(source_assertion_ids) != len(set(source_assertion_ids)):
+            raise ValueError("Duplicate source assertion IDs are not allowed")
+        if source_assertion_ids:
+            assertion_count = self.db.query(CareAssertionModel.id).filter(
+                CareAssertionModel.person_id == scoped_person_id,
+                CareAssertionModel.id.in_(source_assertion_ids),
+            ).count()
+            if assertion_count != len(source_assertion_ids):
+                raise ValueError("Every conflict assertion reference must belong to the same care record")
         if evidence_ids:
             evidence_count = self.db.query(Evidence.id).filter(
                 Evidence.person_id == scoped_person_id,
