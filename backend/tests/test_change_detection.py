@@ -4269,6 +4269,30 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
         assert active_change.is_active is False
         active_change = after_document_review[0]
 
+        # A later rejection does not carry a resulting_assertion_id. It must
+        # still invalidate the assertion created by the earlier acceptance
+        # of this same document candidate.
+        db.add(DocumentReviewEvent(
+            id="assertion-dependency-document-rejection",
+            analysis_id=analysis.id,
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            source_evidence_id=evidence.id,
+            candidate_index=0,
+            decision_version=2,
+            decision="reject",
+            rationale="The previously accepted candidate was rejected on re-review.",
+            before_state={"status": "accepted"},
+            after_state={"status": "rejected"},
+            resulting_assertion_id=None,
+        ))
+        db.flush()
+        after_document_rejection = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert after_document_rejection == []
+        db.refresh(active_change)
+        assert active_change.is_active is False
+
         evidence.evidence_status = "deleted_by_caregiver"
         db.commit()
         after_withdrawal = detect_assertion_changes(db, person.id, now)
