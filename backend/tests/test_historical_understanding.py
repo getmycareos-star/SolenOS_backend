@@ -561,6 +561,23 @@ def test_exact_event_chronology_compares_timezone_offsets_as_instants():
 
 
 
+
+def test_preference_report_sequence_compares_recorded_times_as_instants():
+    rows = [
+        {"id": "later", "observation_kind": "preference", "subject_label": "Person", "attribute": "drink", "value_text": "Tea", "occurred_at": None, "recorded_at": "2026-12-03T10:00:00+02:00", "source_passage": "Prefers tea"},
+        {"id": "earlier", "observation_kind": "preference", "subject_label": "Person", "attribute": "drink", "value_text": "Water", "occurred_at": None, "recorded_at": "2026-12-03T09:00:00+00:00", "source_passage": "Prefers water"},
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"evidence_observations": {"status": "available", "items": rows}},
+    })
+    change = next(item for item in result["changes"] if item["source_type"] == "documented_preference_history")
+    assert change["ordering_basis"] == "recorded_at"
+    assert change["earlier"]["record_id"] == "later"
+    assert change["later"]["record_id"] == "earlier"
+    assert change["status"] == "documented_preference_report_sequence"
+
 def test_conflict_projection_preserves_resolution_scope_and_append_only_history():
     result = build_historical_understanding({
         "retrieval_scan_complete": True,
