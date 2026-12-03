@@ -1301,3 +1301,11 @@ def test_shared_reconciliation_uses_one_reference_time_for_assertion_and_numeric
     numeric_detector.assert_called_once_with(db, "person-reference-time", reference_time)
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
+
+
+
+def test_execution_fingerprint_is_order_independent_for_set_valued_snapshots():
+    left = {"source_ids": {"evidence-b", "evidence-a", "event-c"}}
+    right = {"source_ids": {"event-c", "evidence-a", "evidence-b"}}
+    assert execution._stable_value(left) == execution._stable_value(right)
+    assert execution._snapshot_fingerprint(left) == execution._snapshot_fingerprint(right)
