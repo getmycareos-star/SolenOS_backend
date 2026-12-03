@@ -294,6 +294,7 @@ def persist_source_grounded_daily_observations(
     reported_at,
     occurred_at=None,
     occurred_at_precision: str | None = None,
+    occurred_at_timezone: str | None = None,
 ) -> int:
     """Project exact-quote extraction into LCR observations, never clinical assertions.
 
