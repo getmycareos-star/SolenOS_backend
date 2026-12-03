@@ -733,7 +733,16 @@ def assess_change(
     # Persist the complete, versioned inputs, not just their digest. A digest
     # can detect a changed source set but cannot reconstruct what the assessor
     # saw after source records are corrected, withdrawn, or superseded.
-    persisted_source_snapshot = json.loads(json.dumps({
+    def snapshot_safe(value):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        if isinstance(value, dict):
+            return {str(key): snapshot_safe(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [snapshot_safe(item) for item in value]
+        return value
+
+    persisted_source_snapshot = json.loads(json.dumps(snapshot_safe({
         "snapshot_version": "care-significance-source-snapshot.v1",
         "algorithm_version": "care-significance-evidence-v1",
         "captured_at": now.isoformat(),
@@ -773,7 +782,7 @@ def assess_change(
                 or (row.subject_type == subject_type and row.subject_id == subject_id)
             )
         ],
-    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str))
+    }), sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str, allow_nan=False))
 
     assessment = SignificanceAssessment(
         person_id=person_id,
