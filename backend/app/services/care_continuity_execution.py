@@ -82,6 +82,7 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "source_conversation_id": refs.get("source_conversation_id"),
         "correction_id": refs.get("correction_id"),
         "source_contradiction_id": refs.get("source_contradiction_id"),
+        "source_conflict_evidence_ids": refs.get("source_conflict_evidence_ids") or [],
         "source_action_id": refs.get("source_action_id"),
         "source_assertion_id": refs.get("source_assertion_id"),
         "source_assertion_ids": refs.get("source_assertion_ids") or ([refs["source_assertion_id"]] if refs.get("source_assertion_id") else []),
@@ -258,6 +259,7 @@ def execute_care_continuity_reconciliation(
                 )
 
     contradiction = None
+    conflict_evidence_rows = []
     if source_contradiction_id:
         contradiction = db.query(Contradiction).filter(
             Contradiction.id == source_contradiction_id,
@@ -292,6 +294,7 @@ def execute_care_continuity_reconciliation(
                 raise CareContinuityExecutionError(
                     "The source conflict references evidence missing from or outside this care record"
                 )
+            conflict_evidence_rows.append(conflict_evidence)
 
     assertion_rows = []
     for assertion_id in assertion_ids:
@@ -541,6 +544,7 @@ def execute_care_continuity_reconciliation(
         "source_conversation_id": source_conversation_id,
         "correction_id": correction_id,
         "source_contradiction_id": source_contradiction_id,
+        "source_conflict_evidence_ids": sorted({str(row.id) for row in conflict_evidence_rows}),
         "source_action_id": source_action_id,
         "source_assertion_id": source_assertion_id,
         "source_assertion_ids": sorted(assertion_ids),
@@ -565,6 +569,10 @@ def execute_care_continuity_reconciliation(
         ], key=lambda item: str(item.get("id") or "")),
         "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
         "contradiction": _row_state(contradiction, ("id", "subject_type", "subject_id", "field", "description", "event_id", "effective_from", "effective_to", "evidence_ids", "source_assertion_ids", "resolution_status", "resolution_notes", "resolution_scope", "unresolved_remainder", "resolved_at", "resolved_by_caregiver_id", "updated_at")) if contradiction is not None else None,
+        "contradiction_source_evidence": sorted([
+            _row_state(row, ("id", "evidence_status", "source_type", "uploaded_at", "recorded_at", "source_text_sha256"))
+            for row in conflict_evidence_rows
+        ], key=lambda item: str(item.get("id") or "")),
         "registered_action": _row_state(source_action, ("id", "person_id", "source_evidence_id", "source_evidence_ids", "depends_on_event_id", "status", "version", "approved_at", "completed_at", "deferred_until", "cancelled_at", "expired_at", "updated_at")) if source_action is not None else None,
         "registered_action_source_evidence": sorted([
             _row_state(row, ("id", "evidence_status", "source_type", "uploaded_at", "recorded_at", "source_text_sha256"))
