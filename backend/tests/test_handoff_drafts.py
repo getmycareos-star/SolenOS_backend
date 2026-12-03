@@ -2826,6 +2826,42 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
             "text": "Son reported that Mum transferred with one-person support during the same morning period.",
         },
         {
+            "source_table": "contradictions",
+            "source_id": "nutrition-conflict",
+            "source_type": "care_conflict",
+            "epistemic_status": "conflicting",
+            "record_status": "not_recorded",
+            "event_at": "2026-11-03T09:00:00+00:00",
+            "recorded_at": "2026-11-03T09:05:00+00:00",
+            "details": {
+                "resolution_status": "unresolved",
+                "source_assertion_ids": ["daughter-food-assertion", "son-food-assertion"],
+                "resolution_scope": "breakfast intake",
+                "unresolved_remainder": "The reports have not been reconciled.",
+            },
+            "text": "Conflicting care information: family reports differ about breakfast intake.",
+        },
+        {
+            "source_table": "care_assertions",
+            "source_id": "daughter-food-assertion",
+            "source_type": "care_assertion",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "accepted",
+            "event_at": "2026-11-02T08:00:00+00:00",
+            "recorded_at": "2026-11-02T08:10:00+00:00",
+            "text": "Daughter reported that breakfast was mostly eaten.",
+        },
+        {
+            "source_table": "care_assertions",
+            "source_id": "son-food-assertion",
+            "source_type": "care_assertion",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "accepted",
+            "event_at": "2026-11-02T08:00:00+00:00",
+            "recorded_at": "2026-11-02T08:20:00+00:00",
+            "text": "Son reported that breakfast was mostly untouched.",
+        },
+        {
             "source_table": "care_events",
             "source_id": "newer-unrelated-event",
             "source_type": "care_event",
@@ -2866,8 +2902,12 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
         "contradictions:mobility-conflict",
         "care_assertions:daughter-assertion",
         "care_assertions:son-assertion",
+        "contradictions:nutrition-conflict",
+        "care_assertions:daughter-food-assertion",
+        "care_assertions:son-food-assertion",
     }
     assert "newer-unrelated-event" not in json.dumps(model_payload)
+    assert model_sources["contradictions:nutrition-conflict"]["conflict_context"]["source_assertion_ids"] == ["daughter-food-assertion", "son-food-assertion"]
     conflict = model_sources["contradictions:mobility-conflict"]["conflict_context"]
     assert conflict["resolution_status"] == "unresolved"
     assert conflict["source_assertion_ids"] == ["daughter-assertion", "son-assertion"]

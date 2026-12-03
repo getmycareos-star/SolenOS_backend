@@ -2584,36 +2584,28 @@ def _generate_grounded_handoff(
         and isinstance(item.get("conflict_context"), dict)
         and item["conflict_context"].get("resolution_status") != "resolved"
     ]
-    if unresolved_conflicts:
-        conflict = unresolved_conflicts[0]
+    considered = []
+    # Preserve every unresolved conflict bundle atomically. Each bundle is
+    # the conflict record plus its two explicitly linked caregiver accounts.
+    # If any side is missing, or all bundles cannot fit, use exact-source
+    # fallback rather than asking Qwen to narrate a partial disagreement.
+    for conflict in unresolved_conflicts:
         linked_assertion_ids = conflict["conflict_context"].get("source_assertion_ids", [])
         linked_assertions = [
             eligible_by_ref.get(f"care_assertions:{assertion_id}")
             for assertion_id in linked_assertion_ids
         ]
-        # The Qwen conflict bundle must fit intact. If more than
-        # one conflict exists, more than two accounts are linked, or any linked
-        # account is missing from the retrieved snapshot, do not ask Qwen to
-        # produce a partial narrative. Use the exact-source fallback, which
-        # includes all conflict records and linked assertions that were found.
         if (
-            len(unresolved_conflicts) > 1
-            or len(linked_assertion_ids) != 2
+            len(linked_assertion_ids) != 2
             or any(item is None for item in linked_assertions)
+            or len(considered) + 1 + len(linked_assertions) > MAX_QWEN_HANDOFF_SOURCES
         ):
             return _source_only_handoff_fallback(
                 records,
                 "unresolved_conflict_context_exceeds_safe_qwen_source_budget",
             )
-    considered = []
-    if unresolved_conflicts:
-        conflict = unresolved_conflicts[0]
         considered.append(conflict)
-        for assertion_id in conflict["conflict_context"].get("source_assertion_ids", []):
-            assertion_ref = f"care_assertions:{assertion_id}"
-            assertion = eligible_by_ref.get(assertion_ref)
-            if assertion is not None and assertion not in considered and len(considered) < MAX_QWEN_HANDOFF_SOURCES:
-                considered.append(assertion)
+        considered.extend(linked_assertions)
     considered_refs = {item["source_ref"] for item in considered}
     considered.extend(
         item for item in eligible
@@ -2661,7 +2653,7 @@ def _generate_grounded_handoff(
             + f"Target {response_length_policy.target_words} words; maximum {response_length_policy.max_words}. "
             + audience_guidance + " " + purpose_guidance + " "
             "Return JSON only: {\"items\":[{\"section\":string,\"source_ref\":string,"
-            "\"summary\":string,\"supporting_quote\":string}]}. Select at most 4 relevant sources from the supplied evidence set. "
+            "\"summary\":string,\"supporting_quote\":string}]}. Select at most 8 relevant sources from the supplied evidence set. "
             "When an unresolved conflict and linked caregiver assertions are supplied, preserve the disagreement "
             "explicitly, keep each account attributed to its own source, and never choose a winner, merge the "
             "accounts, or imply the conflict was resolved. "
@@ -2686,7 +2678,7 @@ def _generate_grounded_handoff(
             "items": {
                 "type": "array",
                 "minItems": 1,
-                "maxItems": 4,
+                "maxItems": 8,
                 "items": {
                     "type": "object",
                     "properties": {
@@ -2741,7 +2733,7 @@ def _generate_grounded_handoff(
         validated = []
         rejected_item_count = 0
         seen_refs = set()
-        for item in items[:6]:
+        for item in items[:8]:
             if not isinstance(item, dict):
                 continue
             source_ref = item.get("source_ref")
