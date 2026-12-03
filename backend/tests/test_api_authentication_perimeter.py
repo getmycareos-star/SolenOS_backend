@@ -74,3 +74,59 @@ def test_legacy_document_extractor_remains_explicitly_classified():
         and "POST" in (getattr(route, "methods", None) or set())
     )
     assert getattr(route.endpoint, "__name__", "") == "extract_document"
+
+
+
+def test_every_protected_v1_route_rejects_requests_without_a_bearer_session():
+    """Verify the actual HTTP middleware boundary for every mounted v1 route."""
+    import re
+
+    from fastapi.testclient import TestClient
+
+    try:
+        from fastapi.routing import iter_route_contexts
+        route_contexts = list(iter_route_contexts(app.routes))
+    except ImportError:
+        route_contexts = list(app.routes)
+
+    reviewer_path = re.compile(
+        r"/api/v1/privacy/requests/(?:reviewer/pending|[^/]+/(?:review|fulfil-export|fulfil-correction|fulfil-deletion))"
+    )
+    operations = set()
+    for context in route_contexts:
+        route = getattr(context, "route", context)
+        path = getattr(context, "path", getattr(route, "path", ""))
+        methods = getattr(context, "methods", getattr(route, "methods", None)) or set()
+        if not path.startswith("/api/v1/"):
+            continue
+        for method in methods:
+            method = method.upper()
+            if method not in {"HEAD", "OPTIONS"}:
+                operations.add((path, method))
+
+    client = TestClient(app)
+    verified = []
+    for path, method in sorted(operations):
+        if (path, method) in PUBLIC_V1_ENDPOINTS:
+            continue
+        if path == "/api/v1/sessions/anonymous" and method == "POST":
+            continue
+        if path == "/api/v1/share-intake" and method in {"GET", "POST"}:
+            continue
+        if path.startswith("/api/v1/share-intake/") and method == "GET":
+            continue
+        if reviewer_path.fullmatch(path):
+            continue
+        if path.startswith("/api/v1/community"):
+            continue
+
+        request_path = re.sub(r"\{[^}]+\}", "authn-probe-resource-id", path)
+        response = client.request(method, request_path)
+        verified.append((method, path, response.status_code))
+        assert response.status_code == 401, (
+            "A protected API route did not reject an unauthenticated request: "
+            f"{method} {path} returned {response.status_code}, expected 401. "
+            f"Response: {response.text[:300]}"
+        )
+
+    assert verified, "The runtime route inventory did not exercise protected v1 routes."
