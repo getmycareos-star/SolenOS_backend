@@ -3755,6 +3755,12 @@ def _collect_full_lcr_context_pages(
         resolution["resolution_complete"] = True
         merged["entity_resolution"] = resolution
 
+    # The first page's historical projection is stale after later pages are
+    # merged. Rebuild it from the final merged source set so Companion does not
+    # silently reason from only the newest/relevance-ranked subset.
+    from app.services.historical_understanding import build_historical_understanding
+    merged["historical_understanding"] = build_historical_understanding(merged, query=query)
+
     merged["retrieval_contract"] = {
         **merged.get("retrieval_contract", {}),
         "pages_fetched": page_count,
