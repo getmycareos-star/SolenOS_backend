@@ -867,6 +867,7 @@ def test_post_situation_preserves_caregiver_reported_event_time_provenance():
         data = response.json()
         assert data["events"][0]["occurred_at"].startswith("2026-10-20T08:30:00")
         assert data["events"][0]["time_provenance"] == "caregiver_reported_event_time"
+        assert data["events"][0]["occurred_at_precision"] == "exact"
 
         db = TestingSessionLocal()
         try:
