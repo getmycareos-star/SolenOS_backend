@@ -14,6 +14,7 @@ from app.services.lcr_context import (
     build_lcr_context,
     format_lcr_context_for_prompt,
     _information_status,
+    _claim_dependency_blockers,
 )
 
 
@@ -1331,3 +1332,114 @@ def test_unfiltered_full_history_uses_exact_count_and_ordered_page():
     assert exhausted["returned_count"] == 0
     assert exhausted["has_more"] is False
     assert exhausted["candidate_scan_complete"] is True
+
+
+
+def test_claim_dependency_blockers_propagate_terminal_source_state_transitively():
+    blockers = _claim_dependency_blockers(
+        {
+            "source": "withdrawn",
+            "derived": "accepted",
+            "summary": "accepted",
+            "replacement": "accepted",
+        },
+        [
+            {"claim_id": "derived", "depends_on_claim_id": "source", "dependency_type": "derived_from"},
+            {"claim_id": "summary", "depends_on_claim_id": "derived", "dependency_type": "requires"},
+            # A replacement points back to the old claim for history, not support.
+            {"claim_id": "replacement", "depends_on_claim_id": "source", "dependency_type": "supersedes"},
+        ],
+    )
+
+    assert blockers == {
+        "derived": ["source"],
+        "summary": ["source"],
+    }
+
+
+def test_lcr_context_marks_dependent_assertions_non_current_after_source_withdrawal():
+    _load_source_schema.cache_clear()
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    assertions = Table(
+        "care_assertions", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("subject_type", String),
+        Column("subject_id", String),
+        Column("field", String),
+        Column("assertion_kind", String),
+        Column("asserted_value", String),
+        Column("epistemic_state", String),
+        Column("assertion_status", String),
+        Column("recorded_at", DateTime),
+        Column("created_at", DateTime),
+    )
+    dependencies = Table(
+        "evidence_claim_dependencies", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("claim_id", String, nullable=False),
+        Column("depends_on_claim_id", String, nullable=False),
+        Column("dependency_type", String, nullable=False),
+    )
+    metadata.create_all(engine)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    with engine.begin() as connection:
+        connection.execute(assertions.insert(), [
+            {
+                "id": "source", "person_id": "person-a", "subject_type": "person",
+                "subject_id": "person-a", "field": "mobility", "assertion_kind": "current_state",
+                "asserted_value": "Walks independently", "epistemic_state": "reported",
+                "assertion_status": "withdrawn", "recorded_at": now, "created_at": now,
+            },
+            {
+                "id": "derived", "person_id": "person-a", "subject_type": "person",
+                "subject_id": "person-a", "field": "care_summary", "assertion_kind": "current_state",
+                "asserted_value": "Can walk independently", "epistemic_state": "inferred",
+                "assertion_status": "accepted", "recorded_at": now, "created_at": now,
+            },
+            {
+                "id": "summary", "person_id": "person-a", "subject_type": "person",
+                "subject_id": "person-a", "field": "care_summary_2", "assertion_kind": "current_state",
+                "asserted_value": "Independent mobility", "epistemic_state": "inferred",
+                "assertion_status": "accepted", "recorded_at": now, "created_at": now,
+            },
+            {
+                "id": "replacement", "person_id": "person-a", "subject_type": "person",
+                "subject_id": "person-a", "field": "mobility", "assertion_kind": "current_state",
+                "asserted_value": "Uses a walking frame", "epistemic_state": "reported",
+                "assertion_status": "accepted", "recorded_at": now, "created_at": now,
+            },
+            {
+                "id": "other-person-claim", "person_id": "person-b", "subject_type": "person",
+                "subject_id": "person-b", "field": "mobility", "assertion_kind": "current_state",
+                "asserted_value": "Unrelated private information", "epistemic_state": "reported",
+                "assertion_status": "accepted", "recorded_at": now, "created_at": now,
+            },
+        ])
+        connection.execute(dependencies.insert(), [
+            {"id": "edge-1", "person_id": "person-a", "claim_id": "derived", "depends_on_claim_id": "source", "dependency_type": "derived_from"},
+            {"id": "edge-2", "person_id": "person-a", "claim_id": "summary", "depends_on_claim_id": "derived", "dependency_type": "requires"},
+            {"id": "edge-3", "person_id": "person-a", "claim_id": "replacement", "depends_on_claim_id": "source", "dependency_type": "supersedes"},
+            # Cross-person edges must not influence this care record.
+            {"id": "edge-4", "person_id": "person-b", "claim_id": "other-person-claim", "depends_on_claim_id": "source", "dependency_type": "requires"},
+        ])
+
+    try:
+        with Session(engine) as db:
+            context = build_lcr_context(
+                db, "person-a", limit_per_source=20, include_all_history=True,
+            )
+        items = {
+            item["id"]: item
+            for item in context["sources"]["assertions"]["items"]
+        }
+        assert items["derived"]["dependency_currentness"] == "blocked"
+        assert items["derived"]["information_status"] == "dependent_assertion_not_current"
+        assert items["summary"]["dependency_currentness"] == "blocked"
+        assert items["replacement"]["dependency_currentness"] == "current"
+        assert "other-person-claim" not in items
+    finally:
+        _load_source_schema.cache_clear()
+        engine.dispose()
