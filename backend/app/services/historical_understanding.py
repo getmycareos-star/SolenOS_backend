@@ -85,8 +85,10 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 key = (str(row.get("subject_label") or row.get("subject_id") or "care recipient").strip().casefold(), str(row.get("attribute") or row.get("observation_type") or "observation").strip().casefold())
                 value = str(row.get("normalized_value") or row.get("value_text") or row.get("observation_content") or "").strip().casefold()
                 if all(key) and value and event_time: groups[(key[0], key[1], value)].append(record)
-            if (name == "assertions" and ("preference" in str(row.get("assertion_kind") or "").casefold() or "preference" in str(row.get("field") or "").casefold())) or (name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold()):
+            if name == "assertions" and ("preference" in str(row.get("assertion_kind") or "").casefold() or "preference" in str(row.get("field") or "").casefold()):
                 preferences.append({"record_id": record["record_id"], "subject": row.get("subject_id"), "attribute": row.get("field"), "value": row.get("asserted_value"), "event_time": event_time, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
+            elif name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold():
+                preferences.append({"record_id": record["record_id"], "subject": row.get("caregiver_id"), "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
             if name in {"change_analyses", "care_state_revisions"}:
                 changes.append({"record_id": record["record_id"], "source_type": name, "event_time": event_time, "recorded_at": record["recorded_at"], "description": body, "interpretation_limit": "A saved record change is not, by itself, proof of a real-world change."})
     for name in ("contradictions", "conflicts", "reconciliations"):
