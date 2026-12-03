@@ -2659,8 +2659,19 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             },
             "assertion_conflicts": entity_resolution.get("assertion_conflicts", [])[:6],
             "historical_understanding": {
-                "retrieval_status": (context.get("historical_understanding") or {}).get("retrieval_status"),
+                "retrieval_status": (context.get("historical_understanding") or {}).get("retrieval_status", "unavailable"),
                 "event_range": (context.get("historical_understanding") or {}).get("event_range"),
+                "coverage": {
+                    "history_coverage": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("history_coverage"),
+                    "retrieval_scan_complete": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("retrieval_scan_complete", False),
+                    "retrieval_projection_complete": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("retrieval_projection_complete", False),
+                    "historical_projection_complete": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("historical_projection_complete", False),
+                    "truncated_sections": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("truncated_sections", [])[:8],
+                    "projection_counts": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("projection_counts", {}),
+                    "projection_limits": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("projection_limits", {}),
+                    "missing_required_sources": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("missing_required_sources", [])[:12],
+                    "missing_optional_sources": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("missing_optional_sources", [])[:12],
+                },
                 "evidence": [{key: item.get(key) for key in ("record_id", "source_type", "event_time", "event_day", "event_time_precision", "event_timezone", "time_provenance", "recorded_at", "recorded_by", "reported_by", "epistemic_status", "information_status", "interpretation_limit")} for item in (context.get("historical_understanding") or {}).get("evidence", [])[:5]],
                 "patterns": (context.get("historical_understanding") or {}).get("patterns", [])[:3],
                 "preferences": (context.get("historical_understanding") or {}).get("preferences", [])[:3],
@@ -2668,7 +2679,8 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
                 "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:4],
-                "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:4],
+                "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:6],
+                "interpretation_boundary": (context.get("historical_understanding") or {}).get("interpretation_boundary"),
             },
         }, ensure_ascii=False, separators=(",", ":"))
     )
