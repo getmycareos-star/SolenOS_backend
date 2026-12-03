@@ -18,14 +18,9 @@ from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
 
 
-# Structured event-type identifiers only; free-text caregiver prose cannot
-# independently establish functional impact.
-_FUNCTIONAL_IMPACT_EVENT_TYPES = frozenset({
-    "fall",
-    "injury",
-    "mobility_assistance_required",
-    "transfer_assistance_required",
-})
+# The domain map is the single registry for structured functional event
+# identifiers. Keep the accepted event taxonomy and its domain assignment in
+# one place so scoring and caregiver-facing interpretation cannot drift.
 
 
 def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
@@ -216,6 +211,7 @@ _FUNCTIONAL_EVENT_DOMAINS = {
     "social_withdrawal": "social_engagement",
     "reduced_social_engagement": "social_engagement",
 }
+_FUNCTIONAL_IMPACT_EVENT_TYPES = frozenset(_FUNCTIONAL_EVENT_DOMAINS)
 
 
 def _temporally_comparable_events(events: List[CareEvent]) -> List[CareEvent]:
