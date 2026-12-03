@@ -2494,6 +2494,57 @@ def test_appointment_workspace_is_marked_stale_after_person_care_state_changes(c
     assert freshness["reason"] == "care_record_changed_after_workspace_save"
 
 
+def test_appointment_workspace_becomes_stale_when_linked_appointment_changes(client):
+    test_client, owner, _ = client
+    db = TestSessionLocal()
+    appointment = Appointment(
+        person_id=owner["person"]["id"],
+        created_by_caregiver_id=owner["caregiver"]["id"],
+        title="Neurology review",
+        scheduled_at=datetime.now(timezone.utc) + timedelta(days=4),
+        status="scheduled",
+    )
+    db.add(appointment)
+    db.commit()
+    appointment_id = appointment.id
+    db.close()
+
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    created = test_client.post(
+        "/api/v1/appointment-workspaces",
+        headers=headers,
+        json={
+            "appointment_id": appointment_id,
+            "status": "preparation",
+            "payload": {"visit_purpose": "Review recent changes"},
+            "change_reason": "Prepare for scheduled visit",
+        },
+    )
+    assert created.status_code == 201, created.text
+    workspace_id = created.json()["id"]
+    assert created.json()["source_freshness"]["status"] == "current"
+
+    db = TestSessionLocal()
+    try:
+        persisted = db.query(Appointment).filter(Appointment.id == appointment_id).one()
+        persisted.scheduled_at = datetime.now(timezone.utc) + timedelta(days=12)
+        persisted.title = "Rescheduled neurology review"
+        db.commit()
+    finally:
+        db.close()
+
+    response = test_client.get(
+        f"/api/v1/appointment-workspaces/{workspace_id}",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    freshness = response.json()["source_freshness"]
+    assert freshness["status"] == "stale"
+    assert freshness["reason"] == "appointment_changed_after_workspace_save"
+    assert freshness["appointment_changed_at"] is not None
+    assert response.json()["payload"]["visit_purpose"] == "Review recent changes"
+
+
 def test_appointment_workspace_freshness_watermark_is_person_scoped(client):
     test_client, owner, other = client
     headers = {"Authorization": f"Bearer {owner['access_token']}"}

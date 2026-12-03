@@ -188,30 +188,60 @@ def _record_out(record: AppointmentWorkspaceRecord, db: Session | None = None) -
     }
     if db is not None:
         try:
-            if not inspect(db.get_bind()).has_table("care_state_revisions"):
-                freshness["reason"] = "care_state_revision_history_unavailable"
-            elif record.updated_at is None:
+            if record.updated_at is None:
                 freshness["reason"] = "workspace_update_time_unavailable"
             else:
-                with db.begin_nested():
-                    latest = db.query(CareStateRevision.changed_at).filter(
-                        CareStateRevision.person_id == record.person_id,
-                        CareStateRevision.changed_at > record.updated_at,
-                    ).order_by(CareStateRevision.changed_at.desc()).first()
-                if latest:
-                    freshness.update({
-                        "status": "stale",
-                        "latest_care_change_at": _iso(latest[0]),
-                        "reason": "care_record_changed_after_workspace_save",
-                        "interpretation_limit": "At least one care-state record changed after this workspace was saved. The workspace remains available as historical context but must be reviewed before relying on it as current.",
-                    })
-                else:
-                    freshness.update({
-                        "status": "current",
-                        "latest_care_change_at": None,
-                        "reason": None,
-                        "interpretation_limit": "No later person-scoped care-state revision was found. This watermark check does not replace exact source-dependency verification.",
-                    })
+                appointment_unavailable = False
+                if record.appointment_id:
+                    appointment = db.query(Appointment).filter(
+                        Appointment.id == record.appointment_id,
+                        Appointment.person_id == record.person_id,
+                    ).first()
+                    if appointment is None:
+                        appointment_unavailable = True
+                        freshness.update({
+                            "status": "unknown",
+                            "reason": "linked_appointment_unavailable",
+                            "interpretation_limit": "The linked appointment could not be revalidated. Treat this preparation as historical until the appointment record is available.",
+                        })
+                    else:
+                        appointment_changed_at = appointment.updated_at or appointment.created_at
+                        if appointment_changed_at:
+                            changed, saved = appointment_changed_at, record.updated_at
+                            if changed.tzinfo is None and saved.tzinfo is not None:
+                                changed = changed.replace(tzinfo=saved.tzinfo)
+                            elif saved.tzinfo is None and changed.tzinfo is not None:
+                                saved = saved.replace(tzinfo=changed.tzinfo)
+                            if changed > saved:
+                                freshness.update({
+                                    "status": "stale",
+                                    "appointment_changed_at": _iso(appointment_changed_at),
+                                    "reason": "appointment_changed_after_workspace_save",
+                                    "interpretation_limit": "The linked appointment changed after this preparation was saved. Review the appointment details before relying on this snapshot.",
+                                })
+                if not appointment_unavailable and freshness["status"] != "stale":
+                    if not inspect(db.get_bind()).has_table("care_state_revisions"):
+                        freshness["reason"] = "care_state_revision_history_unavailable"
+                    else:
+                        with db.begin_nested():
+                            latest = db.query(CareStateRevision.changed_at).filter(
+                                CareStateRevision.person_id == record.person_id,
+                                CareStateRevision.changed_at > record.updated_at,
+                            ).order_by(CareStateRevision.changed_at.desc()).first()
+                        if latest:
+                            freshness.update({
+                                "status": "stale",
+                                "latest_care_change_at": _iso(latest[0]),
+                                "reason": "care_record_changed_after_workspace_save",
+                                "interpretation_limit": "At least one care-state record changed after this workspace was saved. The workspace remains available as historical context but must be reviewed before relying on it as current.",
+                            })
+                        else:
+                            freshness.update({
+                                "status": "current",
+                                "latest_care_change_at": None,
+                                "reason": None,
+                                "interpretation_limit": "No later linked appointment update or person-scoped care-state revision was found. This watermark check does not replace exact source-dependency verification.",
+                            })
         except Exception:
             logger.exception("Appointment workspace freshness check failed")
             freshness["reason"] = "care_state_freshness_check_failed"
