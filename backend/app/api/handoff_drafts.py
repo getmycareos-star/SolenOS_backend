@@ -2378,7 +2378,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         item for item in eligible
         if item.get("source_type") == "care_conflict"
         and isinstance(item.get("conflict_context"), dict)
-        and item["conflict_context"].get("resolution_status") == "unresolved"
+        and item["conflict_context"].get("resolution_status") != "resolved"
     ]
     selected = []
     if unresolved_conflicts:
@@ -2544,7 +2544,7 @@ def _generate_grounded_handoff(
         item for item in eligible
         if item.get("source_type") == "care_conflict"
         and isinstance(item.get("conflict_context"), dict)
-        and item["conflict_context"].get("resolution_status") == "unresolved"
+        and item["conflict_context"].get("resolution_status") != "resolved"
     ]
     considered = []
     if unresolved_conflicts:
