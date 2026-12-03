@@ -2381,9 +2381,9 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         and item["conflict_context"].get("resolution_status") != "resolved"
     ]
     selected = []
-    if unresolved_conflicts:
-        conflict = unresolved_conflicts[0]
-        selected.append(conflict)
+    for conflict in unresolved_conflicts:
+        if conflict not in selected and len(selected) < 20:
+            selected.append(conflict)
         for assertion_id in conflict["conflict_context"].get("source_assertion_ids", []):
             assertion = eligible_by_ref.get(f"care_assertions:{assertion_id}")
             if assertion is not None and assertion not in selected and len(selected) < 20:
@@ -2438,6 +2438,9 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
             "status": "unavailable", "provider": None, "model": None,
             "reason": reason, "sections": [],
         }
+    omitted_conflicts = max(0, len(unresolved_conflicts) - sum(
+        1 for item in selected if item.get("source_type") == "care_conflict"
+    ))
     return {
         "status": "source_only_fallback",
         "provider": None,
@@ -2445,12 +2448,21 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         "sections": sections,
         "sources_considered": len(selected),
         "sources_available": len(eligible),
+        "sources_omitted": max(0, len(eligible) - len(selected)),
+        "unresolved_conflicts_available": len(unresolved_conflicts),
+        "unresolved_conflicts_omitted": omitted_conflicts,
         "authority": "living_care_record_source_snapshot",
         "generation_contract": "exact_source_text_only_no_model_paraphrase",
         "semantic_entailment_status": "not_applicable_no_paraphrase",
         "interpretation_limit": (
-            "The writing assistant was unavailable. This draft shows saved source wording only; "
-            "it has not been summarized or interpreted. Review each item and its dates before sharing."
+            "The writing assistant was unavailable or the unresolved conflict history was too complex to summarize safely. "
+            "This draft shows saved source wording only; it has not been summarized or interpreted. "
+            + (
+                f"{omitted_conflicts} unresolved conflict record(s) could not fit in this briefing. "
+                "Open the Living Care Record to review the complete conflict history. "
+                if omitted_conflicts else ""
+            )
+            + "Review each item and its dates before sharing."
         ),
         "fallback_reason": reason,
     }
@@ -2546,6 +2558,27 @@ def _generate_grounded_handoff(
         and isinstance(item.get("conflict_context"), dict)
         and item["conflict_context"].get("resolution_status") != "resolved"
     ]
+    if unresolved_conflicts:
+        conflict = unresolved_conflicts[0]
+        linked_assertion_ids = conflict["conflict_context"].get("source_assertion_ids", [])
+        linked_assertions = [
+            eligible_by_ref.get(f"care_assertions:{assertion_id}")
+            for assertion_id in linked_assertion_ids
+        ]
+        # The Qwen response is bounded to three source records. If more than
+        # one conflict exists, more than two accounts are linked, or any linked
+        # account is missing from the retrieved snapshot, do not ask Qwen to
+        # produce a partial narrative. Use the exact-source fallback, which
+        # includes all conflict records and linked assertions that were found.
+        if (
+            len(unresolved_conflicts) > 1
+            or len(linked_assertion_ids) != 2
+            or any(item is None for item in linked_assertions)
+        ):
+            return _source_only_handoff_fallback(
+                records,
+                "unresolved_conflict_context_exceeds_safe_qwen_source_budget",
+            )
     considered = []
     if unresolved_conflicts:
         conflict = unresolved_conflicts[0]
