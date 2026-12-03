@@ -172,3 +172,44 @@ def test_subject_pattern_does_not_borrow_domain_wide_observation_coverage():
             assert recurrence.pattern_metrics["observation_coverage_status"] == "unknown"
     finally:
         Base.metadata.drop_all(bind=engine)
+
+def test_unscoped_pattern_detection_partitions_distinct_subjects():
+    Base.metadata.create_all(bind=engine)
+    try:
+        with Session() as db:
+            person_id = seed_person(db, "partitioned-subjects")
+            caregiver = db.query(Caregiver).filter_by(person_id=person_id).one()
+            events = db.query(CareEvent).filter_by(person_id=person_id, event_type="fall").order_by(CareEvent.id).all()
+            extra = CareEvent(
+                id="event-d-partitioned-subjects", person_id=person_id,
+                event_type="fall", status="recorded",
+                occurred_at=REFERENCE_TIME - timedelta(days=1),
+                title="Synthetic event D", evidence_ids=[],
+                created_by_caregiver_id=caregiver.id,
+            )
+            db.add(extra)
+            db.flush()
+            events.append(extra)
+            for index, event in enumerate(events):
+                subject = "subject-A" if index < 2 else "subject-B"
+                db.add(CareAssertion(
+                    id=f"partition-assertion-{index}", person_id=person_id,
+                    subject_type="fall", subject_id=subject, field="occurrence",
+                    assertion_kind="event", asserted_value=f"Occurrence {index}",
+                    source_event_id=event.id, source_label="caregiver report",
+                    assertion_status="accepted", epistemic_state="reported",
+                ))
+            db.commit()
+
+            patterns = detect_patterns(db, person_id, "fall", None, REFERENCE_TIME)
+            db.commit()
+            recurrence_patterns = [
+                pattern for pattern in patterns if pattern.pattern_type.value == "recurrence"
+            ]
+            assert {pattern.subject_id for pattern in recurrence_patterns} == {
+                "subject-A", "subject-B"
+            }
+            assert all(len(pattern.event_ids) == 2 for pattern in recurrence_patterns)
+            assert not any(pattern.subject_id == "" for pattern in recurrence_patterns)
+    finally:
+        Base.metadata.drop_all(bind=engine)

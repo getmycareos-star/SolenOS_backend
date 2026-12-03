@@ -68,9 +68,68 @@ def detect_patterns(
     subject_type: str,
     subject_id: Optional[str],
     reference_time: Optional[datetime] = None,
+    _source_event_ids: Optional[List[str]] = None,
 ) -> List[Pattern]:
-    """Detect recurrence from persisted source events, not repeated assessment rows."""
+    """Detect patterns within one subject's evidence partition.
+
+    An unscoped call fans out into exact subject partitions plus a separate
+    unassigned-event partition. It never computes recurrence across different
+    accepted care subjects merely because their event_type matches.
+    """
     now = _ensure_utc(datetime.now(timezone.utc) if reference_time is None else reference_time)
+    if subject_id is None:
+        subject_ids = {
+            row[0] for row in db.query(CareAssertion.subject_id).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type == subject_type,
+                CareAssertion.subject_id.is_not(None),
+                CareAssertion.subject_id != "",
+                CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+            ).distinct().all() if row[0]
+        }
+        subject_ids.update({
+            row[0] for row in db.query(Change.subject_id).filter(
+                Change.person_id == person_id,
+                Change.subject_type == subject_type,
+                Change.subject_id.is_not(None),
+                Change.subject_id != "",
+            ).distinct().all() if row[0]
+        })
+        eligible_event_ids = {
+            row[0] for row in db.query(CareEvent.id).filter(
+                CareEvent.person_id == person_id,
+                CareEvent.event_type == subject_type,
+                CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
+                CareEvent.occurred_at <= now,
+            ).all()
+        }
+        attributed_event_ids = {
+            row[0] for row in db.query(CareAssertion.source_event_id).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type == subject_type,
+                CareAssertion.subject_id.is_not(None),
+                CareAssertion.subject_id != "",
+                CareAssertion.source_event_id.is_not(None),
+            ).all() if row[0]
+        }
+        for evidence_ids, in db.query(Change.evidence_ids).filter(
+            Change.person_id == person_id,
+            Change.subject_type == subject_type,
+            Change.subject_id.is_not(None),
+            Change.subject_id != "",
+        ).all():
+            attributed_event_ids.update(evidence_ids or [])
+        unassigned_event_ids = sorted(eligible_event_ids - attributed_event_ids)
+        reconciled: List[Pattern] = []
+        for exact_subject_id in sorted(subject_ids):
+            reconciled.extend(detect_patterns(
+                db, person_id, subject_type, exact_subject_id, now
+            ))
+        reconciled.extend(detect_patterns(
+            db, person_id, subject_type, "", now,
+            _source_event_ids=unassigned_event_ids,
+        ))
+        return reconciled
     # Superseded assessments are historical observations, not disposable rows.
     # Include them in longitudinal analysis while excluding explicitly rejected
     # or inconclusive assessments from pattern evidence.
@@ -124,7 +183,18 @@ def detect_patterns(
             for event_id in (change.evidence_ids or [])
             if event_id
         }
-        linked_event_ids = sorted(assertion_event_ids | previously_linked_event_ids)
+        if _source_event_ids is not None:
+            # The unassigned partition is explicit: only events that have no
+            # subject attribution may enter it. Limit linked assessments to
+            # those same source events so one partition cannot borrow another's
+            # provenance.
+            linked_event_ids = sorted(set(_source_event_ids))
+            changes = [
+                change for change in changes
+                if set(change.evidence_ids or []).intersection(linked_event_ids)
+            ]
+        else:
+            linked_event_ids = sorted(assertion_event_ids | previously_linked_event_ids)
         # An empty linkage set means no eligible events for this subject. Keep
         # the query empty so stale patterns can be retired when their evidence
         # was invalidated or no longer supports the assessment.
