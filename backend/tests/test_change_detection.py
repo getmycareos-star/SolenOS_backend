@@ -4304,3 +4304,100 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
         db.close()
     finally:
         teardown_db()
+
+
+def test_unresolved_conflict_suppresses_assertion_transition_until_explicit_resolution():
+    setup_db()
+    try:
+        from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
+        from app.services.change_detection import detect_assertion_changes
+
+        db = TestingSessionLocal()
+        person = Person(id="assertion-conflict-person", name="Assertion Conflict Person")
+        caregiver = Caregiver(
+            id="assertion-conflict-caregiver",
+            name="Assertion Conflict Caregiver",
+            email="assertion-conflict@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        claims = []
+        for index, (value, days_ago) in enumerate((
+            ("Walked independently", 14),
+            ("Needed one-person assistance", 7),
+        )):
+            claim = CareAssertion(
+                id=f"assertion-conflict-claim-{index}",
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value=value,
+                source_label="Caregiver report",
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=now - timedelta(days=days_ago),
+                created_by_caregiver_id=caregiver.id,
+                evidence_ids=[],
+            )
+            db.add(claim)
+            claims.append(claim)
+        db.commit()
+
+        initial = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(initial) == 1
+        original_change = initial[0]
+
+        conflict = Contradiction(
+            id="assertion-conflict-record",
+            person_id=person.id,
+            subject_type="person",
+            subject_id=person.id,
+            field="mobility",
+            description="Two source assertions conflict about the person's mobility.",
+            source_assertion_ids=[claim.id for claim in claims],
+            evidence_ids=[],
+            resolution_status="unresolved",
+        )
+        db.add(conflict)
+        db.commit()
+
+        while_conflicted = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert while_conflicted == []
+        db.refresh(original_change)
+        assert original_change.is_active is False
+
+        conflict.resolution_status = "resolved"
+        conflict.resolution_notes = "Caregiver reviewed both reports and resolved the conflict."
+        conflict.resolved_at = now
+        conflict.resolved_by_caregiver_id = caregiver.id
+        db.add(ContradictionResolutionEvent(
+            id="assertion-conflict-resolution-event",
+            contradiction_id=conflict.id,
+            person_id=person.id,
+            actor_caregiver_id=caregiver.id,
+            previous_status="unresolved",
+            new_status="resolved",
+            rationale="Caregiver reviewed source chronology.",
+            resolution_scope="The later report is retained as the current report.",
+            unresolved_remainder=None,
+            evidence_ids=[],
+        ))
+        db.commit()
+
+        after_resolution = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_resolution) == 1
+        assert after_resolution[0].id != original_change.id
+        assert after_resolution[0].is_active is True
+        db.refresh(original_change)
+        assert original_change.is_active is False
+        db.close()
+    finally:
+        teardown_db()
