@@ -1846,7 +1846,7 @@ def test_direct_event_write_rejects_unknown_precision_with_a_supplied_event_time
 
 
 def test_direct_event_write_uses_shared_reconciliation_with_persisted_lineage(monkeypatch):
-    from app.models.care import Evidence
+    from app.models.care import Evidence, CareEvent
     import app.api.v1 as api_v1
 
     client = TestClient(app)
