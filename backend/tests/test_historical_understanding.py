@@ -122,6 +122,7 @@ def test_same_day_different_caregiver_reports_are_preserved_as_conflict():
     conflict = next(x for x in result["conflicts"] if x["source_type"] == "same_day_caregiver_report_disagreement")
     assert {x["record_id"] for x in conflict["reports"]} == {"report-a", "report-b"}
     assert {x["reported_by"] for x in conflict["reports"]} == {"caregiver-a", "caregiver-b"}
+    assert {x["recorded_by"] for x in conflict["reports"]} == {"caregiver-entry"}
 
 
 def test_different_days_are_change_candidates_not_conflicts():
@@ -199,12 +200,12 @@ def test_same_day_disagreement_is_not_reused_as_a_historical_change_signal():
         {"id": "day-one-a", "observation_kind": "direct_observation", "epistemic_status": "reported",
          "subject_label": "Person", "attribute": "breakfast", "value_text": "ate breakfast",
          "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
-         "recorded_at": "2026-12-01T09:00:00+00:00", "observer_caregiver_id": "caregiver-a",
+         "recorded_at": "2026-12-01T09:00:00+00:00", "observer_caregiver_id": "caregiver-a", "created_by_caregiver_id": "caregiver-entry",
          "source_passage": "Ate breakfast"},
         {"id": "day-one-b", "observation_kind": "direct_observation", "epistemic_status": "reported",
          "subject_label": "Person", "attribute": "breakfast", "value_text": "refused breakfast",
          "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
-         "recorded_at": "2026-12-01T09:15:00+00:00", "observer_caregiver_id": "caregiver-b",
+         "recorded_at": "2026-12-01T09:15:00+00:00", "observer_caregiver_id": "caregiver-b", "created_by_caregiver_id": "caregiver-entry",
          "source_passage": "Refused breakfast"},
         {"id": "day-two", "observation_kind": "direct_observation", "epistemic_status": "reported",
          "subject_label": "Person", "attribute": "breakfast", "value_text": "ate breakfast",
