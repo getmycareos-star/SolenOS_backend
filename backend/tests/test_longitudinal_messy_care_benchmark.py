@@ -2424,3 +2424,74 @@ def test_situation_assessment_snapshot_survives_new_authorized_session_and_prese
         stored_assessment = json.loads(rows[0]["delta_json"])
         assert stored_assessment["source_state_fingerprint"] == assessment["source_state_fingerprint"]
         assert db.query(CareEvent).filter_by(id=event.id, person_id=person.id).count() == 1
+
+
+def test_correction_retires_original_care_event_and_its_dependent_assessment():
+    from app.models.care import Correction
+    from app.models.care_continuity import CareRecordRelationship
+    from app.models.significance import SignificanceAssessment
+    from app.services.learning import LearningEngine
+
+    with TestingSessionLocal() as db:
+        person, caregiver = make_person(db, "care-event-correction")
+        event = add_event(
+            db, person, caregiver, "fall", 2,
+            "Caregiver-reported fall before correction",
+        )
+        event.occurred_at_precision = "exact"
+        db.flush()
+        detected = detect_event_changes(db, person.id, "fall", None, NOW)
+        linked_change = next(
+            (item for item in detected if item.significance_assessment_id),
+            None,
+        )
+        assert linked_change is not None
+        prior_assessment = db.query(SignificanceAssessment).filter(
+            SignificanceAssessment.id == linked_change.significance_assessment_id,
+            SignificanceAssessment.person_id == person.id,
+        ).one()
+        assert prior_assessment.is_active is True
+
+        correction = Correction(
+            id="cor-" + hashlib.sha256((person.id + event.id).encode()).hexdigest()[:24],
+            person_id=person.id,
+            target_type="care_event",
+            target_id=event.id,
+            original_text="Caregiver-reported fall",
+            corrected_text="The caregiver meant a near-fall, not a completed fall.",
+            reason="The first description was inaccurate.",
+            caregiver_id=caregiver.id,
+        )
+        db.add(correction)
+        db.flush()
+
+        LearningEngine(db).apply_correction(correction, commit=False)
+        db.flush()
+        db.refresh(event)
+        db.refresh(prior_assessment)
+        assert event.status == "superseded"
+        assert prior_assessment.is_active is False
+        assert prior_assessment.explanation
+        assert db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == person.id,
+            CareRecordRelationship.source_type == "correction",
+            CareRecordRelationship.source_id == correction.id,
+            CareRecordRelationship.target_type == "care_event",
+            CareRecordRelationship.target_id == event.id,
+            CareRecordRelationship.relationship_type == "corrects",
+        ).count() == 1
+
+        # A retry must not create a second correction link or reactivate the
+        # original event's assessment.
+        LearningEngine(db).apply_correction(correction, commit=False)
+        db.flush()
+        assert db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == person.id,
+            CareRecordRelationship.source_type == "correction",
+            CareRecordRelationship.source_id == correction.id,
+            CareRecordRelationship.target_type == "care_event",
+            CareRecordRelationship.target_id == event.id,
+            CareRecordRelationship.relationship_type == "corrects",
+        ).count() == 1
+        assert prior_assessment.is_active is False
+        db.rollback()
