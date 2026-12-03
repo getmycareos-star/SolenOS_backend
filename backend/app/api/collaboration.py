@@ -126,6 +126,7 @@ from app.services.claim_provenance import build_claim_provenance, build_distinct
 from app.services.companion_phase4 import (
     build_companion_phase4_context_lines,
     phase4_intent_requires_historical_scan,
+    build_companion_phase4_response_metadata,
 )
 from app.services.evidence_lineage import build_evidence_lineage, load_evidence_lineage_scope
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
@@ -11231,6 +11232,8 @@ async def companion_message(
             "observed behaviour, or AI inference into the person's expressed preference or wish. A missing record "
             "does not prove that an event did not happen or that the person has no preference. State when retrieved "
             "history is incomplete. Professional discussion points are not diagnoses or treatment instructions. "
+            "For Phase 4 questions, use four concise headings: Recorded evidence, Interpretation, Uncertainty, "
+            "and Suggested follow-up. Include each heading; if a category has no supported content, say so. "
         )
         caregiver_prompt_context = build_companion_prompt_identity_context(
             caregiver_context,
@@ -13143,6 +13146,7 @@ async def companion_message(
             if low_capacity_support_fallback_used else "model_or_grounded_fallback"
         ),
         "claim_provenance": claim_provenance,
+        "phase4_response": build_companion_phase4_response_metadata(user_text, reply),
         "dementia_knowledge": build_companion_knowledge_provenance(
             dementia_knowledge_items if ai_generated else [],
             status=dementia_knowledge_status if ai_generated else "not_included",

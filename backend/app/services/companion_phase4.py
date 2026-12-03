@@ -406,3 +406,49 @@ def build_companion_phase4_context_lines(
             + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
         )
     return lines
+
+
+_PHASE4_RESPONSE_SECTION_ALIASES = {
+    "recorded_evidence": {"recorded evidence", "what was recorded", "what the record shows"},
+    "interpretation": {"interpretation", "what this may mean", "what this might mean"},
+    "uncertainty": {"uncertainty", "what remains unclear", "what is still unclear"},
+    "suggested_follow_up": {"suggested follow up", "what could be clarified", "what to clarify next"},
+}
+
+
+def extract_companion_response_sections(reply: str) -> dict[str, str]:
+    """Extract explicit Phase 4 headings; unlabelled prose is never guessed into a category."""
+    aliases = {alias: key for key, values in _PHASE4_RESPONSE_SECTION_ALIASES.items() for alias in values}
+    sections: dict[str, list[str]] = {key: [] for key in _PHASE4_RESPONSE_SECTION_ALIASES}
+    current: str | None = None
+    for line in str(reply or "").splitlines():
+        heading = re.sub(r"^\\s*(?:\\d+[.)]\\s*)?", "", line.strip())
+        heading = re.sub(r"\\s+", " ", heading.strip(" \\t#>*_:-").casefold())
+        if heading in aliases:
+            current = aliases[heading]
+        elif current is not None:
+            sections[current].append(line.rstrip())
+    return {key: "\\n".join(lines).strip()[:1500] for key, lines in sections.items()}
+
+
+def build_companion_phase4_response_metadata(question: str, reply: str) -> dict[str, Any] | None:
+    """Expose answer organization; section presence is not evidence of correctness."""
+    intent = classify_companion_question_intent(question)
+    if intent == "general_care_context":
+        return None
+    sections = extract_companion_response_sections(reply)
+    present = [key for key, value in sections.items() if value]
+    missing = [key for key, value in sections.items() if not value]
+    return {
+        "contract_version": "phase4-response-sections-v1",
+        "question_intent": intent,
+        "structure_status": "complete" if not missing else "partial" if present else "unstructured",
+        "required_sections": list(_PHASE4_RESPONSE_SECTION_ALIASES),
+        "present_sections": present,
+        "missing_sections": missing,
+        "sections": sections,
+        "interpretation_limit": (
+            "Section labels describe response organization only. Factual claims remain subject to "
+            "independent claim provenance validation; section presence does not establish correctness."
+        ),
+    }

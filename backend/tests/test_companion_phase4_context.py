@@ -258,3 +258,42 @@ def test_significance_response_exposes_both_assessment_and_live_source_status():
     lineage = result[0]["record"]["evidence_lineage"][0]
     assert lineage["assessment_source_status"] == "recorded"
     assert lineage["current_source_status"] == "recorded"
+
+
+
+def test_phase4_response_sections_are_extracted_only_from_explicit_headings():
+    from app.services.companion_phase4 import extract_companion_response_sections
+
+    reply = """Recorded evidence:
+A caregiver recorded a change on Tuesday.
+
+Interpretation:
+This may represent a change from the usual routine.
+
+Uncertainty:
+The reason is not established.
+
+Suggested follow-up:
+Ask the caregiver who was present what they observed."""
+    sections = extract_companion_response_sections(reply)
+    assert "change on Tuesday" in sections["recorded_evidence"]
+    assert "may represent" in sections["interpretation"]
+    assert "not established" in sections["uncertainty"]
+    assert "Ask the caregiver" in sections["suggested_follow_up"]
+
+
+def test_phase4_response_metadata_reports_missing_sections_without_inventing_them():
+    from app.services.companion_phase4 import build_companion_phase4_response_metadata
+
+    metadata = build_companion_phase4_response_metadata(
+        "What has changed recently?", "Recorded evidence:\nOne entry was saved."
+    )
+    assert metadata["structure_status"] == "partial"
+    assert metadata["present_sections"] == ["recorded_evidence"]
+    assert set(metadata["missing_sections"]) == {"interpretation", "uncertainty", "suggested_follow_up"}
+
+
+def test_phase4_response_metadata_is_not_applied_to_general_chat():
+    from app.services.companion_phase4 import build_companion_phase4_response_metadata
+
+    assert build_companion_phase4_response_metadata("Hello", "Hello there") is None
