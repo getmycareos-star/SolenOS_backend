@@ -776,6 +776,17 @@ def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, st
             "This is a caregiver-authored review of source quality or context. It does not independently verify a care fact or clinical instruction.",
         )
     if source_name == "claim_assessments":
+        dependency_state = str(item.get("dependency_currentness") or "").casefold()
+        if dependency_state == "blocked":
+            return (
+                "claim_assessment_dependency_blocked",
+                "This assessment belongs to a care statement that relies on a source later withdrawn, rejected, or replaced. The assessment is preserved as history, but it must not be treated as a current support decision until the dependency is reviewed.",
+            )
+        if dependency_state == "unknown":
+            return (
+                "claim_assessment_dependency_unknown",
+                "The source relationships for this assessed care statement could not be checked. Preserve the assessment, but do not treat it as current.",
+            )
         status = str(item.get("status") or "unassessed").casefold()
         return (
             f"claim_assessment_{status}",
@@ -2118,10 +2129,16 @@ def build_lcr_context(
     # This is a read-time currentness overlay: it never edits caregiver claims
     # or rewrites append-only human assessments.
     assertion_source = sources.get("assertions")
+    assessment_source = sources.get("claim_assessments")
     assertion_table = metadata.tables.get("care_assertions")
     dependency_table = metadata.tables.get("evidence_claim_dependencies")
-    if assertion_source and assertion_source.get("items"):
-        assertion_items = assertion_source["items"]
+    has_claim_items = bool(
+        (assertion_source and assertion_source.get("items"))
+        or (assessment_source and assessment_source.get("items"))
+    )
+    if has_claim_items:
+        assertion_items = assertion_source.get("items", []) if assertion_source else []
+        assessment_items = assessment_source.get("items", []) if assessment_source else []
         if dependency_table is not None and assertion_table is not None:
             try:
                 assertion_statuses = {
@@ -2153,20 +2170,44 @@ def build_lcr_context(
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "assertions", item
                     )
+                for item in assessment_items:
+                    claim_id = str(item.get("claim_id") or "")
+                    blocked_by = blockers.get(claim_id, [])
+                    item["dependency_currentness"] = "blocked" if blocked_by else "current"
+                    if blocked_by:
+                        item["dependency_blocking_claim_ids"] = blocked_by
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "claim_assessments", item
+                    )
             except SQLAlchemyError:
                 for item in assertion_items:
                     item["dependency_currentness"] = "unknown"
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "assertions", item
                     )
-                assertion_source.update({
-                    "status": "partial",
-                    "enrichment_status": "failed",
-                    "error_code": "claim_dependency_currentness_lookup_failed",
-                    "candidate_scan_complete": False,
-                    "returned_history_complete": False,
-                    "interpretation_limit": "Claim source relationships could not be checked. Retrieved dependent statements must not be treated as current.",
-                })
+                for item in assessment_items:
+                    item["dependency_currentness"] = "unknown"
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "claim_assessments", item
+                    )
+                if assertion_source:
+                    assertion_source.update({
+                        "status": "partial",
+                        "enrichment_status": "failed",
+                        "error_code": "claim_dependency_currentness_lookup_failed",
+                        "candidate_scan_complete": False,
+                        "returned_history_complete": False,
+                        "interpretation_limit": "Claim source relationships could not be checked. Retrieved dependent statements must not be treated as current.",
+                    })
+                if assessment_source:
+                    assessment_source.update({
+                        "status": "partial",
+                        "enrichment_status": "failed",
+                        "error_code": "claim_dependency_currentness_lookup_failed",
+                        "candidate_scan_complete": False,
+                        "returned_history_complete": False,
+                        "interpretation_limit": "Claim source relationships could not be checked. Retrieved claim assessments must not be treated as current.",
+                    })
 
     # Attach append-only correction lineage to retrieved original events.
     # The event row itself is immutable; a correction relationship changes how
