@@ -1312,8 +1312,9 @@ def test_postgres_historical_context_excludes_corrected_event_as_current_but_kee
     suffix = uuid.uuid4().hex
     person_id = f"historical-correction-person-{suffix}"
     caregiver_id = f"historical-correction-caregiver-{suffix}"
-    event_id = f"historical-correction-event-{suffix}"
-    correction_id = f"historical-correction-record-{suffix}"
+    # Relationship IDs are stored in VARCHAR(36) polymorphic references.
+    event_id = str(uuid.uuid4())
+    correction_id = str(uuid.uuid4())
     try:
         with SessionLocal() as db:
             db.add(Person(id=person_id, name="Historical correction integration recipient"))
