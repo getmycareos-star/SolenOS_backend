@@ -2862,3 +2862,73 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
         "care_assertions:daughter-assertion",
         "care_assertions:son-assertion",
     }
+
+
+def test_source_only_handoff_fallback_keeps_unresolved_conflict_and_linked_accounts():
+    import app.api.handoff_drafts as handoff_drafts
+
+    records = [{
+        "source_table": "contradictions",
+        "source_id": "fallback-mobility-conflict",
+        "source_type": "care_conflict",
+        "epistemic_status": "conflicting",
+        "record_status": "not_recorded",
+        "event_at": "2025-11-01T09:00:00+00:00",
+        "recorded_at": "2025-11-02T09:00:00+00:00",
+        "details": {
+            "resolution_status": "unresolved",
+            "source_assertion_ids": ["fallback-daughter", "fallback-son"],
+            "resolution_scope": "mobility support",
+            "unresolved_remainder": "The family accounts remain different.",
+        },
+        "text": "Conflicting care information: the family accounts differ.",
+    }, {
+        "source_table": "care_assertions",
+        "source_id": "fallback-daughter",
+        "source_type": "care_assertion",
+        "epistemic_status": "caregiver_reported",
+        "record_status": "accepted",
+        "event_at": "2025-10-31T08:00:00+00:00",
+        "recorded_at": "2025-10-31T09:00:00+00:00",
+        "text": "Daughter reported that two-person support was needed.",
+    }, {
+        "source_table": "care_assertions",
+        "source_id": "fallback-son",
+        "source_type": "care_assertion",
+        "epistemic_status": "caregiver_reported",
+        "record_status": "accepted",
+        "event_at": "2025-10-31T08:00:00+00:00",
+        "recorded_at": "2025-10-31T10:00:00+00:00",
+        "text": "Son reported that one-person support was used.",
+    }]
+    for index in range(22):
+        records.append({
+            "source_table": "care_events",
+            "source_id": f"newer-event-{index}",
+            "source_type": "care_event",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "recorded",
+            "event_at": f"2026-12-{(index % 28) + 1:02d}T10:00:00+00:00",
+            "recorded_at": f"2026-12-{(index % 28) + 1:02d}T10:05:00+00:00",
+            "text": f"Newer unrelated observation {index}.",
+        })
+
+    result = handoff_drafts._source_only_handoff_fallback(
+        records, "qwen_configuration_unavailable"
+    )
+    refs = {item["source_ref"] for item in result["sections"]}
+
+    assert result["status"] == "source_only_fallback"
+    assert result["sources_considered"] == 20
+    assert {
+        "contradictions:fallback-mobility-conflict",
+        "care_assertions:fallback-daughter",
+        "care_assertions:fallback-son",
+    }.issubset(refs)
+    conflict = next(
+        item for item in result["sections"]
+        if item["source_ref"] == "contradictions:fallback-mobility-conflict"
+    )
+    assert conflict["section"] == "Conflicting care information"
+    assert conflict["conflict_context"]["resolution_status"] == "unresolved"
+    assert all(item["summary"] == item["supporting_quote"] for item in result["sections"])
