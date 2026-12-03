@@ -494,6 +494,17 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         ).first()
         if source_event is None:
             raise HTTPException(status_code=422, detail="source_event_id must belong to the same care record")
+        event_evidence_ids = {
+            str(value) for value in (source_event.evidence_ids or []) if value
+        }
+        assertion_evidence_ids = {
+            str(value) for value in (effective_payload.evidence_ids or []) if value
+        }
+        if event_evidence_ids and not event_evidence_ids.issubset(assertion_evidence_ids):
+            raise HTTPException(
+                status_code=422,
+                detail="An assertion must preserve the evidence already linked to its source event",
+            )
     # Source identifiers are not provenance merely because a caller supplied
     # them. Resolve Companion message/session/proposal references centrally so
     # every writer gets the same person-boundary enforcement, not only the
