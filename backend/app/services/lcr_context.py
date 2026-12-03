@@ -808,6 +808,7 @@ def _claim_dependency_unknowns(
     unknown_source_ids: set[str],
     dependency_rows: list[dict[str, Any]],
     assertion_statuses: dict[str, str],
+    blocked_source_ids: set[str] | None = None,
 ) -> dict[str, list[str]]:
     """Propagate uncheckable required lineage without mislabeling it as invalid."""
     required_by_source: dict[str, set[str]] = {}
@@ -823,6 +824,7 @@ def _claim_dependency_unknowns(
         elif kind == "supports":
             supports_by_dependent.setdefault(dependent, set()).add(source)
     unknown = {key: {key} for key in unknown_source_ids}
+    blocked_source_ids = blocked_source_ids or set()
     changed = True
     while changed:
         changed = False
@@ -836,7 +838,15 @@ def _claim_dependency_unknowns(
                 unknown[dependent].update(unknown[source])
                 changed = changed or len(unknown[dependent]) != before
         for dependent, sources in supports_by_dependent.items():
-            if not sources or not all(source in unknown for source in sources):
+            # A support set is unresolved when every alternative is either
+            # known blocked or unknown, and at least one remains unknown.
+            # A blocked + unknown pair is not evidence that the dependent is
+            # current merely because the alternatives are not all blocked.
+            if (
+                not sources
+                or not any(source in unknown for source in sources)
+                or not all(source in unknown or source in blocked_source_ids for source in sources)
+            ):
                 continue
             if dependent in assertion_statuses and str(assertion_statuses[dependent]).casefold() in {"rejected", "superseded", "retracted", "withdrawn"}:
                 continue
@@ -2414,6 +2424,7 @@ def build_lcr_context(
                 )
                 unknowns = _claim_dependency_unknowns(
                     unknown_source_claims, dependency_rows, assertion_statuses,
+                    blocked_source_ids=set(blockers),
                 )
                 for item in assertion_items:
                     claim_id = str(item.get("id") or "")
