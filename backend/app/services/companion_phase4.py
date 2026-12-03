@@ -198,7 +198,7 @@ def _resolve_retrieved_source_status(item: dict[str, Any]) -> str:
     """Resolve lifecycle status without hiding contradictory status fields."""
     values = {
         str(item.get(key)).strip().casefold()
-        for key in ("record_status", "assertion_status", "status")
+        for key in ("record_status", "assertion_status", "status", "evidence_status")
         if item.get(key) is not None and str(item.get(key)).strip()
     }
     if len(values) != 1:
