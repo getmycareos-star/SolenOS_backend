@@ -684,6 +684,18 @@ def assess_change(
                 "evidence_id": str(row.evidence_id), "review_type": row.review_type,
                 "outcome": row.outcome, "policy_version": row.policy_version,
                 "criteria": row.criteria,
+                "rationale_sha256": hashlib.sha256(
+                    str(row.rationale or "").encode("utf-8")
+                ).hexdigest(),
+                "source_attribution_sha256": hashlib.sha256(
+                    str(row.source_attribution_snapshot or "").encode("utf-8")
+                ).hexdigest(),
+                "reviewed_by_caregiver_id": (
+                    str(row.reviewed_by_caregiver_id)
+                    if row.reviewed_by_caregiver_id else None
+                ),
+                "request_fingerprint": row.request_fingerprint,
+                "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
             })
         for row in db.query(DocumentReviewEvent).filter(
             DocumentReviewEvent.person_id == person_id,
@@ -905,6 +917,16 @@ def assess_change(
                 temporal_precision=row.occurred_at_precision,
                 source_status=row.evidence_status or row.epistemic_status or "recorded",
                 source_caregiver_id=row.reported_by_caregiver_id or row.uploaded_by_caregiver_id,
+            )
+        for row in db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(sorted(referenced_ids)),
+        ).all():
+            add_dependency(
+                "evidence_review_record", row.id, "evidence_quality_review",
+                recorded_at=row.created_at, temporal_precision="unknown",
+                source_status=row.outcome,
+                source_caregiver_id=row.reviewed_by_caregiver_id,
             )
         for row in db.query(EvidenceObservation).filter(
             EvidenceObservation.person_id == person_id,
