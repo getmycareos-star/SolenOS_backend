@@ -2478,7 +2478,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
                     f"{omitted_linked_assertions} linked caregiver account(s) "
                     if omitted_linked_assertions else ""
                 )
-                + "could not fit in this briefing. Open the Living Care Record to review the complete conflict history. "
+                + "could not be included or retrieved in this briefing. Open the Living Care Record to review the complete conflict history. "
                 if omitted_conflicts or omitted_linked_assertions else ""
             )
             + (
