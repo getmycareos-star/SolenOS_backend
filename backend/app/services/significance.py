@@ -173,7 +173,7 @@ def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id
             Contradiction.person_id == person_id,
             or_(
                 Contradiction.resolution_status.in_(
-                    ("unresolved", "open", "reopened", "qualified", "partially_resolved",
+                    ("unresolved", "open", "reopened", "partially_resolved",
                      "contested", "pending", "in_review")
                 ),
                 and_(
