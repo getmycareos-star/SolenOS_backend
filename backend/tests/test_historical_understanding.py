@@ -840,3 +840,24 @@ def test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_t
     history = result["conflicts"][0]["resolution_history"]
     assert [item["event_id"] for item in history] == ["a-event", "z-event"]
     assert {item["chronology_order"] for item in history} == {"recorded_timestamp_timezone_unknown"}
+
+
+def test_orphaned_conflict_resolution_history_is_reported_as_missing_dependency():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {
+            "contradictions": {"status": "available", "items": []},
+            "contradiction_resolution_events": {"status": "available", "items": [{
+                "id": "orphan-resolution", "contradiction_id": "not-retrieved",
+                "rationale": "Do not present this as a care conclusion.",
+                "new_status": "resolved", "created_at": "2026-12-03T10:00:00+00:00",
+            }]},
+        },
+    })
+    assert result["conflicts"] == []
+    orphan = next(item for item in result["missing_information"]
+                  if item["source_type"] == "contradiction_resolution_events")
+    assert orphan["record_id"] == "orphan-resolution"
+    assert orphan["status"] == "parent_contradiction_not_retrieved"
+    assert "parent contradiction" in orphan["description"]
