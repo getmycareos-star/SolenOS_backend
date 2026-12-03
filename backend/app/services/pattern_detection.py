@@ -50,7 +50,7 @@ def detect_patterns(
         (Change.confirmation_status.is_(None))
         | (Change.confirmation_status.notin_(("rejected", "inconclusive"))),
     )
-    if subject_id:
+    if subject_id is not None:
         changes_query = changes_query.filter(Change.subject_id == subject_id)
     queried_changes = list(
         changes_query
@@ -66,7 +66,7 @@ def detect_patterns(
         CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
         CareEvent.occurred_at <= now,
     )
-    if subject_id:
+    if subject_id is not None:
         # For subject-scoped assessments, the persisted Change rows identify
         # the exact source CareEvent IDs eligible for this subject. subject_id
         # is not the same thing as CareEvent.situation_id; do not conflate them.

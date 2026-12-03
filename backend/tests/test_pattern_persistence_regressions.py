@@ -7,6 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base
 from app.models.care import Person, Caregiver, CareEvent
+from app.models.care_continuity import CareAssertion
 from app.models.change import Pattern
 from app.services.pattern_detection import detect_patterns
 
@@ -84,5 +85,38 @@ def test_pattern_reconciliation_isolated_between_people():
             assert all(p.person_id == person_a for p in patterns_a)
             assert all(p.person_id == person_b for p in patterns_b)
             assert not ({p.id for p in patterns_a} & {p.id for p in patterns_b})
+    finally:
+        Base.metadata.drop_all(bind=engine)
+
+def test_empty_subject_id_is_scoped_and_does_not_include_other_subject_patterns():
+    Base.metadata.create_all(bind=engine)
+    try:
+        with Session() as db:
+            person_id = seed_person(db, "empty-subject")
+            events = db.query(CareEvent).filter_by(person_id=person_id, event_type="fall").all()
+            for index, event in enumerate(events):
+                db.add(CareAssertion(
+                    id=f"empty-subject-assertion-{index}",
+                    person_id=person_id,
+                    subject_type="fall",
+                    subject_id="medication-subject-A",
+                    field="occurrence",
+                    assertion_kind="event",
+                    asserted_value=f"Fall event {index}",
+                    source_event_id=event.id,
+                    source_label="caregiver report",
+                    assertion_status="accepted",
+                    epistemic_state="reported",
+                ))
+            db.commit()
+
+            # Empty string is a real, explicit unassigned-subject scope. It
+            # must not be treated like None (all subjects).
+            patterns = detect_patterns(db, person_id, "fall", "", REFERENCE_TIME)
+            db.commit()
+            assert patterns == []
+            assert db.query(Pattern).filter_by(
+                person_id=person_id, subject_type="fall", subject_id="", is_active=True
+            ).count() == 0
     finally:
         Base.metadata.drop_all(bind=engine)
