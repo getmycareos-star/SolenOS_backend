@@ -143,3 +143,10 @@ These are concrete existing implementation locations found during baseline inspe
 7. Re-run exact-SHA certification; deployment remains a separately approved activity.
 
 **Current conclusion:** SolenOS has substantial constitutional implementation. It is not constitutionally certified. The major remaining issues are incomplete enforcement coverage, incomplete semantic grounding, privacy/retention gaps, and exact-current-main verification.
+
+## 8. Authorization enforcement increment — 2026-12-03
+
+- `require_caregiver_permission` now refreshes the grant from the database and requests a PostgreSQL shared row lock (`FOR SHARE`) while evaluating the operation permission. This prevents a stale SQLAlchemy identity-map copy from being treated as current authorization and serializes the check against a concurrent grant update/revocation for the duration of the request transaction.
+- `backend/tests/test_caregiver_access_transitions.py` now covers the documents-only boundary (documents permission does not imply LCR, conversation, or evidence access) and confirms a revoked grant cannot authorize operations, including for a membership administrator.
+- Commit sequence: `d39c345fa98281eb172898a47ca0683f79e13ab1` (enforcement), then `6fd8d6a3742fb1fe96fd9018769171864ea7e725` (tests).
+- This is a narrow authorization hardening increment, not a complete route/resource/action audit. The exact-SHA PostgreSQL, HTTP negative-path, document-download, and AI-retrieval matrices remain required. Do not certify the programme from this change.
