@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
+from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services import care_continuity_execution as execution
@@ -1361,4 +1362,72 @@ def test_shared_coordinator_validates_and_protects_multiple_source_assertions(mo
     )
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
+
+def test_shared_coordinator_binds_conflict_id_and_assertion_lineage(monkeypatch):
+    person = SimpleNamespace(id="person-conflict")
+    assertion = SimpleNamespace(
+        id="assertion-conflict", person_id=person.id, evidence_ids=[],
+        source_event_id=None, source_message_id=None, source_conversation_id=None,
+        assertion_status="accepted", epistemic_state="reported",
+        asserted_value="Needs transfer assistance", is_baseline=False,
+        updated_by_caregiver_id="caregiver-1", recorded_at=None,
+    )
+    conflict = SimpleNamespace(
+        id="conflict-1", person_id=person.id,
+        source_assertion_ids=["assertion-conflict"], evidence_ids=[],
+        event_id=None, subject_type="person", subject_id=person.id,
+        field="mobility", description="Two reports disagree",
+        effective_from=None, effective_to=None, resolution_status="unresolved",
+        resolution_notes=None, resolution_scope=None, unresolved_remainder=None,
+        resolved_at=None, resolved_by_caregiver_id=None, updated_at=None,
+    )
+    db = _session({
+        Person: person,
+        Contradiction: conflict,
+        CareAssertion: assertion,
+    })
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        person.id,
+        workflow="contradiction_resolution_changed",
+        source_contradiction_id=conflict.id,
+        source_assertion_ids=["assertion-conflict"],
+    )
+
+    assert result["source_contradiction_id"] == conflict.id
+    assert result["source_assertion_ids"] == ["assertion-conflict"]
+    reconciled.assert_called_once_with(
+        db, person.id, None, protected_assertion_ids=["assertion-conflict"],
+    )
+    db.commit.assert_not_called()
+
+
+def test_shared_coordinator_rejects_conflict_assertion_lineage_mismatch(monkeypatch):
+    person = SimpleNamespace(id="person-conflict")
+    conflict = SimpleNamespace(
+        id="conflict-1", person_id=person.id,
+        source_assertion_ids=["assertion-a", "assertion-b"],
+        evidence_ids=[], event_id=None,
+    )
+    db = _session({Person: person, Contradiction: conflict})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    with pytest.raises(
+        execution.CareContinuityExecutionError,
+        match="do not match the conflict's persisted lineage",
+    ):
+        execution.execute_care_continuity_reconciliation(
+            db,
+            person.id,
+            workflow="contradiction_resolution_changed",
+            source_contradiction_id=conflict.id,
+            source_assertion_ids=["assertion-a"],
+        )
+
+    reconciled.assert_not_called()
+    db.commit.assert_not_called()
 
