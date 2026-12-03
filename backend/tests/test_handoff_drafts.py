@@ -1518,6 +1518,132 @@ def test_qwen_appointment_briefing_uses_only_lcr_snapshot_and_appointment_contex
     assert result["sections"][0]["supporting_quote"] == "Follow-up visit scheduled."
 
 
+def test_qwen_handoff_trims_oldest_optional_sources_to_fit_real_prompt_budget(monkeypatch):
+    import json
+    import app.api.handoff_drafts as handoff_drafts
+
+    monkeypatch.setattr(handoff_drafts, "get_ollama_config", lambda: ("http://ollama", "qwen3.5:4b", 30))
+    observed_counts = []
+
+    def budget(messages, *, options=None):
+        payload = json.loads(messages[1]["content"])
+        count = len(payload["sources"])
+        observed_counts.append(count)
+        return {"fits": count <= 2, "estimated_prompt_tokens": count * 1000, "input_token_budget": 2500}
+
+    def generate(messages, **kwargs):
+        payload = json.loads(messages[1]["content"])
+        source = payload["sources"][0]
+        return json.dumps({"items": [{
+            "section": "Recent observations",
+            "source_ref": source["source_ref"],
+            "summary": "The saved record contains this observation.",
+            "supporting_quote": source["source_text"],
+        }]})
+
+    monkeypatch.setattr(handoff_drafts, "qwen_prompt_context_budget", budget)
+    monkeypatch.setattr(handoff_drafts, "qwen_chat", generate)
+    records = [
+        {
+            "source_table": "care_events",
+            "source_id": source_id,
+            "source_type": "care_event",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "recorded",
+            "event_at": event_at,
+            "recorded_at": event_at,
+            "text": text,
+        }
+        for source_id, event_at, text in (
+            ("newest", "2026-12-03T10:00:00+00:00", "Caregiver reported a new observation."),
+            ("middle", "2026-12-02T10:00:00+00:00", "Caregiver reported a second observation."),
+            ("oldest", "2026-12-01T10:00:00+00:00", "Caregiver reported an older observation."),
+        )
+    ]
+
+    result = handoff_drafts._generate_grounded_handoff(
+        records, "family_transition", "family"
+    )
+
+    assert result["status"] == "generated"
+    assert observed_counts == [3, 2]
+    assert result["sources_considered"] == 2
+    assert result["sources_omitted_from_context_refs"] == ["care_events:oldest"]
+    assert {item["source_ref"] for item in result["sections"]} == {"care_events:newest"}
+
+
+def test_qwen_handoff_never_splits_required_unresolved_conflict_bundle_for_context_fit(monkeypatch):
+    import app.api.handoff_drafts as handoff_drafts
+
+    monkeypatch.setattr(handoff_drafts, "get_ollama_config", lambda: ("http://ollama", "qwen3.5:4b", 30))
+    monkeypatch.setattr(
+        handoff_drafts,
+        "qwen_prompt_context_budget",
+        lambda *args, **kwargs: {
+            "fits": False,
+            "estimated_prompt_tokens": 4000,
+            "input_token_budget": 2500,
+        },
+    )
+    model_calls = []
+    monkeypatch.setattr(
+        handoff_drafts,
+        "qwen_chat",
+        lambda *args, **kwargs: model_calls.append(True),
+    )
+    records = [
+        {
+            "source_table": "contradictions",
+            "source_id": "conflict-1",
+            "source_type": "care_conflict",
+            "epistemic_status": "conflicting",
+            "record_status": "open",
+            "event_at": "2026-12-03T10:00:00+00:00",
+            "recorded_at": "2026-12-03T10:00:00+00:00",
+            "details": {
+                "resolution_status": "open",
+                "source_assertion_ids": ["assertion-a", "assertion-b"],
+                "resolution_scope": "Caregiver accounts differ",
+                "unresolved_remainder": "The accounts have not been reconciled",
+            },
+            "text": "Two caregiver accounts differ and remain unresolved.",
+        },
+        {
+            "source_table": "care_assertions",
+            "source_id": "assertion-a",
+            "source_type": "care_assertion",
+            "epistemic_status": "reported",
+            "record_status": "accepted",
+            "event_at": "2026-12-03T09:00:00+00:00",
+            "recorded_at": "2026-12-03T09:00:00+00:00",
+            "text": "Caregiver A reports the person slept well.",
+        },
+        {
+            "source_table": "care_assertions",
+            "source_id": "assertion-b",
+            "source_type": "care_assertion",
+            "epistemic_status": "reported",
+            "record_status": "accepted",
+            "event_at": "2026-12-03T08:00:00+00:00",
+            "recorded_at": "2026-12-03T08:00:00+00:00",
+            "text": "Caregiver B reports the person woke repeatedly.",
+        },
+    ]
+
+    result = handoff_drafts._generate_grounded_handoff(
+        records, "family_transition", "family"
+    )
+
+    assert result["status"] == "source_only_fallback"
+    assert result["fallback_reason"] == "required_handoff_context_exceeds_qwen_input_budget"
+    assert model_calls == []
+    assert {item["source_ref"] for item in result["sections"]} == {
+        "contradictions:conflict-1",
+        "care_assertions:assertion-a",
+        "care_assertions:assertion-b",
+    }
+
+
 def test_qwen_handoff_generation_rejects_fabricated_source_reference(monkeypatch):
     import app.api.handoff_drafts as handoff_drafts
 
