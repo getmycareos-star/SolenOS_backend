@@ -811,3 +811,78 @@ def test_person_voice_rejects_conflicting_lifecycle_fields():
         "record_status": "superseded",
     }]}}}
     assert extract_explicit_person_voice_records(context) == []
+
+
+def test_significance_lineage_validates_source_document_role_without_misreading_link_status():
+    assessment = SimpleNamespace(
+        id="assessment-source-document", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-source-document", target_type="change",
+        target_id="change-source-document", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment", source_snapshot={},
+    )
+    event = SimpleNamespace(
+        assessment_id="assessment-source-document", person_id="person-1",
+        source_type="care_event", source_id="event-source-document",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    document = SimpleNamespace(
+        assessment_id="assessment-source-document", person_id="person-1",
+        source_type="evidence", source_id="evidence-source-document",
+        evidence_role="observation_source_document", source_status="source_document",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {
+        "events": {"items": [{"id": "event-source-document", "status": "recorded"}]},
+        "evidence": {"items": [{"id": "evidence-source-document", "evidence_status": "accepted"}]},
+    }}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, [event, document]),
+        "person-1", context, "What has changed recently?",
+    )
+    assert len(result) == 1
+    item = next(
+        row for row in result[0]["record"]["evidence_lineage"]
+        if row["source_id"] == "evidence-source-document"
+    )
+    assert item["current_source_status"] == "accepted"
+    assert item["lineage_validation"] == "live_source_document_status_checked"
+
+
+def test_significance_contextual_association_keeps_non_causal_role_and_checks_event_status():
+    assessment = SimpleNamespace(
+        id="assessment-context-link", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-context-link", target_type="change",
+        target_id="change-context-link", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment", source_snapshot={},
+    )
+    primary = SimpleNamespace(
+        assessment_id="assessment-context-link", person_id="person-1",
+        source_type="care_event", source_id="event-primary",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    associated = SimpleNamespace(
+        assessment_id="assessment-context-link", person_id="person-1",
+        source_type="care_event", source_id="event-associated",
+        evidence_role="contextual_association", source_status="associated_not_causal",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {"events": {"items": [
+        {"id": "event-primary", "status": "recorded"},
+        {"id": "event-associated", "status": "recorded"},
+    ]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, [primary, associated]),
+        "person-1", context, "What has changed recently?",
+    )
+    assert len(result) == 1
+    item = next(
+        row for row in result[0]["record"]["evidence_lineage"]
+        if row["source_id"] == "event-associated"
+    )
+    assert item["assessment_source_status"] == "associated_not_causal"
+    assert item["current_source_status"] == "recorded"
+    assert item["lineage_validation"] == "live_contextual_event_status_checked"

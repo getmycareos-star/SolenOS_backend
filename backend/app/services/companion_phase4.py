@@ -497,6 +497,21 @@ def load_relevant_significance_assessments_with_coverage(
             current_status = "append_only_review_decision:" + decision
             lineage_validation = "person_scoped_append_only_document_review_event"
 
+        elif source_type == "evidence" and assessment_source_status == "source_document":
+            # This dependency role means the observation points to its source
+            # document. The literal link status is a relationship marker, not
+            # the document's lifecycle status; validate the live document state.
+            if not current_status or current_status not in _CURRENT_SOURCE_STATUSES | {"inferred", "unknown"}:
+                continue
+            lineage_validation = "live_source_document_status_checked"
+
+        elif source_type == "care_event" and str(link.evidence_role or "") == "contextual_association":
+            # The assessment explicitly records a non-causal contextual link.
+            # Keep that relationship semantics separate from the event's status.
+            if not current_status or current_status not in _CURRENT_SOURCE_STATUSES:
+                continue
+            lineage_validation = "live_contextual_event_status_checked"
+
         elif source_type in {"evidence_review_record", "contradiction", "contradiction_resolution_event"}:
             # These records describe a review/resolution state, not a care fact.
             # Their exact current state must match the assessment-time state;
