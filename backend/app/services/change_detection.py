@@ -4,6 +4,7 @@ import json
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import List, Optional, Dict, Any
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, aliased
 from app.models.care import CareEvent, Evidence, Correction
 from app.models.change import Baseline, Change
@@ -1001,6 +1002,10 @@ def detect_numeric_observation_changes(
         .filter(
             EvidenceObservation.person_id == person_id,
             Evidence.person_id == person_id,
+            or_(
+                Evidence.evidence_status.is_(None),
+                Evidence.evidence_status != "deleted_by_caregiver",
+            ),
             has_current_version,
             EvidenceObservation.observed_at.is_not(None),
             EvidenceObservation.normalized_value.is_not(None),
@@ -1045,10 +1050,35 @@ def detect_numeric_observation_changes(
         grouped.setdefault(key, []).append((observation, value))
 
     results: List[Change] = []
+    evaluated_subject_keys: set[str] = set()
     for key, entries in grouped.items():
         subject_label, attribute, units, _kind, _status = key
+        subject_key = hashlib.sha256(
+            "\\x1f".join((subject_label, attribute, units, _kind, _status)).encode("utf-8")
+        ).hexdigest()
+        evaluated_subject_keys.add(subject_key)
         entries.sort(key=lambda pair: (_ensure_utc(pair[0].observed_at), pair[0].id))
         if len(entries) < 2:
+            # A bounded scan may have excluded older observations. One visible
+            # measurement is not proof that the comparison history disappeared.
+            if truncated:
+                continue
+            old_rows = (
+                db.query(Change)
+                .filter(
+                    Change.person_id == person_id,
+                    Change.subject_type == "numeric_measurement",
+                    Change.subject_id == subject_key,
+                    Change.change_type == ChangeType.TRANSITION,
+                    Change.is_active.is_(True),
+                ).all()
+            )
+            for old in old_rows:
+                old.is_active = False
+                old.superseded_by_change_id = None
+                old.explanation = (old.explanation or "") + " This assessment is no longer active because fewer than two eligible, comparable current observations remain. The historical measurement difference is retained; the source gap does not prove a real-world change."
+            if old_rows:
+                db.flush()
             continue
         previous, current = entries[-2], entries[-1]
         prior_row, prior_value = previous
@@ -1058,9 +1088,6 @@ def detect_numeric_observation_changes(
             # duplicate review is required instead of inventing a transition.
             continue
 
-        subject_key = hashlib.sha256(
-            "\\x1f".join((subject_label, attribute, units, _kind, _status)).encode("utf-8")
-        ).hexdigest()
         subject_type = "numeric_measurement"
         existing = (
             db.query(Change)
@@ -1158,6 +1185,28 @@ def detect_numeric_observation_changes(
         for old in existing:
             old.is_active = False
             old.superseded_by_change_id = change.id
+    # Retire assessments whose source family no longer has eligible observations.
+    # When the global scan hit its cap, absence from the returned subset is not
+    # evidence of deletion, so only a complete scan can retire unseen subjects.
+    if not truncated:
+        unseen = (
+            db.query(Change)
+            .filter(
+                Change.person_id == person_id,
+                Change.subject_type == "numeric_measurement",
+                Change.change_type == ChangeType.TRANSITION,
+                Change.is_active.is_(True),
+            ).all()
+        )
+        for old in unseen:
+            if old.subject_id in evaluated_subject_keys:
+                continue
+            old.is_active = False
+            old.superseded_by_change_id = None
+            old.explanation = (old.explanation or "") + " This assessment is no longer active because its source observations are no longer eligible in the current person-scoped source set. The historical assessment is retained; this does not establish that the measured condition resolved."
+        if unseen:
+            db.flush()
+    return results
         if existing:
             db.flush()
         results.append(change)
