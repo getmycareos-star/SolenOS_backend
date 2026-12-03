@@ -61,7 +61,8 @@ def get_longitudinal_event_counts(
         CareEvent.person_id == person_id,
         CareEvent.event_type == event_type,
         CareEvent.status.notin_((
-            "invalidated", "superseded", "unparsed_raw", "rejected", "withdrawn",
+            "invalidated", "superseded", "unparsed_raw", "rejected",
+            "withdrawn", "deleted_by_caregiver",
         )),
         # Only explicitly dated or precisely timed records may enter a
         # comparison window. Legacy timestamps with unknown precision remain
