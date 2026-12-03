@@ -20,6 +20,7 @@ from app.services.baseline import (
     _ensure_utc,
 )
 from app.core.change_enums import ChangeType, ChangeDirection, BaselineConfidence, SignificanceVerdict
+from app.core.care_taxonomy import FUNCTIONAL_DOMAIN_REGISTRY_VERSION
 
 
 
@@ -50,6 +51,7 @@ def _change_source_snapshot_fingerprint(
     })
     payload: Dict[str, Any] = {
         "algorithm_version": "care-change-source-snapshot-v3",
+        "functional_domain_registry_version": FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
         "person_id": str(person_id),
         "subject_type": str(subject_type),
         "subject_id": str(subject_id or ""),
