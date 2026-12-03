@@ -296,4 +296,66 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     if not scan or not complete: limits.append("The available history was not completely retrieved; absence conclusions are not supported.")
     if len(set(event_days)) < 2: limits.append("There is insufficient dated history across multiple event days to establish a change over time.")
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
-    return {"contract_version": "historical-understanding.v1", "query": (query or "")[:1000], "retrieval_status": "available" if evidence and complete and scan else "insufficient", "event_range": {"from": min(event_days) if event_days else None, "to": max(event_days) if event_days else None, "precision": "exact_day_bounds" if range_precisions == {"exact"} else "date_bounds_only_or_mixed" if event_days else "unknown"}, "evidence": evidence[:40], "patterns": patterns[:12], "preferences": preferences[:20], "changes": changes[:20], "conflicts": conflicts[:20], "corrections": corrections[:20], "missing_information": missing[:20], "limitations": limits, "coverage": {"history_coverage": context.get("history_coverage"), "retrieval_scan_complete": scan, "retrieval_projection_complete": complete, "missing_required_sources": context.get("missing_required_sources", []), "missing_optional_sources": context.get("missing_optional_sources", [])}, "interpretation_boundary": "Only linked source records support these results. Repeated records are not proof of causation or diagnosis. Missing documentation is not evidence that an event did not occur."}
+    projection_limits = {
+        "evidence": 40,
+        "patterns": 12,
+        "preferences": 20,
+        "changes": 20,
+        "conflicts": 20,
+        "corrections": 20,
+        "missing_information": 20,
+    }
+    projection_counts = {
+        "evidence": len(evidence),
+        "patterns": len(patterns),
+        "preferences": len(preferences),
+        "changes": len(changes),
+        "conflicts": len(conflicts),
+        "corrections": len(corrections),
+        "missing_information": len(missing),
+    }
+    truncated_sections = [
+        name for name, maximum in projection_limits.items()
+        if projection_counts[name] > maximum
+    ]
+    if truncated_sections:
+        limits.append(
+            "The historical context reached its presentation limit for "
+            + ", ".join(truncated_sections)
+            + ". Additional retrieved records were not included in this context."
+        )
+    historical_projection_complete = not truncated_sections
+    return {
+        "contract_version": "historical-understanding.v1",
+        "query": (query or "")[:1000],
+        "retrieval_status": (
+            "available"
+            if evidence and complete and scan and historical_projection_complete
+            else "insufficient"
+        ),
+        "event_range": {
+            "from": min(event_days) if event_days else None,
+            "to": max(event_days) if event_days else None,
+            "precision": "exact_day_bounds" if range_precisions == {"exact"} else "date_bounds_only_or_mixed" if event_days else "unknown",
+        },
+        "evidence": evidence[:projection_limits["evidence"]],
+        "patterns": patterns[:projection_limits["patterns"]],
+        "preferences": preferences[:projection_limits["preferences"]],
+        "changes": changes[:projection_limits["changes"]],
+        "conflicts": conflicts[:projection_limits["conflicts"]],
+        "corrections": corrections[:projection_limits["corrections"]],
+        "missing_information": missing[:projection_limits["missing_information"]],
+        "limitations": limits,
+        "coverage": {
+            "history_coverage": context.get("history_coverage"),
+            "retrieval_scan_complete": scan,
+            "retrieval_projection_complete": complete,
+            "historical_projection_complete": historical_projection_complete,
+            "truncated_sections": truncated_sections,
+            "projection_counts": projection_counts,
+            "projection_limits": projection_limits,
+            "missing_required_sources": context.get("missing_required_sources", []),
+            "missing_optional_sources": context.get("missing_optional_sources", []),
+        },
+        "interpretation_boundary": "Only linked source records support these results. Repeated records are not proof of causation or diagnosis. Missing documentation is not evidence that an event did not occur.",
+    }
