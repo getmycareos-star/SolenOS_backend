@@ -295,3 +295,29 @@ def test_preference_report_sequence_is_not_claimed_as_real_world_change():
     assert history["ordering_basis"] == "recorded_at"
     assert history["status"] == "documented_preference_report_sequence"
     assert "not proof" in history["interpretation_limit"]
+
+
+def test_historical_projection_limit_is_disclosed_and_not_reported_complete():
+    rows = [
+        {
+            "id": f"event-{index}",
+            "status": "recorded",
+            "title": f"Care observation {index}",
+            "occurred_at": f"2026-10-{(index % 28) + 1:02d}T08:00:00+00:00",
+            "occurred_at_precision": "exact",
+            "recorded_at": f"2026-12-03T09:{index % 60:02d}:00+00:00",
+            "created_by_caregiver_id": "caregiver-a",
+        }
+        for index in range(41)
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert len(result["evidence"]) == 40
+    assert result["retrieval_status"] == "insufficient"
+    assert result["coverage"]["historical_projection_complete"] is False
+    assert "evidence" in result["coverage"]["truncated_sections"]
+    assert any("presentation limit" in item for item in result["limitations"])
