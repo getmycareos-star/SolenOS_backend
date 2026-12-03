@@ -11,7 +11,7 @@ from app.services.observation_coverage import assess_observation_coverage
 
 
 LONGITUDINAL_FETCH_BATCH_SIZE = 500
-BASELINE_ANALYSIS_VERSION = "longitudinal-baseline-v2"
+BASELINE_ANALYSIS_VERSION = "longitudinal-baseline-v3"
 
 
 def _utc_now() -> datetime:
