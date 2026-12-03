@@ -6,8 +6,6 @@
 **Status:** Inventory and required test contract; not a passing test report.
 
 
-| Revoked-session resource access | `backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests` | Extends the actual HTTP revocation journey: after a caregiver has had document access, revocation must deny evidence listing, original-document download, and Companion messaging using the old bearer token | Exact-current-main test execution required; this test module currently uses its configured lightweight test database, so PostgreSQL revocation/concurrency parity remains separately required |
-
 ## 1. Test evidence rules
 
 - Tests must assert the prohibited outcome cannot occur, not merely that a happy-path response is returned.
@@ -23,6 +21,7 @@
 
 | Risk area | Existing test anchor | What it appears to cover | What remains required |
 |---|---|---|---|
+| Revoked-session resource access | `backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests` | Extends the actual HTTP revocation journey: after a caregiver has had document access, revocation must deny evidence listing, original-document download, and Companion messaging using the old bearer token | Exact-current-main test execution required; this test module currently uses its configured lightweight test database, so PostgreSQL revocation/concurrency parity remains separately required |
 | Unified LCR retrieval | `backend/tests/test_unified_lcr_retrieval.py` | Historical assertions, corrections and superseded/rejected state handling | Exact-current-main run; source-family completeness; partial retrieval and as-of reconstruction |
 | Central assertion provenance | `backend/tests/test_assertion_evidence_scope.py`; `backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage` | Rejects foreign Companion message/session/proposal lineage, misbound proposal creator/source lineage, deleted evidence, and event evidence omission/mismatch; includes valid same-person and appointment-proposal evidence cases | Exact-current-main PostgreSQL workflow must execute and pass; broaden to every direct ORM/Core assertion writer and full HTTP review journeys |
 | Messy care/PostgreSQL | `backend/tests/test_messy_care_1000_api_postgres.py` | PostgreSQL-backed care lifecycle, withdrawal/correction and scoped assertions | Exact-current-main run; concurrency, retry and broad source adapter coverage |
