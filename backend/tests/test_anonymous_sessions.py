@@ -1897,7 +1897,9 @@ def test_direct_event_write_uses_shared_reconciliation_with_persisted_lineage(mo
     assert len(calls) == 1
     assert calls[0]["person_id"] == created["person"]["id"]
     assert calls[0]["workflow"] == "care_event_recorded"
-    assert calls[0]["source_caregiver_id"] == created["caregiver"]["id"]
+    # Do not force event author == evidence uploader: shared care records may
+    # legitimately link sources contributed by different caregivers.
+    assert "source_caregiver_id" not in calls[0]
     assert calls[0]["source_event_id"] == response.json()["id"]
     assert calls[0]["source_evidence_ids"] == [evidence_id]
     assert calls[0]["reference_time"].isoformat() == "2026-11-20T10:15:00+00:00"
