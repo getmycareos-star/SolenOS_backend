@@ -136,6 +136,28 @@ def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id
     if contradictions:
         return EvidenceStatus.CONTRADICTORY
 
+    # A caregiver's explicit reliability review can also contest a source
+    # without creating a separate contradiction row. Use the latest append-only
+    # reliability decision per evidence item; an older contested review must
+    # not override a later supported/undetermined review.
+    if evidence_ids:
+        reliability_reviews = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(sorted(evidence_set)),
+            EvidenceReviewRecord.review_type == "reliability",
+        ).order_by(
+            EvidenceReviewRecord.created_at.asc(),
+            EvidenceReviewRecord.id.asc(),
+        ).all()
+        latest_reliability: Dict[str, EvidenceReviewRecord] = {}
+        for review in reliability_reviews:
+            latest_reliability[str(review.evidence_id)] = review
+        if any(
+            str(review.outcome or "").strip().casefold() == "contested"
+            for review in latest_reliability.values()
+        ):
+            return EvidenceStatus.CONTRADICTORY
+
     # Source prose cannot establish professional identity or authority. This
     # schema has no verified professional credential binding for the evidence
     # author, so no evidence is promoted to CONFIRMED by text matching.
