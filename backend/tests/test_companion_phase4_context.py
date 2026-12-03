@@ -475,3 +475,17 @@ def test_assessment_dimension_evidence_is_limited_to_its_own_complete_lineage():
     )
     assert len(result) == 1
     assert result[0]["record"]["dimensions"][0]["evidence_ids"] == ["event-linked"]
+
+
+
+def test_phase4_context_builder_skips_engine_queries_for_general_chat():
+    class _UnexpectedDB:
+        def query(self, model):
+            raise AssertionError("Phase 4 engines must not query for general chat")
+
+    assert build_companion_phase4_context_lines(
+        db=_UnexpectedDB(),
+        person_id="person-1",
+        shared_lcr_context={"sources": {}},
+        question="Hello there",
+    ) == []

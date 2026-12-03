@@ -61,6 +61,11 @@ _NON_CURRENT_STATUSES = {
     "draft", "queued", "processing", "failed", "unverified", "unreviewed",
     "proposed", "candidate",
 }
+_SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT = (
+    "No complete assessment in this retrieval does not prove that no care change or pattern exists. "
+    "Only fully retrieved, current source lineage is presented as a Care Significance assessment."
+)
+
 _CURRENT_SOURCE_STATUSES = {
     # These are usable source states, not claims of clinical verification.
     # "reported" and "contradictory" retain their epistemic meaning downstream.
@@ -313,6 +318,7 @@ def load_relevant_significance_assessments_with_coverage(
     if not retrieved_statuses:
         return [], {
             "status": "no_retrieved_lcr_sources",
+            "interpretation_limit": _SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT,
             "active_assessments_considered": 0,
             "included_assessments": 0,
             "excluded_incomplete_lineage_assessments": 0,
@@ -332,6 +338,7 @@ def load_relevant_significance_assessments_with_coverage(
     if not assessments:
         return [], {
             "status": "no_active_assessments",
+            "interpretation_limit": _SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT,
             "active_assessments_considered": 0,
             "included_assessments": 0,
             "excluded_incomplete_lineage_assessments": 0,
@@ -455,10 +462,7 @@ def load_relevant_significance_assessments_with_coverage(
         "included_assessments": len(output),
         "excluded_incomplete_lineage_assessments": excluded_incomplete_lineage,
         "lineage_query_truncated": lineage_query_truncated,
-        "interpretation_limit": (
-            "Only assessments with complete, retrieved, current source lineage are included. "
-            "No complete assessment in this retrieval does not prove that no care change or pattern exists."
-        ),
+        "interpretation_limit": _SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT,
     }
     return output, coverage
 
@@ -487,6 +491,8 @@ def build_companion_phase4_context_lines(
 ) -> list[str]:
     """Build bounded, read-only context lines for a Companion turn."""
     intent = classify_companion_question_intent(question)
+    if intent == "general_care_context":
+        return []
     voice_records = extract_explicit_person_voice_records(shared_lcr_context)
     assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
         db, str(person_id), shared_lcr_context, question,
