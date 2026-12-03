@@ -296,3 +296,53 @@ def test_postgres_reconciliation_retires_change_when_last_event_row_is_gone(monk
             db.commit()
     finally:
         engine.dispose()
+
+
+def test_postgres_longitudinal_windows_exclude_events_with_unknown_time_precision():
+    from app.services.baseline import get_longitudinal_event_counts
+
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"care-significance-time-person-{suffix}"
+    caregiver_id = f"care-significance-time-caregiver-{suffix}"
+    exact_event_id = f"care-significance-exact-event-{suffix}"
+    unknown_event_id = f"care-significance-unknown-event-{suffix}"
+    now = datetime.now(timezone.utc)
+
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Time precision recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Time precision caregiver",
+                relationship="Family", person_id=person_id,
+            ))
+            db.flush()
+            db.add_all([
+                CareEvent(
+                    id=exact_event_id, person_id=person_id, event_type="fall",
+                    status="recorded", occurred_at=now - timedelta(days=3),
+                    occurred_at_precision="exact", title="Precisely dated report",
+                    evidence_ids=[], created_by_caregiver_id=caregiver_id,
+                ),
+                CareEvent(
+                    id=unknown_event_id, person_id=person_id, event_type="fall",
+                    status="recorded", occurred_at=now - timedelta(days=2),
+                    occurred_at_precision="legacy_unverified",
+                    title="Report with uncertain date", evidence_ids=[],
+                    created_by_caregiver_id=caregiver_id,
+                ),
+            ])
+            db.flush()
+
+            result = get_longitudinal_event_counts(
+                db, person_id, "fall", None, now
+            )
+
+            assert [row.id for row in result["all_events"]] == [exact_event_id]
+            assert result["total_events"] == 1
+            assert result["current_window_count"] == 1
+            db.rollback()
+    finally:
+        engine.dispose()
