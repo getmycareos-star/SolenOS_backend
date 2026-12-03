@@ -415,14 +415,20 @@ def evaluate_longitudinal_interpretations(
                             # A claim is not source-grounded merely because its row
                             # still exists. Every declared upstream source must also
                             # remain addressable within this same person's record.
-                            upstream_evidence_ids = getattr(source, "evidence_ids", None) or []
+                            raw_upstream_evidence_ids = getattr(source, "evidence_ids", None)
+                            upstream_evidence_ids = raw_upstream_evidence_ids or []
+                            malformed_upstream_lineage = False
                             if isinstance(upstream_evidence_ids, str):
                                 try:
                                     upstream_evidence_ids = json.loads(upstream_evidence_ids)
                                 except (TypeError, ValueError):
                                     upstream_evidence_ids = []
+                                    malformed_upstream_lineage = True
                             if not isinstance(upstream_evidence_ids, (list, tuple, set)):
                                 upstream_evidence_ids = []
+                                malformed_upstream_lineage = raw_upstream_evidence_ids is not None
+                            if malformed_upstream_lineage:
+                                exists = False
                             upstream_evidence_ids = list(dict.fromkeys(
                                 str(value) for value in upstream_evidence_ids if value
                             ))
