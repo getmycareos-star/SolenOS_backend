@@ -294,6 +294,9 @@ _FUNCTIONAL_EVENT_DOMAINS = FUNCTIONAL_EVENT_DOMAINS
 _FUNCTIONAL_IMPACT_EVENT_TYPES = frozenset(FUNCTIONAL_EVENT_DOMAINS)
 
 
+MIN_PERSISTENCE_DAYS = 14
+
+
 def _temporally_comparable_events(events: List[CareEvent]) -> List[CareEvent]:
     """Only exact instants and explicit calendar dates support temporal windows."""
     return [
@@ -301,6 +304,28 @@ def _temporally_comparable_events(events: List[CareEvent]) -> List[CareEvent]:
         if event.occurred_at is not None
         and (getattr(event, "occurred_at_precision", None) or "unknown") in ("exact", "date")
     ]
+
+
+def _persistence_measurement(events: List[CareEvent]) -> Dict[str, Any]:
+    """Measure spread across dated reports, never continuous presence between them."""
+    comparable = _temporally_comparable_events(events)
+    dates = sorted({
+        _ensure_utc(event.occurred_at).date()
+        for event in comparable
+        if _ensure_utc(event.occurred_at) is not None
+    })
+    span_days = (dates[-1] - dates[0]).days if len(dates) >= 2 else 0
+    established = len(dates) >= 2 and span_days >= MIN_PERSISTENCE_DAYS
+    return {
+        "score": 1.0 if established else 0.0,
+        "status": "observed_across_distinct_dates" if established else (
+            "observed_but_below_minimum_span" if len(dates) >= 2 else "unknown"
+        ),
+        "span_days": span_days if len(dates) >= 2 else None,
+        "distinct_dates": [value.isoformat() for value in dates],
+        "minimum_days": MIN_PERSISTENCE_DAYS,
+        "event_ids": [str(event.id) for event in comparable],
+    }
 
 
 def _functional_impact_details(events: List[CareEvent]) -> List[Dict[str, Any]]:
@@ -547,15 +572,14 @@ def assess_change(
     novelty = 1.0 if baseline_event_count == 0 and comparison.get("baseline_coverage_status") == "covered" else 0.0
     recurrence = 1.0 if current_count >= 2 else 0.0
 
+    persistence_measurement = _persistence_measurement(events)
     temporally_comparable_events = _temporally_comparable_events(events)
-    event_span_days = 0
-    distinct_observation_dates = sorted({
-        _ensure_utc(event.occurred_at).date()
-        for event in temporally_comparable_events
-    })
-    if len(distinct_observation_dates) >= 2:
-        event_span_days = max(0, (distinct_observation_dates[-1] - distinct_observation_dates[0]).days)
-    persistence_score = 0.0
+    distinct_observation_dates = [
+        datetime.fromisoformat(value).date()
+        for value in persistence_measurement["distinct_dates"]
+    ]
+    event_span_days = int(persistence_measurement["span_days"] or 0)
+    persistence_score = float(persistence_measurement["score"])
     clustering = 1.0 if (
         len(temporally_comparable_events) >= 2 and event_span_days <= 14
     ) else 0.0
@@ -588,17 +612,15 @@ def assess_change(
     dims: List[Dict[str, Any]] = [
         {"name": "magnitude", "score": round(magnitude_score, 3), "label": _magnitude_label(change, relative_change),
          "evidence_ids": [e for e in evidence_ids if e != (baseline.id if baseline else None)]},
-        {"name": "persistence", "score": None,
+        {"name": "persistence", "score": round(persistence_score, 3),
          "label": (
              f"Reports were recorded on {len(distinct_observation_dates)} different dates over {event_span_days} days. "
-             "This does not show that the change continued between those dates."
+             "This shows persistence in the records only; it does not show that the issue continued between reports."
              if len(distinct_observation_dates) >= 2
              else "There are not enough clearly dated reports to tell how long this change lasted."
          ),
-         "measurement_status": (
-             "observed_across_distinct_dates" if len(distinct_observation_dates) >= 2
-             else "unknown"
-         ),
+         "measurement_status": persistence_measurement["status"],
+         "minimum_persistence_days": persistence_measurement["minimum_days"],
          "observed_span_days": event_span_days if len(distinct_observation_dates) >= 2 else None,
          "distinct_observation_dates": [value.isoformat() for value in distinct_observation_dates],
          "evidence_ids": [event.id for event in temporally_comparable_events]},
@@ -1237,7 +1259,7 @@ def _decide_verdict(change, baseline_count, current_count, magnitude, recurrence
             return SignificanceVerdict.MEANINGFUL_CANDIDATE, round(sig, 3)
         return SignificanceVerdict.NOT_MEANINGFUL, round(0.3 * evidence_confidence, 3)
 
-    if ctype in ("emergence", "onset", "increase", "recurrence"):
+    if ctype in ("emergence", "onset", "increase", "recurrence", "persistence"):
         is_novel = novelty == 1.0
         is_recurrent = recurrence == 1.0
         strong_signal = magnitude >= 0.5
