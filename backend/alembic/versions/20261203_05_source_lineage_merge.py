@@ -1,12 +1,12 @@
 """Merge significance source snapshots and longitudinal source fingerprints.
 
 Revision ID: 20261203_05_lineage_merge
-Revises: 20261203_04_change_source_fingerprint, 20261203_04_significance_snapshot
+Revises: 20261203_04_change_fp, 20261203_04_sig_snap
 """
 revision = "20261203_05_lineage_merge"
 down_revision = (
-    "20261203_04_change_source_fingerprint",
-    "20261203_04_significance_snapshot",
+    "20261203_04_change_fp",
+    "20261203_04_sig_snap",
 )
 branch_labels = None
 depends_on = None
