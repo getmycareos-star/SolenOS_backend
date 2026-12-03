@@ -119,7 +119,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         "required": False,
         "fields": ["id", "evidence_id", "supersedes_observation_id", "correction_rationale",
                    "observation_kind", "epistemic_status", "subject_label", "attribute", "value_text",
-                   "normalized_value", "units", "context", "occurred_at", "occurred_at_precision", "observed_at", "reported_at",
+                   "normalized_value", "units", "context", "occurred_at", "occurred_at_precision", "occurred_at_timezone", "observed_at", "reported_at",
                    "observer_label", "observer_caregiver_id", "observation_method", "source_passage",
                    "source_span_start", "source_span_end", "negated", "hedge_marker", "ambiguity_note",
                    "extraction_method", "extraction_version", "extraction_run_id",
