@@ -112,3 +112,33 @@ It does not authorize production deployment. All implementation and verification
 **Status: PARTIAL — do not mark Phase 0 complete yet.**
 
 The repositories have existing route inventory tooling, an authentication-perimeter regression test, and substantial domain-specific controls. The missing proof is the exhaustive route/resource/action mapping and handler-level negative authorization coverage. Phase 1 must start by closing that gap, not by creating a second authorization framework.
+
+
+## 8. Phase 1 authorization-perimeter increment
+
+The following direct-to-main commits extend runtime authorization regression coverage:
+
+- `261054d7ded1cc34963defd9989b30523ef58ab0` — recorded this Phase 0 baseline.
+- `19429ed023d1719c6747f534e5ad29dc41ec18ab` — added a dynamic HTTP test that enumerates mounted v1 routes and verifies that a documents-only grant is denied on every non-document route outside the explicit documents/appointment/privacy allowlist.
+- `8f9c8863338a37be2dda2b0288756391b7772629` — added a dynamic HTTP test that enumerates mounted v1 routes and verifies that every protected route rejects requests without a bearer session, while preserving explicitly reviewed bootstrap, public, share-token and reviewer boundaries.
+
+The two test additions are present on the current main history. They exercise the actual FastAPI middleware rather than only testing permission helper functions.
+
+**Verification status:** Not yet verified. Workflow runs associated with the earlier test commit were cancelled during subsequent main-branch pushes. The latest inspected backend main revision at this update is `9ea2016c1508a92d5a6279a156ce1d17b0f92bf8`; its exact-SHA backend, PostgreSQL, document and backup/recovery workflows were pending when checked. Do not interpret queued or cancelled runs as passing.
+
+**Coverage limit:** These tests prove the global bearer-session perimeter and the global documents-only path restriction. They do not prove each full-record caregiver operation's specific permission, each referenced foreign resource's ownership, document binary authorization, or AI source re-authorization. The complete route/resource/action matrix remains open.
+
+## 9. Current workstream status
+
+| Workstream | Status after this increment |
+|---|---|
+| Phase 0 repository discovery | Partial — architecture anchors and major blockers recorded; exhaustive handler/action map remains |
+| Phase 1 identity and authorization | In progress — route-wide unauthenticated and documents-only regression tests added; operation-level permission matrix remains |
+| Phase 2 LCR provenance and integrity | Existing implementation mapped; direct writers and dependency-wide invalidation remain to verify |
+| Phase 3 AI governance | Existing proposal/decision/evidence structures mapped; semantic grounding and stale-source invalidation remain |
+| Phase 4 audit and privacy | Existing audit/export/request workflows mapped; retention, authority and complete erasure remain blocked/partial |
+| Phase 5 reliability | Existing recovery and readiness mechanisms mapped; exact-SHA restoration and provider parity remain |
+| Phase 6 caregiver controls | Existing caregiver access and privacy surfaces mapped; no new UX work started |
+| Phase 7 integrated verification | Not started; requires successful exact-SHA workflow evidence |
+
+No production deployment was performed or authorized by these changes.
