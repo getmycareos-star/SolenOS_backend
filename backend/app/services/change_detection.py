@@ -1602,8 +1602,31 @@ def detect_numeric_observation_changes(
         prior_row, prior_value = previous
         current_row, current_value = current
         if _ensure_utc(prior_row.observed_at) == _ensure_utc(current_row.observed_at):
-            # Simultaneous values are not ordered measurements. A conflict or
-            # duplicate review is required instead of inventing a transition.
+            # Simultaneous values are not ordered measurements. A prior
+            # transition based on an older pair is no longer the latest
+            # defensible comparison: retain it as history, but retire its
+            # active claim until the conflicting measurements are reviewed.
+            simultaneous_active = (
+                db.query(Change)
+                .filter(
+                    Change.person_id == person_id,
+                    Change.subject_type == "numeric_measurement",
+                    Change.subject_id == subject_key,
+                    Change.change_type == ChangeType.TRANSITION,
+                    Change.is_active.is_(True),
+                )
+                .order_by(Change.created_at.asc(), Change.id.asc())
+                .all()
+            )
+            for old in simultaneous_active:
+                old.is_active = False
+                old.superseded_by_change_id = None
+                old.explanation = (
+                    (old.explanation or "")
+                    + " This assessment is no longer active because the latest comparable measurements share the same observation time and cannot be ordered. The prior difference is retained as history; no current transition is asserted until the simultaneous measurements are reviewed."
+                )
+            if simultaneous_active:
+                db.flush()
             continue
 
         subject_type = "numeric_measurement"
