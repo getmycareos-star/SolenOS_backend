@@ -1309,3 +1309,55 @@ def test_execution_fingerprint_is_order_independent_for_set_valued_snapshots():
     right = {"source_ids": {"event-c", "evidence-a", "evidence-b"}}
     assert execution._stable_value(left) == execution._stable_value(right)
     assert execution._snapshot_fingerprint(left) == execution._snapshot_fingerprint(right)
+
+def test_shared_coordinator_validates_and_protects_multiple_source_assertions(monkeypatch):
+    person = SimpleNamespace(id="person-multi")
+    first = SimpleNamespace(
+        id="assertion-a", person_id=person.id, evidence_ids=[],
+        source_event_id=None, source_message_id=None, source_conversation_id=None,
+        assertion_status="accepted", epistemic_state="reported",
+        asserted_value="Needs help with transfers", is_baseline=False,
+        updated_by_caregiver_id="caregiver-a", recorded_at=None,
+    )
+    second = SimpleNamespace(
+        id="assertion-b", person_id=person.id, evidence_ids=[],
+        source_event_id=None, source_message_id=None, source_conversation_id=None,
+        assertion_status="accepted", epistemic_state="reported",
+        asserted_value="Transfers independently", is_baseline=False,
+        updated_by_caregiver_id="caregiver-b", recorded_at=None,
+    )
+
+    class _AssertionSequence:
+        def __init__(self, values):
+            self.values = list(values)
+
+        def filter(self, *args):
+            return self
+
+        def first(self):
+            return self.values.pop(0)
+
+    db = _session({Person: person})
+    db.query.side_effect = lambda model: (
+        _AssertionSequence([first, second])
+        if model is CareAssertion else _Query(person if model is Person else None)
+    )
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        person.id,
+        workflow="contradiction_resolution_changed",
+        source_assertion_ids=["assertion-b", "assertion-a", "assertion-a"],
+    )
+
+    assert result["source_assertion_ids"] == ["assertion-a", "assertion-b"]
+    assert result["source_state_fingerprint"]
+    reconciled.assert_called_once_with(
+        db, person.id, None,
+        protected_assertion_ids=["assertion-b", "assertion-a"],
+    )
+    db.commit.assert_not_called()
+    db.rollback.assert_not_called()
+
