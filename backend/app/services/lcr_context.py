@@ -2673,7 +2673,16 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     "missing_optional_sources": ((context.get("historical_understanding") or {}).get("coverage") or {}).get("missing_optional_sources", [])[:12],
                 },
                 "evidence": [{key: item.get(key) for key in ("record_id", "source_type", "event_time", "event_day", "event_time_precision", "event_timezone", "time_provenance", "recorded_at", "recorded_by", "reported_by", "epistemic_status", "information_status", "interpretation_limit")} for item in (context.get("historical_understanding") or {}).get("evidence", [])[:5]],
-                "document_sources": (context.get("historical_understanding") or {}).get("document_sources", [])[:3],
+                "document_sources": [{
+                    key: (
+                        str(item.get(key) or "")[:600]
+                        if key == "content" else
+                        str(item.get(key) or "")[:400]
+                        if key == "interpretation_limit" else
+                        item.get(key)
+                    )
+                    for key in ("record_id", "source_evidence_id", "source_type", "extraction_status", "recorded_at", "recorded_by", "information_status", "content", "interpretation_limit")
+                } for item in (context.get("historical_understanding") or {}).get("document_sources", [])[:3]],
                 "patterns": (context.get("historical_understanding") or {}).get("patterns", [])[:3],
                 "preferences": (context.get("historical_understanding") or {}).get("preferences", [])[:3],
                 "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
