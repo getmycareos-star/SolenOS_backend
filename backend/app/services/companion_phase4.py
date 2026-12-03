@@ -6,6 +6,7 @@ and persisted Care Significance assessments with person-scoped source lineage.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import date, datetime
@@ -422,6 +423,148 @@ def _retrieved_source_statuses(
     return statuses
 
 
+def _assessment_snapshot_source_records(snapshot: Any) -> dict[tuple[str, str], dict[str, Any]]:
+    """Index immutable assessment inputs by their polymorphic source identity."""
+    if not isinstance(snapshot, dict):
+        return {}
+    indexed: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for row in snapshot.get("events", []) if isinstance(snapshot.get("events"), list) else []:
+        if isinstance(row, dict) and row.get("id"):
+            indexed[("care_event", str(row["id"]))] = row
+
+    snapshot_type_map = {
+        "evidence": "evidence",
+        "evidence_observation": "evidence_observation",
+        "care_assertion": "care_assertion",
+        "evidence_review": "evidence_review_record",
+    }
+    for row in snapshot.get("source_records", []) if isinstance(snapshot.get("source_records"), list) else []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        source_type = snapshot_type_map.get(str(row.get("source_type") or ""))
+        if source_type:
+            indexed[(source_type, str(row["id"]))] = row
+
+    for row in snapshot.get("relevant_conflicts", []) if isinstance(snapshot.get("relevant_conflicts"), list) else []:
+        if isinstance(row, dict) and row.get("id"):
+            indexed[("contradiction", str(row["id"]))] = row
+
+    for row in snapshot.get("conflict_resolution_history", []) if isinstance(snapshot.get("conflict_resolution_history"), list) else []:
+        if isinstance(row, dict) and row.get("id"):
+            indexed[("contradiction_resolution_event", str(row["id"]))] = row
+    return indexed
+
+
+def _live_significance_source_records(
+    shared_lcr_context: dict[str, Any] | None,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    indexed: dict[tuple[str, str], dict[str, Any]] = {}
+    for context_key, source in sources.items():
+        if not isinstance(source, dict) or not isinstance(source.get("items"), list):
+            continue
+        source_types = [
+            source_type for source_type, context_keys in _SIGNIFICANCE_SOURCE_CONTEXT_KEYS.items()
+            if context_key in context_keys
+        ]
+        for row in source["items"]:
+            if not isinstance(row, dict):
+                continue
+            identifier = row.get("id") or row.get("source_id")
+            if not identifier:
+                continue
+            for source_type in source_types:
+                indexed[(source_type, str(identifier))] = row
+    return indexed
+
+
+def _snapshot_matches_live_significance_source(
+    source_type: str,
+    snapshot: dict[str, Any],
+    current: dict[str, Any],
+) -> bool:
+    """Reject active assessments when a linked care record changed after assessment."""
+    def same(left: Any, right: Any) -> bool:
+        if isinstance(left, (datetime, date)) or isinstance(right, (datetime, date)):
+            return _iso(left) == _iso(right)
+        return left == right
+
+    def same_ids(left: Any, right: Any) -> bool:
+        left_values = sorted(str(value) for value in (left or []) if value)
+        right_values = sorted(str(value) for value in (right or []) if value)
+        return left_values == right_values
+
+    def sha(value: Any) -> str:
+        return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
+
+    if source_type == "care_event":
+        return all((
+            same(snapshot.get("event_type"), current.get("event_type")),
+            same(snapshot.get("title"), current.get("title")),
+            same(snapshot.get("description"), current.get("description")),
+            same(snapshot.get("status"), current.get("status")),
+            same(snapshot.get("occurred_at"), current.get("occurred_at")),
+            same(snapshot.get("precision") or "unknown", current.get("occurred_at_precision") or "unknown"),
+            same(snapshot.get("timezone"), current.get("occurred_at_timezone")),
+            same(snapshot.get("recorded_at"), current.get("recorded_at")),
+            same_ids(snapshot.get("evidence_ids"), current.get("evidence_ids")),
+            same(snapshot.get("reporter_id"), current.get("created_by_caregiver_id")),
+        ))
+
+    if source_type == "evidence":
+        return all((
+            same(snapshot.get("status"), current.get("evidence_status")),
+            same(snapshot.get("epistemic_status"), current.get("epistemic_status")),
+            same(snapshot.get("evidence_kind"), current.get("evidence_kind")),
+            same(snapshot.get("source_type"), current.get("source_type")),
+            same(snapshot.get("reported_by_caregiver_id"), current.get("reported_by_caregiver_id")),
+            same(snapshot.get("uploaded_by_caregiver_id"), current.get("uploaded_by_caregiver_id")),
+            same(snapshot.get("occurred_at"), current.get("occurred_at")),
+            same(snapshot.get("precision") or "unknown", current.get("occurred_at_precision") or "unknown"),
+            same(snapshot.get("ingested_at"), current.get("ingested_at")),
+            same(snapshot.get("source_text_sha256"), current.get("source_text_sha256")),
+        ))
+
+    if source_type == "evidence_observation":
+        return all((
+            same(snapshot.get("evidence_id"), current.get("evidence_id")),
+            same(snapshot.get("epistemic_status"), current.get("epistemic_status")),
+            same(snapshot.get("subject_label"), current.get("subject_label")),
+            same(snapshot.get("attribute"), current.get("attribute")),
+            same(snapshot.get("value_text"), current.get("value_text")),
+            same(snapshot.get("normalized_value"), current.get("normalized_value")),
+            same(snapshot.get("units"), current.get("units")),
+            same(snapshot.get("source_passage_sha256"), sha(current.get("source_passage"))),
+            same(snapshot.get("occurred_at"), current.get("occurred_at")),
+            same(snapshot.get("precision") or "unknown", current.get("occurred_at_precision") or "unknown"),
+            same(snapshot.get("supersedes_observation_id"), current.get("supersedes_observation_id")),
+            same(snapshot.get("negated"), current.get("negated")),
+            same(snapshot.get("hedge_marker"), current.get("hedge_marker")),
+            same(snapshot.get("ambiguity_note"), current.get("ambiguity_note")),
+        ))
+
+    if source_type == "care_assertion":
+        return all((
+            same(snapshot.get("subject_type"), current.get("subject_type")),
+            same(snapshot.get("subject_id"), current.get("subject_id")),
+            same(snapshot.get("field"), current.get("field")),
+            same(snapshot.get("assertion_kind"), current.get("assertion_kind")),
+            same(snapshot.get("asserted_value"), current.get("asserted_value")),
+            same(snapshot.get("source_label"), current.get("source_label")),
+            same(snapshot.get("source_text_sha256"), sha(current.get("source_text"))),
+            same(snapshot.get("assertion_status"), current.get("assertion_status")),
+            same(snapshot.get("epistemic_state"), current.get("epistemic_state")),
+            same(snapshot.get("observed_at"), current.get("observed_at")),
+            same(snapshot.get("recorded_at"), current.get("recorded_at")),
+            same(snapshot.get("source_event_id"), current.get("source_event_id")),
+            same_ids(snapshot.get("evidence_ids"), current.get("evidence_ids")),
+        ))
+
+    return True
+
+
 def _assessment_relevance(assessment: SignificanceAssessment, question: str, intent: str) -> int:
     if intent in {"person_preferences", "person_wishes"}:
         return -1
@@ -451,6 +594,7 @@ def load_relevant_significance_assessments_with_coverage(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Load only active assessments whose complete source lineage is current and retrieved."""
     retrieved_statuses = _retrieved_source_statuses(shared_lcr_context)
+    live_source_records = _live_significance_source_records(shared_lcr_context)
     if not retrieved_statuses:
         return [], {
             "status": "no_retrieved_lcr_sources",
@@ -484,6 +628,10 @@ def load_relevant_significance_assessments_with_coverage(
         }
     assessment_ids = [str(item.id) for item in assessments]
     assessment_by_id = {str(item.id): item for item in assessments}
+    snapshot_records_by_assessment = {
+        str(item.id): _assessment_snapshot_source_records(item.source_snapshot)
+        for item in assessments
+    }
     links = (
         db.query(SignificanceAssessmentEvidence)
         .filter(
@@ -548,6 +696,17 @@ def load_relevant_significance_assessments_with_coverage(
                 continue
             current_status = "append_only_review_decision:" + decision
             lineage_validation = "person_scoped_append_only_document_review_event"
+
+        elif source_type in {"care_event", "evidence", "evidence_observation", "care_assertion"} and str(link.evidence_role or "") != "contextual_association":
+            snapshot_record = snapshot_records_by_assessment.get(assessment_id, {}).get((source_type, source_id))
+            live_record = live_source_records.get((source_type, source_id))
+            if (
+                not isinstance(snapshot_record, dict)
+                or not isinstance(live_record, dict)
+                or not _snapshot_matches_live_significance_source(source_type, snapshot_record, live_record)
+            ):
+                continue
+            lineage_validation = "live_source_status_and_immutable_snapshot_match"
 
         elif source_type == "evidence" and assessment_source_status == "source_document":
             # This dependency role means the observation points to its source

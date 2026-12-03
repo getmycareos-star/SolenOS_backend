@@ -991,3 +991,72 @@ def test_significance_assessment_query_truncation_is_explicit():
     assert coverage["active_assessments_considered"] == 20
     assert coverage["assessment_query_truncated"] is True
     assert coverage["status"] == "assessment_query_truncated"
+
+
+def test_significance_assessment_is_excluded_when_linked_event_content_changed_without_status_change():
+    assessment = SimpleNamespace(
+        id="assessment-stale-event", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-stale-event", target_type="change",
+        target_id="change-stale-event", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment",
+        source_snapshot={"events": [{
+            "id": "event-stale", "event_type": "mobility", "title": "Unsteady near kitchen",
+            "description": "Caregiver recorded unsteadiness.", "status": "recorded",
+            "occurred_at": None, "precision": "unknown", "timezone": None,
+            "recorded_at": None, "evidence_ids": [], "reporter_id": "caregiver-1",
+        }]},
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-stale-event", person_id="person-1",
+        source_type="care_event", source_id="event-stale",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {"events": {"items": [{
+        "id": "event-stale", "event_type": "mobility", "title": "Unsteady near stairs",
+        "description": "Caregiver recorded unsteadiness.", "status": "recorded",
+        "occurred_at": None, "occurred_at_precision": None, "occurred_at_timezone": None,
+        "recorded_at": None, "evidence_ids": [], "created_by_caregiver_id": "caregiver-1",
+    }]}}}
+    result, coverage = load_relevant_significance_assessments_with_coverage(
+        _SignificanceDB(assessment, link), "person-1", context,
+        "What has changed recently?",
+    )
+    assert result == []
+    assert coverage["excluded_incomplete_lineage_assessments"] == 1
+
+
+def test_significance_assessment_is_retained_when_linked_event_matches_immutable_snapshot():
+    assessment = SimpleNamespace(
+        id="assessment-current-event", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-current-event", target_type="change",
+        target_id="change-current-event", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment",
+        source_snapshot={"events": [{
+            "id": "event-current", "event_type": "mobility", "title": "Unsteady near kitchen",
+            "description": "Caregiver recorded unsteadiness.", "status": "recorded",
+            "occurred_at": None, "precision": "unknown", "timezone": None,
+            "recorded_at": None, "evidence_ids": [], "reporter_id": "caregiver-1",
+        }]},
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-current-event", person_id="person-1",
+        source_type="care_event", source_id="event-current",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {"events": {"items": [{
+        "id": "event-current", "event_type": "mobility", "title": "Unsteady near kitchen",
+        "description": "Caregiver recorded unsteadiness.", "status": "recorded",
+        "occurred_at": None, "occurred_at_precision": None, "occurred_at_timezone": None,
+        "recorded_at": None, "evidence_ids": [], "created_by_caregiver_id": "caregiver-1",
+    }]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, link), "person-1", context,
+        "What has changed recently?",
+    )
+    assert len(result) == 1
+    lineage = result[0]["record"]["evidence_lineage"][0]
+    assert lineage["lineage_validation"] == "live_source_status_and_immutable_snapshot_match"
