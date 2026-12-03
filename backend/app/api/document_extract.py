@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
+from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(tags=["document extraction"])
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -41,6 +42,15 @@ async def extract_document(
     )
     if session is None:
         raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
+    # This legacy /api route sits outside the /api/v1 scoped-session middleware.
+    # Revalidate the live grant here so revoking a caregiver's record access
+    # blocks extraction even if a bearer session has not yet been revoked.
+    require_caregiver_permission(
+        db,
+        str(session.person_id),
+        str(session.caregiver_id),
+        "view_documents",
+    )
     filename = PurePath(file.filename or "upload").name.replace("\r", "").replace("\n", "").strip()[:255] or "upload"
     suffix = PurePath(filename).suffix.lower()
     content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
