@@ -4398,6 +4398,14 @@ def test_unresolved_conflict_suppresses_assertion_transition_until_explicit_reso
         db.refresh(original_change)
         assert original_change.is_active is False
 
+        # "qualified" remains an unresolved conflict state in the canonical
+        # uncertainty workflow and must not re-enable a transition.
+        conflict.resolution_status = "qualified"
+        db.commit()
+        while_qualified = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert while_qualified == []
+
         conflict.resolution_status = "resolved"
         conflict.resolution_notes = "Caregiver reviewed both reports and resolved the conflict."
         conflict.resolved_at = now
