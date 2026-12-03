@@ -926,7 +926,7 @@ def assess_change(
             })
 
     fingerprint_payload = {
-        "algorithm_version": "care-significance-evidence-v1",
+        "algorithm_version": "care-significance-evidence-v2",
         "functional_domain_registry": {
             "version": FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
             "registered_domains": sorted(FUNCTIONAL_DOMAINS),
@@ -1010,8 +1010,8 @@ def assess_change(
         return value
 
     persisted_source_snapshot = json.loads(json.dumps(snapshot_safe({
-        "snapshot_version": "care-significance-source-snapshot.v2",
-        "algorithm_version": "care-significance-evidence-v1",
+        "snapshot_version": "care-significance-source-snapshot.v3",
+        "algorithm_version": "care-significance-evidence-v2",
         "functional_domain_registry": fingerprint_payload["functional_domain_registry"],
         "captured_at": now.isoformat(),
         "person_id": str(person_id),
@@ -1058,7 +1058,7 @@ def assess_change(
         follow_up_candidate=follow_up_candidate,
         explanation=explanation,
         evidence_ids=evidence_ids,
-        algorithm_version="care-significance-evidence-v1",
+        algorithm_version="care-significance-evidence-v2",
         evidence_fingerprint=evidence_fingerprint,
         source_snapshot=persisted_source_snapshot,
         reassessment_reason="initial_assessment",
