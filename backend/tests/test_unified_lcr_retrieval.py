@@ -16,7 +16,7 @@ from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile
 from app.core.caregiver_enums import HandoffAcceptanceStatus
-from app.models.care_continuity import CareActionOutcome, CareAssertion, CareRecordRelationship, CareStateRevision, EvidenceObservation
+from app.models.care_continuity import CareActionOutcome, CareAssertion, CareRecordRelationship, CareStateRevision, EvidenceObservation, EvidenceClaimAssessment, EvidenceClaimDependency
 from app.models.collaboration import ConversationMessage, ConversationSession, EvidenceUpload
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDecision
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
@@ -162,7 +162,7 @@ def _postgres_conversation_db():
         tables=[
             Person.__table__, Caregiver.__table__, CareEvent.__table__, Appointment.__table__,
             AppointmentWorkspaceRecord.__table__, AppointmentWorkspaceRevision.__table__,
-            CareAssertion.__table__, CareStateRevision.__table__, CareActionOutcome.__table__, EvidenceObservation.__table__,
+            CareAssertion.__table__, EvidenceClaimAssessment.__table__, EvidenceClaimDependency.__table__, CareStateRevision.__table__, CareActionOutcome.__table__, EvidenceObservation.__table__,
             CareRecordRelationship.__table__, Correction.__table__, CaptureAnalysis.__table__,
             ConversationSession.__table__, ConversationMessage.__table__,
             CaregiverProfile.__table__, CaregiverHandoff.__table__,
@@ -3622,3 +3622,99 @@ def test_assertion_values_at_different_reported_times_are_not_classified_as_cont
     })
 
     assert conflicts == []
+
+
+def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_current():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        with Session(bind=connection) as db:
+            person = Person(id="claim-dependency-person", name="Care recipient")
+            db.add(person)
+            db.flush()
+            caregiver = Caregiver(
+                id="claim-dependency-caregiver", name="Caregiver",
+                relationship="family", person_id=person.id,
+            )
+            db.add(caregiver)
+            db.flush()
+
+            def assertion(identifier, field, value, status="accepted"):
+                return CareAssertion(
+                    id=identifier,
+                    person_id=person.id,
+                    subject_type="person",
+                    subject_id=person.id,
+                    field=field,
+                    assertion_kind="current_state",
+                    asserted_value=value,
+                    source_label="Caregiver report",
+                    assertion_status=status,
+                    epistemic_state="reported",
+                    created_by_caregiver_id=caregiver.id,
+                    updated_by_caregiver_id=caregiver.id,
+                )
+
+            db.add_all([
+                assertion("claim-source", "mobility", "Walks independently", "withdrawn"),
+                assertion("claim-derived", "mobility_summary", "Can walk independently"),
+                assertion("claim-summary", "care_summary", "Independent mobility"),
+                assertion("claim-replacement", "mobility", "Uses a walking frame"),
+            ])
+            db.flush()
+            db.add_all([
+                EvidenceClaimDependency(
+                    person_id=person.id, claim_id="claim-derived",
+                    depends_on_claim_id="claim-source", dependency_type="derived_from",
+                    rationale="The summary was derived from the original mobility report.",
+                    created_by_caregiver_id=caregiver.id,
+                ),
+                EvidenceClaimDependency(
+                    person_id=person.id, claim_id="claim-summary",
+                    depends_on_claim_id="claim-derived", dependency_type="requires",
+                    rationale="The care summary requires the mobility interpretation.",
+                    created_by_caregiver_id=caregiver.id,
+                ),
+                EvidenceClaimDependency(
+                    person_id=person.id, claim_id="claim-replacement",
+                    depends_on_claim_id="claim-source", dependency_type="supersedes",
+                    rationale="This is the replacement report, not a dependent inference.",
+                    created_by_caregiver_id=caregiver.id,
+                ),
+            ])
+            db.add_all([
+                EvidenceClaimAssessment(
+                    person_id=person.id, claim_id="claim-derived", claim_version=1,
+                    status="supported", rationale="Earlier source assessment.",
+                    policy_version="claim-assessment-v1", evidence_links=[],
+                    reviewed_by_caregiver_id=caregiver.id,
+                ),
+                EvidenceClaimAssessment(
+                    person_id=person.id, claim_id="claim-replacement", claim_version=1,
+                    status="unverified", rationale="Replacement remains a caregiver report.",
+                    policy_version="claim-assessment-v1", evidence_links=[],
+                    reviewed_by_caregiver_id=caregiver.id,
+                ),
+            ])
+            db.flush()
+            context = build_lcr_context(
+                db, person.id, caregiver_id=caregiver.id, include_all_history=True,
+            )
+
+        claims = {
+            item["id"]: item
+            for item in context["sources"]["assertions"]["items"]
+        }
+        assert claims["claim-derived"]["dependency_currentness"] == "blocked"
+        assert claims["claim-derived"]["information_status"] == "dependent_assertion_not_current"
+        assert claims["claim-summary"]["dependency_currentness"] == "blocked"
+        assert claims["claim-replacement"]["dependency_currentness"] == "current"
+
+        assessments = {
+            item["claim_id"]: item
+            for item in context["sources"]["claim_assessments"]["items"]
+        }
+        assert assessments["claim-derived"]["dependency_currentness"] == "blocked"
+        assert assessments["claim-derived"]["information_status"] == "claim_assessment_dependency_blocked"
+        assert assessments["claim-replacement"]["dependency_currentness"] == "current"
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
