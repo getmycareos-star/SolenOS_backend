@@ -262,27 +262,68 @@ def _resolve_retrieved_source_status(item: dict[str, Any]) -> str:
     return values.pop()
 
 
-def _retrieved_source_statuses(shared_lcr_context: dict[str, Any] | None) -> dict[str, str]:
+_SIGNIFICANCE_SOURCE_CONTEXT_KEYS = {
+    "care_event": ("events",),
+    "event": ("events",),
+    "evidence": ("evidence",),
+    "evidence_observation": ("evidence_observations", "observations"),
+    "care_assertion": ("assertions",),
+    # Older assessment rows used this shorter discriminator.
+    "assertion": ("assertions",),
+    "care_fact": ("facts",),
+    "fact": ("facts",),
+    "document_review_event": ("document_review_events",),
+    "contradiction_resolution_event": ("contradiction_resolution_events",),
+}
+
+
+def _retrieved_source_statuses(
+    shared_lcr_context: dict[str, Any] | None,
+) -> dict[tuple[str, str], str]:
+    """Index live LCR statuses by (canonical source type, ID), never ID alone.
+
+    Source IDs are polymorphic. The same UUID-shaped value may exist in more
+    than one table; matching only on ID can let an unrelated record's status
+    validate a significance dependency. Missing source types and missing
+    records remain unresolved and therefore fail closed.
+    """
     context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
-    statuses: dict[str, str] = {}
-    for source in sources.values():
-        items = source.get("items") if isinstance(source, dict) and isinstance(source.get("items"), list) else []
-        for item in items:
+    statuses: dict[tuple[str, str], str] = {}
+
+    def add(source_type: str, identifier: Any, status: str) -> None:
+        if not identifier:
+            return
+        key = (source_type, str(identifier))
+        # A duplicate ID within the same source table with conflicting status
+        # is ambiguous. Never let iteration order select the permissive value.
+        if key in statuses and statuses[key] != status:
+            statuses[key] = ""
+        else:
+            statuses[key] = status
+
+    for context_key, source in sources.items():
+        if not isinstance(source, dict) or not isinstance(source.get("items"), list):
+            continue
+        for item in source["items"]:
             if not isinstance(item, dict):
                 continue
             identifier = item.get("id") or item.get("source_id")
             if identifier:
-                statuses[str(identifier)] = _resolve_retrieved_source_status(item)
+                for source_type, context_keys in _SIGNIFICANCE_SOURCE_CONTEXT_KEYS.items():
+                    if context_key in context_keys:
+                        add(source_type, identifier, _resolve_retrieved_source_status(item))
             for key in ("evidence_ids", "related_evidence_ids"):
                 values = item.get(key)
                 if isinstance(values, (list, tuple, set)):
                     for value in values:
                         if value:
-                            statuses.setdefault(str(value), "")
+                            # A relationship is not a retrieved evidence record;
+                            # do not manufacture a status for the referenced ID.
+                            continue
             for key in ("evidence_id", "source_evidence_id"):
                 if item.get(key):
-                    statuses.setdefault(str(item[key]), "")
+                    continue
     return statuses
 
 
@@ -362,11 +403,13 @@ def load_relevant_significance_assessments_with_coverage(
     for link in links:
         assessment_id = str(link.assessment_id)
         total_links_by_assessment[assessment_id] = total_links_by_assessment.get(assessment_id, 0) + 1
+        source_type = str(link.source_type or "").strip().casefold()
         source_id = str(link.source_id)
-        if source_id not in retrieved_statuses:
+        current_status = retrieved_statuses.get((source_type, source_id), "")
+        if not current_status:
             continue
         if not _source_is_currently_usable(
-            retrieved_statuses[source_id],
+            current_status,
             str(link.source_status or ""),
         ):
             continue
@@ -375,7 +418,7 @@ def load_relevant_significance_assessments_with_coverage(
             "source_id": source_id,
             "evidence_role": str(link.evidence_role),
             "assessment_source_status": str(link.source_status),
-            "current_source_status": retrieved_statuses[source_id],
+            "current_source_status": current_status,
             "occurred_at": _iso(link.occurred_at),
             "recorded_at": _iso(link.recorded_at),
             "temporal_precision": str(link.temporal_precision or "unknown"),

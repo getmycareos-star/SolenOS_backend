@@ -231,7 +231,7 @@ def test_retrieved_evidence_status_uses_live_epistemic_state():
         "evidence_status": "reported",
         "epistemic_status": "reported",
     }]}}}
-    assert _retrieved_source_statuses(context) == {"evidence-reported": "reported"}
+    assert _retrieved_source_statuses(context) == {("evidence", "evidence-reported"): "reported"}
 
 
 def test_significance_response_exposes_both_assessment_and_live_source_status():
@@ -585,3 +585,26 @@ def test_phase4_context_lines_survive_lexical_selection_without_duplicates():
     result = merge_companion_phase4_context_lines(selected, phase4)
     assert result.count(phase4[0]) == 1
     assert result[0] == selected[0]
+
+
+def test_significance_source_status_lookup_is_type_scoped_for_colliding_ids():
+    from app.services.companion_phase4 import _retrieved_source_statuses
+
+    collision = "same-polymorphic-id"
+    context = {"sources": {
+        "events": {"items": [{"id": collision, "status": "withdrawn"}]},
+        "evidence": {"items": [{"id": collision, "evidence_status": "recorded"}]},
+    }}
+    statuses = _retrieved_source_statuses(context)
+    assert statuses[("care_event", collision)] == "withdrawn"
+    assert statuses[("evidence", collision)] == "recorded"
+
+
+def test_significance_source_status_lookup_does_not_accept_unknown_source_type():
+    from app.services.companion_phase4 import _retrieved_source_statuses
+
+    context = {"sources": {
+        "events": {"items": [{"id": "event-1", "status": "recorded"}]},
+    }}
+    statuses = _retrieved_source_statuses(context)
+    assert ("unknown_polymorphic_table", "event-1") not in statuses
