@@ -8,6 +8,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base
 from app.models.care import Caregiver, Evidence, Person
+from app.models.collaboration import ConversationMessage, ConversationSession
+from app.models.ai_output_governance import AIOutputLCRProposal
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 
@@ -97,5 +99,122 @@ def test_assertion_evidence_links_must_belong_to_active_care_record():
         assert accepted.epistemic_state == "observed"
         assert accepted.assertion_status == "reported"
         assert accepted.evidence_ids == ["assertion-evidence-a"]
+    finally:
+        db.close()
+
+
+
+def test_companion_message_provenance_must_resolve_inside_assertion_person_scope():
+    db = TestingSessionLocal()
+    try:
+        db.add_all([
+            Person(id="message-scope-person-a", name="Person A"),
+            Person(id="message-scope-person-b", name="Person B"),
+            Caregiver(
+                id="message-scope-caregiver-a", name="Caregiver A",
+                email="message-scope-a@example.invalid", relationship="Family",
+                person_id="message-scope-person-a",
+            ),
+            Caregiver(
+                id="message-scope-caregiver-b", name="Caregiver B",
+                email="message-scope-b@example.invalid", relationship="Family",
+                person_id="message-scope-person-b",
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            ConversationSession(
+                id="message-scope-session-a", person_id="message-scope-person-a",
+                caregiver_id="message-scope-caregiver-a", status="active",
+            ),
+            ConversationSession(
+                id="message-scope-session-b", person_id="message-scope-person-b",
+                caregiver_id="message-scope-caregiver-b", status="active",
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            ConversationMessage(
+                id="message-scope-message-a", session_id="message-scope-session-a",
+                role="user", content="Caregiver A's original report.",
+            ),
+            ConversationMessage(
+                id="message-scope-message-b", session_id="message-scope-session-b",
+                role="user", content="Private report from Person B.",
+            ),
+        ])
+        db.commit()
+
+        foreign_source = CareAssertionCreate(
+            person_id="message-scope-person-a",
+            subject_type="person", subject_id="message-scope-person-a",
+            field="care_record_note", asserted_value="Private report from Person B",
+            source_label="Companion message", source_text="Private report from Person B.",
+            source_conversation_id="message-scope-session-b",
+            source_message_id="message-scope-message-b",
+        )
+        with pytest.raises(HTTPException) as error:
+            create_assertion(db, foreign_source)
+        assert error.value.status_code == 422
+        assert "same care record" in error.value.detail
+
+        valid_source = CareAssertionCreate(
+            person_id="message-scope-person-a",
+            subject_type="person", subject_id="message-scope-person-a",
+            field="care_record_note", asserted_value="Caregiver A's original report",
+            source_label="Companion message", source_text="Caregiver A's original report.",
+            source_conversation_id="message-scope-session-a",
+            source_message_id="message-scope-message-a",
+        )
+        assertion = create_assertion(db, valid_source)
+        assert assertion.person_id == "message-scope-person-a"
+        assert assertion.source_conversation_id == "message-scope-session-a"
+        assert assertion.source_message_id == "message-scope-message-a"
+    finally:
+        db.close()
+
+
+def test_companion_proposal_provenance_must_resolve_inside_assertion_person_scope():
+    db = TestingSessionLocal()
+    try:
+        db.add_all([
+            Person(id="proposal-scope-person-a", name="Person A"),
+            Person(id="proposal-scope-person-b", name="Person B"),
+            Caregiver(
+                id="proposal-scope-caregiver-a", name="Caregiver A",
+                email="proposal-scope-a@example.invalid", relationship="Family",
+                person_id="proposal-scope-person-a",
+            ),
+            Caregiver(
+                id="proposal-scope-caregiver-b", name="Caregiver B",
+                email="proposal-scope-b@example.invalid", relationship="Family",
+                person_id="proposal-scope-person-b",
+            ),
+        ])
+        db.flush()
+        db.add(AIOutputLCRProposal(
+            id="proposal-scope-proposal-b",
+            person_id="proposal-scope-person-b",
+            caregiver_id="proposal-scope-caregiver-b",
+            proposal_type="companion_care_observation",
+            proposed_change_json={"asserted_value": "Private report from Person B"},
+            source_event_ids_json=[],
+            source_evidence_ids_json=[],
+            uncertainty_json={},
+            status="pending_authorization",
+        ))
+        db.commit()
+
+        foreign_proposal = CareAssertionCreate(
+            person_id="proposal-scope-person-a",
+            subject_type="person", subject_id="proposal-scope-person-a",
+            field="care_record_note", asserted_value="Private report from Person B",
+            source_label="Companion proposal", source_text="Private report from Person B.",
+            source_proposal_id="proposal-scope-proposal-b",
+        )
+        with pytest.raises(HTTPException) as error:
+            create_assertion(db, foreign_proposal)
+        assert error.value.status_code == 422
+        assert "source_proposal_id" in error.value.detail
     finally:
         db.close()
