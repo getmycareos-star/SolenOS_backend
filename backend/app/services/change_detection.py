@@ -1530,7 +1530,7 @@ def detect_numeric_observation_changes(
                     "extraction_run_id": row.extraction_run_id,
                     "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
                 }
-                for row, value in (prior_row, prior_value), (current_row, current_value)
+                for row, value in ((prior_row, prior_value), (current_row, current_value))
             ],
             "sources": [
                 {
