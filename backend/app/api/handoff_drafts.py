@@ -3329,6 +3329,67 @@ def prepare_handoff_draft(
     }
     statuses["community"] = {"status": "not_authorized", "reason": "community_source_not_enabled", "count": 0}
 
+    # Claim source currentness is a prerequisite for including caregiver assertions
+    # in a generated handoff. The direct source scan above preserves source history;
+    # this read-time gate prevents invalid or uncheckable claims from entering the
+    # current handoff snapshot or Qwen generation input.
+    assertion_records = [
+        row for row in records
+        if isinstance(row, dict) and row.get("source_table") == "care_assertions"
+    ]
+    if assertion_records:
+        withheld_claims = {"blocked": 0, "unknown": 0}
+        try:
+            claim_context = build_lcr_context(
+                db, person_id, caregiver_id=caregiver_id,
+                limit_per_source=200, include_all_history=True,
+                only_sources={"assertions"},
+            )
+            claim_source = (claim_context.get("sources") or {}).get("assertions") or {}
+            claim_items = {
+                str(item.get("id")): item
+                for item in claim_source.get("items", [])
+                if isinstance(item, dict) and item.get("id")
+            }
+            filtered_records = []
+            for row in records:
+                if not isinstance(row, dict) or row.get("source_table") != "care_assertions":
+                    filtered_records.append(row)
+                    continue
+                claim = claim_items.get(str(row.get("source_id") or ""))
+                currentness = str((claim or {}).get("dependency_currentness") or "unknown").casefold()
+                if currentness in {"blocked", "unknown"}:
+                    withheld_claims[currentness] += 1
+                    continue
+                row["claim_currentness"] = currentness
+                filtered_records.append(row)
+            records = filtered_records
+            if (
+                claim_source.get("status") in {"partial", "failed", "unavailable_schema", "unavailable_scope"}
+                or claim_source.get("has_more")
+                or any(withheld_claims.values())
+            ):
+                statuses["care_assertions"] = {
+                    "status": "partial",
+                    "reason": "claim_source_currentness_incomplete",
+                    "label": "Caregiver-attributed LCR reports and assertions",
+                    "count": len(assertion_records) - sum(withheld_claims.values()),
+                    "withheld_claims": withheld_claims,
+                }
+        except Exception:
+            logger.exception("Handoff claim source currentness verification failed")
+            records = [
+                row for row in records
+                if not isinstance(row, dict) or row.get("source_table") != "care_assertions"
+            ]
+            statuses["care_assertions"] = {
+                "status": "failed",
+                "reason": "claim_source_currentness_lookup_failed",
+                "label": "Caregiver-attributed LCR reports and assertions",
+                "count": 0,
+                "withheld_claims": {"blocked": 0, "unknown": len(assertion_records)},
+            }
+
     # Resolve only explicitly linked evidence and keep author/reporter/uploader,
     # event time and ingestion time distinct. Missing or cross-person IDs are not
     # copied into the handoff as if their source had been inspected.
