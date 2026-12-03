@@ -169,6 +169,62 @@ def test_no_relevant_evidence_is_explicitly_not_documented():
     assert any("does not establish" in item["description"] for item in result["missing_information"])
 
 
+
+def test_pending_event_correction_keeps_original_accepted_report_in_historical_evidence():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {
+            "events": {"status": "available", "items": [{
+                "id": "event-pending", "status": "recorded",
+                "title": "Fall report", "description": "Caregiver reported a fall.",
+                "occurred_at": "2026-12-02T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+                "information_status": "event_correction_pending",
+                "pending_corrections": [{"id": "correction-pending", "processing_status": "processing"}],
+                "superseded_by_corrections": [{"id": "correction-pending", "processing_status": "processing"}],
+            }]},
+            "corrections": {"status": "available", "items": [{
+                "id": "correction-pending", "target_type": "care_event",
+                "target_id": "event-pending", "original_text": "Fall",
+                "corrected_text": "Nearly fell", "processing_status": "processing",
+                "created_at": "2026-12-02T09:00:00+00:00",
+            }]},
+        },
+    })
+    assert any(item["record_id"] == "event-pending" for item in result["evidence"])
+    correction = next(item for item in result["corrections"] if item["record_id"] == "correction-pending")
+    assert correction["status"] == "processing"
+    assert "pending" in correction["interpretation_limit"]
+
+
+def test_completed_person_linked_event_correction_retires_original_from_current_evidence():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {
+            "events": {"status": "available", "items": [{
+                "id": "event-completed", "status": "recorded",
+                "title": "Fall report", "description": "Caregiver reported a fall.",
+                "occurred_at": "2026-12-02T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+                "information_status": "historical_event",
+                "superseded_by_corrections": [{"id": "correction-completed", "processing_status": "completed"}],
+            }]},
+            "corrections": {"status": "available", "items": [{
+                "id": "correction-completed", "target_type": "care_event",
+                "target_id": "event-completed", "original_text": "Fall",
+                "corrected_text": "Nearly fell", "processing_status": "completed",
+                "created_at": "2026-12-02T09:00:00+00:00",
+            }]},
+        },
+    })
+    assert not any(item["record_id"] == "event-completed" for item in result["evidence"])
+    retired = next(item for item in result["corrections"] if item.get("record_id") == "event-completed")
+    assert retired["status"] == "historical_event"
+    assert retired["correction_refs"] == [{"id": "correction-completed", "processing_status": "completed"}]
+
+
 def test_correction_processing_states_are_not_conflated_with_verified_truth():
     rows = [
         {"id": "correction-complete", "target_type": "care_event", "target_id": "event-1",
