@@ -69,6 +69,7 @@ class Change(Base):
     baseline_coverage_fraction = Column(Float, nullable=True)
     current_coverage_fraction = Column(Float, nullable=True)
     evidence_ids = Column(JSONList, nullable=False)
+    source_snapshot_fingerprint = Column(String(64), nullable=True)
     explanation = Column(Text, nullable=True)
     time_provenance = Column(String, nullable=True)
     significance_assessment_id = Column(String, ForeignKey("significance_assessments.id"), nullable=True, index=True)
