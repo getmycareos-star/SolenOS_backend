@@ -23,10 +23,22 @@ def upgrade() -> None:
         if "occurred_at_precision" not in cols:
             op.add_column(table, sa.Column("occurred_at_precision", sa.String(24), nullable=False, server_default="legacy_unverified"))
         if table == "care_events":
-            bind.execute(sa.text("""UPDATE care_events SET occurred_at_precision = CASE WHEN time_provenance = 'caregiver_reported_at' THEN 'exact' WHEN occurred_at IS NULL THEN 'unknown' ELSE 'legacy_unverified' END WHERE occurred_at_precision = 'legacy_unverified'"""))
+            bind.execute(sa.text("""UPDATE care_events SET occurred_at_precision = CASE
+                    WHEN time_provenance IN ('caregiver_reported_at', 'caregiver_reported_event_time') THEN 'exact'
+                    WHEN time_provenance = 'caregiver_reported_date' THEN 'date'
+                    WHEN time_provenance = 'caregiver_reported_approximate' THEN 'approximate'
+                    WHEN occurred_at IS NULL THEN 'unknown'
+                    ELSE 'legacy_unverified' END
+                WHERE occurred_at_precision = 'legacy_unverified'"""))
             op.alter_column("care_events", "occurred_at", existing_type=sa.DateTime(timezone=True), nullable=True)
         elif table == "evidence":
-            bind.execute(sa.text("""UPDATE evidence SET occurred_at_precision = CASE WHEN occurred_at IS NULL THEN 'unknown' ELSE 'legacy_unverified' END WHERE occurred_at_precision = 'legacy_unverified'"""))
+            bind.execute(sa.text("""UPDATE evidence SET occurred_at_precision = CASE
+                    WHEN time_provenance IN ('caregiver_reported_at', 'caregiver_reported_event_time') THEN 'exact'
+                    WHEN time_provenance = 'caregiver_reported_date' THEN 'date'
+                    WHEN time_provenance = 'caregiver_reported_approximate' THEN 'approximate'
+                    WHEN occurred_at IS NULL THEN 'unknown'
+                    ELSE 'legacy_unverified' END
+                WHERE occurred_at_precision = 'legacy_unverified'"""))
         # Existing evidence_observations are append-only at the database layer.
         # Keep legacy rows marked legacy_unverified; do not mutate source history.
     idx = {x["name"] for x in sa.inspect(bind).get_indexes("care_events")}
