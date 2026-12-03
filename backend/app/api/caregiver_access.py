@@ -835,8 +835,12 @@ def create_primary_transfer(payload: PrimaryTransferCreate, request: Request, db
 @router.get("/primary-transfers")
 def list_primary_transfers(request: Request, db: Session = Depends(get_db)):
     person_id, session_caregiver_id, _profile = _current_profile(request, db)
+    # Derive visibility from the current database grant, never from middleware
+    # request.state. The latter is a cached request attribute and is not the
+    # authority for a privileged cross-member listing.
+    grant = require_caregiver_permission(db, person_id, session_caregiver_id, "view_lcr")
     query = db.query(CaregiverPrimaryTransfer).filter(CaregiverPrimaryTransfer.person_id == person_id)
-    if not bool(getattr(request.state, "caregiver_can_manage_members", False)):
+    if not bool(grant.can_manage_members):
         query = query.filter(CaregiverPrimaryTransfer.to_caregiver_id == session_caregiver_id)
     result = []
     for item in query.order_by(CaregiverPrimaryTransfer.created_at.desc()).all():
