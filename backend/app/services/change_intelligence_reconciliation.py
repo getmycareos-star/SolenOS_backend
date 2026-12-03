@@ -135,9 +135,13 @@ def reconcile_person_change_intelligence(
         detect_patterns(db, person_id, event_type, None, reference_time)
     detect_cross_domain_patterns(db, person_id, reference_time)
     assert_source_assertions_preserved("cross_domain_patterns")
-    detect_assertion_changes(db, person_id)
+    # Use one caller-supplied temporal boundary for every assessment family.
+    # Mixing a historical event reference_time with wall-clock assertion and
+    # measurement cutoffs makes replay non-reproducible and can classify the
+    # same source set differently on a later retry.
+    detect_assertion_changes(db, person_id, reference_time)
     assert_source_assertions_preserved("assertion_change_detection")
-    detect_numeric_observation_changes(db, person_id)
+    detect_numeric_observation_changes(db, person_id, reference_time)
     assert_source_assertions_preserved("numeric_observation_changes")
     # A reviewed, evidence-backed current-state assertion can settle the
     # existence of an exact matching information gap. Conflicts and unreviewed
