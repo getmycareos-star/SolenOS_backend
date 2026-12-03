@@ -462,6 +462,7 @@ def test_postgres_daily_capture_http_write_latency_idempotency_and_isolation(mon
     PostgreSQL CI; no production caregiver data is created.
     """
     from app.api import v1 as v1_module
+    from app.services import care_continuity_execution as execution_module
 
     database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     engine = create_engine(database_url, pool_pre_ping=True)
@@ -477,7 +478,9 @@ def test_postgres_daily_capture_http_write_latency_idempotency_and_isolation(mon
     app.dependency_overrides[get_db] = override_db
     monkeypatch.setattr(main_module, "SessionLocal", test_session_local)
     monkeypatch.setattr(v1_module, "extract_review_candidates", lambda *args, **kwargs: {"observations": [], "open_questions": []})
-    monkeypatch.setattr(v1_module, "reconcile_person_change_intelligence", lambda *args, **kwargs: None)
+    # Daily Capture delegates to the shared coordinator; isolate its
+    # expensive intelligence stage at the actual dependency boundary.
+    monkeypatch.setattr(execution_module, "reconcile_person_change_intelligence", lambda *args, **kwargs: None)
     suffix = uuid.uuid4().hex
     sample_count = 20
     write_ms: list[float] = []
