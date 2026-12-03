@@ -3637,8 +3637,21 @@ def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_
             )
             db.add(caregiver)
             db.flush()
+            replacement_evidence = Evidence(
+                id="claim-replacement-evidence",
+                person_id=person.id,
+                type="note",
+                evidence_kind="caregiver_report",
+                epistemic_status="caregiver_reported",
+                evidence_status="active",
+                source_text="Caregiver reports that the person now uses a walking frame.",
+                uploaded_by_caregiver_id=caregiver.id,
+                reported_by_caregiver_id=caregiver.id,
+            )
+            db.add(replacement_evidence)
+            db.flush()
 
-            def assertion(identifier, field, value, status="accepted"):
+            def assertion(identifier, field, value, status="accepted", evidence_ids=None):
                 return CareAssertion(
                     id=identifier,
                     person_id=person.id,
@@ -3650,6 +3663,7 @@ def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_
                     source_label="Caregiver report",
                     assertion_status=status,
                     epistemic_state="reported",
+                    evidence_ids=evidence_ids or [],
                     created_by_caregiver_id=caregiver.id,
                     updated_by_caregiver_id=caregiver.id,
                 )
@@ -3658,7 +3672,10 @@ def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_
                 assertion("claim-source", "mobility", "Walks independently", "withdrawn"),
                 assertion("claim-derived", "mobility_summary", "Can walk independently"),
                 assertion("claim-summary", "care_summary", "Independent mobility"),
-                assertion("claim-replacement", "mobility", "Uses a walking frame"),
+                assertion(
+                    "claim-replacement", "mobility", "Uses a walking frame",
+                    evidence_ids=[replacement_evidence.id],
+                ),
             ])
             db.flush()
             db.add_all([
