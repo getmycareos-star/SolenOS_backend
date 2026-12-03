@@ -2936,6 +2936,14 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "review_required": lineage.get("review_required", False),
             },
             "assertion_conflicts": entity_resolution.get("assertion_conflicts", [])[:6],
+            "contradiction_resolution_history_source": {
+                "status": (context.get("sources", {}).get("contradiction_resolution_events") or {}).get("status", "unavailable"),
+                "returned_count": (context.get("sources", {}).get("contradiction_resolution_events") or {}).get("returned_count", 0),
+                "candidate_count": (context.get("sources", {}).get("contradiction_resolution_events") or {}).get("candidate_count"),
+                "has_more": (context.get("sources", {}).get("contradiction_resolution_events") or {}).get("has_more", False),
+                "candidate_scan_complete": (context.get("sources", {}).get("contradiction_resolution_events") or {}).get("candidate_scan_complete", False),
+                "interpretation_limit": "Resolution history is summarized only when its parent contradiction was retrieved; orphaned entries are surfaced as missing dependencies.",
+            },
             "historical_understanding": {
                 "retrieval_status": (context.get("historical_understanding") or {}).get("retrieval_status", "unavailable"),
                 "event_range": (context.get("historical_understanding") or {}).get("event_range"),
@@ -2975,6 +2983,12 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
 
     prepared_sources = []
     for source_name, source in context.get("sources", {}).items():
+        # Resolution events are represented in the bounded conflict summary
+        # above, with parent linkage, unresolved remainder, and a history count.
+        # Re-emitting every raw event would duplicate that history and let a
+        # large audit trail crowd out current care evidence.
+        if source_name == "contradiction_resolution_events":
+            continue
         items = []
         for item in source.get("items", []):
             # CaptureAnalysis.candidates contains unreviewed model extraction
