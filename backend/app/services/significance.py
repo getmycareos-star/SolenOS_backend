@@ -242,7 +242,7 @@ def _contextual_associations(db: Session, person_id: str, events: List[CareEvent
         db.query(CareEvent)
         .filter(
             CareEvent.person_id == person_id,
-            CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
+            CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw", "deleted_by_caregiver")),
             CareEvent.occurred_at >= window_start,
             CareEvent.occurred_at <= window_end,
             CareEvent.occurred_at <= now,
