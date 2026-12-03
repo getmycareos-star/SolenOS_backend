@@ -605,8 +605,8 @@ def annotate_phase4_claim_provenance(
 
     def normalise(value: Any) -> str:
         value = str(value or "").casefold()
-        value = re.sub(r"^\\s*(?:[-*•]+|\\d+[.)])\\s*", "", value, flags=re.M)
-        return re.sub(r"\\s+", " ", value).strip(" \\t\\r\\n.,;:!?\\\"'()[]{}")
+        value = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", value, flags=re.M)
+        return re.sub(r"\s+", " ", value).strip(" \t\r\n.,;:!?\"'()[]{}")
 
     section_text = {
         key: normalise(value)
