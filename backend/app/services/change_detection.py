@@ -1148,7 +1148,7 @@ def _assertion_dependency_snapshots(
         if any(
             str(row.resolution_status or "").lower()
             in {
-                "unresolved", "open", "reopened", "qualified",
+                "unresolved", "open", "reopened",
                 "partially_resolved", "contested", "pending", "in_review",
             }
             or bool(str(row.unresolved_remainder or "").strip())
