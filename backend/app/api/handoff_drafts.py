@@ -727,6 +727,7 @@ def _draft_response(draft: HandoffDraft) -> dict:
         "template_sections": content.get("template_sections", []),
         "sections": content.get("sections", []),
         "generation": content.get("generation", {}),
+        "generation_evidence_scope": snapshot.get("generation_evidence_scope", {}),
         "claim_provenance": _handoff_claim_provenance(content, snapshot),
         "caregiver_notes": content.get("caregiver_notes", []),
         "source_statuses": snapshot.get("source_statuses", {}),
