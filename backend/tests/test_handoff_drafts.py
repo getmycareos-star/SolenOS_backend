@@ -2932,3 +2932,60 @@ def test_source_only_handoff_fallback_keeps_unresolved_conflict_and_linked_accou
     assert conflict["section"] == "Conflicting care information"
     assert conflict["conflict_context"]["resolution_status"] == "unresolved"
     assert all(item["summary"] == item["supporting_quote"] for item in result["sections"])
+
+
+def test_handoff_uses_exact_source_fallback_when_unresolved_conflict_has_more_than_two_accounts(monkeypatch):
+    import app.api.handoff_drafts as handoff_drafts
+
+    monkeypatch.setattr(
+        handoff_drafts, "get_ollama_config",
+        lambda: ("http://ollama", "qwen-test", 30),
+    )
+    monkeypatch.setattr(
+        handoff_drafts, "qwen_chat",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Qwen must not summarize a truncated conflict")),
+    )
+    assertion_ids = ["caregiver-a", "caregiver-b", "caregiver-c"]
+    records = [{
+        "source_table": "contradictions",
+        "source_id": "multi-account-conflict",
+        "source_type": "care_conflict",
+        "epistemic_status": "conflicting",
+        "record_status": "not_recorded",
+        "event_at": "2026-11-01T09:00:00+00:00",
+        "recorded_at": "2026-11-02T09:00:00+00:00",
+        "details": {
+            "resolution_status": "unresolved",
+            "source_assertion_ids": assertion_ids,
+            "resolution_scope": "support required during transfers",
+            "unresolved_remainder": "Three caregiver accounts have not been reconciled.",
+        },
+        "text": "Three caregiver accounts differ about transfer support.",
+    }]
+    for index, assertion_id in enumerate(assertion_ids, start=1):
+        records.append({
+            "source_table": "care_assertions",
+            "source_id": assertion_id,
+            "source_type": "care_assertion",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "accepted",
+            "event_at": "2026-10-31T08:00:00+00:00",
+            "recorded_at": f"2026-10-31T09:0{index}:00+00:00",
+            "text": f"Caregiver {index} reported a different transfer support arrangement.",
+        })
+
+    result = handoff_drafts._generate_grounded_handoff(
+        records, "family_transition", "family"
+    )
+
+    assert result["status"] == "source_only_fallback"
+    assert result["generation_contract"] == "exact_source_text_only_no_model_paraphrase"
+    assert {item["source_ref"] for item in result["sections"]} == {
+        "contradictions:multi-account-conflict",
+        "care_assertions:caregiver-a",
+        "care_assertions:caregiver-b",
+        "care_assertions:caregiver-c",
+    }
+    assert result["unresolved_conflicts_available"] == 1
+    assert result["unresolved_conflicts_omitted"] == 0
+    assert "Three caregiver accounts have not been reconciled" in result["sections"][0]["conflict_context"]["unresolved_remainder"]
