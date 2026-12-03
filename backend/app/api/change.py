@@ -681,9 +681,28 @@ def get_change_detail(
             )
             traceability_complete = bool(assessment_source_ids) and set(eligible_source_ids) == set(assessment_source_ids)
             if assessment.attention_candidate:
+                review_dimensions = {
+                    "magnitude", "recurrence", "clustering",
+                    "functional_consequence", "corroboration",
+                }
+                reasons = [
+                    str(dimension.get("label"))
+                    for dimension in (assessment.dimensions or [])
+                    if isinstance(dimension, dict)
+                    and dimension.get("name") in review_dimensions
+                    and isinstance(dimension.get("score"), (int, float))
+                    and dimension.get("score") > 0
+                    and dimension.get("label")
+                ]
+                reason_text = "; ".join(dict.fromkeys(reasons)[:3])
                 why_attention = (
+                    (
+                        "This was flagged for caregiver review because the available records show: "
+                        + reason_text + ". "
+                    ) if reason_text else
                     "The recorded comparison met the engine's criteria for caregiver review. "
-                    "This is an evidence-review prompt, not a diagnosis or a clinical urgency rating."
+                ) + (
+                    "These are evidence-review reasons, not a diagnosis or a clinical urgency rating."
                 )
             elif assessment.follow_up_candidate:
                 why_attention = (
