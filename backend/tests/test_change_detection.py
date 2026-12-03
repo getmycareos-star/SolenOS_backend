@@ -3828,7 +3828,7 @@ def test_subject_baseline_does_not_use_domain_wide_coverage_as_its_denominator()
 
 
 
-def test_longitudinal_source_fingerprint_tracks_evidence_linked_assertions_observations_and_reviews():
+def test_longitudinal_source_fingerprint_tracks_evidence_linked_assertions_observations_and_reviews(monkeypatch):
     setup_db()
     try:
         from app.services.change_detection import _change_source_snapshot_fingerprint
@@ -3919,8 +3919,8 @@ def test_longitudinal_source_fingerprint_tracks_evidence_linked_assertions_obser
             id="fingerprint-evidence-review",
             person_id=person.id,
             evidence_id=evidence.id,
-            review_type="source_quality",
-            outcome="accepted",
+            review_type="quality",
+            outcome="adequate",
             rationale="The source is legible.",
             criteria=["legibility"],
             policy_version="test-v1",
@@ -3958,6 +3958,18 @@ def test_longitudinal_source_fingerprint_tracks_evidence_linked_assertions_obser
             db, person.id, [event], "mobility", None
         )
         assert reviewed_fingerprint != fingerprint
+        fingerprint = reviewed_fingerprint
+
+        # Changing the registered domain vocabulary/version is itself a
+        # semantic assessment input and must force a new source fingerprint.
+        monkeypatch.setattr(
+            "app.services.change_detection.FUNCTIONAL_DOMAIN_REGISTRY_VERSION",
+            "functional-care-domains-test-v2",
+        )
+        taxonomy_fingerprint = _change_source_snapshot_fingerprint(
+            db, person.id, [event], "mobility", None
+        )
+        assert taxonomy_fingerprint != fingerprint
         db.close()
     finally:
         teardown_db()
