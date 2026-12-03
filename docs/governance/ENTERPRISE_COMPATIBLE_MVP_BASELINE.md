@@ -178,3 +178,45 @@ positive owner control. Child-resource ownership checks across all models,
 document preview/download variants, AI retrieval references, exports,
 appointment/handoff identifiers, reviewer isolation, and operation-specific
 permission checks remain to be exhaustively inventoried and tested.
+
+
+## 11. Document extraction and analysis authorization increment
+
+The following backend `main` changes extend the document authorization tests:
+
+- `4df54ade6dfa97c90cbc4aceefea27249d8d4ef5` — extends the cross-person document lifecycle test to cover both extraction by evidence ID and retrieval of derived extraction text by analysis ID. It includes positive owner retrieval.
+- `118744511c11fd001dd478809c07c0f6e2e14cf7` — adds a negative test proving that an invited non-administrator caregiver without `view_documents` cannot extract a saved document or retrieve its analysis, while the owner can still retrieve it.
+
+These tests cover the persisted document lifecycle endpoints:
+- `POST /api/v1/documents/{evidence_id}/extract`
+- `GET /api/v1/documents/analyses/{analysis_id}`
+
+They do not establish authorization correctness for every document endpoint, every storage backend, or every document-related AI operation.
+
+## 12. Primary authority boundary hardening
+
+Commits `74dc06b8d76099a965b554916d62da33e3c5ae44`, `30a3f77f62a4fc7d7d4aba165c5a467312afee87`, `11e371658b62f446c0eb4b5025ccf519bcaf837c`, and `1ea1774bb5b3f5fe5f54648d3c1845afc67a70a0` harden the meaning of `can_manage_members`.
+
+The permission helper now treats that flag as a permission wildcard only when the grant is also `role == "primary"`. The caregiver access-management route boundary likewise requires both primary role and the management flag. This matches the observed grant lifecycle: invitation acceptance creates a non-primary grant with the flag false; primary transfer explicitly demotes the old primary and promotes the accepting caregiver.
+
+Regression tests cover:
+- a non-primary grant with the management flag set does not receive a blanket permission bypass;
+- a primary grant retains its explicit administrative override;
+- a non-primary grant with a stale or malformed management flag cannot list members or create invitations.
+
+This is fail-closed hardening for the observed data model. It is not a substitute for a production-data audit of historical grants. Before applying any data repair, inspect the actual PostgreSQL grant population and migration history; do not bulk-change grants based only on current code.
+
+## 13. Verification snapshot
+
+The latest `main` head observed during this update was `34e212912fbf7f8385a4ad68d35af8c25c5a9734`, which includes the above implementation commits in its history. The latest exact-head workflow lookup returned these states:
+
+| Workflow | State at inspection |
+|---|---|
+| Backend tests — main validation | Pending |
+| Document lifecycle PostgreSQL integration | Pending |
+| PostgreSQL migration validation | Pending |
+| Backend validation | Pending |
+
+The PostgreSQL migration workflow had started container initialization; no test or migration step had executed yet. Pending workflows are not passes. The new tests have not been run locally in this session.
+
+**No production deployment was performed or authorized.**
