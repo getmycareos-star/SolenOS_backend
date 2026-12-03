@@ -1068,7 +1068,7 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
     try:
         from app.core.database import get_db
         app.dependency_overrides[get_db] = override_get_db
-        from app.models.significance import SignificanceAssessment
+        from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 
         db, person, caregiver = _seed_person()
         event = _add_event(
@@ -1112,6 +1112,14 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
         )
         db.add(assessment)
         db.flush()
+        db.add(SignificanceAssessmentEvidence(
+            assessment_id=assessment.id,
+            person_id=person.id,
+            source_type="evidence",
+            source_id=event.evidence_ids[0],
+            evidence_role="supporting_evidence",
+            source_status="reported",
+        ))
         change.significance_assessment_id = assessment.id
         db.commit()
         person_id, change_id, assessment_id, event_id = person.id, change.id, assessment.id, event.id
@@ -1137,6 +1145,10 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
         assert "caregiver review" in projected["why_it_may_deserve_attention"].lower()
         assert projected["what_the_caregiver_could_clarify"]
         assert any("recorded consistently" in question for question in projected["what_the_caregiver_could_clarify"])
+        assert projected["supporting_information"][0]["source_name"] == "Original note or document"
+        assert projected["supporting_information"][0]["status"] == "Reported by a caregiver"
+        assert projected["reassessment_history"][0]["status"] == "Current assessment"
+        assert detail.json()["source_evidence"][0]["id"] == event.evidence_ids[0]
         assert projected["is_diagnosis"] is False
 
         corrected_text = (
