@@ -1203,6 +1203,9 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     assert prepared.json()["source_snapshot_id"]
     assert len(prepared.json()["source_snapshot_sha256"]) == 64
     assert prepared.json()["source_freshness"]["status"] == "current"
+    if generation_status == "generated":
+        assert prepared.json()["generation_evidence_scope"]["model_sources_omitted_count"] == 1
+        assert prepared.json()["generation_evidence_scope"]["model_sources_omitted_refs"] == ["care_events:omitted-event-1"]
     listed = test_client.get(
         "/api/v1/handoff-drafts?limit=10",
         headers={"Authorization": f"Bearer {session['access_token']}"},
@@ -1228,6 +1231,11 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
         "sections": edited_content["sections"],
         "generation": edited_content["generation"],
     }
+    if generation_status == "generated":
+        # Editable presentation metadata must not erase the immutable record
+        # of evidence the model did not inspect.
+        edited_content["generation"].pop("sources_omitted_from_context_count", None)
+        edited_content["generation"].pop("sources_omitted_from_context_refs", None)
     edited_content["generation"]["sections"][0]["section"] = "What the caregiver reported"
     saved = test_client.put(
         f"/api/v1/handoff-drafts/{draft_id}",
