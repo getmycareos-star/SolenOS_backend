@@ -7,14 +7,14 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.change import Baseline, Change
 from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceSourceRelationship, EvidenceReviewRecord
 from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
-from app.models.uncertainty import Contradiction
+from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
 
 
@@ -118,8 +118,15 @@ def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id
         db.query(Contradiction)
         .filter(
             Contradiction.person_id == person_id,
-            Contradiction.resolution_status.in_(
-                ("unresolved", "reopened", "qualified", "partially_resolved")
+            or_(
+                Contradiction.resolution_status.in_(
+                    ("unresolved", "open", "reopened", "qualified", "partially_resolved",
+                     "contested", "pending", "in_review")
+                ),
+                and_(
+                    Contradiction.unresolved_remainder.is_not(None),
+                    Contradiction.unresolved_remainder != "",
+                ),
             ),
         )
         .all()
@@ -590,6 +597,55 @@ def assess_change(
     } | {
         str(source_id) for source_id in (change.evidence_ids or []) if source_id
     })
+
+    event_evidence_ids = {
+        str(source_id) for event in events for source_id in (event.evidence_ids or [])
+        if source_id
+    }
+    # Snapshot every conflict that is directly tied to this subject or its
+    # evidence. Include resolved conflicts as historical inputs; a resolved
+    # label does not erase the review decision or any recorded remainder.
+    all_person_conflicts = db.query(Contradiction).filter(
+        Contradiction.person_id == person_id
+    ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).all()
+    relevant_conflict_rows = []
+    for row in all_person_conflicts:
+        row_evidence_ids = {str(value) for value in (row.evidence_ids or []) if value}
+        row_assertion_ids = {str(value) for value in (row.source_assertion_ids or []) if value}
+        if (
+            row_evidence_ids.intersection(event_evidence_ids)
+            or row_assertion_ids.intersection(source_reference_ids)
+            or (row.subject_type == subject_type and row.subject_id == subject_id)
+        ):
+            relevant_conflict_rows.append(row)
+    relevant_conflict_ids = [str(row.id) for row in relevant_conflict_rows]
+    conflict_resolution_rows = (
+        db.query(ContradictionResolutionEvent).filter(
+            ContradictionResolutionEvent.person_id == person_id,
+            ContradictionResolutionEvent.contradiction_id.in_(relevant_conflict_ids),
+        ).order_by(
+            ContradictionResolutionEvent.created_at.asc(),
+            ContradictionResolutionEvent.id.asc(),
+        ).all()
+        if relevant_conflict_ids else []
+    )
+    # Assertions can be linked to evidence without a source_event_id (notably
+    # accepted document-review claims). Include those exact same-person claims
+    # in the assessment snapshot instead of assuming event linkage is universal.
+    all_person_assertions = db.query(CareAssertion).filter(
+        CareAssertion.person_id == person_id
+    ).all()
+    relevant_assertions = [
+        row for row in all_person_assertions
+        if (
+            str(row.id) in set(source_reference_ids)
+            or str(row.source_event_id or "") in set(event_ids)
+            or bool(
+                {str(value) for value in (row.evidence_ids or []) if value}
+                .intersection(set(source_reference_ids))
+            )
+        )
+    ]
     source_reference_snapshot = []
     if source_reference_ids:
         for row in db.query(Evidence).filter(
@@ -618,24 +674,27 @@ def assess_change(
                 "source_type": "evidence_observation", "id": str(row.id),
                 "evidence_id": str(row.evidence_id),
                 "epistemic_status": row.epistemic_status,
+                "subject_label": row.subject_label, "attribute": row.attribute,
+                "value_text": row.value_text, "normalized_value": row.normalized_value,
+                "units": row.units, "source_passage_sha256": hashlib.sha256(str(row.source_passage or "").encode("utf-8")).hexdigest(),
                 "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
                 "precision": row.occurred_at_precision,
                 "supersedes_observation_id": row.supersedes_observation_id,
                 "negated": row.negated, "hedge_marker": row.hedge_marker,
                 "ambiguity_note": row.ambiguity_note,
             })
-        for row in db.query(CareAssertion).filter(
-            CareAssertion.person_id == person_id,
-            or_(
-                CareAssertion.id.in_(source_reference_ids),
-                CareAssertion.source_event_id.in_(event_ids or ["__no_matching_event__"]),
-            ),
-        ).order_by(CareAssertion.id.asc()).all():
+        for row in sorted(relevant_assertions, key=lambda item: str(item.id)):
             source_reference_snapshot.append({
                 "source_type": "care_assertion", "id": str(row.id),
+                "subject_type": row.subject_type, "subject_id": row.subject_id,
+                "field": row.field, "assertion_kind": row.assertion_kind,
+                "asserted_value": row.asserted_value,
+                "source_label": row.source_label,
+                "source_text_sha256": hashlib.sha256(str(row.source_text or "").encode("utf-8")).hexdigest(),
                 "assertion_status": row.assertion_status,
                 "epistemic_state": row.epistemic_state,
                 "observed_at": _ensure_utc(row.observed_at).isoformat() if row.observed_at else None,
+                "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
                 "source_event_id": row.source_event_id,
                 "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
             })
@@ -725,6 +784,36 @@ def assess_change(
         "events": source_snapshot,
         "source_reference_snapshot": source_reference_snapshot,
         "contextual_association_ids": sorted(str(item["id"]) for item in associations),
+        "relevant_conflicts": [
+            {
+                "id": str(row.id), "subject_type": row.subject_type,
+                "subject_id": row.subject_id, "field": row.field,
+                "description": row.description, "event_id": row.event_id,
+                "effective_from": _ensure_utc(row.effective_from).isoformat() if row.effective_from else None,
+                "effective_to": _ensure_utc(row.effective_to).isoformat() if row.effective_to else None,
+                "resolution_status": row.resolution_status,
+                "resolution_notes": row.resolution_notes,
+                "resolution_scope": row.resolution_scope,
+                "unresolved_remainder": row.unresolved_remainder,
+                "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+                "source_assertion_ids": sorted(str(value) for value in (row.source_assertion_ids or [])),
+                "resolved_at": _ensure_utc(row.resolved_at).isoformat() if row.resolved_at else None,
+                "resolved_by": row.resolved_by_caregiver_id,
+            }
+            for row in relevant_conflict_rows
+        ],
+        "conflict_resolution_history": [
+            {
+                "id": str(row.id), "contradiction_id": str(row.contradiction_id),
+                "previous_status": row.previous_status, "new_status": row.new_status,
+                "rationale": row.rationale, "resolution_scope": row.resolution_scope,
+                "unresolved_remainder": row.unresolved_remainder,
+                "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+                "actor_caregiver_id": row.actor_caregiver_id,
+                "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+            }
+            for row in conflict_resolution_rows
+        ],
     }
     evidence_fingerprint = hashlib.sha256(
         json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -768,20 +857,8 @@ def assess_change(
         "contextual_associations": associations,
         "reviewed_corroboration": reviewed_corroboration,
         "reporter_source_pair_candidates": reporter_source_pair_candidates,
-        "unresolved_conflicts": [
-            {
-                "id": str(row.id),
-                "subject_type": row.subject_type,
-                "subject_id": row.subject_id,
-                "resolution_status": row.resolution_status,
-                "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
-            }
-            for row in contradiction_rows
-            if (
-                ({str(value) for value in (row.evidence_ids or [])} & event_evidence_ids)
-                or (row.subject_type == subject_type and row.subject_id == subject_id)
-            )
-        ],
+        "relevant_conflicts": fingerprint_payload["relevant_conflicts"],
+        "conflict_resolution_history": fingerprint_payload["conflict_resolution_history"],
     }), sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str, allow_nan=False))
 
     assessment = SignificanceAssessment(
@@ -911,25 +988,18 @@ def assess_change(
             temporal_precision="unknown", source_status="associated_not_causal",
         )
 
-    contradiction_rows = db.query(Contradiction).filter(
-        Contradiction.person_id == person_id,
-        Contradiction.resolution_status.in_(
-            ("unresolved", "reopened", "qualified", "partially_resolved")
-        ),
-    ).all()
-    event_evidence_ids = {
-        str(source_id) for event in events for source_id in (event.evidence_ids or [])
-    }
-    for contradiction in contradiction_rows:
-        contradiction_evidence_ids = {str(value) for value in (contradiction.evidence_ids or [])}
-        if (
-            (contradiction_evidence_ids and event_evidence_ids.intersection(contradiction_evidence_ids))
-            or (contradiction.subject_type == subject_type and contradiction.subject_id == subject_id)
-        ):
-            add_dependency(
-                "contradiction", contradiction.id, "unresolved_conflict",
-                source_status=contradiction.resolution_status,
-            )
+    for contradiction in relevant_conflict_rows:
+        add_dependency(
+            "contradiction", contradiction.id, "related_conflict",
+            source_status=contradiction.resolution_status,
+        )
+    for resolution in conflict_resolution_rows:
+        add_dependency(
+            "contradiction_resolution_event", resolution.id, "conflict_resolution_history",
+            recorded_at=resolution.created_at,
+            source_status=resolution.new_status,
+            source_caregiver_id=resolution.actor_caregiver_id,
+        )
 
     for (source_type, source_id, evidence_role), metadata in dependency_rows.items():
         db.add(SignificanceAssessmentEvidence(
