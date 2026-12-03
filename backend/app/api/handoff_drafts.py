@@ -2469,6 +2469,19 @@ def _generate_grounded_handoff(
                 for correction in (item.get("pending_corrections") or [])
                 if isinstance(correction, dict)
             ],
+            # Conflict rows carry the IDs and resolution state of the
+            # caregiver assertions that disagree. Preserve that relationship
+            # explicitly so a three-excerpt model context cannot silently
+            # turn a disagreement into one apparently settled account.
+            "conflict_context": ({
+                "resolution_status": item.get("details", {}).get("resolution_status"),
+                "source_assertion_ids": [
+                    str(value) for value in item.get("details", {}).get("source_assertion_ids", [])
+                    if isinstance(value, str) and value.strip()
+                ][:8],
+                "resolution_scope": item.get("details", {}).get("resolution_scope"),
+                "unresolved_remainder": item.get("details", {}).get("unresolved_remainder"),
+            } if item.get("source_type") == "care_conflict" and isinstance(item.get("details"), dict) else None),
             "text": item["text"][:3000],
         }
         for item in records if item.get("text")
@@ -2490,10 +2503,32 @@ def _generate_grounded_handoff(
         key=lambda item: str(item.get("event_at") or item.get("recorded_at") or ""),
         reverse=True,
     )
-    # The full source snapshot and correction lineage remain persisted.
-    # Send only the three highest-ranked source excerpts with the metadata
-    # required to preserve attribution, chronology, currentness and uncertainty.
-    considered = eligible[:3]
+    # An unresolved conflict is not just another recent note. When the LCR
+    # links it to caregiver assertions, keep the conflict and those assertion
+    # records together in the bounded model context before filling remaining
+    # slots with the newest records. This preserves both sides without asking
+    # the model to infer which account is correct.
+    eligible_by_ref = {item["source_ref"]: item for item in eligible}
+    unresolved_conflicts = [
+        item for item in eligible
+        if item.get("source_type") == "care_conflict"
+        and isinstance(item.get("conflict_context"), dict)
+        and item["conflict_context"].get("resolution_status") == "unresolved"
+    ]
+    considered = []
+    if unresolved_conflicts:
+        conflict = unresolved_conflicts[0]
+        considered.append(conflict)
+        for assertion_id in conflict["conflict_context"].get("source_assertion_ids", []):
+            assertion_ref = f"care_assertions:{assertion_id}"
+            assertion = eligible_by_ref.get(assertion_ref)
+            if assertion is not None and assertion not in considered and len(considered) < 3:
+                considered.append(assertion)
+    considered_refs = {item["source_ref"] for item in considered}
+    considered.extend(
+        item for item in eligible
+        if item["source_ref"] not in considered_refs and len(considered) < 3
+    )
     model_sources = [
         {
             "source_ref": item["source_ref"],
@@ -2504,6 +2539,7 @@ def _generate_grounded_handoff(
             "recorded_at": item["recorded_at"],
             "stale_warning": str(item.get("stale_warning") or "")[:120],
             "correction_lineage_status": item.get("correction_lineage_status"),
+            "conflict_context": item.get("conflict_context"),
             "source_text": item["text"][:180],
         }
         for item in considered
@@ -2533,6 +2569,9 @@ def _generate_grounded_handoff(
             + audience_guidance + " " + purpose_guidance + " "
             "Return JSON only: {\"items\":[{\"section\":string,\"source_ref\":string,"
             "\"summary\":string,\"supporting_quote\":string}]}. Select at most 3 relevant sources. "
+            "When an unresolved conflict and linked caregiver assertions are supplied, preserve the disagreement "
+            "explicitly, keep each account attributed to its own source, and never choose a winner, merge the "
+            "accounts, or imply the conflict was resolved. "
             "Each summary must cautiously paraphrase only its own source. Copy supporting_quote exactly "
             "from that source's source_text. Never combine sources, diagnose, recommend treatment, infer "
             "causation or medication status, or upgrade reported/uncertain information. Preserve attribution, "
