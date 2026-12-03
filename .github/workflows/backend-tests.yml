@@ -100,6 +100,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Validate constitutional governance register
+        run: python backend/scripts/validate_constitutional_register.py
+
       - name: Build backend CI image with real OCR and test dependencies
         run: docker build -f ci/Dockerfile.backend-tests -t solenos-backend-ci-tests .
 
