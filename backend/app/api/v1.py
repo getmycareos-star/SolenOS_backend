@@ -21,7 +21,6 @@ from app.services.capture_review import (
     structured_daily_capture_validation_error,
 )
 from app.services.uncertainty import persist_source_clarification_questions
-from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.lcr_context import build_lcr_context
 from app.services.temporal import parse_occurred_at
@@ -1772,7 +1771,18 @@ def create_event(event: CareEventCreate, request: Request, db: Session = Depends
         logger.exception("Learning pipeline failed after durable care event %s", db_event.id)
 
     try:
-        reconcile_person_change_intelligence(db, db_event.person_id)
+        # Reuse the source-lineage coordinator for ordinary event writes too.
+        # This persists a workflow receipt and applies the same person/event/
+        # evidence ownership checks used by corrections and reviewed documents.
+        execute_care_continuity_reconciliation(
+            db,
+            db_event.person_id,
+            workflow="care_event_recorded",
+            source_caregiver_id=db_event.created_by_caregiver_id,
+            source_event_id=db_event.id,
+            source_evidence_ids=evidence_ids,
+            reference_time=normalized_event_time,
+        )
         db.commit()
     except Exception:
         db.rollback()
