@@ -1903,9 +1903,25 @@ def build_lcr_context(
             # Keep failed and still-processing extractions visible. Hiding them
             # makes a saved but unreadable document look like no document exists.
             if "candidates" in table.c:
-                statement = statement.where(
+                document_candidate = (
                     table.c.candidates["kind"].as_string() == "document_extraction_v1"
                 )
+                # Older and failed document analyses may not have a candidate
+                # envelope yet. The linked, person-scoped evidence row is the
+                # authoritative discriminator between uploaded documents and
+                # Daily Care capture analyses; do not hide a document merely
+                # because extraction failed before writing its candidate JSON.
+                if (
+                    evidence_table is not None
+                    and "type" in evidence_table.c
+                    and "source_evidence_id" in table.c
+                ):
+                    is_document_upload = (
+                        func.lower(cast(evidence_table.c.type, String)) == "document"
+                    )
+                    statement = statement.where(or_(document_candidate, is_document_upload))
+                else:
+                    statement = statement.where(document_candidate)
             if not document_upload_hash_cache_loaded:
                 upload_table = metadata.tables.get("evidence_uploads")
                 if (
