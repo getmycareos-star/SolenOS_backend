@@ -1379,3 +1379,108 @@ def test_postgres_historical_context_excludes_corrected_event_as_current_but_kee
             db.query(Person).filter(Person.id == person_id).delete(synchronize_session=False)
             db.commit()
         engine.dispose()
+
+
+def test_postgres_historical_event_order_uses_persisted_instants_and_person_scope():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"historical-order-person-{suffix}"
+    other_person_id = f"historical-order-other-person-{suffix}"
+    caregiver_id = f"historical-order-caregiver-{suffix}"
+    other_caregiver_id = f"historical-order-other-caregiver-{suffix}"
+    earlier_id = f"historical-order-earlier-{suffix}"
+    later_id = f"historical-order-later-{suffix}"
+    other_event_id = f"historical-order-other-event-{suffix}"
+    try:
+        with SessionLocal() as db:
+            db.add_all([
+                Person(id=person_id, name="Historical ordering recipient"),
+                Person(id=other_person_id, name="Separate recipient"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(
+                    id=caregiver_id, name="Historical ordering caregiver",
+                    relationship="Family", person_id=person_id,
+                ),
+                Caregiver(
+                    id=other_caregiver_id, name="Separate caregiver",
+                    relationship="Family", person_id=other_person_id,
+                ),
+            ])
+            db.flush()
+            db.add_all([
+                CareEvent(
+                    id=later_id, person_id=person_id, event_type="observation",
+                    status="recorded",
+                    occurred_at=datetime.fromisoformat("2026-12-01T09:00:00+00:00"),
+                    occurred_at_precision="exact",
+                    occurred_at_timezone="Africa/Lagos",
+                    title="Later sleep observation",
+                    description="The person woke repeatedly.",
+                    evidence_ids=[],
+                    created_by_caregiver_id=caregiver_id,
+                    time_provenance="caregiver_reported_event_time",
+                ),
+                CareEvent(
+                    id=earlier_id, person_id=person_id, event_type="observation",
+                    status="recorded",
+                    occurred_at=datetime.fromisoformat("2026-12-01T10:00:00+02:00"),
+                    occurred_at_precision="exact",
+                    occurred_at_timezone="Africa/Lagos",
+                    title="Earlier sleep observation",
+                    description="The person woke once.",
+                    evidence_ids=[],
+                    created_by_caregiver_id=caregiver_id,
+                    time_provenance="caregiver_reported_event_time",
+                ),
+                CareEvent(
+                    id=other_event_id, person_id=other_person_id,
+                    event_type="observation", status="recorded",
+                    occurred_at=datetime.fromisoformat("2026-12-01T07:00:00+00:00"),
+                    occurred_at_precision="exact",
+                    occurred_at_timezone="Africa/Lagos",
+                    title="Other person's sleep observation",
+                    description="Must never appear in the first person's history.",
+                    evidence_ids=[],
+                    created_by_caregiver_id=other_caregiver_id,
+                    time_provenance="caregiver_reported_event_time",
+                ),
+            ])
+            db.commit()
+
+        with SessionLocal() as db:
+            context = build_unified_lcr_context(
+                db, person_id, caregiver_id,
+                query="sleep observation", limit_per_source=50,
+            )
+
+        event_ids = {
+            item["id"] for item in context["sources"]["events"]["items"]
+        }
+        assert earlier_id in event_ids
+        assert later_id in event_ids
+        assert other_event_id not in event_ids
+        historical = context["historical_understanding"]
+        ordered_ids = [
+            item["record_id"] for item in historical["evidence"]
+            if item["record_id"] in {earlier_id, later_id}
+        ]
+        assert ordered_ids == [earlier_id, later_id]
+        assert other_event_id not in {
+            item["record_id"] for item in historical["evidence"]
+        }
+    finally:
+        with SessionLocal() as db:
+            db.query(CareEvent).filter(
+                CareEvent.id.in_([earlier_id, later_id, other_event_id])
+            ).delete(synchronize_session=False)
+            db.query(Caregiver).filter(
+                Caregiver.id.in_([caregiver_id, other_caregiver_id])
+            ).delete(synchronize_session=False)
+            db.query(Person).filter(
+                Person.id.in_([person_id, other_person_id])
+            ).delete(synchronize_session=False)
+            db.commit()
+        engine.dispose()
