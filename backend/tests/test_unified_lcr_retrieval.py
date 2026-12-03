@@ -1734,10 +1734,23 @@ def test_postgres_historical_scan_includes_delayed_report_and_recording_timestam
                     id="recorded-in-window", person_id=person.id,
                     event_type="daily_observation", status="recorded",
                     occurred_at=datetime(2024, 12, 20, 9, tzinfo=UTC),
+                    occurred_at_precision="exact",
+                    occurred_at_timezone="UTC",
                     recorded_at=datetime(2025, 3, 15, 9, tzinfo=UTC),
                     title="Delayed care entry",
                     description="The caregiver entered this earlier event in March.",
                     evidence_ids=[], created_by_caregiver_id=caregiver.id,
+                ),
+                CareEvent(
+                    id="unknown-event-time-recorded-in-window", person_id=person.id,
+                    event_type="daily_observation", status="recorded",
+                    occurred_at=None, occurred_at_precision="unknown",
+                    occurred_at_timezone="UTC",
+                    recorded_at=datetime(2025, 3, 16, 9, tzinfo=UTC),
+                    title="Event date not remembered",
+                    description="Caregiver could not recall when this happened.",
+                    evidence_ids=[], created_by_caregiver_id=caregiver.id,
+                    time_provenance="unknown",
                 ),
                 CareEvent(
                     id="outside-recording-window", person_id=person.id,
@@ -1759,9 +1772,17 @@ def test_postgres_historical_scan_includes_delayed_report_and_recording_timestam
         evidence_ids = {item["id"] for item in context["sources"]["evidence"]["items"]}
         event_ids = {item["id"] for item in context["sources"]["events"]["items"]}
         assert evidence_ids == {"reported-in-window", "uploaded-in-window"}
-        assert event_ids == {"recorded-in-window"}
+        assert event_ids == {"recorded-in-window", "unknown-event-time-recorded-in-window"}
         assert context["sources"]["evidence"]["candidate_scan_complete"] is True
         assert context["sources"]["events"]["candidate_scan_complete"] is True
+        historical = context["historical_understanding"]
+        delayed = next(item for item in historical["evidence"] if item["record_id"] == "recorded-in-window")
+        assert delayed["event_time"].startswith("2024-12-20")
+        assert delayed["recorded_at"].startswith("2025-03-15")
+        unknown = next(item for item in historical["evidence"] if item["record_id"] == "unknown-event-time-recorded-in-window")
+        assert unknown["event_time"] is None
+        assert unknown["event_time_precision"] == "unknown"
+        assert unknown["recorded_at"].startswith("2025-03-16")
     finally:
         connection.close()
         engine.dispose()
