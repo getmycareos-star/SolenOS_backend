@@ -16,14 +16,42 @@ from app.models.capture_analysis import DocumentReviewEvent
 
 
 _INTENT_PATTERNS = (
-    ("recent_changes", re.compile(r"\b(what has changed|recent changes|changed recently|what changed|new changes)\b", re.I)),
-    ("recorded_patterns", re.compile(r"\b(patterns?|recurring|repeated|persist(?:s|ent|ence)|trends?)\b", re.I)),
-    ("uncertainty", re.compile(r"\b(uncertain|uncertainty|conflict(?:ing)?|contradict(?:ion|ory|s)?|not sure|unverified)\b", re.I)),
-    ("missing_information", re.compile(r"\b(missing|not recorded|not documented|unknown|what information.*lack|information gaps?)\b", re.I)),
-    ("person_preferences", re.compile(r"\b(prefer(?:s|ence|ences)?|likes?|dislikes?|comfort preference|communication preference)\b", re.I)),
-    ("person_wishes", re.compile(r"\b(wish(?:es)?|would like|values?|what matters|personal goals)\b", re.I)),
-    ("caregiver_clarification", re.compile(r"\b(clarif(?:y|ication)|ask another caregiver|check with.*caregiver|who should.*ask)\b", re.I)),
-    ("professional_discussion", re.compile(r"\b(healthcare professional|health professional|doctor|clinician|discuss with.*professional|appointment discussion)\b", re.I)),
+    ("recent_changes", re.compile(
+        r"\b(what has changed|recent changes|changed recently|what changed|new changes|"
+        r"what(?:'s| is) new|different from before|changed since|newly recorded)\b", re.I,
+    )),
+    ("recorded_patterns", re.compile(
+        r"\b(patterns?|recurring|repeated|repeatedly|persist(?:s|ent|ence)|trends?|"
+        r"frequency|how often|keeps? happening|again and again|happens often)\b", re.I,
+    )),
+    ("uncertainty", re.compile(
+        r"\b(uncertain|uncertainty|unclear|not clear|how sure|conflict(?:ing)?|"
+        r"contradict(?:ion|ory|s)?|not sure|unverified|not established|"
+        r"unknown whether|don't know whether|cannot tell)\b", re.I,
+    )),
+    ("missing_information", re.compile(
+        r"\b(missing|not recorded|not documented|unknown|what information.*lack|"
+        r"information gaps?|what else.*need to know|what don't we know|"
+        r"what have(?:n't| not) we recorded)\b", re.I,
+    )),
+    ("person_preferences", re.compile(
+        r"\b(prefer(?:s|ence|ences)?|likes?|dislikes?|comfort preference|"
+        r"communication preference|what (?:would )?make .* comfortable|feel at ease)\b", re.I,
+    )),
+    ("person_wishes", re.compile(
+        r"\b(wish(?:es)?|want(?:s|ed)?|would like|would rather|values?|"
+        r"what matters|personal goals?|hopes?)\b", re.I,
+    )),
+    ("caregiver_clarification", re.compile(
+        r"\b(clarif(?:y|ication)|ask another caregiver|ask the family|"
+        r"check with.*(?:caregiver|family|carer)|who should.*ask|"
+        r"what should we ask|confirm with.*(?:family|care team)|other carers?)\b", re.I,
+    )),
+    ("professional_discussion", re.compile(
+        r"\b(healthcare professional|health professional|doctor|clinician|nurse|"
+        r"discuss with.*(?:professional|doctor|clinician|nurse)|appointment discussion|"
+        r"what should I ask.*(?:doctor|clinician|nurse)|healthcare visit)\b", re.I,
+    )),
 )
 
 
@@ -201,15 +229,22 @@ def extract_explicit_person_voice_records(
             if epistemic in {"inferred", "interpretation", "assumed"}:
                 continue
 
-            expression = (
-                item.get("source_text")
-                or item.get("source_passage")
-                or item.get("original_expression")
-                or item.get("asserted_value")
-                or item.get("fact_value")
-            )
+            source_context = item.get("source_context") if isinstance(item.get("source_context"), dict) else {}
+            expression_field = next((
+                key for key in (
+                    "original_expression", "source_passage", "source_text",
+                    "asserted_value", "fact_value",
+                )
+                if isinstance(item.get(key), str) and item.get(key).strip()
+            ), None)
+            expression = item.get(expression_field) if expression_field else None
             if not isinstance(expression, str) or not expression.strip():
                 continue
+            verbatim_marked = (
+                item.get("quotation_status") == "verbatim"
+                or source_context.get("quotation_status") == "verbatim"
+                or source_context.get("verbatim_quote") is True
+            )
             key = (source_type, record_id)
             if key in seen:
                 continue
@@ -238,6 +273,10 @@ def extract_explicit_person_voice_records(
             record["source_context_authority"] = source_context.get("authority")
             record["person_voice_attribution"] = "explicit_person_speaker_field:" + str(speaker_field)
             record["person_voice_expression"] = expression.strip()[:700]
+            record["person_voice_expression_form"] = (
+                "explicitly_marked_verbatim"
+                if verbatim_marked else "recorded_wording_not_verified_verbatim"
+            )
             voice_current_statuses = {"accepted", "active", "current", "supported", "verified", "reviewed", "approved"}
             voice_reported_statuses = {"recorded", "reported"}
             caregiver_reported_context = bool(
@@ -421,7 +460,7 @@ def load_relevant_significance_assessments_with_coverage(
             "excluded_incomplete_lineage_assessments": 0,
             "lineage_query_truncated": False,
         }
-    assessments = (
+    assessment_rows = (
         db.query(SignificanceAssessment)
         .filter(
             SignificanceAssessment.person_id == str(person_id),
@@ -429,9 +468,11 @@ def load_relevant_significance_assessments_with_coverage(
             SignificanceAssessment.superseded_by_assessment_id.is_(None),
         )
         .order_by(SignificanceAssessment.created_at.desc())
-        .limit(20)
+        .limit(21)
         .all()
     )
+    assessment_query_truncated = len(assessment_rows) > 20
+    assessments = assessment_rows[:20]
     if not assessments:
         return [], {
             "status": "no_active_assessments",
@@ -625,20 +666,26 @@ def load_relevant_significance_assessments_with_coverage(
             },
         })
     coverage_status = (
+        "assessment_query_truncated" if assessment_query_truncated else
         "complete_with_exclusions" if output and excluded_incomplete_lineage else
         "complete" if output else
         "lineage_query_truncated" if lineage_query_truncated else
         "incomplete_lineage" if excluded_incomplete_lineage else
         "no_relevant_assessments"
     )
+    coverage_limit = _SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT
+    if assessment_query_truncated:
+        coverage_limit += " Only the 20 newest active assessments were considered; older active assessments were not checked."
     coverage = {
         "status": coverage_status,
         "active_assessments_considered": len(assessments),
+        "active_assessment_query_limit": 20,
+        "assessment_query_truncated": assessment_query_truncated,
         "relevant_assessments_considered": relevant_assessments_considered,
         "included_assessments": len(output),
         "excluded_incomplete_lineage_assessments": excluded_incomplete_lineage,
         "lineage_query_truncated": lineage_query_truncated,
-        "interpretation_limit": _SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT,
+        "interpretation_limit": coverage_limit,
     }
     return output, coverage
 
@@ -672,14 +719,16 @@ def build_person_voice_retrieval_coverage(
     has_more = source.get("has_more") is True
     candidate_scan_complete = source.get("candidate_scan_complete")
     returned_history_complete = source.get("returned_history_complete")
+    source_status = str(source.get("status") or "unavailable").casefold()
     potentially_incomplete = (
-        has_more
+        source_status not in {"available", "empty"}
+        or has_more
         or candidate_scan_complete is False
         or returned_history_complete is False
         or len(records) >= max(1, int(limit))
     )
     return {
-        "source_status": str(source.get("status") or "unavailable"),
+        "source_status": source_status,
         "assertion_rows_returned": len(items),
         "person_attributed_records_included": len(records),
         "candidate_count": source.get("candidate_count"),
@@ -755,6 +804,7 @@ def build_companion_phase4_context_lines(
         "Only explicit speaker/source attribution is treated as an expression attributed to the person. "
         "Caregiver opinion, observed behaviour and AI inference are not the person's voice. If a caregiver entered the record, describe the expression as caregiver-recorded or caregiver-reported, not direct capture. "
         "Unless the source explicitly establishes current validity, describe an expression as recorded or historical; do not call it the person's current preference. "
+        "Do not put recorded wording in quotation marks unless its source explicitly marks it as verbatim. "
         "No matching record in this retrieval does not prove the person has no preference or wish."
     )
     lines = [
@@ -769,6 +819,7 @@ def build_companion_phase4_context_lines(
                     "person_voice_status": item["record"].get("person_voice_status"),
                     "preference_currentness": item["record"].get("preference_currentness"),
                     "expression": item["record"].get("person_voice_expression"),
+                    "expression_form": item["record"].get("person_voice_expression_form"),
                     "occurred_at": item["record"].get("occurred_at"),
                     "recorded_at": item["record"].get("recorded_at"),
                 } for item in voice_records],

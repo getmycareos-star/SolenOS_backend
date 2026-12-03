@@ -922,3 +922,72 @@ def test_person_voice_multiple_preferences_are_not_silently_collapsed_to_latest(
         "Prefers quiet meals.", "Enjoys meals with family.",
     ]
     assert summary[0]["interpretation"] == "multiple_recorded_expressions_currentness_unresolved"
+
+
+def test_phase4_intent_classifier_handles_natural_caregiver_phrasings():
+    cases = {
+        "What is different from before?": "recent_changes",
+        "How often does this keep happening?": "recorded_patterns",
+        "What remains unclear?": "uncertainty",
+        "How sure are we about this report?": "uncertainty",
+        "What else do we need to know?": "missing_information",
+        "What does she want?": "person_wishes",
+        "What would make her feel comfortable?": "person_preferences",
+        "What should we check with the family?": "caregiver_clarification",
+        "What should I ask the nurse at the visit?": "professional_discussion",
+    }
+    for question, expected in cases.items():
+        assert classify_companion_question_intent(question) == expected, question
+
+
+def test_person_voice_wording_is_not_assumed_to_be_a_verbatim_quote():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "person-wording",
+        "field": "personal_preference",
+        "asserted_value": "Prefers quiet meals",
+        "source_text": "Caregiver recorded that the person prefers quiet meals.",
+        "source_speaker": "person",
+        "assertion_status": "accepted",
+    }]}}}
+    result = extract_explicit_person_voice_records(context)
+    assert len(result) == 1
+    assert result[0]["record"]["person_voice_expression_form"] == "recorded_wording_not_verified_verbatim"
+
+    context["sources"]["assertions"]["items"][0]["source_context"] = {"quotation_status": "verbatim"}
+    result = extract_explicit_person_voice_records(context)
+    assert result[0]["record"]["person_voice_expression_form"] == "explicitly_marked_verbatim"
+
+
+def test_person_voice_unavailable_assertion_source_is_reported_as_incomplete():
+    from app.services.companion_phase4 import build_person_voice_retrieval_coverage
+
+    coverage = build_person_voice_retrieval_coverage(
+        {"sources": {"assertions": {"status": "unavailable_schema", "items": []}}},
+        [],
+    )
+    assert coverage["coverage"] == "potentially_incomplete"
+    assert coverage["source_status"] == "unavailable_schema"
+
+
+def test_significance_assessment_query_truncation_is_explicit():
+    from app.services.companion_phase4 import load_relevant_significance_assessments_with_coverage
+
+    assessments = [
+        SimpleNamespace(
+            id=f"assessment-{i}",
+            created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            subject_type="care_change",
+            target_type="change",
+            explanation="A care change was recorded",
+            dimensions=[],
+        )
+        for i in range(21)
+    ]
+    db = _SignificanceDB(assessments, [])
+    context = {"sources": {"events": {"items": [{"id": "event-1", "status": "recorded"}]}}}
+    _, coverage = load_relevant_significance_assessments_with_coverage(
+        db, "person-1", context, "What has changed recently?",
+    )
+    assert coverage["active_assessments_considered"] == 20
+    assert coverage["assessment_query_truncated"] is True
+    assert coverage["status"] == "assessment_query_truncated"
