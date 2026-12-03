@@ -45,7 +45,7 @@ def main() -> None:
     coverage = read(COVERAGE)
     release = read(RELEASE)
 
-    values = re.findall(r"^\s*- \*\*V(\d{2}) [^*]+\*\*:", master, re.MULTILINE)
+    values = re.findall(r"^\s*- \*\*V(\d{2}) [^*]+\*\*", master, re.MULTILINE)
     if len(values) != 40 or sorted(values) != [f"{n:02d}" for n in range(1, 41)]:
         fail(f"Master Values Registry must define V01–V40 exactly once; found {len(values)} entries")
 
