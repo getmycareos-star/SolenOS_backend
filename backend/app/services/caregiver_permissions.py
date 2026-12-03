@@ -26,7 +26,10 @@ def caregiver_has_permission(grant: CaregiverAccessGrant | None, permission: str
         return permission == "view_documents" and permission in set(permissions)
     if grant.access_scope != "full_record":
         return False
-    if bool(getattr(grant, "can_manage_members", False)):
+    # Member-management capability is the primary-caregiver authority bit,
+    # not a generic permission wildcard. Fail closed if a non-primary grant
+    # is accidentally or historically marked as a member manager.
+    if getattr(grant, "role", None) == "primary" and bool(getattr(grant, "can_manage_members", False)):
         return True
     return permission in set(permissions)
 
