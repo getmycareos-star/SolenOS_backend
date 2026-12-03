@@ -678,11 +678,26 @@ def get_change_detail(
                 "contextual_association": "Recorded near the same time; this does not prove a cause",
                 "unresolved_conflict": "A disagreement that remains unresolved",
             }
+            status_labels = {
+                "accepted": "Accepted into the care record",
+                "reported": "Reported by a caregiver",
+                "recorded": "Recorded in the care history",
+                "confirmed": "Marked as confirmed in the record",
+                "rejected": "Not accepted into the care record",
+                "withdrawn": "Withdrawn from current use",
+                "superseded": "Replaced by newer information",
+                "invalidated": "No longer used in current assessments",
+                "deleted_by_caregiver": "Removed by a caregiver",
+                "source_document": "Original source document",
+                "associated_not_causal": "Recorded nearby in time; no cause is established",
+                "covered": "Records were kept during this period",
+                "unknown": "Not known",
+            }
             supporting_information = [
                 {
                     "source_name": source_type_labels.get(row.source_type, "Related care information"),
                     "why_it_is_included": role_labels.get(row.evidence_role, "Related information used in this assessment"),
-                    "status": row.source_status,
+                    "status": status_labels.get(str(row.source_status or "").casefold(), "Included in this assessment"),
                     "recorded_on": row.recorded_at,
                     "happened_on": row.occurred_at,
                 }
@@ -807,8 +822,8 @@ def get_change_detail(
                     "current_state": change.current_state,
                     "comparison_window_start": change.comparison_window_start,
                     "comparison_window_end": change.comparison_window_end,
-                    "baseline_coverage_status": change.baseline_coverage_status,
-                    "current_coverage_status": change.current_coverage_status,
+                    "earlier_records": status_labels.get(str(change.baseline_coverage_status or "unknown").casefold(), "Record coverage is unclear"),
+                    "recent_records": status_labels.get(str(change.current_coverage_status or "unknown").casefold(), "Record coverage is unclear"),
                 },
                 "what_remains_unknown": list(assessment.possible_context or []),
                 "supporting_information": supporting_information,
@@ -819,7 +834,19 @@ def get_change_detail(
                     sorted(set(assessment_source_ids) - set(eligible_source_ids)),
                 ),
                 "verdict": assessment.verdict.value if assessment.verdict else None,
+                "result_for_caregiver": {
+                    "meaningful_candidate": "Some changes may be worth reviewing",
+                    "not_meaningful": "No clear change was found in the available records",
+                    "insufficient_evidence": "There was not enough information to draw a conclusion",
+                }.get(assessment.verdict.value if assessment.verdict else "", "The result is unclear"),
                 "evidence_status": assessment.evidence_status.value if assessment.evidence_status else None,
+                "evidence_summary": {
+                    "confirmed": "The record includes information marked as confirmed.",
+                    "reported": "This information was reported and has not been independently confirmed.",
+                    "inferred": "Part of this summary was worked out from other recorded information.",
+                    "contradictory": "Some reports disagree. Both accounts remain visible.",
+                    "unknown": "The available record does not establish this.",
+                }.get(assessment.evidence_status.value if assessment.evidence_status else "", "The evidence status is unclear."),
                 "review_status": change.confirmation_status or "detected",
                 "attention_candidate": bool(assessment.attention_candidate),
                 "follow_up_candidate": bool(assessment.follow_up_candidate),
