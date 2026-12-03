@@ -11,9 +11,11 @@ from app.main import app, PUBLIC_V1_ENDPOINTS
 
 
 LEGACY_HANDLER_BOUNDARIES = {
-    "/api/extract",          # independently validates bearer session + live view_documents grant
-    "/api/situation",        # independently validates bearer session and binds person from it
-    "/api/lcr/orientation",  # session-derived orientation flow
+    ("/api/extract", "POST"),             # bearer session + live view_documents grant
+    ("/api/situation", "GET"),            # bearer session + view_lcr
+    ("/api/situation", "PATCH"),          # bearer session + correct_records
+    ("/api/situation", "POST"),           # bearer session + add_evidence / pause view_lcr
+    ("/api/lcr/orientation", "POST"),     # bearer session + view_lcr
 }
 BOOTSTRAP_BOUNDARIES = {
     ("/api/v1/sessions/anonymous", "POST"),
@@ -53,7 +55,7 @@ def test_every_mounted_api_route_is_inside_an_explicit_authentication_boundary()
             # All remaining /api/v1 operations are subject to the global
             # scoped-session middleware before route execution.
             continue
-        if path in LEGACY_HANDLER_BOUNDARIES:
+        if (path, method) in LEGACY_HANDLER_BOUNDARIES:
             continue
         unclassified.append((method, path))
 
@@ -65,7 +67,7 @@ def test_every_mounted_api_route_is_inside_an_explicit_authentication_boundary()
 
 def test_legacy_document_extractor_remains_explicitly_classified():
     operations = _mounted_api_operations()
-    assert ("/api/extract", "POST") in operations
+    assert LEGACY_HANDLER_BOUNDARIES.issubset(operations)
     route = next(
         route for route in app.routes
         if getattr(route, "path", None) == "/api/extract"
