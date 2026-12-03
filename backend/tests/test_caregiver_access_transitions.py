@@ -991,3 +991,64 @@ def test_handoff_acceptance_and_revocation_require_manage_handoffs_permission():
     )
     assert denied_legacy_accept.status_code == 403, denied_legacy_accept.text
     assert "manage handoffs" in denied_legacy_accept.text.lower()
+
+
+
+def test_legacy_situation_and_orientation_routes_enforce_operation_permissions():
+    client = TestClient(app)
+    primary = create_primary(client)
+    owner_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+
+    invite = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=owner_headers,
+        json={"email": "limited@example.com"},
+    )
+    assert invite.status_code == 201, invite.text
+    accepted = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invite.json()["invitation_token"],
+            "email": "limited@example.com",
+            "password": "a-long-test-password-123",
+            "name": "Limited",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+    limited = accepted.json()
+    limited_headers = {"Authorization": f"Bearer {limited['access_token']}"}
+
+    # Keep full_record scope so middleware admits these URLs. The operation
+    # permission layer must still reject a grant that only allows documents.
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=primary["person"]["id"],
+            caregiver_id=limited["caregiver_id"],
+        ).one()
+        grant.access_scope = "full_record"
+        grant.permissions = ["view_documents"]
+        db.commit()
+    finally:
+        db.close()
+
+    denied_situation = client.get("/api/situation", headers=limited_headers)
+    assert denied_situation.status_code == 403, denied_situation.text
+
+    denied_orientation = client.post(
+        "/api/lcr/orientation",
+        headers=limited_headers,
+        json={"raw_input": "Help me understand this care record."},
+    )
+    assert denied_orientation.status_code == 403, denied_orientation.text
+
+    denied_display_name_change = client.patch(
+        "/api/situation",
+        headers=limited_headers,
+        json={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": limited["caregiver_id"],
+            "display_name": "Changed without permission",
+        },
+    )
+    assert denied_display_name_change.status_code == 403, denied_display_name_change.text
