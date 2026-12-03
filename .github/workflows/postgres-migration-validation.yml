@@ -948,6 +948,58 @@ jobs:
           createdb -h localhost -U postgres solenos_evidence_columns
           createdb -h localhost -U postgres solenos_messy_care_benchmark
           createdb -h localhost -U postgres solenos_timezone_authority
+          createdb -h localhost -U postgres solenos_profile_timezone_legacy
+
+      - name: Verify caregiver-preferences migration tolerates a legacy profile without timezone
+        env:
+          DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/solenos_profile_timezone_legacy
+          PSQL_URL: postgresql://postgres:postgres@localhost:5432/solenos_profile_timezone_legacy
+        working-directory: backend
+        run: |
+          set -Eeuo pipefail
+          # Build the exact schema immediately before the target revision, then
+          # reproduce the legacy profile shape that caused the historical
+          # UndefinedColumn failure.
+          python -m alembic upgrade 20261123_02_care_notification_active_source_index
+          psql "$PSQL_URL" -v ON_ERROR_STOP=1 -c "
+            DO \$\$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema='public'
+                  AND table_name='caregiver_profiles'
+                  AND column_name='timezone'
+              ) THEN
+                RAISE EXCEPTION 'Precondition failed: expected profile timezone before simulating legacy schema';
+              END IF;
+            END
+            \$\$;
+            ALTER TABLE caregiver_profiles DROP COLUMN timezone;
+          "
+          python -m alembic upgrade 20261124_01_caregiver_preferences
+          # A second request at the same target revision must be a no-op.
+          python -m alembic upgrade 20261124_01_caregiver_preferences
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect, text
+
+          engine = create_engine(os.environ["DATABASE_URL"])
+          inspector = inspect(engine)
+          assert inspector.has_table("caregiver_profiles")
+          profile_columns = {column["name"] for column in inspector.get_columns("caregiver_profiles")}
+          assert "timezone" not in profile_columns, profile_columns
+          caregiver_columns = {column["name"] for column in inspector.get_columns("caregivers")}
+          required = {
+              "timezone_configured", "preferred_name", "locale",
+              "date_format", "measurement_system", "communication_style",
+          }
+          assert required.issubset(caregiver_columns), required - caregiver_columns
+          with engine.connect() as connection:
+              revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+          assert revision == "20261124_01_caregiver_preferences", revision
+          engine.dispose()
+          print("LEGACY_PROFILE_WITHOUT_TIMEZONE_MIGRATION=PASS")
+          PY
 
       - name: Verify legacy notification timezones do not become Companion timezone authority
         env:
