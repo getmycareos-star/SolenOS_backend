@@ -14,7 +14,7 @@ from app.models.care_continuity import CareActionOutcome, CareAssertion, CareSta
 from app.models.care import CareEvent, Evidence
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.ai_output_governance import AIOutputLCRProposal
-from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
+from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput  # noqa: F401 - register proposal FK targets
 from app.models.action import Action
 from app.models.open_loop import OpenLoopRecord
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
