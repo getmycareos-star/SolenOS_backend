@@ -31,6 +31,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
     caregiver_id = f"care-significance-caregiver-{suffix}"
     event_id = f"care-significance-event-{suffix}"
     evidence_id = f"care-significance-evidence-{suffix}"
+    withdrawn_evidence_id = f"care-significance-withdrawn-evidence-{suffix}"
     other_person_id = f"care-significance-other-person-{suffix}"
     other_caregiver_id = f"care-significance-other-caregiver-{suffix}"
     other_event_id = f"care-significance-other-event-{suffix}"
@@ -64,13 +65,36 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                     occurred_at_precision="exact",
                     evidence_status="accepted",
                 ),
+                Evidence(
+                    id=withdrawn_evidence_id, person_id=person_id, type="caregiver_note",
+                    source_text="A withdrawn source with an earlier contested reliability review.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id,
+                    occurred_at=now - timedelta(days=1),
+                    occurred_at_precision="exact",
+                    evidence_status="deleted_by_caregiver",
+                ),
                 CareEvent(
                     id=event_id, person_id=person_id, event_type="fatigue",
                     status="recorded", occurred_at=now - timedelta(days=1),
                     occurred_at_precision="exact", title="Fatigue observation",
                     description="One caregiver-reported fatigue observation.",
-                    evidence_ids=[evidence_id],
+                    evidence_ids=[evidence_id, withdrawn_evidence_id],
                     created_by_caregiver_id=caregiver_id,
+                ),
+                EvidenceReviewRecord(
+                    id=f"care-significance-withdrawn-review-{suffix}",
+                    person_id=person_id,
+                    evidence_id=withdrawn_evidence_id,
+                    review_type="reliability",
+                    outcome="contested",
+                    rationale="This source was later withdrawn by the caregiver.",
+                    criteria=["source_attribution"],
+                    policy_version="care-significance-test-v0",
+                    source_attribution_snapshot="Withdrawn source",
+                    reviewed_by_caregiver_id=caregiver_id,
+                    request_fingerprint=f"withdrawn-review-{suffix}",
+                    created_at=now - timedelta(seconds=3),
                 ),
                 EvidenceReviewRecord(
                     id=f"care-significance-review-{suffix}",
@@ -110,6 +134,13 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert len(snapshot["functional_domain_registry"]["event_domains"]) == 24
             assert snapshot["algorithm_version"] == assessment.algorithm_version
             assert snapshot["person_id"] == person_id
+            assert assessment.evidence_status == EvidenceStatus.REPORTED
+            withdrawn_review_snapshot = next(
+                item for item in snapshot["source_records"]
+                if item["source_type"] == "evidence_review"
+                and item["evidence_id"] == withdrawn_evidence_id
+            )
+            assert withdrawn_review_snapshot["outcome"] == "contested"
             assert any(
                 item["id"] == event_id
                 and item["event_type"] == "fatigue"
@@ -124,6 +155,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             review_snapshot = next(
                 item for item in snapshot["source_records"]
                 if item["source_type"] == "evidence_review"
+                and item["evidence_id"] == evidence_id
             )
             assert review_snapshot["outcome"] == "limited"
             assert review_snapshot["rationale_sha256"]
