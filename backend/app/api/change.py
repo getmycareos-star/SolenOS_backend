@@ -524,6 +524,45 @@ def transition_change_confirmation(
 
 
 @router.get("/changes/{person_id}/{change_id}", response_model=ChangeDetailResponse)
+def _significance_clarification_questions(assessment, change, source_rows, unresolved_source_ids):
+    """Return bounded, evidence-aware caregiver questions without creating tasks."""
+    questions = []
+    if assessment.evidence_status == EvidenceStatus.CONTRADICTORY:
+        questions.append(
+            "The records differ. Which account best matches what happened, and what context explains the difference?"
+        )
+    if (
+        change.baseline_coverage_status != "covered"
+        or change.current_coverage_status != "covered"
+    ):
+        questions.append(
+            "Were observations being recorded consistently during both comparison periods, or were there gaps in what was noticed or written down?"
+        )
+    if any(row.occurred_at is None for row in source_rows):
+        questions.append(
+            "Do you know when the event happened, even approximately, or should its timing remain unknown?"
+        )
+    event_type = str(change.subject_type or "").strip().lower()
+    if event_type in {"fall", "injury", "mobility_assistance_required", "transfer_assistance_required"}:
+        questions.append(
+            "What happened immediately before and after this event, and what assistance was needed?"
+        )
+    if unresolved_source_ids:
+        questions.append(
+            "Can you identify or restore the missing source record, or should this assessment remain incomplete?"
+        )
+    if not questions and assessment.follow_up_candidate:
+        questions.append(
+            "What important detail about this observation, its timing, or its effect on daily care is not yet recorded?"
+        )
+    if not questions:
+        questions.append(
+            "Does this description match what you observed, and is any important context or correction missing?"
+        )
+    # Keep the review interaction focused; this is clarification, not a checklist.
+    return list(dict.fromkeys(questions))[:4]
+
+
 def get_change_detail(
     person_id: str,
     change_id: str,
@@ -652,9 +691,10 @@ def get_change_detail(
                 },
                 "what_remains_unknown": list(assessment.possible_context or []),
                 "why_it_may_deserve_attention": why_attention,
-                "what_the_caregiver_could_clarify": [
-                    "Does this description match what you observed, and is any important context or correction missing?"
-                ],
+                "what_the_caregiver_could_clarify": _significance_clarification_questions(
+                    assessment, change, eligible_source_rows,
+                    sorted(set(assessment_source_ids) - set(eligible_source_ids)),
+                ),
                 "verdict": assessment.verdict.value if assessment.verdict else None,
                 "evidence_status": assessment.evidence_status.value if assessment.evidence_status else None,
                 "review_status": change.confirmation_status or "detected",

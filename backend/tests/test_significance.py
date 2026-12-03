@@ -1030,6 +1030,7 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
         assert projected["what_remains_unknown"]
         assert projected["why_it_may_deserve_attention"]
         assert projected["what_the_caregiver_could_clarify"]
+        assert any("recorded consistently" in question for question in projected["what_the_caregiver_could_clarify"])
         assert projected["is_diagnosis"] is False
 
         corrected_text = (
