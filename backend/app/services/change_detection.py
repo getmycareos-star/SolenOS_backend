@@ -48,7 +48,7 @@ def _change_source_snapshot_fingerprint(
         if value
     })
     payload: Dict[str, Any] = {
-        "algorithm_version": "care-change-source-snapshot-v2",
+        "algorithm_version": "care-change-source-snapshot-v3",
         "person_id": str(person_id),
         "subject_type": str(subject_type),
         "subject_id": str(subject_id or ""),
@@ -90,6 +90,13 @@ def _change_source_snapshot_fingerprint(
                 "ingested_at": _ensure_utc(row.ingested_at).isoformat() if row.ingested_at else None,
                 "reported_by_caregiver_id": row.reported_by_caregiver_id,
                 "uploaded_by_caregiver_id": row.uploaded_by_caregiver_id,
+                "source_type": getattr(row, "source_type", None),
+                "source_reference_sha256": _canonical_digest(getattr(row, "original_source_reference", None) or ""),
+                "source_kind": getattr(row, "evidence_kind", None),
+                "type": row.type,
+                "reported_at": _ensure_utc(getattr(row, "reported_at", None)).isoformat() if getattr(row, "reported_at", None) else None,
+                "collected_at": _ensure_utc(getattr(row, "collected_at", None)).isoformat() if getattr(row, "collected_at", None) else None,
+                "time_provenance_sha256": _canonical_digest(getattr(row, "time_provenance", None) or ""),
             })
         for row in db.query(EvidenceObservation).filter(
             EvidenceObservation.person_id == person_id,
@@ -98,28 +105,58 @@ def _change_source_snapshot_fingerprint(
             payload["evidence_observations"].append({
                 "id": str(row.id), "evidence_id": str(row.evidence_id),
                 "supersedes_observation_id": row.supersedes_observation_id,
+                "correction_rationale_sha256": _canonical_digest(row.correction_rationale or ""),
+                "observation_kind": row.observation_kind,
                 "epistemic_status": row.epistemic_status,
+                "subject_label": row.subject_label, "attribute": row.attribute,
                 "value_sha256": _canonical_digest(row.value_text or ""),
                 "normalized_value_sha256": _canonical_digest(row.normalized_value or ""),
+                "units": row.units, "context_sha256": _canonical_digest(row.context or ""),
                 "source_passage_sha256": _canonical_digest(row.source_passage or ""),
+                "source_span_start": row.source_span_start, "source_span_end": row.source_span_end,
                 "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
                 "occurred_at_precision": row.occurred_at_precision,
+                "occurred_at_timezone": row.occurred_at_timezone,
+                "observed_at": _ensure_utc(row.observed_at).isoformat() if row.observed_at else None,
+                "reported_at": _ensure_utc(row.reported_at).isoformat() if row.reported_at else None,
+                "observer_label_sha256": _canonical_digest(row.observer_label or ""),
+                "observer_caregiver_id": row.observer_caregiver_id,
+                "observation_method": row.observation_method,
                 "negated": row.negated, "hedge_marker": row.hedge_marker,
                 "ambiguity_note_sha256": _canonical_digest(row.ambiguity_note or ""),
+                "extraction_method": row.extraction_method,
+                "extraction_version": row.extraction_version,
+                "extraction_run_id": row.extraction_run_id,
+                "created_by_caregiver_id": row.created_by_caregiver_id,
                 "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
             })
+        assertion_source_predicates = []
+        if event_ids:
+            assertion_source_predicates.append(CareAssertion.source_event_id.in_(event_ids))
+        assertion_source_predicates.extend(
+            CareAssertion.evidence_ids.like(f'%"{evidence_id}"%')
+            for evidence_id in evidence_ids
+        )
         for row in db.query(CareAssertion).filter(
             CareAssertion.person_id == person_id,
-            CareAssertion.source_event_id.in_(event_ids or ["__no_matching_event__"]),
-        ).order_by(CareAssertion.id.asc()).all():
+            or_(*assertion_source_predicates),
+        ).order_by(CareAssertion.id.asc()).all() if assertion_source_predicates else []:
             payload["care_assertions"].append({
                 "id": str(row.id), "source_event_id": row.source_event_id,
+                "subject_type": row.subject_type, "subject_id": row.subject_id,
                 "field": row.field, "assertion_kind": row.assertion_kind,
                 "asserted_value_sha256": _canonical_digest(row.asserted_value or ""),
+                "source_label_sha256": _canonical_digest(row.source_label or ""),
                 "source_text_sha256": _canonical_digest(row.source_text or ""),
+                "source_context_sha256": _canonical_digest(row.source_context or {}),
+                "source_conversation_id": row.source_conversation_id,
+                "source_message_id": row.source_message_id,
+                "source_proposal_id": row.source_proposal_id,
                 "assertion_status": row.assertion_status, "epistemic_state": row.epistemic_state,
                 "observed_at": _ensure_utc(row.observed_at).isoformat() if row.observed_at else None,
                 "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
+                "created_by_caregiver_id": row.created_by_caregiver_id,
+                "updated_by_caregiver_id": row.updated_by_caregiver_id,
                 "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
             })
         for row in db.query(EvidenceReviewRecord).filter(
@@ -129,8 +166,12 @@ def _change_source_snapshot_fingerprint(
             payload["evidence_reviews"].append({
                 "id": str(row.id), "evidence_id": str(row.evidence_id),
                 "review_type": row.review_type, "outcome": row.outcome,
+                "rationale_sha256": _canonical_digest(row.rationale or ""),
                 "policy_version": row.policy_version,
                 "criteria_sha256": _canonical_digest(row.criteria),
+                "source_attribution_snapshot_sha256": _canonical_digest(row.source_attribution_snapshot or ""),
+                "reviewed_by_caregiver_id": row.reviewed_by_caregiver_id,
+                "request_fingerprint": row.request_fingerprint,
                 "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
             })
         for row in db.query(DocumentReviewEvent).filter(
