@@ -1013,12 +1013,18 @@ def _assertion_dependency_snapshots(
         if assertion.source_event_id and source_event is not None:
             linked_ids.update(str(value) for value in (source_event.evidence_ids or []) if value)
 
+        source_event_status = str(getattr(source_event, "status", "") or "").lower()
         lineage_valid = (
-            (not assertion.source_event_id or source_event is not None)
+            (not assertion.source_event_id or (
+                source_event is not None
+                and source_event_status not in {
+                    "invalidated", "superseded", "unparsed_raw", "deleted_by_caregiver"
+                }
+            ))
             and all(
                 evidence_id in evidence
                 and str(getattr(evidence[evidence_id], "evidence_status", "") or "").lower()
-                    != "deleted_by_caregiver"
+                    not in {"deleted_by_caregiver", "invalidated", "superseded"}
                 for evidence_id in linked_ids
             )
         )
