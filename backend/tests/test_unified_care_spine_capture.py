@@ -1310,9 +1310,10 @@ def test_postgres_historical_context_excludes_corrected_event_as_current_but_kee
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"historical-correction-person-{suffix}"
-    caregiver_id = f"historical-correction-caregiver-{suffix}"
-    # Relationship IDs are stored in VARCHAR(36) polymorphic references.
+    # This fixture writes CareRecordRelationship, whose person, actor and
+    # polymorphic source/target identifiers use the persisted VARCHAR(36) contract.
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     event_id = str(uuid.uuid4())
     correction_id = str(uuid.uuid4())
     try:
