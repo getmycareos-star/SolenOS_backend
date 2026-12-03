@@ -3126,3 +3126,29 @@ def test_handoff_uses_exact_source_fallback_when_unresolved_conflict_has_more_th
     assert result["unresolved_conflicts_available"] == 1
     assert result["unresolved_conflicts_omitted"] == 0
     assert "Three caregiver accounts have not been reconciled" in result["sections"][0]["conflict_context"]["unresolved_remainder"]
+
+
+def test_handoff_source_only_fallback_preserves_event_time_precision_and_recording_time():
+    from app.api.handoff_drafts import SOURCES, _source_only_handoff_fallback
+
+    assert "occurred_at_precision" in SOURCES["care_events"]["fields"]
+    assert "occurred_at_timezone" in SOURCES["care_events"]["fields"]
+    result = _source_only_handoff_fallback([{
+        "source_table": "care_events",
+        "source_id": "date-only-event",
+        "source_type": "care_event",
+        "epistemic_status": "caregiver_reported",
+        "record_status": "recorded",
+        "event_at": "2026-12-01T23:00:00+00:00",
+        "recorded_at": "2026-12-04T10:00:00+00:00",
+        "details": {
+            "occurred_at_precision": "date",
+            "occurred_at_timezone": "Africa/Lagos",
+        },
+        "text": "Caregiver reported the event happened on December 1.",
+    }], "qwen_unavailable")
+    item = result["sections"][0]
+    assert item["event_time_precision"] == "date"
+    assert item["event_timezone"] == "Africa/Lagos"
+    assert item["event_at"].startswith("2026-12-01")
+    assert item["recorded_at"].startswith("2026-12-04")
