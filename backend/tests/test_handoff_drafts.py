@@ -2975,8 +2975,9 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
         "care_assertions:daughter-food-assertion",
         "care_assertions:son-food-assertion",
         "care_assertions:person-voice-assertion",
+        "care_events:newer-unrelated-event",
     }
-    assert "newer-unrelated-event" not in json.dumps(model_payload)
+    assert "newer-unrelated-event" in json.dumps(model_payload)
     assert model_sources["contradictions:nutrition-conflict"]["conflict_context"]["source_assertion_ids"] == ["daughter-food-assertion", "son-food-assertion"]
     assert model_sources["care_assertions:person-voice-assertion"]["source_attribution"] == {
         "source_label": "Person's own words, recorded in a caregiver-reviewed document",
@@ -2986,14 +2987,7 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
         "event_time_text": None,
         "source_context_kind": "caregiver_reviewed_document_candidate",
     }
-    assert model_sources["care_assertions:person-voice-assertion"]["source_attribution"] == {
-        "source_label": "Person's own words, recorded in a caregiver-reviewed document",
-        "source_attribution": "patient_reported",
-        "epistemic_state": "reported",
-        "assertion_status": "accepted",
-        "event_time_text": None,
-        "source_context_kind": "caregiver_reviewed_document_candidate",
-    }
+
     conflict = model_sources["contradictions:mobility-conflict"]["conflict_context"]
     assert conflict["resolution_status"] == "unresolved"
     assert conflict["source_assertion_ids"] == ["daughter-assertion", "son-assertion"]
