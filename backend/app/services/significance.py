@@ -16,7 +16,12 @@ from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
-from app.core.care_taxonomy import FUNCTIONAL_EVENT_DOMAINS, FUNCTIONAL_DOMAIN_REGISTRY_VERSION
+from app.core.care_taxonomy import (
+    FUNCTIONAL_EVENT_DOMAINS,
+    FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
+    QUICK_CHECK_IN_CARE_AREAS,
+    QUICK_CHECK_IN_FUNCTIONAL_DOMAINS,
+)
 
 
 # The domain map is the single registry for structured functional event
@@ -286,13 +291,56 @@ def _functional_impact_details(events: List[CareEvent]) -> List[Dict[str, Any]]:
             details.append({
                 "domain": domain, "event_type": event_type, "event_id": str(event.id),
                 "direction": "unknown",
+                "impact_eligible": True,
                 "interpretation": "structured functional event recorded; direction and degree require caregiver review",
+            })
+            continue
+
+        # Quick Check-In stores its selected care areas inside the original
+        # caregiver-report payload. These are useful domain signals, but they
+        # are not specific functional events and must not independently raise
+        # the significance score or imply decline.
+        if event_type != "quick_daily_checkin":
+            continue
+        try:
+            event_payload = json.loads(event.description or "{}")
+        except (TypeError, ValueError):
+            continue
+        quick = event_payload.get("quick_check_in") if isinstance(event_payload, dict) else None
+        if not isinstance(quick, dict):
+            continue
+        if quick.get("epistemic_status") != "caregiver_reported":
+            continue
+        if quick.get("scope") != "selected_areas_only":
+            continue
+        if quick.get("kind") not in {"same_as_usual", "change", "concern", "uncertain"}:
+            continue
+        selected_areas = quick.get("selected_areas")
+        if not isinstance(selected_areas, list):
+            continue
+        for area in sorted({
+            value for value in selected_areas
+            if isinstance(value, str) and value in QUICK_CHECK_IN_CARE_AREAS
+        }):
+            details.append({
+                "domain": QUICK_CHECK_IN_FUNCTIONAL_DOMAINS[area],
+                "event_type": event_type,
+                "event_id": str(event.id),
+                "care_area": area,
+                "check_in_kind": quick.get("kind"),
+                "epistemic_status": "caregiver_reported",
+                "direction": "unknown",
+                "impact_eligible": False,
+                "interpretation": "caregiver selected this area in a check-in; this is not a specific or verified functional change",
             })
     return details
 
 
 def _functional_impact(events: List[CareEvent]) -> bool:
-    return bool(_functional_impact_details(events))
+    return any(
+        detail.get("impact_eligible", True)
+        for detail in _functional_impact_details(events)
+    )
 
 
 def _reviewed_independent_corroborated_events(
@@ -492,7 +540,7 @@ def assess_change(
     ) else 0.0
 
     functional_details = _functional_impact_details(events)
-    functional = bool(functional_details)
+    functional = any(detail.get("impact_eligible", True) for detail in functional_details)
     functional_score = 1.0 if functional else 0.0
 
     # Reporter diversity is descriptive only. Corroboration requires an
@@ -833,6 +881,8 @@ def assess_change(
         "functional_domain_registry": {
             "version": FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
             "event_domains": FUNCTIONAL_EVENT_DOMAINS,
+            "quick_check_in_areas": sorted(QUICK_CHECK_IN_CARE_AREAS),
+            "quick_check_in_domains": QUICK_CHECK_IN_FUNCTIONAL_DOMAINS,
         },
         "person_id": str(person_id),
         "change": {
