@@ -11,7 +11,7 @@ from sqlalchemy import MetaData, Table, desc, func, insert, inspect, select, tex
 from sqlalchemy.orm import Session
 
 from app.models.care_continuity import CareActionOutcome, CareAssertion, CareStateRevision, EvidenceObservation
-from app.models.care import CareEvent, Evidence
+from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput  # noqa: F401 - register proposal FK targets
@@ -528,11 +528,43 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
                 status_code=422,
                 detail="source_proposal_id must belong to the same care record",
             )
+        proposal_caregiver = db.query(Caregiver.id).filter(
+            Caregiver.id == source_proposal.caregiver_id,
+            Caregiver.person_id == payload.person_id,
+        ).first()
+        if proposal_caregiver is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Companion proposal creator must belong to the same care record",
+            )
+        proposal_message_id = str(source_proposal.source_message_id or "")
+        proposal_conversation_id = str(source_proposal.source_conversation_id or "")
+        if bool(proposal_message_id) != bool(proposal_conversation_id):
+            raise HTTPException(
+                status_code=422,
+                detail="Companion proposal has incomplete original-message lineage",
+            )
+        if proposal_message_id:
+            proposal_conversation = db.query(ConversationSession).filter(
+                ConversationSession.id == proposal_conversation_id,
+                ConversationSession.person_id == payload.person_id,
+                ConversationSession.caregiver_id == source_proposal.caregiver_id,
+            ).first()
+            proposal_message = db.query(ConversationMessage).filter(
+                ConversationMessage.id == proposal_message_id,
+                ConversationMessage.session_id == proposal_conversation_id,
+                ConversationMessage.role == "user",
+            ).first()
+            if proposal_conversation is None or proposal_message is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Companion proposal original message must belong to its care record and creator",
+                )
         if (
             payload.source_message_id
             and (
-                str(source_proposal.source_message_id or "") != str(payload.source_message_id)
-                or str(source_proposal.source_conversation_id or "") != str(payload.source_conversation_id)
+                proposal_message_id != str(payload.source_message_id)
+                or proposal_conversation_id != str(payload.source_conversation_id)
             )
         ):
             raise HTTPException(
