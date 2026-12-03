@@ -386,42 +386,111 @@ def evaluate_longitudinal_interpretations(
                         exists = source is not None
                         database_stale = bool(
                             source is not None and str(source.status or "").casefold()
-                            in {"stale", "historical", "historical_only", "archived", "superseded"}
+                            in {"stale", "historical", "historical_only", "archived", "superseded",
+                                "invalidated", "deleted", "rejected", "withdrawn", "retracted"}
                         )
                     elif record_type == "evidence":
                         source = db.query(Evidence).filter(
                             Evidence.id == record_id, Evidence.person_id == person_id
                         ).first()
                         source_status = str(source.evidence_status or "").casefold() if source is not None else ""
-                        exists = source is not None and source_status != "deleted_by_caregiver"
+                        exists = source is not None
                         database_stale = bool(
                             source is not None and source_status
-                            in {"stale", "historical", "historical_only", "archived", "superseded", "needs_confirmation", "deleted_by_caregiver"}
+                            in {"stale", "historical", "historical_only", "archived", "superseded",
+                                "needs_confirmation", "deleted_by_caregiver", "withdrawn", "retracted"}
                         )
                     elif record_type == "care_assertion":
                         source = db.query(CareAssertion).filter(
                             CareAssertion.id == record_id, CareAssertion.person_id == person_id
                         ).first()
                         exists = source is not None
-                        if source is not None and source.review_after_days is not None and source.observed_at is not None:
-                            observed_at = source.observed_at
-                            if observed_at.tzinfo is None:
-                                observed_at = observed_at.replace(tzinfo=timezone.utc)
-                            database_stale = datetime.now(timezone.utc) > observed_at + timedelta(
-                                days=max(0, int(source.review_after_days))
+                        if source is not None:
+                            assertion_status = str(source.assertion_status or "").casefold()
+                            epistemic_status = str(source.epistemic_state or "").casefold()
+                            database_stale = (
+                                assertion_status in {"withdrawn", "rejected", "superseded", "retracted", "deleted"}
+                                or epistemic_status in {"withdrawn", "superseded", "retracted"}
                             )
+                            # A claim is not source-grounded merely because its row
+                            # still exists. Every declared upstream source must also
+                            # remain addressable within this same person's record.
+                            upstream_evidence_ids = getattr(source, "evidence_ids", None) or []
+                            if isinstance(upstream_evidence_ids, str):
+                                try:
+                                    upstream_evidence_ids = json.loads(upstream_evidence_ids)
+                                except (TypeError, ValueError):
+                                    upstream_evidence_ids = []
+                            if not isinstance(upstream_evidence_ids, (list, tuple, set)):
+                                upstream_evidence_ids = []
+                            upstream_evidence_ids = list(dict.fromkeys(
+                                str(value) for value in upstream_evidence_ids if value
+                            ))
+                            if upstream_evidence_ids:
+                                upstream_evidence = db.query(Evidence).filter(
+                                    Evidence.person_id == person_id,
+                                    Evidence.id.in_(upstream_evidence_ids),
+                                ).all()
+                                upstream_by_id = {str(item.id): item for item in upstream_evidence}
+                                if set(upstream_by_id) != set(upstream_evidence_ids):
+                                    exists = False
+                                if any(
+                                    str(item.evidence_status or "").casefold()
+                                    in {"deleted_by_caregiver", "withdrawn", "retracted", "superseded", "archived", "historical_only"}
+                                    for item in upstream_evidence
+                                ):
+                                    database_stale = True
+                            upstream_event_id = str(getattr(source, "source_event_id", None) or "")
+                            if upstream_event_id:
+                                upstream_event = db.query(CareEvent).filter(
+                                    CareEvent.id == upstream_event_id,
+                                    CareEvent.person_id == person_id,
+                                ).first()
+                                if upstream_event is None:
+                                    exists = False
+                                elif str(upstream_event.status or "").casefold() in {
+                                    "invalidated", "deleted", "rejected", "withdrawn", "retracted",
+                                    "superseded", "historical", "historical_only", "archived",
+                                }:
+                                    database_stale = True
+                            if source.review_after_days is not None and source.observed_at is not None:
+                                observed_at = source.observed_at
+                                if observed_at.tzinfo is None:
+                                    observed_at = observed_at.replace(tzinfo=timezone.utc)
+                                database_stale = database_stale or datetime.now(timezone.utc) > observed_at + timedelta(
+                                    days=max(0, int(source.review_after_days))
+                                )
                     elif record_type == "evidence_observation":
                         source = db.query(EvidenceObservation).filter(
                             EvidenceObservation.id == record_id, EvidenceObservation.person_id == person_id
                         ).first()
                         exists = source is not None
                         if source is not None:
-                            database_stale = source.supersedes_observation_id is not None or (
+                            observation_epistemic = str(source.epistemic_status or "").casefold()
+                            database_stale = observation_epistemic in {
+                                "withdrawn", "superseded", "retracted", "rejected"
+                            }
+                            # A replacement observation points BACK to the old
+                            # observation; that does not make the replacement stale.
+                            # Only a later observation that supersedes this record
+                            # retires this source from current-state interpretation.
+                            database_stale = database_stale or (
                                 db.query(EvidenceObservation.id).filter(
                                     EvidenceObservation.person_id == person_id,
                                     EvidenceObservation.supersedes_observation_id == record_id,
                                 ).first() is not None
                             )
+                            parent_evidence = db.query(Evidence).filter(
+                                Evidence.id == source.evidence_id,
+                                Evidence.person_id == person_id,
+                            ).first()
+                            if parent_evidence is None:
+                                exists = False
+                            elif str(parent_evidence.evidence_status or "").casefold() in {
+                                "deleted_by_caregiver", "withdrawn", "retracted", "superseded",
+                                "archived", "historical", "historical_only", "needs_confirmation",
+                            }:
+                                database_stale = True
             if exists:
                 verified_references.append(ref)
                 if database_stale:
