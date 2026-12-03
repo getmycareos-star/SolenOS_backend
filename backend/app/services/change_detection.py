@@ -1,13 +1,16 @@
 from datetime import datetime, timezone
 import hashlib
+import json
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session, aliased
-from app.models.care import CareEvent, Evidence
+from app.models.care import CareEvent, Evidence, Correction
 from app.models.change import Baseline, Change
 from app.models.significance import SignificanceAssessment
-from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord
+from app.models.capture_analysis import DocumentReviewEvent
+from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.services.observation_coverage import assess_observation_coverage
 from app.services.baseline import (
     build_baseline,
@@ -17,6 +20,181 @@ from app.services.baseline import (
 )
 from app.core.change_enums import ChangeType, ChangeDirection, BaselineConfidence, SignificanceVerdict
 
+
+
+def _canonical_digest(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+    ).hexdigest()
+
+
+def _change_source_snapshot_fingerprint(
+    db: Session,
+    person_id: str,
+    events: List[CareEvent],
+    subject_type: str,
+    subject_id: Optional[str],
+) -> str:
+    """Fingerprint every person-scoped source family that can change assessment meaning.
+
+    The digest is used for idempotency/reassessment. It stores no source text and
+    changes when an event, evidence record, structured observation, assertion,
+    review decision, correction, or relevant conflict lineage changes.
+    """
+    event_ids = sorted({str(row.id) for row in events if row and row.id})
+    evidence_ids = sorted({
+        str(value)
+        for row in events for value in (row.evidence_ids or [])
+        if value
+    })
+    payload: Dict[str, Any] = {
+        "algorithm_version": "care-change-source-snapshot-v2",
+        "person_id": str(person_id),
+        "subject_type": str(subject_type),
+        "subject_id": str(subject_id or ""),
+        "events": [],
+        "evidence": [],
+        "evidence_observations": [],
+        "care_assertions": [],
+        "evidence_reviews": [],
+        "document_reviews": [],
+        "corrections": [],
+        "contradictions": [],
+        "contradiction_resolution_events": [],
+    }
+
+    for row in sorted(events, key=lambda item: str(item.id)):
+        payload["events"].append({
+            "id": str(row.id), "status": row.status, "event_type": row.event_type,
+            "title_sha256": _canonical_digest(row.title or ""),
+            "description_sha256": _canonical_digest(row.description or ""),
+            "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
+            "occurred_at_precision": getattr(row, "occurred_at_precision", None),
+            "occurred_at_timezone": getattr(row, "occurred_at_timezone", None),
+            "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
+            "evidence_ids": sorted(str(value) for value in (row.evidence_ids or []) if value),
+            "created_by_caregiver_id": row.created_by_caregiver_id,
+        })
+
+    if evidence_ids:
+        for row in db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(evidence_ids),
+        ).order_by(Evidence.id.asc()).all():
+            payload["evidence"].append({
+                "id": str(row.id), "status": row.evidence_status,
+                "epistemic_status": row.epistemic_status,
+                "source_text_sha256": _canonical_digest(row.source_text or ""),
+                "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
+                "occurred_at_precision": row.occurred_at_precision,
+                "ingested_at": _ensure_utc(row.ingested_at).isoformat() if row.ingested_at else None,
+                "reported_by_caregiver_id": row.reported_by_caregiver_id,
+                "uploaded_by_caregiver_id": row.uploaded_by_caregiver_id,
+            })
+        for row in db.query(EvidenceObservation).filter(
+            EvidenceObservation.person_id == person_id,
+            EvidenceObservation.evidence_id.in_(evidence_ids),
+        ).order_by(EvidenceObservation.id.asc()).all():
+            payload["evidence_observations"].append({
+                "id": str(row.id), "evidence_id": str(row.evidence_id),
+                "supersedes_observation_id": row.supersedes_observation_id,
+                "epistemic_status": row.epistemic_status,
+                "value_sha256": _canonical_digest(row.value_text or ""),
+                "normalized_value_sha256": _canonical_digest(row.normalized_value or ""),
+                "source_passage_sha256": _canonical_digest(row.source_passage or ""),
+                "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
+                "occurred_at_precision": row.occurred_at_precision,
+                "negated": row.negated, "hedge_marker": row.hedge_marker,
+                "ambiguity_note_sha256": _canonical_digest(row.ambiguity_note or ""),
+                "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
+            })
+        for row in db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.source_event_id.in_(event_ids or ["__no_matching_event__"]),
+        ).order_by(CareAssertion.id.asc()).all():
+            payload["care_assertions"].append({
+                "id": str(row.id), "source_event_id": row.source_event_id,
+                "field": row.field, "assertion_kind": row.assertion_kind,
+                "asserted_value_sha256": _canonical_digest(row.asserted_value or ""),
+                "source_text_sha256": _canonical_digest(row.source_text or ""),
+                "assertion_status": row.assertion_status, "epistemic_state": row.epistemic_state,
+                "observed_at": _ensure_utc(row.observed_at).isoformat() if row.observed_at else None,
+                "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
+                "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+            })
+        for row in db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(evidence_ids),
+        ).order_by(EvidenceReviewRecord.id.asc()).all():
+            payload["evidence_reviews"].append({
+                "id": str(row.id), "evidence_id": str(row.evidence_id),
+                "review_type": row.review_type, "outcome": row.outcome,
+                "policy_version": row.policy_version,
+                "criteria_sha256": _canonical_digest(row.criteria),
+                "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+            })
+        for row in db.query(DocumentReviewEvent).filter(
+            DocumentReviewEvent.person_id == person_id,
+            DocumentReviewEvent.source_evidence_id.in_(evidence_ids),
+        ).order_by(DocumentReviewEvent.id.asc()).all():
+            payload["document_reviews"].append({
+                "id": str(row.id), "analysis_id": str(row.analysis_id),
+                "source_evidence_id": str(row.source_evidence_id),
+                "candidate_index": row.candidate_index, "decision_version": row.decision_version,
+                "decision": row.decision,
+                "rationale_sha256": _canonical_digest(row.rationale or ""),
+                "before_state_sha256": _canonical_digest(row.before_state),
+                "after_state_sha256": _canonical_digest(row.after_state),
+                "resulting_assertion_id": row.resulting_assertion_id,
+                "caregiver_id": row.caregiver_id,
+                "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+            })
+    target_ids = sorted(set(event_ids) | set(evidence_ids))
+    if target_ids:
+        for row in db.query(Correction).filter(
+            Correction.person_id == person_id,
+            Correction.target_id.in_(target_ids),
+        ).order_by(Correction.id.asc()).all():
+            payload["corrections"].append({
+                "id": str(row.id), "target_type": row.target_type, "target_id": row.target_id,
+                "processing_status": row.processing_status,
+                "corrected_text_sha256": _canonical_digest(row.corrected_text or ""),
+                "reason_sha256": _canonical_digest(row.reason or ""),
+                "processed_at": _ensure_utc(row.processed_at).isoformat() if row.processed_at else None,
+            })
+    contradiction_rows = db.query(Contradiction).filter(
+        Contradiction.person_id == person_id,
+        Contradiction.subject_type == subject_type,
+        Contradiction.subject_id == (subject_id or ""),
+    ).order_by(Contradiction.id.asc()).all()
+    contradiction_ids = []
+    for row in contradiction_rows:
+        contradiction_ids.append(str(row.id))
+        payload["contradictions"].append({
+            "id": str(row.id), "resolution_status": row.resolution_status,
+            "description_sha256": _canonical_digest(row.description or ""),
+            "resolution_notes_sha256": _canonical_digest(row.resolution_notes or ""),
+            "resolution_scope_sha256": _canonical_digest(row.resolution_scope or ""),
+            "unresolved_remainder_sha256": _canonical_digest(row.unresolved_remainder or ""),
+            "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+            "source_assertion_ids": sorted(str(value) for value in (row.source_assertion_ids or [])),
+            "updated_at": _ensure_utc(row.updated_at).isoformat() if row.updated_at else None,
+        })
+    if contradiction_ids:
+        for row in db.query(ContradictionResolutionEvent).filter(
+            ContradictionResolutionEvent.person_id == person_id,
+            ContradictionResolutionEvent.contradiction_id.in_(contradiction_ids),
+        ).order_by(ContradictionResolutionEvent.id.asc()).all():
+            payload["contradiction_resolution_events"].append({
+                "id": str(row.id), "contradiction_id": str(row.contradiction_id),
+                "previous_status": row.previous_status, "new_status": row.new_status,
+                "rationale_sha256": _canonical_digest(row.rationale or ""),
+                "resolution_scope_sha256": _canonical_digest(row.resolution_scope or ""),
+                "unresolved_remainder_sha256": _canonical_digest(row.unresolved_remainder or ""),
+                "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+                "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+            })
+    return _canonical_digest(payload)
 
 
 def _assess_change_coverage(
@@ -487,6 +665,9 @@ def _create_change(
         .all()
     )
     evidence_signature = set(evidence_ids)
+    source_snapshot_fingerprint = _change_source_snapshot_fingerprint(
+        db, person_id, events, subject_type, subject_id
+    )
 
     def same_assessment_provenance(candidate: Change) -> bool:
         # Coverage is part of the assessment, not merely explanatory metadata.
@@ -515,6 +696,7 @@ def _create_change(
         return (
             candidate.previous_state == previous_state
             and candidate.current_state == current_state
+            and candidate.source_snapshot_fingerprint == source_snapshot_fingerprint
         )
 
     for candidate in existing:
@@ -558,6 +740,7 @@ def _create_change(
         baseline_coverage_fraction=comparison.get("baseline_coverage_fraction"),
         current_coverage_fraction=comparison.get("current_coverage_fraction"),
         evidence_ids=evidence_ids,
+        source_snapshot_fingerprint=source_snapshot_fingerprint,
         explanation=explanation,
         time_provenance=f"detected_at:{now.isoformat()}",
     )
