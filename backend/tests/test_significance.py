@@ -87,7 +87,7 @@ def _add_event(db, person, caregiver, event_type, title, days_ago, evidence_text
         ev_ids.append(ev.id)
     event = CareEvent(
         person_id=person.id, event_type=event_type, status="recorded",
-        occurred_at=occurred_at, title=title,
+        occurred_at=occurred_at, occurred_at_precision="exact", title=title,
         evidence_ids=ev_ids,
         created_by_caregiver_id=caregiver_obj.id if caregiver_obj else caregiver.id,
     )
