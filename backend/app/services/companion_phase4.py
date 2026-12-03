@@ -748,3 +748,14 @@ def build_companion_phase4_context_manifest(
             ),
         },
     }
+
+
+def merge_companion_phase4_context_lines(
+    selected_lines: list[str] | None,
+    phase4_lines: list[str] | None,
+) -> list[str]:
+    """Keep the question-specific Phase 4 source envelope after lexical filtering."""
+    return list(dict.fromkeys([
+        *(selected_lines or []),
+        *(phase4_lines or []),
+    ]))

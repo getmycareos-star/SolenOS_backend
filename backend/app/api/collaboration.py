@@ -132,6 +132,7 @@ from app.services.companion_phase4 import (
     companion_phase4_response_is_incomplete,
     annotate_phase4_claim_provenance,
     build_companion_phase4_context_manifest,
+    merge_companion_phase4_context_lines,
 )
 from app.services.evidence_lineage import build_evidence_lineage, load_evidence_lineage_scope
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
@@ -10143,6 +10144,8 @@ async def companion_message(
     # fallback and receipt code still runs after a recoverable model/retrieval
     # failure, so the projection must exist as an empty, non-authoritative set.
     shared_lcr_lines: list[str] = []
+    phase4_context_lines: list[str] = []
+    included_model_context_lines: list[str] = []
     # These values are consumed by common response/persistence code after the
     # greeting and emergency fast paths, which intentionally skip retrieval.
     document_question_for_fallback = _is_document_question(user_text)
@@ -10759,14 +10762,13 @@ async def companion_message(
 
             # Phase 4 read-only integration: include person-attributed expressions
             # and active Care Significance assessments only for Companion turns.
-            shared_lcr_lines.extend(
-                build_companion_phase4_context_lines(
-                    db=db,
-                    person_id=str(person_id),
-                    shared_lcr_context=shared_lcr_context,
-                    question=user_text,
-                )
+            phase4_context_lines = build_companion_phase4_context_lines(
+                db=db,
+                person_id=str(person_id),
+                shared_lcr_context=shared_lcr_context,
+                question=user_text,
             )
+            shared_lcr_lines.extend(phase4_context_lines)
 
             document_question_for_fallback = bool(re.search(
                 r"\b(?:uploaded document|document|file|attachment|letter|pdf|discharge summary|medical record)\b",
@@ -10959,6 +10961,12 @@ async def companion_message(
                 shared_lcr_lines = list(dict.fromkeys([
                     *shared_lcr_lines, *temporal_event_lines,
                 ]))
+        # The four Phase 4 sources are intent-selected, not keyword-selected.
+        # Keep them after generic lexical filtering so preference/wish wording
+        # is not lost when caregivers phrase the question conversationally.
+        shared_lcr_lines = merge_companion_phase4_context_lines(
+            shared_lcr_lines, phase4_context_lines,
+        )
         # Direct caregiver-history questions must send the exact caregiver-
         # attributed assertions retained above into the model context and the
         # deterministic source-quote fallback. Keeping them only in the
@@ -11578,6 +11586,7 @@ async def companion_message(
             evidence_context = []
             verified_document_context_lines = []
             shared_lcr_lines = []
+            phase4_context_lines = []
             conversation_context_lines = []
             caregiver_question_queue_lines = []
             included_model_context_lines = []
@@ -13179,7 +13188,7 @@ async def companion_message(
         ),
         "claim_provenance": claim_provenance,
         "phase4_response": build_companion_phase4_response_metadata(user_text, reply),
-        "phase4_context_manifest": build_companion_phase4_context_manifest(user_text, shared_lcr_lines),
+        "phase4_context_manifest": build_companion_phase4_context_manifest(user_text, included_model_context_lines),
         "dementia_knowledge": build_companion_knowledge_provenance(
             dementia_knowledge_items if ai_generated else [],
             status=dementia_knowledge_status if ai_generated else "not_included",

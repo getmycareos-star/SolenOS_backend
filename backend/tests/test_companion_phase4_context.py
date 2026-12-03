@@ -575,3 +575,13 @@ def test_phase4_context_manifest_does_not_create_sources_from_unstructured_text(
     assert manifest["person_voice"]["source_ids"] == []
     assert manifest["care_significance"]["assessment_ids"] == []
     assert manifest["care_significance"]["evidence_lineage"] == []
+
+
+def test_phase4_context_lines_survive_lexical_selection_without_duplicates():
+    from app.services.companion_phase4 import merge_companion_phase4_context_lines
+
+    phase4 = ["Person's Voice boundary: {\"source_type\":\"person_voice_context\"}"]
+    selected = ["LCR event: {\"source_type\":\"events\"}", phase4[0]]
+    result = merge_companion_phase4_context_lines(selected, phase4)
+    assert result.count(phase4[0]) == 1
+    assert result[0] == selected[0]
