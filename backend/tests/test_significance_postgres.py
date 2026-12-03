@@ -18,7 +18,7 @@ from app.models.care_continuity import EvidenceReviewRecord
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.services.change_detection import detect_event_changes
 from app.models.change import Change
-from app.core.change_enums import ChangeType, ChangeDirection
+from app.core.change_enums import ChangeType, ChangeDirection, EvidenceStatus
 from app.services import change_intelligence_reconciliation as reconciliation
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 
@@ -76,7 +76,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                     id=f"care-significance-review-{suffix}",
                     person_id=person_id,
                     evidence_id=evidence_id,
-                    review_type="source_quality",
+                    review_type="quality",
                     outcome="limited",
                     rationale="The report is attributable but does not independently verify the observation.",
                     criteria=["attribution", "independent_confirmation"],
@@ -156,8 +156,8 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                 id=f"care-significance-review-followup-{suffix}",
                 person_id=person_id,
                 evidence_id=evidence_id,
-                review_type="source_quality",
-                outcome="needs_context",
+                review_type="reliability",
+                outcome="contested",
                 rationale="The initial report needs additional context before interpretation.",
                 criteria=["context_completeness"],
                 policy_version="care-significance-test-v2",
@@ -176,6 +176,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert reviewed_assessment.id != first_assessment_id
             assert reviewed_assessment.evidence_fingerprint != first_fingerprint
             assert reviewed_assessment.reassessment_reason == "source_evidence_changed"
+            assert reviewed_assessment.evidence_status == EvidenceStatus.CONTRADICTORY
             assert assessment.is_active is False
             assessment = reviewed_assessment
             prior_explanation = assessment.explanation
