@@ -4034,6 +4034,31 @@ def test_numeric_observation_assessment_is_retired_when_its_source_evidence_is_d
         assert len(detected) == 1
         prior_assessment = detected[0]
         assert prior_assessment.is_active is True
+        assert prior_assessment.source_snapshot_fingerprint
+
+        # The measurement IDs and numeric values have not changed, but a new
+        # evidence review must still produce a new reproducible assessment version.
+        db.add(EvidenceReviewRecord(
+            id="numeric-retirement-review",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type="quality",
+            outcome="limited",
+            rationale="The measurement source is only partially complete.",
+            criteria=["record_completeness"],
+            policy_version="test-v1",
+            source_attribution_snapshot="Measurement document",
+            reviewed_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        after_review = detect_numeric_observation_changes(db, person.id)
+        db.flush()
+        assert len(after_review) == 1
+        assert after_review[0].id != prior_assessment.id
+        assert after_review[0].source_snapshot_fingerprint != prior_assessment.source_snapshot_fingerprint
+        db.refresh(prior_assessment)
+        assert prior_assessment.is_active is False
+        prior_assessment = after_review[0]
 
         evidence.evidence_status = "deleted_by_caregiver"
         db.commit()
