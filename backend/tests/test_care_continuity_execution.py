@@ -1256,3 +1256,48 @@ def test_shared_coordinator_reconciles_only_after_required_stages_are_complete(m
     assert receipt.stage_statuses["reconciliation"] == "staged_in_caller_transaction"
     assert receipt.reconciliation_staged_at is not None
     reconcile.assert_called_once()
+
+
+def test_shared_reconciliation_uses_one_reference_time_for_assertion_and_numeric_assessments(monkeypatch):
+    from contextlib import nullcontext
+    from app.models.care import CareEvent
+    from app.models.change import Change, Baseline
+    from app.services import change_intelligence_reconciliation as reconciliation
+
+    class EmptyQuery:
+        def filter(self, *args):
+            return self
+
+        def distinct(self):
+            return self
+
+        def all(self):
+            return []
+
+    db = Mock()
+    db.deleted = []
+    db.query.return_value = EmptyQuery()
+    db.begin_nested.return_value = nullcontext()
+
+    assertion_detector = Mock(return_value=[])
+    numeric_detector = Mock(return_value=[])
+    monkeypatch.setattr(reconciliation, "detect_assertion_changes", assertion_detector)
+    monkeypatch.setattr(reconciliation, "detect_numeric_observation_changes", numeric_detector)
+    monkeypatch.setattr(reconciliation, "detect_cross_domain_patterns", Mock())
+    monkeypatch.setattr(reconciliation, "detect_patterns", Mock())
+    monkeypatch.setattr(reconciliation, "reconcile_information_gaps_from_accepted_assertions", Mock())
+    monkeypatch.setattr(reconciliation, "next_best_questions", Mock())
+    monkeypatch.setattr(reconciliation, "reassess_open_question_lifecycle", Mock())
+    monkeypatch.setattr(reconciliation, "create_proactive_care_notifications", Mock())
+
+    reference_time = datetime(2024, 3, 10, 9, 30, tzinfo=timezone.utc)
+    reconciliation.reconcile_person_change_intelligence(
+        db,
+        "person-reference-time",
+        reference_time,
+    )
+
+    assertion_detector.assert_called_once_with(db, "person-reference-time", reference_time)
+    numeric_detector.assert_called_once_with(db, "person-reference-time", reference_time)
+    db.commit.assert_not_called()
+    db.rollback.assert_not_called()
