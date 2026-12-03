@@ -3605,3 +3605,62 @@ def test_situation_detail_returns_linked_source_records_with_person_scope():
         assert cross_person.status_code == 403
     finally:
         teardown_db()
+
+def test_numeric_observation_change_excludes_cross_person_source_evidence():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        owner = Person(id="numeric-owner-person", name="Observation owner")
+        other = Person(id="numeric-other-person", name="Other person")
+        owner_caregiver = Caregiver(
+            id="numeric-owner-caregiver", name="Owner caregiver",
+            email="numeric-owner@example.com", relationship="Family", person_id=owner.id,
+        )
+        other_caregiver = Caregiver(
+            id="numeric-other-caregiver", name="Other caregiver",
+            email="numeric-other@example.com", relationship="Family", person_id=other.id,
+        )
+        db.add_all([owner, other, owner_caregiver, other_caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        owner_evidence = Evidence(
+            id="numeric-owner-evidence", person_id=owner.id, type="measurement",
+            source_text="Instrument recorded 10 kg.", uploaded_by_caregiver_id=owner_caregiver.id,
+        )
+        other_evidence = Evidence(
+            id="numeric-other-evidence", person_id=other.id, type="measurement",
+            source_text="Instrument recorded 90 kg.", uploaded_by_caregiver_id=other_caregiver.id,
+        )
+        db.add_all([owner_evidence, other_evidence])
+        db.flush()
+        valid_prior = EvidenceObservation(
+            id="numeric-owner-prior-observation", person_id=owner.id,
+            evidence_id=owner_evidence.id, observation_kind="instrument_measurement",
+            epistemic_status="observed", subject_label="Person", attribute="weight",
+            normalized_value="10", units="kg", observed_at=now - timedelta(days=7),
+            source_passage="10 kg", source_span_start=20, source_span_end=25,
+            extraction_method="manual", extraction_version="test-v1",
+            created_by_caregiver_id=owner_caregiver.id,
+        )
+        invalid_cross_person = EvidenceObservation(
+            id="numeric-cross-person-observation", person_id=owner.id,
+            evidence_id=other_evidence.id, observation_kind="instrument_measurement",
+            epistemic_status="observed", subject_label="Person", attribute="weight",
+            normalized_value="90", units="kg", observed_at=now,
+            source_passage="90 kg", source_span_start=20, source_span_end=25,
+            extraction_method="manual", extraction_version="test-v1",
+            created_by_caregiver_id=owner_caregiver.id,
+        )
+        db.add_all([valid_prior, invalid_cross_person])
+        db.commit()
+
+        from app.services.change_detection import detect_numeric_observation_changes
+        changes = detect_numeric_observation_changes(db, owner.id, now)
+        assert changes == []
+        assert db.query(Change).filter(
+            Change.person_id == owner.id,
+            Change.subject_type == "numeric_measurement",
+        ).count() == 0
+        db.close()
+    finally:
+        teardown_db()

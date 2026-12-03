@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
-from app.models.care import CareEvent
+from app.models.care import CareEvent, Evidence
 from app.models.change import Baseline, Change
 from app.models.significance import SignificanceAssessment
 from app.models.care_continuity import CareAssertion, EvidenceObservation
@@ -721,8 +721,14 @@ def detect_numeric_observation_changes(
     now = _ensure_utc(reference_time) or datetime.now(timezone.utc)
     queried = (
         db.query(EvidenceObservation)
+        # EvidenceObservation.person_id and evidence_id are separate foreign
+        # keys. Enforce tenant ownership at the source boundary as well as on
+        # the derived observation row; otherwise a malformed cross-person link
+        # could pull another person's document into this person's assessment.
+        .join(Evidence, Evidence.id == EvidenceObservation.evidence_id)
         .filter(
             EvidenceObservation.person_id == person_id,
+            Evidence.person_id == person_id,
             EvidenceObservation.observed_at.is_not(None),
             EvidenceObservation.normalized_value.is_not(None),
             EvidenceObservation.units.is_not(None),
