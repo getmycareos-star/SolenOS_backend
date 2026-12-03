@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -24,6 +25,7 @@ from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, CareStateRevision
+from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.collaboration import ConversationMessage, ConversationSession, EvidenceUpload
 from app.models.memory import LearningEvent
 from app.models.qwen_background_job import QwenBackgroundJob, QwenJobEvent, QwenModelOutput, QwenSafetyEvaluation
@@ -31,6 +33,8 @@ import app.api.daily_care_intelligence as daily_care_intelligence
 import app.api.collaboration as collaboration
 import app.services.qwen_background_worker as qwen_background_worker
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
+from app.schemas.care_continuity import CareAssertionCreate
+from app.services.care_continuity import create_assertion
 
 
 def _postgres_url() -> str:
@@ -1047,3 +1051,98 @@ def test_postgres_companion_history_retrieval_never_answers_from_corrected_or_pe
             db.commit()
         engine.dispose()
 
+
+
+
+def test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_a = f"assertion-lineage-person-a-{suffix}"
+    person_b = f"assertion-lineage-person-b-{suffix}"
+    caregiver_a = f"assertion-lineage-caregiver-a-{suffix}"
+    caregiver_b = f"assertion-lineage-caregiver-b-{suffix}"
+    session_a = f"assertion-lineage-session-a-{suffix}"
+    session_b = f"assertion-lineage-session-b-{suffix}"
+    message_a = f"assertion-lineage-message-a-{suffix}"
+    message_b = f"assertion-lineage-message-b-{suffix}"
+    proposal_misbound = f"assertion-lineage-proposal-misbound-{suffix}"
+    proposal_valid = f"assertion-lineage-proposal-valid-{suffix}"
+
+    with SessionLocal() as db:
+        try:
+            db.add_all([
+                Person(id=person_a, name="Assertion lineage person A"),
+                Person(id=person_b, name="Assertion lineage person B"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(id=caregiver_a, name="Lineage caregiver A", relationship="Family", person_id=person_a),
+                Caregiver(id=caregiver_b, name="Lineage caregiver B", relationship="Family", person_id=person_b),
+            ])
+            db.flush()
+            db.add_all([
+                ConversationSession(id=session_a, person_id=person_a, caregiver_id=caregiver_a, status="active"),
+                ConversationSession(id=session_b, person_id=person_b, caregiver_id=caregiver_b, status="active"),
+            ])
+            db.flush()
+            db.add_all([
+                ConversationMessage(id=message_a, session_id=session_a, role="user", content="A's original care report."),
+                ConversationMessage(id=message_b, session_id=session_b, role="user", content="B's private care report."),
+            ])
+            db.flush()
+            db.add_all([
+                AIOutputLCRProposal(
+                    id=proposal_misbound, person_id=person_a, caregiver_id=caregiver_a,
+                    proposal_type="companion_care_observation",
+                    proposed_change_json={"asserted_value": "B's private care report"},
+                    source_event_ids_json=[], source_evidence_ids_json=[], uncertainty_json={},
+                    source_conversation_id=session_b, source_message_id=message_b,
+                    status="pending_authorization",
+                ),
+                AIOutputLCRProposal(
+                    id=proposal_valid, person_id=person_a, caregiver_id=caregiver_a,
+                    proposal_type="companion_care_observation",
+                    proposed_change_json={"asserted_value": "A's original care report"},
+                    source_event_ids_json=[], source_evidence_ids_json=[], uncertainty_json={},
+                    source_conversation_id=session_a, source_message_id=message_a,
+                    status="pending_authorization",
+                ),
+            ])
+            db.flush()
+
+            foreign_message = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="B's private care report",
+                source_label="Companion message", source_text="B's private care report.",
+                source_conversation_id=session_b, source_message_id=message_b,
+            )
+            with pytest.raises(HTTPException) as message_error:
+                create_assertion(db, foreign_message, commit=False)
+            assert message_error.value.status_code == 422
+
+            misbound_proposal = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="B's private care report",
+                source_label="Companion proposal", source_text="B's private care report.",
+                source_proposal_id=proposal_misbound,
+            )
+            with pytest.raises(HTTPException) as proposal_error:
+                create_assertion(db, misbound_proposal, commit=False)
+            assert proposal_error.value.status_code == 422
+            assert "original message" in proposal_error.value.detail
+
+            valid = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="A's original care report",
+                source_label="Companion proposal", source_text="A's original care report.",
+                source_conversation_id=session_a, source_message_id=message_a,
+                source_proposal_id=proposal_valid,
+            )
+            assertion = create_assertion(db, valid, commit=False)
+            assert assertion.person_id == person_a
+            assert assertion.source_message_id == message_a
+            assert assertion.source_conversation_id == session_a
+            assert assertion.source_proposal_id == proposal_valid
+        finally:
+            db.rollback()
