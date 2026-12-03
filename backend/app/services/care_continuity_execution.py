@@ -258,14 +258,15 @@ def execute_care_continuity_reconciliation(
                 )
 
         if assertion.source_message_id:
-            if not assertion.source_conversation_id or not assertion.created_by_caregiver_id:
+            assertion_creator_id = getattr(assertion, "created_by_caregiver_id", None)
+            if not assertion.source_conversation_id or not assertion_creator_id:
                 raise CareContinuityExecutionError(
-                    "A Companion source assertion is missing its conversation or creator lineage"
+                    "A Companion message source assertion is missing its conversation or creator lineage"
                 )
             assertion_conversation = db.query(ConversationSession).filter(
                 ConversationSession.id == assertion.source_conversation_id,
                 ConversationSession.person_id == person_id,
-                ConversationSession.caregiver_id == assertion.created_by_caregiver_id,
+                ConversationSession.caregiver_id == assertion_creator_id,
             ).first()
             assertion_message = db.query(ConversationMessage).filter(
                 ConversationMessage.id == assertion.source_message_id,
