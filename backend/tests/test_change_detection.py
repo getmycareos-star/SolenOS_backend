@@ -4305,6 +4305,7 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
             policy_version="test-v1",
             source_attribution_snapshot="Care document",
             reviewed_by_caregiver_id=caregiver.id,
+            created_at=now - timedelta(seconds=3),
         ))
         db.flush()
         after_evidence_review = detect_assertion_changes(db, person.id, now)
@@ -4356,6 +4357,48 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
         db.refresh(active_change)
         assert active_change.is_active is False
         active_change = after_reliability_support[0]
+
+        db.add(EvidenceReviewRecord(
+            id="assertion-dependency-quality-insufficient",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type="quality",
+            outcome="insufficient",
+            rationale="The source lacks enough detail to support this assertion.",
+            criteria=["record_completeness"],
+            policy_version="test-v2",
+            source_attribution_snapshot="Insufficient source detail",
+            reviewed_by_caregiver_id=caregiver.id,
+            created_at=now - timedelta(seconds=1),
+        ))
+        db.flush()
+        after_quality_insufficient = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert after_quality_insufficient == []
+        db.refresh(active_change)
+        assert active_change.is_active is False
+
+        db.add(EvidenceReviewRecord(
+            id="assertion-dependency-quality-adequate",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type="quality",
+            outcome="adequate",
+            rationale="The source contains sufficient detail for this report.",
+            criteria=["record_completeness"],
+            policy_version="test-v3",
+            source_attribution_snapshot="Adequate source detail",
+            reviewed_by_caregiver_id=caregiver.id,
+            created_at=now,
+        ))
+        db.flush()
+        after_quality_adequate = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_quality_adequate) == 1
+        assert after_quality_adequate[0].id != active_change.id
+        db.refresh(active_change)
+        assert active_change.is_active is False
+        active_change = after_quality_adequate[0]
 
         analysis = CaptureAnalysis(
             id="assertion-dependency-analysis",
