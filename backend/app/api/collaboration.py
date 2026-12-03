@@ -3296,6 +3296,7 @@ def _companion_replay_response(
         "freshness_source_status": metadata.get("freshness_source_status", "not_recorded"),
         "source_record_refs": source_record_refs,
         "claim_provenance": metadata.get("claim_provenance", {"coverage": "not_recorded", "claims": []}),
+        "phase4_response": metadata.get("phase4_response"),
         "dementia_knowledge": metadata.get("dementia_knowledge", {"status": "not_recorded", "items": []}),
         "lcr_context_coverage": metadata.get("lcr_context_coverage", {}),
         "ai_generated": metadata.get("ai_generated", assistant.guard_verdict == "passed"),
@@ -3312,6 +3313,7 @@ def _companion_replay_response(
             "ai_generated": _stored_response_metadata(row).get("ai_generated"),
             "response_mode": _stored_response_metadata(row).get("response_mode"),
             "claim_provenance": _stored_claim_provenance(row),
+            "phase4_response": _stored_response_metadata(row).get("phase4_response"),
         } for row in history],
     }
 
@@ -13301,6 +13303,7 @@ async def companion_message(
         "freshness_source_status": freshness_source_status,
         "source_record_refs": source_record_refs,
         "claim_provenance": claim_provenance,
+        "phase4_response": response_metadata.get("phase4_response"),
         "dementia_knowledge": response_metadata["dementia_knowledge"],
         "lcr_context_coverage": lcr_context_coverage,
         "retrieval_receipt": lcr_context_coverage.get("retrieval_receipt", {
@@ -13331,6 +13334,7 @@ async def companion_message(
             "safety_note": row.safety_note,
             "ai_generated": _stored_response_metadata(row).get("ai_generated"),
             "response_mode": _stored_response_metadata(row).get("response_mode"),
+            "phase4_response": _stored_response_metadata(row).get("phase4_response"),
         } for row in history],
     }
 
@@ -13857,6 +13861,7 @@ def conversation_history(
             "safety_note": row.safety_note,
             "claim_provenance": _stored_claim_provenance(row),
             "dementia_knowledge": metadata.get("dementia_knowledge", {"status": "not_recorded", "items": []}),
+            "phase4_response": metadata.get("phase4_response"),
         }
 
     return {
