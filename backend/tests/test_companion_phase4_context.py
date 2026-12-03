@@ -6,6 +6,7 @@ from app.services.companion_phase4 import (
     extract_explicit_person_voice_records,
     phase4_intent_requires_historical_scan,
     _source_is_currently_usable,
+    _resolve_retrieved_source_status,
     load_relevant_significance_assessments,
 )
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
@@ -203,3 +204,16 @@ def test_companion_loads_assessment_only_when_live_and_historical_statuses_are_c
     )
     assert len(result) == 1
     assert result[0]["source_id"] == "assessment-2"
+
+
+
+def test_live_lifecycle_status_resolution_rejects_conflicting_fields():
+    assert _resolve_retrieved_source_status({
+        "record_status": "accepted", "assertion_status": "accepted",
+    }) == "accepted"
+    assert _resolve_retrieved_source_status({
+        "record_status": "accepted", "assertion_status": "withdrawn",
+    }) == ""
+    assert _resolve_retrieved_source_status({
+        "epistemic_status": "reported",
+    }) == ""
