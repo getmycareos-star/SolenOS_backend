@@ -1302,3 +1302,80 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
             assert "active" in deleted_error.value.detail
         finally:
             db.rollback()
+
+
+def test_postgres_historical_context_excludes_corrected_event_as_current_but_keeps_lineage():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"historical-correction-person-{suffix}"
+    caregiver_id = f"historical-correction-caregiver-{suffix}"
+    event_id = f"historical-correction-event-{suffix}"
+    correction_id = f"historical-correction-record-{suffix}"
+    try:
+        with SessionLocal() as db:
+            db.add(Person(id=person_id, name="Historical correction integration recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Historical correction caregiver",
+                relationship="Family", person_id=person_id,
+            ))
+            db.flush()
+            db.add(CareEvent(
+                id=event_id, person_id=person_id, event_type="observation",
+                status="recorded",
+                occurred_at=datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc),
+                occurred_at_precision="exact",
+                title="Reported poor sleep",
+                description="Caregiver originally reported that sleep was poor.",
+                evidence_ids=[],
+                created_by_caregiver_id=caregiver_id,
+                time_provenance="caregiver_reported_event_time",
+            ))
+            db.add(Correction(
+                id=correction_id, person_id=person_id,
+                target_type="care_event", target_id=event_id,
+                original_text="Sleep was poor.",
+                corrected_text="The caregiver did not observe poor sleep.",
+                reason="The original wording overstated what was observed.",
+                caregiver_id=caregiver_id,
+                processing_status="completed",
+                processing_attempts=1,
+            ))
+            db.commit()
+
+        # A fresh session proves that correction lineage is reconstructed from
+        # persisted PostgreSQL rows, not the SQLAlchemy identity map.
+        with SessionLocal() as db:
+            context = build_unified_lcr_context(
+                db, person_id, caregiver_id,
+                query="What was originally reported about sleep?",
+                limit_per_source=50,
+            )
+        event = next(
+            item for item in context["sources"]["events"]["items"]
+            if item["id"] == event_id
+        )
+        assert event["information_status"] == "historical_event"
+        assert correction_id in {
+            item["id"] for item in context["sources"]["corrections"]["items"]
+        }
+        historical = context["historical_understanding"]
+        assert event_id not in {
+            item["record_id"] for item in historical["evidence"]
+        }
+        correction = next(
+            item for item in historical["corrections"]
+            if item["record_id"] == correction_id
+        )
+        assert correction["target_id"] == event_id
+        assert correction["status"] == "completed"
+        assert "not independent verification" in correction["interpretation_limit"]
+    finally:
+        with SessionLocal() as db:
+            db.query(Correction).filter(Correction.id == correction_id).delete(synchronize_session=False)
+            db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
+            db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
+            db.query(Person).filter(Person.id == person_id).delete(synchronize_session=False)
+            db.commit()
+        engine.dispose()
