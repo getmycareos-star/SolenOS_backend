@@ -128,7 +128,7 @@ def test_duplicate_same_source_occurrence_is_not_counted_twice():
 
 def test_functional_event_taxonomy_has_one_explicit_domain_for_every_registered_type():
     assert _FUNCTIONAL_IMPACT_EVENT_TYPES == frozenset(_FUNCTIONAL_EVENT_DOMAINS)
-    assert len(_FUNCTIONAL_EVENT_DOMAINS) == 22
+    assert len(_FUNCTIONAL_EVENT_DOMAINS) == 24
     assert set(_FUNCTIONAL_EVENT_DOMAINS.values()) == {
         "mobility",
         "safety",
