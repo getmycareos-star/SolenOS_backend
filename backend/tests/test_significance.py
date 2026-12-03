@@ -150,6 +150,69 @@ def test_subject_scoped_first_assessment_uses_only_accepted_assertion_source_eve
         teardown_db()
 
 
+def test_subject_scoped_patterns_use_accepted_assertion_sources_on_first_run():
+    setup_db()
+    try:
+        db, person, caregiver = _seed_person()
+        from app.models.care_continuity import CareAssertion
+        target_a = _add_event(
+            db, person, caregiver, "medication", "Medication record one", days_ago=8,
+        )
+        target_b = _add_event(
+            db, person, caregiver, "medication", "Medication record two", days_ago=3,
+        )
+        other_subject = _add_event(
+            db, person, caregiver, "medication", "Other medication record", days_ago=2,
+        )
+        unreviewed = _add_event(
+            db, person, caregiver, "medication", "Unreviewed medication record", days_ago=1,
+        )
+        db.add_all([
+            CareAssertion(
+                person_id=person.id, subject_type="medication",
+                subject_id="medication-a", field="status",
+                asserted_value="active", source_event_id=target_a.id,
+                source_label="Caregiver accepted", assertion_status="accepted",
+                epistemic_state="reported",
+            ),
+            CareAssertion(
+                person_id=person.id, subject_type="medication",
+                subject_id="medication-a", field="dose",
+                asserted_value="unknown", source_event_id=target_b.id,
+                source_label="Caregiver accepted", assertion_status="caregiver_reviewed",
+                epistemic_state="reported",
+            ),
+            CareAssertion(
+                person_id=person.id, subject_type="medication",
+                subject_id="medication-b", field="status",
+                asserted_value="active", source_event_id=other_subject.id,
+                source_label="Other subject", assertion_status="accepted",
+                epistemic_state="reported",
+            ),
+            CareAssertion(
+                person_id=person.id, subject_type="medication",
+                subject_id="medication-a", field="dose",
+                asserted_value="unknown", source_event_id=unreviewed.id,
+                source_label="Unreviewed", assertion_status="review_required",
+                epistemic_state="reported",
+            ),
+        ])
+        db.commit()
+
+        from app.services.pattern_detection import detect_patterns
+        patterns = detect_patterns(
+            db, person.id, "medication", "medication-a",
+            datetime.now(timezone.utc),
+        )
+        expected = {target_a.id, target_b.id}
+        assert patterns, "two dated accepted source events should be pattern candidates"
+        assert all(set(pattern.event_ids or []).issubset(expected) for pattern in patterns)
+        assert any(set(pattern.event_ids or []) == expected for pattern in patterns)
+        db.close()
+    finally:
+        teardown_db()
+
+
 def test_three_falls_is_meaningful_attention_candidate():
     setup_db()
     try:

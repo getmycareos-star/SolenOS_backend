@@ -6,6 +6,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 from app.models.change import Change, Pattern
 from app.models.care import CareEvent
+from app.models.care_continuity import CareAssertion
 from app.core.change_enums import PatternType, PatternStrength, ChangeDirection, ChangeType
 from app.services.observation_coverage import assess_observation_coverage
 
@@ -69,11 +70,31 @@ def detect_patterns(
         # For subject-scoped assessments, the persisted Change rows identify
         # the exact source CareEvent IDs eligible for this subject. subject_id
         # is not the same thing as CareEvent.situation_id; do not conflate them.
-        linked_event_ids = sorted({
+        # First-run subject pattern analysis must not depend on a Change row
+        # having already been generated. Resolve accepted assertion sources
+        # directly, and union them with prior change provenance. Scope every
+        # source through this person + exact subject; never treat subject_id as
+        # a CareEvent id or admit unreviewed assertions.
+        assertion_event_ids = {
+            row[0]
+            for row in db.query(CareAssertion.source_event_id)
+            .filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type == subject_type,
+                CareAssertion.subject_id == subject_id,
+                CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.source_event_id.is_not(None),
+            )
+            .all()
+            if row[0]
+        }
+        previously_linked_event_ids = {
             event_id
             for change in changes
             for event_id in (change.evidence_ids or [])
-        })
+            if event_id
+        }
+        linked_event_ids = sorted(assertion_event_ids | previously_linked_event_ids)
         # An empty linkage set means no eligible events for this subject. Keep
         # the query empty so stale patterns can be retired when their evidence
         # was invalidated or no longer supports the assessment.
