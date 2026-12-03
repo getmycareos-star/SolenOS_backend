@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Text, Boolean, Float, ForeignKey, Enum as SQLEnum, Integer, Index, UniqueConstraint, event, inspect as sa_inspect
+from sqlalchemy import Column, String, DateTime, Text, Boolean, Float, ForeignKey, Enum as SQLEnum, Integer, Index, UniqueConstraint, JSON, event, inspect as sa_inspect
 from sqlalchemy.sql import func
 from sqlalchemy.orm import Session
 import uuid
@@ -34,6 +34,10 @@ class SignificanceAssessment(Base):
     version = Column(Integer, nullable=False, default=1)
     algorithm_version = Column(String(64), nullable=False, default="legacy-unversioned", server_default="legacy-unversioned")
     evidence_fingerprint = Column(String(64), nullable=True)
+    # Complete immutable inputs used to create this assessment. The fingerprint
+    # proves identity; this snapshot preserves the values needed to explain and
+    # reproduce the historical result after live records change.
+    source_snapshot = Column(JSON, nullable=True)
     reassessment_reason = Column(String(80), nullable=True)
 
 
@@ -99,7 +103,7 @@ def _protect_significance_assessment_payload(mapper, connection, target):
         "baseline_id", "verdict", "evidence_status", "significance_confidence",
         "evidence_confidence", "dimensions", "possible_context", "reporters",
         "attention_candidate", "follow_up_candidate", "explanation", "evidence_ids",
-        "created_at", "version", "algorithm_version", "evidence_fingerprint",
+        "created_at", "version", "algorithm_version", "evidence_fingerprint", "source_snapshot",
     )
     changed = [
         name for name in immutable_fields
