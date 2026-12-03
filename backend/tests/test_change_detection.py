@@ -4245,6 +4245,29 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
         assert len(first) == 1
         active_change = first[0]
 
+        # A correction receipt is part of the assertion's lineage even when
+        # the assertion's visible text has not yet changed in this fixture.
+        db.add(Correction(
+            id="assertion-dependency-correction",
+            person_id=person.id,
+            target_type="care_assertion",
+            target_id=assertions[1].id,
+            original_text="Needed one-person assistance",
+            corrected_text="Needed two-person assistance",
+            reason="Caregiver corrected the assistance level.",
+            caregiver_id=caregiver.id,
+            processing_status="completed",
+            processed_at=now,
+        ))
+        db.flush()
+        after_correction_receipt = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_correction_receipt) == 1
+        assert after_correction_receipt[0].id != active_change.id
+        db.refresh(active_change)
+        assert active_change.is_active is False
+        active_change = after_correction_receipt[0]
+
         observation = EvidenceObservation(
             id="assertion-dependency-observation",
             person_id=person.id,
@@ -4275,8 +4298,8 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
             id="assertion-dependency-evidence-review",
             person_id=person.id,
             evidence_id=evidence.id,
-            review_type="source_quality",
-            outcome="accepted",
+            review_type="quality",
+            outcome="adequate",
             rationale="Source reviewed.",
             criteria=["source_identity"],
             policy_version="test-v1",
