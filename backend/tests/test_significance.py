@@ -969,6 +969,43 @@ def test_decrease_magnitude_is_nonnegative_and_coverage_context_is_accurate():
         teardown_db()
 
 
+def test_invalidating_last_source_retires_linked_significance_assessment():
+    setup_db()
+    try:
+        db, person, caregiver = _seed_person()
+        event = _add_event(
+            db, person, caregiver, "fall", "Caregiver-reported fall", days_ago=2,
+        )
+        from app.services.change_detection import detect_event_changes
+        now = datetime.now(timezone.utc)
+        changes = detect_event_changes(db, person.id, "fall", None, now)
+        db.commit()
+        assert changes
+        linked = next(
+            (item for item in changes if item.significance_assessment_id),
+            None,
+        )
+        assert linked is not None
+        assessment = db.query(SignificanceAssessment).filter_by(
+            id=linked.significance_assessment_id
+        ).one()
+        assert assessment.is_active is True
+
+        event.status = "invalidated"
+        db.commit()
+        assert detect_event_changes(db, person.id, "fall", None, now) == []
+        db.commit()
+
+        db.refresh(linked)
+        db.refresh(assessment)
+        assert linked.is_active is False
+        assert assessment.is_active is False
+        assert "no eligible source events remain" in assessment.explanation.lower()
+    finally:
+        db.close()
+        teardown_db()
+
+
 def test_contextual_associations_exclude_invalidated_and_future_records():
     setup_db()
     try:

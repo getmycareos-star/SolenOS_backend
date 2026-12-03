@@ -6,6 +6,7 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from app.models.care import CareEvent
 from app.models.change import Baseline, Change
+from app.models.significance import SignificanceAssessment
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.observation_coverage import assess_observation_coverage
 from app.services.baseline import (
@@ -49,10 +50,22 @@ def detect_event_changes(
         )
         for item in stale:
             item.is_active = False
-            item.explanation = (
-                (item.explanation or "Longitudinal change assessment.")
-                + " This assessment is no longer active because no eligible source events remain for reassessment. The historical assessment is retained; this does not establish what happened in the real world."
+            retirement_note = (
+                " This assessment is no longer active because no eligible source events remain for reassessment. "
+                "The historical assessment is retained; this does not establish what happened in the real world."
             )
+            item.explanation = (item.explanation or "Longitudinal change assessment.") + retirement_note
+            if item.significance_assessment_id:
+                assessment = db.query(SignificanceAssessment).filter(
+                    SignificanceAssessment.id == item.significance_assessment_id,
+                    SignificanceAssessment.person_id == person_id,
+                ).one_or_none()
+                if assessment and assessment.is_active:
+                    assessment.is_active = False
+                    assessment.explanation = (
+                        (assessment.explanation or "Care significance assessment.")
+                        + retirement_note
+                    )
         if stale:
             db.flush()
         return []
