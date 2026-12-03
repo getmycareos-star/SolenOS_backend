@@ -218,3 +218,20 @@ def test_same_day_disagreement_is_not_reused_as_a_historical_change_signal():
     })
     assert any(x["source_type"] == "same_day_caregiver_report_disagreement" for x in result["conflicts"])
     assert not any(x.get("source_type") == "observed_value_comparison" for x in result["changes"])
+
+
+def test_historical_chronology_uses_caregiver_local_calendar_day():
+    ctx = {
+        "retrieval_scan_complete": True, "retrieval_projection_complete": True,
+        "sources": {"events": {"status": "available", "items": [{
+            "id": "lagos-date-only", "status": "recorded", "title": "Breakfast observation",
+            "occurred_at": "2026-11-30T23:00:00+00:00",
+            "occurred_at_precision": "date", "occurred_at_timezone": "Africa/Lagos",
+            "recorded_at": "2026-12-04T10:00:00+00:00",
+        }]}},
+    }
+    result = build_historical_understanding(ctx)
+    item = result["evidence"][0]
+    assert item["event_day"] == "2026-12-01"
+    assert result["event_range"]["from"] == "2026-12-01"
+    assert item["chronology_order"] == "date_group_only"
