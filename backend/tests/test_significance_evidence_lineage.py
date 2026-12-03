@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+from app.core.change_enums import EvidenceStatus, SignificanceVerdict
 from app.services.significance import (
     _eligible_assessment_events,
     _functional_impact_details,
@@ -9,6 +10,8 @@ from app.services.significance import (
     _FUNCTIONAL_IMPACT_EVENT_TYPES,
     _independent_reporter_count,
     _temporally_comparable_events,
+    _persistence_measurement,
+    _decide_verdict,
 )
 from app.core.care_taxonomy import (
     FUNCTIONAL_DOMAINS,
@@ -212,4 +215,75 @@ def test_quick_check_in_selected_areas_are_traceable_but_not_functional_change_e
         }),
     )
     assert _functional_impact_details([overall_only]) == []
+
+def test_persistence_requires_two_exact_or_date_reports_at_least_fourteen_days_apart():
+    reports = [
+        _event(
+            "persistence-day-1", "caregiver-a",
+            occurred_at=datetime(2026, 11, 1, tzinfo=timezone.utc),
+            occurred_at_precision="date",
+        ),
+        _event(
+            "persistence-day-8", "caregiver-a",
+            occurred_at=datetime(2026, 11, 8, tzinfo=timezone.utc),
+            occurred_at_precision="exact",
+        ),
+        _event(
+            "persistence-day-16", "caregiver-a",
+            occurred_at=datetime(2026, 11, 16, tzinfo=timezone.utc),
+            occurred_at_precision="exact",
+        ),
+        _event(
+            "persistence-approximate", "caregiver-a",
+            occurred_at=datetime(2026, 11, 20, tzinfo=timezone.utc),
+            occurred_at_precision="approximate",
+        ),
+    ]
+    measured = _persistence_measurement(reports)
+    assert measured["score"] == 1.0
+    assert measured["status"] == "observed_across_distinct_dates"
+    assert measured["span_days"] == 15
+    assert measured["minimum_days"] == 14
+    assert measured["event_ids"] == [
+        "persistence-day-1", "persistence-day-8", "persistence-day-16",
+    ]
+
+    short_span = _persistence_measurement(reports[:2])
+    assert short_span["score"] == 0.0
+    assert short_span["status"] == "observed_but_below_minimum_span"
+
+    same_day = _persistence_measurement([
+        _event(
+            "same-day-one", "caregiver-a",
+            occurred_at=datetime(2026, 11, 1, 8, tzinfo=timezone.utc),
+            occurred_at_precision="exact",
+        ),
+        _event(
+            "same-day-two", "caregiver-a",
+            occurred_at=datetime(2026, 11, 1, 18, tzinfo=timezone.utc),
+            occurred_at_precision="exact",
+        ),
+    ])
+    assert same_day["score"] == 0.0
+    assert same_day["status"] == "unknown"
+
+
+def test_persistence_change_type_is_evaluated_by_significance_verdict_logic():
+    change = SimpleNamespace(change_type=SimpleNamespace(value="persistence"))
+    verdict, confidence = _decide_verdict(
+        change,
+        baseline_count=1,
+        current_count=2,
+        magnitude=0.0,
+        recurrence=1.0,
+        novelty=0.0,
+        persistence=1.0,
+        corroboration=0.0,
+        contextual=0.0,
+        functional=0.0,
+        evidence_status=EvidenceStatus.REPORTED,
+        evidence_confidence=0.6,
+    )
+    assert verdict == SignificanceVerdict.MEANINGFUL_CANDIDATE
+    assert confidence > 0.0
 
