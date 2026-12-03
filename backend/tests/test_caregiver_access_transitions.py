@@ -1156,3 +1156,68 @@ def test_documents_only_grant_is_denied_on_every_registered_non_document_v1_oper
         )
 
     assert expected_denials, "The route inventory did not exercise any documents-only denial paths."
+
+
+
+def test_invited_full_record_caregiver_cannot_correct_records_without_explicit_permission():
+    """Prove operation-level permission enforcement at the HTTP boundary."""
+    client = TestClient(app)
+    primary = create_primary(client)
+    owner_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+    email = "limited-correction@example.test"
+    test_password = "P" * 40
+
+    invite_response = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=owner_headers,
+        json={"email": email, "expires_in_days": 7},
+    )
+    assert invite_response.status_code == 201, invite_response.text
+    invitation = invite_response.json()
+    accepted = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invitation["invitation_token"],
+            "email": email,
+            "password": test_password,
+            "name": "Limited Caregiver",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+    invitee = accepted.json()
+    invitee_headers = {"Authorization": f"Bearer {invitee['access_token']}"}
+
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=primary["person"]["id"],
+            caregiver_id=invitee["caregiver_id"],
+        ).one()
+        assert grant.status == "active"
+        assert grant.access_scope == "full_record"
+        assert grant.can_manage_members is False
+        assert "view_lcr" in grant.permissions
+        assert "correct_records" not in grant.permissions
+    finally:
+        db.close()
+
+    lcr_read = client.get(
+        f"/api/v1/evidence/{primary['person']['id']}",
+        headers=invitee_headers,
+    )
+    assert lcr_read.status_code == 200, lcr_read.text
+
+    denied_correction = client.post(
+        "/api/v1/corrections",
+        headers=invitee_headers,
+        json={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": invitee["caregiver_id"],
+            "target_type": "care_event",
+            "target_id": "not-an-existing-care-event",
+            "original_text": "Original observation",
+            "corrected_text": "Corrected observation",
+            "reason": "The original report was inaccurate.",
+        },
+    )
+    assert denied_correction.status_code == 403, denied_correction.text
