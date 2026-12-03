@@ -1078,7 +1078,14 @@ def _assertion_dependency_snapshots(
             lineage_valid = False
         linked_conflicts = [
             row for row in contradictions
-            if assertion_id in {str(value) for value in (row.source_assertion_ids or [])}
+            if (
+                assertion_id in {str(value) for value in (row.source_assertion_ids or [])}
+                or (
+                    str(row.subject_type) == str(assertion.subject_type)
+                    and str(row.subject_id) == str(assertion.subject_id)
+                    and str(row.field) == str(assertion.field)
+                )
+            )
         ]
         if any(
             str(row.resolution_status or "").lower()
