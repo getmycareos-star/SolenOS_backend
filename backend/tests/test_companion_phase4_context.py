@@ -1060,3 +1060,104 @@ def test_significance_assessment_is_retained_when_linked_event_matches_immutable
     assert len(result) == 1
     lineage = result[0]["record"]["evidence_lineage"][0]
     assert lineage["lineage_validation"] == "live_source_status_and_immutable_snapshot_match"
+
+
+def test_significance_evidence_snapshot_is_checked_against_live_source_text_hash():
+    assessment = SimpleNamespace(
+        id="assessment-evidence-snapshot", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-evidence-snapshot", target_type="change",
+        target_id="change-evidence-snapshot", verdict="significant", evidence_status="accepted",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment",
+        source_snapshot={"source_reference_snapshot": [{
+            "source_type": "evidence", "id": "evidence-snapshot",
+            "status": "accepted", "epistemic_status": "reported",
+            "evidence_kind": "caregiver_report", "source_type": "caregiver",
+            "reported_by_caregiver_id": "caregiver-1", "uploaded_by_caregiver_id": None,
+            "occurred_at": None, "precision": "unknown", "ingested_at": None,
+            "source_text_sha256": __import__("hashlib").sha256(b"Original report").hexdigest(),
+        }]},
+    )
+    event = SimpleNamespace(
+        assessment_id="assessment-evidence-snapshot", person_id="person-1",
+        source_type="care_event", source_id="event-evidence-snapshot",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    evidence = SimpleNamespace(
+        assessment_id="assessment-evidence-snapshot", person_id="person-1",
+        source_type="evidence", source_id="evidence-snapshot",
+        evidence_role="supporting_evidence", source_status="accepted",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {
+        "events": {"items": [{
+            "id": "event-evidence-snapshot", "status": "recorded",
+        }]},
+        "evidence": {"items": [{
+            "id": "evidence-snapshot", "evidence_status": "accepted",
+            "epistemic_status": "reported", "evidence_kind": "caregiver_report",
+            "source_type": "caregiver", "reported_by_caregiver_id": "caregiver-1",
+            "uploaded_by_caregiver_id": None, "occurred_at": None,
+            "occurred_at_precision": None, "ingested_at": None,
+            "source_text_sha256": __import__("hashlib").sha256(b"Changed report").hexdigest(),
+        }]},
+    }}
+    result, coverage = load_relevant_significance_assessments_with_coverage(
+        _SignificanceDB(assessment, [event, evidence]),
+        "person-1", context, "What has changed recently?",
+    )
+    assert result == []
+    assert coverage["excluded_incomplete_lineage_assessments"] == 1
+
+
+def test_significance_evidence_snapshot_match_allows_assessment_lineage():
+    import hashlib
+
+    source_text = "Original report"
+    assessment = SimpleNamespace(
+        id="assessment-evidence-snapshot-match", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-evidence-snapshot-match", target_type="change",
+        target_id="change-evidence-snapshot-match", verdict="significant", evidence_status="accepted",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment",
+        source_snapshot={"source_reference_snapshot": [{
+            "source_type": "evidence", "id": "evidence-snapshot-match",
+            "status": "accepted", "epistemic_status": "reported",
+            "evidence_kind": "caregiver_report", "source_type": "caregiver",
+            "reported_by_caregiver_id": "caregiver-1", "uploaded_by_caregiver_id": None,
+            "occurred_at": None, "precision": "unknown", "ingested_at": None,
+            "source_text_sha256": hashlib.sha256(source_text.encode()).hexdigest(),
+        }]},
+    )
+    event = SimpleNamespace(
+        assessment_id="assessment-evidence-snapshot-match", person_id="person-1",
+        source_type="care_event", source_id="event-evidence-snapshot-match",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    evidence = SimpleNamespace(
+        assessment_id="assessment-evidence-snapshot-match", person_id="person-1",
+        source_type="evidence", source_id="evidence-snapshot-match",
+        evidence_role="supporting_evidence", source_status="accepted",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {
+        "events": {"items": [{
+            "id": "event-evidence-snapshot-match", "status": "recorded",
+        }]},
+        "evidence": {"items": [{
+            "id": "evidence-snapshot-match", "evidence_status": "accepted",
+            "epistemic_status": "reported", "evidence_kind": "caregiver_report",
+            "source_type": "caregiver", "reported_by_caregiver_id": "caregiver-1",
+            "uploaded_by_caregiver_id": None, "occurred_at": None,
+            "occurred_at_precision": None, "ingested_at": None,
+            "source_text": source_text,
+            "source_text_sha256": hashlib.sha256(source_text.encode()).hexdigest(),
+        }]},
+    }}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, [event, evidence]),
+        "person-1", context, "What has changed recently?",
+    )
+    assert len(result) == 1

@@ -438,8 +438,12 @@ def _assessment_snapshot_source_records(snapshot: Any) -> dict[tuple[str, str], 
         "evidence_observation": "evidence_observation",
         "care_assertion": "care_assertion",
         "evidence_review": "evidence_review_record",
+        "document_review_event": "document_review_event",
     }
-    for row in snapshot.get("source_records", []) if isinstance(snapshot.get("source_records"), list) else []:
+    source_rows = snapshot.get("source_reference_snapshot")
+    if not isinstance(source_rows, list):
+        source_rows = snapshot.get("source_records")
+    for row in source_rows if isinstance(source_rows, list) else []:
         if not isinstance(row, dict) or not row.get("id"):
             continue
         source_type = snapshot_type_map.get(str(row.get("source_type") or ""))
@@ -543,6 +547,54 @@ def _snapshot_matches_live_significance_source(
             same(snapshot.get("negated"), current.get("negated")),
             same(snapshot.get("hedge_marker"), current.get("hedge_marker")),
             same(snapshot.get("ambiguity_note"), current.get("ambiguity_note")),
+        ))
+
+    if source_type == "evidence_review_record":
+        return all((
+            same(snapshot.get("evidence_id"), current.get("evidence_id")),
+            same(snapshot.get("review_type"), current.get("review_type")),
+            same(snapshot.get("outcome"), current.get("outcome")),
+            same(snapshot.get("policy_version"), current.get("policy_version")),
+            same(snapshot.get("criteria"), current.get("criteria")),
+            same(snapshot.get("rationale_sha256"), sha(current.get("rationale"))),
+            same(
+                snapshot.get("source_attribution_sha256"),
+                sha(current.get("source_attribution_snapshot")),
+            ),
+            same(snapshot.get("reviewed_by_caregiver_id"), current.get("reviewed_by_caregiver_id")),
+            same(snapshot.get("created_at"), current.get("created_at")),
+        ))
+
+    if source_type == "contradiction":
+        return all((
+            same(snapshot.get("subject_type"), current.get("subject_type")),
+            same(snapshot.get("subject_id"), current.get("subject_id")),
+            same(snapshot.get("field"), current.get("field")),
+            same(snapshot.get("description"), current.get("description")),
+            same(snapshot.get("event_id"), current.get("event_id")),
+            same(snapshot.get("effective_from"), current.get("effective_from")),
+            same(snapshot.get("effective_to"), current.get("effective_to")),
+            same(snapshot.get("resolution_status"), current.get("resolution_status")),
+            same(snapshot.get("resolution_notes"), current.get("resolution_notes")),
+            same(snapshot.get("resolution_scope"), current.get("resolution_scope")),
+            same(snapshot.get("unresolved_remainder"), current.get("unresolved_remainder")),
+            same_ids(snapshot.get("evidence_ids"), current.get("evidence_ids")),
+            same_ids(snapshot.get("source_assertion_ids"), current.get("source_assertion_ids")),
+            same(snapshot.get("resolved_at"), current.get("resolved_at")),
+            same(snapshot.get("resolved_by"), current.get("resolved_by_caregiver_id")),
+        ))
+
+    if source_type == "contradiction_resolution_event":
+        return all((
+            same(snapshot.get("contradiction_id"), current.get("contradiction_id")),
+            same(snapshot.get("previous_status"), current.get("previous_status")),
+            same(snapshot.get("new_status"), current.get("new_status")),
+            same(snapshot.get("rationale"), current.get("rationale")),
+            same(snapshot.get("resolution_scope"), current.get("resolution_scope")),
+            same(snapshot.get("unresolved_remainder"), current.get("unresolved_remainder")),
+            same_ids(snapshot.get("evidence_ids"), current.get("evidence_ids")),
+            same(snapshot.get("actor_caregiver_id"), current.get("actor_caregiver_id")),
+            same(snapshot.get("created_at"), current.get("created_at")),
         ))
 
     if source_type == "care_assertion":
@@ -725,11 +777,19 @@ def load_relevant_significance_assessments_with_coverage(
 
         elif source_type in {"evidence_review_record", "contradiction", "contradiction_resolution_event"}:
             # These records describe a review/resolution state, not a care fact.
-            # Their exact current state must match the assessment-time state;
+            # Their exact state and assessment-time snapshot must both match;
             # a negative or unresolved decision remains visible as such.
-            if not current_status or current_status != assessment_source_status:
+            snapshot_record = snapshot_records_by_assessment.get(assessment_id, {}).get((source_type, source_id))
+            live_record = live_source_records.get((source_type, source_id))
+            if (
+                not current_status
+                or current_status != assessment_source_status
+                or not isinstance(snapshot_record, dict)
+                or not isinstance(live_record, dict)
+                or not _snapshot_matches_live_significance_source(source_type, snapshot_record, live_record)
+            ):
                 continue
-            lineage_validation = "live_review_or_conflict_state_match"
+            lineage_validation = "live_review_or_conflict_state_and_snapshot_match"
 
         elif (
             source_type in {"evidence", "evidence_observation"}
