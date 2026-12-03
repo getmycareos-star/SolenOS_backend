@@ -140,7 +140,7 @@ def _history_bundle(
             from sqlalchemy import or_
             events_q = events_q.filter(or_(*clauses))
     events_total = events_q.order_by(None).count()
-    events_query = events_q.order_by(CareEvent.occurred_at.desc(), CareEvent.recorded_at.desc())
+    events_query = events_q.order_by(CareEvent.occurred_at.desc().nullslast(), CareEvent.recorded_at.desc().nullslast())
     if history_window is not None:
         events_query = events_query.limit(history_window)
     events = events_query.all()

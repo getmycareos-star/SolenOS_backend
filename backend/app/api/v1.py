@@ -1754,7 +1754,7 @@ def list_events(person_id: str, request: Request, db: Session = Depends(get_db))
     return (
         db.query(CareEventModel)
         .filter(CareEventModel.person_id == person_id)
-        .order_by(CareEventModel.occurred_at.desc())
+        .order_by(CareEventModel.occurred_at.desc().nullslast(), CareEventModel.recorded_at.desc().nullslast())
         .all()
     )
 
@@ -2772,7 +2772,9 @@ def get_daily_intelligence(person_id: str, request: Request, db: Session = Depen
         {
             "id": e.id,
             "title": e.title,
-            "occurred_at": e.occurred_at.isoformat(),
+            "occurred_at": e.occurred_at.isoformat() if e.occurred_at else None,
+            "occurred_at_precision": e.occurred_at_precision,
+            "recorded_at": e.recorded_at.isoformat() if e.recorded_at else None,
             "status": e.status,
             "event_type": e.event_type,
         }
@@ -2899,6 +2901,10 @@ def create_temporal_relationship(
     )
     if not event_a or not event_b:
         raise HTTPException(status_code=404, detail="One or both events not found")
+    if event_a.occurred_at is None or event_b.occurred_at is None:
+        raise HTTPException(status_code=422, detail="A temporal relationship cannot be established because one or both event times are unknown or unverified.")
+    if event_a.occurred_at_precision not in {"exact", "approximate", "date"} or event_b.occurred_at_precision not in {"exact", "approximate", "date"}:
+        raise HTTPException(status_code=422, detail="A temporal relationship cannot be established from unverified event times.")
 
     event_a_dict = {
         "id": event_a.id,
@@ -2944,7 +2950,11 @@ def get_time_patterns(person_id: str, request: Request, window_days: int = 30, d
     _require_full_record_access(request)
     events = (
         db.query(CareEventModel)
-        .filter(CareEventModel.person_id == person_id)
+        .filter(
+            CareEventModel.person_id == person_id,
+            CareEventModel.occurred_at.is_not(None),
+            CareEventModel.occurred_at_precision.in_(("exact", "approximate", "date")),
+        )
         .order_by(CareEventModel.occurred_at.desc())
         .all()
     )

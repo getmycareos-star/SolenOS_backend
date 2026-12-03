@@ -1006,7 +1006,7 @@ def get_situation(
     events = (
         db.query(CareEvent)
         .filter(CareEvent.person_id == person_id)
-        .order_by(CareEvent.occurred_at.asc(), CareEvent.id.asc())
+        .order_by(CareEvent.occurred_at.asc().nullslast(), CareEvent.recorded_at.asc().nullslast(), CareEvent.id.asc())
         .all()
     )
     evidence_order = {
