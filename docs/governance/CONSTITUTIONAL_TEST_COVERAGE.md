@@ -5,6 +5,9 @@
 **Baseline frontend SHA:** `a6df34c79dbf805560732a76c3bd7ea489f34bdd`  
 **Status:** Inventory and required test contract; not a passing test report.
 
+
+| Revoked-session resource access | `backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests` | Extends the actual HTTP revocation journey: after a caregiver has had document access, revocation must deny evidence listing, original-document download, and Companion messaging using the old bearer token | Exact-current-main test execution required; this test module currently uses its configured lightweight test database, so PostgreSQL revocation/concurrency parity remains separately required |
+
 ## 1. Test evidence rules
 
 - Tests must assert the prohibited outcome cannot occur, not merely that a happy-path response is returned.
