@@ -367,3 +367,19 @@ Suggested follow-up:
 Ask the caregiver who was present."""
     assert not companion_phase4_response_is_incomplete("What has changed recently?", complete)
     assert not companion_phase4_response_is_incomplete("Hello", "Hello there")
+
+
+
+def test_patient_reported_source_label_is_attributed_but_not_direct_capture():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-patient-reported",
+        "field": "personal_preference",
+        "asserted_value": "Prefers familiar music",
+        "source_label": "patient_reported",
+        "assertion_status": "accepted",
+        "created_by_caregiver_id": "caregiver-2",
+    }]}}}
+    result = extract_explicit_person_voice_records(context)
+    assert len(result) == 1
+    assert result[0]["record"]["person_voice_attribution"] == "explicit_person_speaker_field:source_label"
+    assert result[0]["record"]["person_voice_status"] == "caregiver_recorded_person_expression"

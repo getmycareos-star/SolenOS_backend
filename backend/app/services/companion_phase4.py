@@ -50,6 +50,7 @@ def phase4_intent_requires_historical_scan(question: str) -> bool:
 _PERSON_SPEAKER_VALUES = {
     "person", "care_recipient", "recipient", "patient", "self",
     "person_self", "self_reported", "direct_from_person",
+    "patient_reported", "person_reported", "care_recipient_reported",
 }
 _RETIRED_STATUSES = {
     "withdrawn", "rejected", "superseded", "corrected", "retracted",
@@ -435,7 +436,7 @@ def extract_companion_response_sections(reply: str) -> dict[str, str]:
     for line in str(reply or "").splitlines():
         heading = line.strip().strip(" \t#>*_:-")
         heading = re.sub(r"^\d+[.)]\s*", "", heading)
-        heading = re.sub(r"\s+", " ", heading.strip(" \t#>*_:-").casefold())
+        heading = re.sub(r"\s+", " ", heading.strip(" \t#>*_:-?").casefold())
         if heading in aliases:
             current = aliases[heading]
         elif current is not None:
