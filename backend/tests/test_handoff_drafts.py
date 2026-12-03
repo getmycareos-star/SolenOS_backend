@@ -3152,3 +3152,32 @@ def test_handoff_source_only_fallback_preserves_event_time_precision_and_recordi
     assert item["event_timezone"] == "Africa/Lagos"
     assert item["event_at"].startswith("2026-12-01")
     assert item["recorded_at"].startswith("2026-12-04")
+
+@pytest.mark.parametrize(
+    "source_statuses, expected",
+    [
+        (
+            {"appointments": {"status": "empty"}, "medications": {"status": "unavailable"}},
+            "unavailable",
+        ),
+        (
+            {"appointments": {"status": "empty"}, "medications": {"status": "failed"}},
+            "unavailable",
+        ),
+        (
+            {"appointments": {"status": "empty"}, "medications": {"status": "empty"}},
+            "no_records_returned",
+        ),
+        (
+            {"appointments": {"status": "available"}, "medications": {"status": "failed"}},
+            "partial",
+        ),
+    ],
+)
+def test_handoff_section_does_not_report_no_records_when_a_required_source_failed(source_statuses, expected):
+    from app.api.handoff_drafts import _template_coverage
+
+    sections = _template_coverage("family", source_statuses)
+    medication_section = next(item for item in sections if item["key"] == "health_medication")
+
+    assert medication_section["coverage_status"] == expected
