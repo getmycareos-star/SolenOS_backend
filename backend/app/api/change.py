@@ -7,10 +7,11 @@ from typing import Any, List, Optional
 from datetime import datetime, timezone
 from app.core.database import get_db
 from app.models.care import CareEvent, Evidence, Correction
-from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation, CareRecordRelationship
 from app.models.anonymous_session import AnonymousSession
 from app.models.change import Baseline, Change, ChangeConfirmationEvent, Pattern, Situation
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import ChangeType, SituationState, EvidenceStatus
 from app.schemas.change import (
     BaselineCreate,
@@ -761,6 +762,97 @@ def get_change_detail(
                 .all()
                 if related_change_ids else [assessment]
             )
+            conflict_ids = [
+                str(row.source_id) for row in dependency_rows
+                if row.source_type == "contradiction"
+            ]
+            conflict_rows = (
+                db.query(Contradiction).filter(
+                    Contradiction.person_id == person_id,
+                    Contradiction.id.in_(conflict_ids),
+                ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).all()
+                if conflict_ids else []
+            )
+            conflict_history = []
+            if conflict_rows:
+                resolution_rows = db.query(ContradictionResolutionEvent).filter(
+                    ContradictionResolutionEvent.person_id == person_id,
+                    ContradictionResolutionEvent.contradiction_id.in_(
+                        [row.id for row in conflict_rows]
+                    ),
+                ).order_by(
+                    ContradictionResolutionEvent.created_at.asc(),
+                    ContradictionResolutionEvent.id.asc(),
+                ).all()
+                resolution_by_conflict = {}
+                for row in resolution_rows:
+                    resolution_by_conflict.setdefault(str(row.contradiction_id), []).append({
+                        "changed_on": row.created_at,
+                        "what_changed": (
+                            "The disagreement was marked as resolved."
+                            if row.new_status in ("resolved", "dismissed")
+                            else "The disagreement was reopened or its remaining uncertainty was updated."
+                        ),
+                        "reason": row.rationale,
+                        "remaining_uncertainty": row.unresolved_remainder,
+                    })
+                for row in conflict_rows:
+                    conflict_history.append({
+                        "what_disagrees": row.description,
+                        "status": {
+                            "unresolved": "Still unresolved",
+                            "reopened": "Reopened for review",
+                            "qualified": "Partly explained; some uncertainty remains",
+                            "partially_resolved": "Partly resolved; some uncertainty remains",
+                            "resolved": "Marked as resolved",
+                            "dismissed": "Closed without choosing an account",
+                        }.get(str(row.resolution_status or "").casefold(), "Needs review"),
+                        "review_notes": row.resolution_notes,
+                        "what_remains_unclear": row.unresolved_remainder,
+                        "related_record_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+                        "related_assertion_ids": sorted(str(value) for value in (row.source_assertion_ids or [])),
+                        "history": resolution_by_conflict.get(str(row.id), []),
+                    })
+
+            source_target_ids = list(dict.fromkeys(
+                dependency_ids["care_event"] + dependency_ids["care_assertion"]
+            ))
+            correction_links = (
+                db.query(CareRecordRelationship).filter(
+                    CareRecordRelationship.person_id == person_id,
+                    CareRecordRelationship.source_type == "correction",
+                    CareRecordRelationship.relationship_type == "corrects",
+                    CareRecordRelationship.target_type.in_(("care_event", "care_assertion")),
+                    CareRecordRelationship.target_id.in_(source_target_ids),
+                ).order_by(CareRecordRelationship.created_at.asc(), CareRecordRelationship.id.asc()).all()
+                if source_target_ids else []
+            )
+            correction_rows = (
+                db.query(Correction).filter(
+                    Correction.person_id == person_id,
+                    Correction.id.in_(list(dict.fromkeys(str(row.source_id) for row in correction_links))),
+                ).order_by(Correction.created_at.asc(), Correction.id.asc()).all()
+                if correction_links else []
+            )
+            correction_history = [
+                {
+                    "what_was_corrected": row.original_text,
+                    "corrected_information": row.corrected_text,
+                    "why_it_was_corrected": row.reason,
+                    "saved_on": row.created_at,
+                    "status": (
+                        "Saved; the corrected information is still a caregiver report."
+                        if row.processing_status == "completed"
+                        else "Saved separately; it has not yet been fully applied."
+                        if row.processing_status in ("queued", "processing", "retry_scheduled")
+                        else "The correction could not be fully applied and needs another review."
+                        if row.processing_status == "failed"
+                        else "Correction history is available; its processing status is not confirmed."
+                    ),
+                }
+                for row in correction_rows
+            ]
+
             reassessment_history = [
                 {
                     "assessed_on": item.created_at,
@@ -867,6 +959,8 @@ def get_change_detail(
                 },
                 "what_remains_unknown": list(assessment.possible_context or []),
                 "supporting_information": supporting_information,
+                "conflicting_reports": conflict_history,
+                "correction_history": correction_history,
                 "reassessment_history": reassessment_history,
                 "why_it_may_deserve_attention": why_attention,
                 "what_the_caregiver_could_clarify": _significance_clarification_questions(
