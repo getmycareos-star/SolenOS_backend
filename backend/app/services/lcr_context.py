@@ -752,7 +752,7 @@ def _claim_source_lifecycle(
     events_by_id = {str(row["id"]): row for row in (event_rows or []) if row.get("id") is not None}
     terminal_evidence = {"deleted_by_caregiver", "withdrawn", "superseded", "retracted", "archived", "historical", "historical_only"}
     terminal_epistemic = {"withdrawn", "superseded", "retracted"}
-    terminal_events = {"invalidated", "superseded", "retracted", "withdrawn", "deleted"}
+    terminal_events = {"invalidated", "superseded", "retracted", "withdrawn", "deleted", "rejected", "unparsed_raw"}
     states: dict[str, str] = {}
     blockers: dict[str, list[str]] = {}
     for claim in assertion_rows:
