@@ -254,7 +254,10 @@ def _resolve_retrieved_source_status(item: dict[str, Any]) -> str:
     """Resolve lifecycle status without hiding contradictory status fields."""
     values = {
         str(item.get(key)).strip().casefold()
-        for key in ("record_status", "assertion_status", "status", "evidence_status")
+        for key in (
+            "record_status", "assertion_status", "status", "evidence_status",
+            "epistemic_status", "outcome", "resolution_status", "new_status",
+        )
         if item.get(key) is not None and str(item.get(key)).strip()
     }
     if len(values) != 1:
@@ -268,6 +271,9 @@ _SIGNIFICANCE_SOURCE_CONTEXT_KEYS = {
     "evidence": ("evidence",),
     "evidence_observation": ("evidence_observations", "observations"),
     "care_assertion": ("assertions",),
+    "evidence_review_record": ("evidence_reviews",),
+    "contradiction": ("contradictions", "conflicts"),
+    "contradiction_resolution_event": ("contradiction_resolution_events",),
     # Older assessment rows used this shorter discriminator.
     "assertion": ("assertions",),
     "care_fact": ("facts",),
@@ -386,6 +392,7 @@ def load_relevant_significance_assessments_with_coverage(
             "lineage_query_truncated": False,
         }
     assessment_ids = [str(item.id) for item in assessments]
+    assessment_by_id = {str(item.id): item for item in assessments}
     links = (
         db.query(SignificanceAssessmentEvidence)
         .filter(
@@ -405,20 +412,44 @@ def load_relevant_significance_assessments_with_coverage(
         total_links_by_assessment[assessment_id] = total_links_by_assessment.get(assessment_id, 0) + 1
         source_type = str(link.source_type or "").strip().casefold()
         source_id = str(link.source_id)
+        assessment_source_status = str(link.source_status or "").strip().casefold()
         current_status = retrieved_statuses.get((source_type, source_id), "")
-        if not current_status:
-            continue
-        if not _source_is_currently_usable(
-            current_status,
-            str(link.source_status or ""),
+        lineage_validation = "live_lcr_source_status_match"
+
+        # Baselines are immutable assessment inputs, not current care events.
+        # Validate their identity and captured coverage against the assessment's
+        # immutable source snapshot instead of looking for a nonexistent LCR row.
+        if source_type == "baseline":
+            snapshot = assessment_by_id[assessment_id].source_snapshot or {}
+            baseline = snapshot.get("baseline") if isinstance(snapshot, dict) else None
+            if not isinstance(baseline, dict) or str(baseline.get("id") or "") != source_id:
+                continue
+            snapshot_status = str(baseline.get("coverage_status") or "").strip().casefold()
+            if not snapshot_status or snapshot_status != assessment_source_status:
+                continue
+            current_status = "snapshot:" + snapshot_status
+            lineage_validation = "immutable_assessment_baseline_snapshot"
+
+        elif source_type in {"evidence_review_record", "contradiction", "contradiction_resolution_event"}:
+            # These records describe a review/resolution state, not a care fact.
+            # Their exact current state must match the assessment-time state;
+            # a negative or unresolved decision remains visible as such.
+            if not current_status or current_status != assessment_source_status:
+                continue
+            lineage_validation = "live_review_or_conflict_state_match"
+
+        elif not current_status or not _source_is_currently_usable(
+            current_status, assessment_source_status,
         ):
             continue
+
         links_by_assessment.setdefault(assessment_id, []).append({
             "source_type": str(link.source_type),
             "source_id": source_id,
             "evidence_role": str(link.evidence_role),
             "assessment_source_status": str(link.source_status),
             "current_source_status": current_status,
+            "lineage_validation": lineage_validation,
             "occurred_at": _iso(link.occurred_at),
             "recorded_at": _iso(link.recorded_at),
             "temporal_precision": str(link.temporal_precision or "unknown"),

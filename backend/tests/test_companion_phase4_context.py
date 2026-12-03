@@ -608,3 +608,56 @@ def test_significance_source_status_lookup_does_not_accept_unknown_source_type()
     }}
     statuses = _retrieved_source_statuses(context)
     assert ("unknown_polymorphic_table", "event-1") not in statuses
+
+
+def test_significance_retrieval_maps_review_and_conflict_source_types():
+    from app.services.companion_phase4 import _retrieved_source_statuses
+
+    context = {"sources": {
+        "evidence_reviews": {"items": [{"id": "review-1", "outcome": "supported"}]},
+        "contradictions": {"items": [{"id": "conflict-1", "resolution_status": "unresolved"}]},
+        "contradiction_resolution_events": {"items": [{"id": "resolution-1", "new_status": "partially_resolved"}]},
+    }}
+    statuses = _retrieved_source_statuses(context)
+    assert statuses[("evidence_review_record", "review-1")] == "supported"
+    assert statuses[("contradiction", "conflict-1")] == "unresolved"
+    assert statuses[("contradiction_resolution_event", "resolution-1")] == "partially_resolved"
+
+
+def test_significance_baseline_lineage_is_checked_against_immutable_assessment_snapshot():
+    assessment = SimpleNamespace(
+        id="assessment-baseline", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-baseline", target_type="change",
+        target_id="change-baseline", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="initial_assessment",
+        source_snapshot={"baseline": {
+            "id": "baseline-1", "coverage_status": "covered",
+            "window_start": "2026-10-01T00:00:00+00:00",
+            "window_end": "2026-10-31T23:59:59+00:00",
+        }},
+    )
+    event_link = SimpleNamespace(
+        assessment_id="assessment-baseline", person_id="person-1",
+        source_type="care_event", source_id="event-baseline",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    baseline_link = SimpleNamespace(
+        assessment_id="assessment-baseline", person_id="person-1",
+        source_type="baseline", source_id="baseline-1",
+        evidence_role="comparison_baseline", source_status="covered",
+        occurred_at=None, recorded_at=None, temporal_precision="date",
+    )
+    context = {"sources": {"events": {"items": [{
+        "id": "event-baseline", "status": "recorded",
+    }]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, [event_link, baseline_link]),
+        "person-1", context, "What has changed recently?",
+    )
+    assert len(result) == 1
+    lineage = result[0]["record"]["evidence_lineage"]
+    baseline = next(item for item in lineage if item["source_type"] == "baseline")
+    assert baseline["lineage_validation"] == "immutable_assessment_baseline_snapshot"
+    assert baseline["current_source_status"] == "snapshot:covered"
