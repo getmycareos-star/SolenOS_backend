@@ -67,3 +67,25 @@ FUNCTIONAL_EVENT_DOMAINS = {
 }
 FUNCTIONAL_EVENT_TYPES = frozenset(FUNCTIONAL_EVENT_DOMAINS)
 
+# Canonical functional domain vocabulary shared by event-based significance
+# and structured Quick Check-In capture. Domains are not interchangeable with
+# raw event identifiers; each source taxonomy maps explicitly into this set.
+FUNCTIONAL_DOMAINS = frozenset({
+    "mobility",
+    "safety",
+    "eating_drinking",
+    "personal_care",
+    "communication",
+    "sleep_daily_routine",
+    "medication",
+    "orientation_daily_activities",
+    "social_engagement",
+    "mood_behavior",
+    "daily_routine",
+})
+
+if not set(FUNCTIONAL_EVENT_DOMAINS.values()).issubset(FUNCTIONAL_DOMAINS):
+    raise RuntimeError("Every functional event type must map to a registered functional domain")
+if not set(QUICK_CHECK_IN_FUNCTIONAL_DOMAINS.values()).issubset(FUNCTIONAL_DOMAINS):
+    raise RuntimeError("Every Quick Check-In care area must map to a registered functional domain")
+
