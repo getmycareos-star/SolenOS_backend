@@ -51,7 +51,7 @@ from app.services.care_continuity import (
 )
 from app.core.config import get_settings
 from app.core.database import Base, database_schema_differences, get_db, SessionLocal
-from app.services.caregiver_permissions import require_request_caregiver_permission
+from app.services.caregiver_permissions import require_caregiver_permission, require_request_caregiver_permission
 from app.api.open_loops import router as open_loops_router, open_loop_maintenance_loop
 from app.request_metrics import RequestMetricsMiddleware
 from app.models.anonymous_session import AnonymousSession
@@ -986,6 +986,7 @@ def get_situation(
         raise HTTPException(status_code=401, detail="A valid anonymous session is required")
     person_id = str(authorized_session.person_id)
     caregiver_scope_id = str(authorized_session.caregiver_id)
+    require_caregiver_permission(db, person_id, caregiver_scope_id, "view_lcr")
 
     person = db.query(Person).filter(Person.id == person_id).first()
     if not person:
@@ -1621,6 +1622,7 @@ def update_situation_display_name(
 
     scoped_person_id = str(authorized_session.person_id)
     scoped_caregiver_id = str(authorized_session.caregiver_id)
+    require_caregiver_permission(db, scoped_person_id, scoped_caregiver_id, "correct_records")
     if str(payload.person_id) != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     if str(payload.caregiver_id) != scoped_caregiver_id:
@@ -1703,6 +1705,9 @@ async def generate_lcr_orientation(
     )
     if authorized_session is None:
         raise HTTPException(status_code=401, detail="A valid anonymous session is required")
+    require_caregiver_permission(
+        db, str(authorized_session.person_id), str(authorized_session.caregiver_id), "view_lcr"
+    )
 
     raw_input = (payload.raw_input or "").strip()
     if not raw_input:
@@ -2011,6 +2016,12 @@ async def post_situation(
         raise HTTPException(status_code=401, detail="A valid anonymous session is required")
     scoped_person_id = str(authorized_session.person_id)
     scoped_caregiver_id = str(authorized_session.caregiver_id)
+    require_caregiver_permission(
+        db,
+        scoped_person_id,
+        scoped_caregiver_id,
+        "view_lcr" if payload.action == "pause_active_care_situation" else "add_evidence",
+    )
     if str(payload.person_id) != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     if str(payload.caregiver_id) != scoped_caregiver_id:
