@@ -11,6 +11,7 @@ from app.main import app
 from app.models.care import Person, Caregiver, CareEvent, Evidence
 from app.models.anonymous_session import AnonymousSession
 from app.models.change import Change
+from app.core.change_enums import ChangeType, ChangeDirection
 from app.models.observation_coverage import ObservationCoverage
 from app.models.significance import SignificanceAssessment
 
@@ -859,3 +860,111 @@ def test_contextual_associations_ignore_events_without_occurrence_timestamps():
         QueryMustNotRun(), "person-1", undated_events,
         datetime.now(timezone.utc),
     ) == []
+
+
+
+def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_correct_it():
+    setup_db()
+    try:
+        from app.core.database import get_db
+        app.dependency_overrides[get_db] = override_get_db
+        from app.models.significance import SignificanceAssessment
+
+        db, person, caregiver = _seed_person()
+        event = _add_event(
+            db, person, caregiver, "fall", "Caregiver-reported fall", days_ago=2,
+            evidence_text="Caregiver reported a fall yesterday.",
+        )
+        change = Change(
+            person_id=person.id,
+            subject_type="fall",
+            subject_id="",
+            change_type=ChangeType.EMERGENCE,
+            change_direction=ChangeDirection.INCREASING,
+            current_state="One fall recorded in the available history.",
+            evidence_ids=[event.id],
+            explanation="Generated change explanation.",
+            confirmation_status="detected",
+        )
+        db.add(change)
+        db.flush()
+        assessment = SignificanceAssessment(
+            person_id=person.id,
+            subject_type="fall",
+            subject_id="",
+            target_type="change",
+            target_id=change.id,
+            verdict=SignificanceVerdict.INSUFFICIENT_EVIDENCE,
+            evidence_status=EvidenceStatus.REPORTED,
+            significance_confidence=0.3,
+            evidence_confidence=0.3,
+            dimensions=[],
+            possible_context=["Historical observation coverage is unknown."],
+            reporters=[caregiver.name],
+            attention_candidate=False,
+            follow_up_candidate=True,
+            explanation="A fall is recorded, but the available history does not establish a baseline.",
+            evidence_ids=[event.id],
+        )
+        db.add(assessment)
+        db.flush()
+        change.significance_assessment_id = assessment.id
+        db.commit()
+        person_id, change_id, assessment_id, event_id = person.id, change.id, assessment.id, event.id
+        original_title = event.title
+        token = _issue_scoped_session(db, person, caregiver)
+        db.close()
+
+        client = TestClient(app)
+        headers = {"Authorization": f"Bearer {token}"}
+        detail = client.get(
+            f"/api/v1/change/changes/{person_id}/{change_id}", headers=headers
+        )
+        assert detail.status_code == 200, detail.text
+        projected = detail.json()["significance_assessment"]
+        assert projected["id"] == assessment_id
+        assert projected["evidence_traceability"] == "complete"
+        assert projected["supporting_lcr_record_ids"] == [event_id]
+        assert projected["what_was_identified"]
+        assert projected["what_changed"]["current_state"]
+        assert projected["what_remains_unknown"]
+        assert projected["why_it_may_deserve_attention"]
+        assert projected["what_the_caregiver_could_clarify"]
+        assert projected["is_diagnosis"] is False
+
+        corrected_text = (
+            "The caregiver clarifies that the recorded event was a near-fall, "
+            "not a completed fall."
+        )
+        corrected = client.post(
+            f"/api/v1/change/changes/{person_id}/{change_id}/confirmation",
+            headers=headers,
+            json={
+                "status": "corrected",
+                "reason": "The generated interpretation omitted relevant context.",
+                "corrected_interpretation": corrected_text,
+                "evidence_ids": [event_id],
+            },
+        )
+        assert corrected.status_code == 200, corrected.text
+        assert corrected.json()["new_status"] == "corrected"
+
+        refreshed = client.get(
+            f"/api/v1/change/changes/{person_id}/{change_id}", headers=headers
+        )
+        assert refreshed.status_code == 200, refreshed.text
+        refreshed_body = refreshed.json()
+        assert refreshed_body["change"]["explanation"] == "Generated change explanation."
+        assert refreshed_body["confirmation_history"][-1]["corrected_interpretation"] == corrected_text
+        assert refreshed_body["change"]["confirmation_status"] == "corrected"
+
+        persisted_db = TestingSessionLocal()
+        try:
+            persisted_event = persisted_db.query(CareEvent).filter_by(id=event_id).one()
+            assert persisted_event.title == original_title
+            persisted_assessment = persisted_db.query(SignificanceAssessment).filter_by(id=assessment_id).one()
+            assert persisted_assessment.explanation == "A fall is recorded, but the available history does not establish a baseline."
+        finally:
+            persisted_db.close()
+    finally:
+        teardown_db()

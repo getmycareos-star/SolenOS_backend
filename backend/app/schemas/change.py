@@ -288,6 +288,7 @@ class ChangeConfirmationHistoryItem(BaseModel):
     new_status: str
     actor_caregiver_id: str
     reason: Optional[str] = None
+    corrected_interpretation: Optional[str] = None
     evidence_ids: List[str]
     created_at: datetime
 
@@ -321,11 +322,13 @@ class ChangeDetailResponse(BaseModel):
     observations: List[ChangeObservationEvidenceResponse] = Field(default_factory=list)
     source_evidence: List[ChangeSourceEvidenceResponse] = Field(default_factory=list)
     confirmation_history: List[ChangeConfirmationHistoryItem] = Field(default_factory=list)
+    significance_assessment: Optional[dict[str, Any]] = None
 
 class ChangeConfirmationRequest(BaseModel):
     status: str
-    reason: Optional[str] = None
-    evidence_ids: List[str] = Field(default_factory=list)
+    reason: Optional[str] = Field(default=None, max_length=2000)
+    corrected_interpretation: Optional[str] = Field(default=None, min_length=3, max_length=3000)
+    evidence_ids: List[str] = Field(default_factory=list, max_length=50)
 
 
 class ChangeConfirmationTransitionResponse(BaseModel):

@@ -155,6 +155,7 @@ class ChangeConfirmationEvent(Base):
     previous_status = Column(String, nullable=False)
     new_status = Column(String, nullable=False)
     reason = Column(Text, nullable=True)
+    corrected_interpretation = Column(Text, nullable=True)
     evidence_ids = Column(JSONList, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

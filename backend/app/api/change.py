@@ -10,6 +10,7 @@ from app.models.care import CareEvent, Evidence, Correction
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.anonymous_session import AnonymousSession
 from app.models.change import Baseline, Change, ChangeConfirmationEvent, Pattern, Situation
+from app.models.significance import SignificanceAssessment
 from app.core.change_enums import ChangeType, SituationState
 from app.schemas.change import (
     BaselineCreate,
@@ -343,10 +344,10 @@ def transition_change_confirmation(
 ):
     """Record an audited caregiver confirmation decision without rewriting source evidence."""
     session = _require_person_scope(request, db, person_id)
-    allowed_statuses = {"awaiting_confirmation", "confirmed", "rejected", "inconclusive", "resolved"}
+    allowed_statuses = {"awaiting_confirmation", "confirmed", "accepted", "corrected", "rejected", "inconclusive", "resolved"}
     if payload.status not in allowed_statuses:
         raise HTTPException(status_code=422, detail="Unsupported confirmation status")
-    if payload.status in {"confirmed", "rejected", "inconclusive", "resolved"} and not (payload.reason or "").strip():
+    if payload.status in {"confirmed", "accepted", "corrected", "rejected", "inconclusive", "resolved"} and not (payload.reason or "").strip():
         raise HTTPException(
             status_code=422,
             detail="A decision rationale is required for confirmed, rejected, inconclusive, or resolved decisions",
@@ -385,11 +386,17 @@ def transition_change_confirmation(
     previous_status = change.confirmation_status or "detected"
     normalized_reason = (payload.reason or "").strip() or None
     supplied_evidence_ids = sorted(set(payload.evidence_ids or []))
-    if payload.status == "confirmed" and not supplied_evidence_ids:
+    if payload.status in {"confirmed", "accepted", "corrected"} and not supplied_evidence_ids:
         raise HTTPException(
             status_code=422,
-            detail="At least one saved source record is required to confirm a change",
+            detail="At least one saved source record is required to accept or correct a change assessment",
         )
+
+    corrected_interpretation = (payload.corrected_interpretation or "").strip() or None
+    if payload.status == "corrected" and not corrected_interpretation:
+        raise HTTPException(status_code=422, detail="A corrected interpretation is required when correcting an assessment")
+    if payload.status != "corrected" and corrected_interpretation:
+        raise HTTPException(status_code=422, detail="A corrected interpretation is only valid for a corrected assessment")
 
     if payload.status == "resolved" and not set(supplied_evidence_ids).issubset(
         set(change.evidence_ids or [])
@@ -452,6 +459,7 @@ def transition_change_confirmation(
         and existing_transition.actor_caregiver_id == session.caregiver_id
         and existing_transition.new_status == payload.status
         and existing_transition.reason == normalized_reason
+        and existing_transition.corrected_interpretation == corrected_interpretation
         and sorted(existing_transition.evidence_ids or []) == supplied_evidence_ids
     ):
         return ChangeConfirmationTransitionResponse(
@@ -464,9 +472,11 @@ def transition_change_confirmation(
         )
 
     transitions = {
-        "detected": {"awaiting_confirmation", "confirmed", "rejected", "inconclusive", "resolved"},
-        "awaiting_confirmation": {"confirmed", "rejected", "inconclusive", "resolved"},
-        "confirmed": {"awaiting_confirmation", "resolved"},
+        "detected": {"awaiting_confirmation", "confirmed", "accepted", "corrected", "rejected", "inconclusive", "resolved"},
+        "awaiting_confirmation": {"confirmed", "accepted", "corrected", "rejected", "inconclusive", "resolved"},
+        "confirmed": {"awaiting_confirmation", "accepted", "corrected", "resolved"},
+        "accepted": {"awaiting_confirmation", "corrected", "rejected", "resolved"},
+        "corrected": {"awaiting_confirmation", "accepted", "rejected"},
         "resolved": {"awaiting_confirmation"},
         "rejected": {"awaiting_confirmation"},
         # A caregiver may later dispute an inconclusive interpretation.
@@ -487,6 +497,7 @@ def transition_change_confirmation(
         previous_status=previous_status,
         new_status=payload.status,
         reason=normalized_reason,
+        corrected_interpretation=corrected_interpretation,
         evidence_ids=supplied_evidence_ids,
         # SQLite's CURRENT_TIMESTAMP default has one-second precision. Set the
         # event time in the application so rapid, valid transitions retain
@@ -581,6 +592,77 @@ def get_change_detail(
         .order_by(ChangeConfirmationEvent.created_at.asc(), ChangeConfirmationEvent.id.asc())
         .all()
     )
+    significance_assessment = None
+    if change.significance_assessment_id:
+        assessment = (
+            db.query(SignificanceAssessment)
+            .filter(
+                SignificanceAssessment.id == change.significance_assessment_id,
+                SignificanceAssessment.person_id == person_id,
+                SignificanceAssessment.target_type == "change",
+                SignificanceAssessment.target_id == change.id,
+            )
+            .first()
+        )
+        if assessment is not None:
+            assessment_source_ids = list(dict.fromkeys(
+                str(value) for value in (assessment.evidence_ids or []) if value
+            ))
+            eligible_source_rows = (
+                db.query(CareEvent)
+                .filter(
+                    CareEvent.person_id == person_id,
+                    CareEvent.id.in_(assessment_source_ids),
+                    CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
+                )
+                .order_by(CareEvent.occurred_at.asc(), CareEvent.recorded_at.asc(), CareEvent.id.asc())
+                .all()
+                if assessment_source_ids else []
+            )
+            eligible_source_ids = [row.id for row in eligible_source_rows]
+            traceability_complete = set(eligible_source_ids) == set(assessment_source_ids)
+            if assessment.attention_candidate:
+                why_attention = (
+                    "The recorded comparison met the engine's criteria for caregiver review. "
+                    "This is an evidence-review prompt, not a diagnosis or a clinical urgency rating."
+                )
+            elif assessment.follow_up_candidate:
+                why_attention = (
+                    "The available evidence leaves questions that may benefit from clarification. "
+                    "This is not a diagnosis or a clinical urgency rating."
+                )
+            else:
+                why_attention = (
+                    "The available evidence does not currently establish a meaningful change "
+                    "that warrants heightened attention."
+                )
+            significance_assessment = {
+                "id": assessment.id,
+                "what_was_identified": assessment.explanation or change.explanation,
+                "supporting_lcr_record_ids": eligible_source_ids,
+                "evidence_traceability": "complete" if traceability_complete else "incomplete",
+                "unresolved_source_ids": sorted(set(assessment_source_ids) - set(eligible_source_ids)),
+                "what_changed": {
+                    "previous_state": change.previous_state,
+                    "current_state": change.current_state,
+                    "comparison_window_start": change.comparison_window_start,
+                    "comparison_window_end": change.comparison_window_end,
+                    "baseline_coverage_status": change.baseline_coverage_status,
+                    "current_coverage_status": change.current_coverage_status,
+                },
+                "what_remains_unknown": list(assessment.possible_context or []),
+                "why_it_may_deserve_attention": why_attention,
+                "what_the_caregiver_could_clarify": [
+                    "Does this description match what you observed, and is any important context or correction missing?"
+                ],
+                "verdict": assessment.verdict.value if assessment.verdict else None,
+                "evidence_status": assessment.evidence_status.value if assessment.evidence_status else None,
+                "review_status": change.confirmation_status or "detected",
+                "attention_candidate": bool(assessment.attention_candidate),
+                "follow_up_candidate": bool(assessment.follow_up_candidate),
+                "is_diagnosis": False,
+            }
+
     return ChangeDetailResponse(
         change=change,
         evidence=evidence,
