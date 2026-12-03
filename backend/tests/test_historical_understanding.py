@@ -780,3 +780,40 @@ def test_exact_naive_preference_times_use_the_recorded_source_timezone():
     assert history["ordering_basis"] == "event_time"
     assert history["earlier"]["record_id"] == "preference-tea"
     assert history["later"]["record_id"] == "preference-coffee"
+
+
+def test_unresolved_conflicts_are_prioritized_and_partial_remainder_survives_prompt_projection():
+    from app.services.lcr_context import format_lcr_context_for_prompt
+
+    context = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {
+            "contradictions": {"status": "available", "items": [
+                {"id": "closed", "resolution_status": "resolved", "description": "A previously closed disagreement."},
+                {"id": "partial", "resolution_status": "resolved", "description": "Morning support was agreed.",
+                 "resolution_scope": "Morning only", "unresolved_remainder": "Evening transfer support is still disputed."},
+                {"id": "open", "resolution_status": "open", "description": "The current transfer method remains disputed."},
+            ]},
+            "contradiction_resolution_events": {"status": "available", "items": [
+                {"id": f"event-{i}", "contradiction_id": "partial", "previous_status": "open",
+                 "new_status": "partially_resolved", "rationale": f"Review step {i}",
+                 "resolution_scope": "Morning only", "unresolved_remainder": "Evening transfer support is still disputed.",
+                 "created_at": f"2026-12-{i:02d}T10:00:00+00:00"}
+                for i in range(1, 9)
+            ]},
+        },
+    }
+    result = build_historical_understanding(context)
+    assert [item["record_id"] for item in result["conflicts"]] == ["partial", "open", "closed"]
+    partial = result["conflicts"][0]
+    assert partial["resolution_attention"] == "unresolved_remainder"
+    assert partial["unresolved_remainder"] == "Evening transfer support is still disputed."
+    assert partial["resolution_history_count"] == 8
+    assert partial["resolution_history_truncated"] is True
+    assert len(partial["resolution_history"]) == 5
+    prompt = format_lcr_context_for_prompt({**context, "historical_understanding": result})
+    assert "Evening transfer support is still disputed." in prompt
+    assert '"resolution_attention":"unresolved_remainder"' in prompt
+    assert '"resolution_history_count":8' in prompt
