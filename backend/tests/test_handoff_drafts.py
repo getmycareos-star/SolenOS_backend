@@ -157,6 +157,41 @@ def test_professional_audience_draft_cannot_be_approved_for_caregiver_delivery(c
     assert "verified professional recipient identity" in response.json()["detail"].lower()
 
 
+def test_handoff_withholds_assertions_whose_evidence_was_deleted(client):
+    test_client, session = client
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+    with TestSessionLocal() as db:
+        evidence = Evidence(
+            person_id=person_id, type="text", source_text="Withdrawn source text",
+            uploaded_by_caregiver_id=caregiver_id,
+            evidence_status="deleted_by_caregiver", epistemic_status="reported",
+        )
+        db.add(evidence)
+        db.flush()
+        claim = CareAssertion(
+            person_id=person_id, subject_type="person", subject_id=person_id,
+            field="mobility", asserted_value="Requires two-person support",
+            source_label="Caregiver report", evidence_ids=[evidence.id],
+            assertion_status="accepted", epistemic_state="reported",
+            created_by_caregiver_id=caregiver_id,
+        )
+        db.add(claim)
+        db.commit()
+        claim_id = claim.id
+    response = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={"purpose": "family_transition", "window_days": 30},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert all(item["source_id"] != claim_id for item in body["source_references"])
+    assert body["source_statuses"]["care_assertions"]["status"] == "partial"
+    assert body["source_statuses"]["care_assertions"]["withheld_claims"]["blocked"] >= 1
+    assert body["retrieval_complete"] is False
+
+
 def test_draft_is_read_only_and_only_includes_records_for_session_person(client):
     test_client, session = client
     token = session["access_token"]
