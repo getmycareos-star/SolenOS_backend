@@ -71,7 +71,9 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 event_time, precision = None, precision or "legacy_unverified"
             record = {
                 "record_id": str(row.get("id") or ""), "source_type": name,
-                "event_time": event_time, "event_time_precision": precision or ("exact" if event_time else "unknown"),
+                "event_time": event_time, "event_time_precision": precision or ("legacy_unverified" if event_time else "unknown"),
+                "event_timezone": row.get("occurred_at_timezone") or row.get("timezone") or row.get("timezone_name"),
+                "time_provenance": row.get("time_provenance") or row.get("event_time_provenance"),
                 "recorded_at": _iso(row.get("recorded_at") or row.get("report_time") or row.get("created_at") or row.get("uploaded_at") or row.get("ingested_at") or row.get("timestamp")),
                 "recorded_by": row.get("created_by_caregiver_id") or row.get("reported_by_caregiver_id") or row.get("uploaded_by_caregiver_id") or row.get("observer_caregiver_id") or row.get("caregiver_id"),
                 "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
@@ -176,10 +178,12 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         item["chronology_order"] = "event_time_unknown"
     evidence = ordered_evidence + undated_records
     dates = [x["event_time"] for x in evidence if x.get("event_time")]
+    event_days = [str(value)[:10] for value in dates]
+    range_precisions = {x.get("event_time_precision") for x in evidence if x.get("event_time")}
     scan, complete = context.get("retrieval_scan_complete") is True, context.get("retrieval_projection_complete") is True
     limits = []
     if not evidence: limits.append("No relevant historical evidence was returned.")
     if not scan or not complete: limits.append("The available history was not completely retrieved; absence conclusions are not supported.")
     if len(dates) < 2: limits.append("There is insufficient dated history to establish a change over time.")
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
-    return {"contract_version": "historical-understanding.v1", "query": (query or "")[:1000], "retrieval_status": "available" if evidence and complete and scan else "insufficient", "event_range": {"from": min(dates) if dates else None, "to": max(dates) if dates else None}, "evidence": evidence[:40], "patterns": patterns[:12], "preferences": preferences[:20], "changes": changes[:20], "conflicts": conflicts[:20], "corrections": corrections[:20], "missing_information": missing[:20], "limitations": limits, "coverage": {"history_coverage": context.get("history_coverage"), "retrieval_scan_complete": scan, "retrieval_projection_complete": complete, "missing_required_sources": context.get("missing_required_sources", []), "missing_optional_sources": context.get("missing_optional_sources", [])}, "interpretation_boundary": "Only linked source records support these results. Repeated records are not proof of causation or diagnosis. Missing documentation is not evidence that an event did not occur."}
+    return {"contract_version": "historical-understanding.v1", "query": (query or "")[:1000], "retrieval_status": "available" if evidence and complete and scan else "insufficient", "event_range": {"from": min(event_days) if event_days else None, "to": max(event_days) if event_days else None, "precision": "exact_day_bounds" if range_precisions == {"exact"} else "date_bounds_only_or_mixed" if event_days else "unknown"}, "evidence": evidence[:40], "patterns": patterns[:12], "preferences": preferences[:20], "changes": changes[:20], "conflicts": conflicts[:20], "corrections": corrections[:20], "missing_information": missing[:20], "limitations": limits, "coverage": {"history_coverage": context.get("history_coverage"), "retrieval_scan_complete": scan, "retrieval_projection_complete": complete, "missing_required_sources": context.get("missing_required_sources", []), "missing_optional_sources": context.get("missing_optional_sources", [])}, "interpretation_boundary": "Only linked source records support these results. Repeated records are not proof of causation or diagnosis. Missing documentation is not evidence that an event did not occur."}
