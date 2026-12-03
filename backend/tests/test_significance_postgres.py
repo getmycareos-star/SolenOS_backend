@@ -181,6 +181,35 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assessment = reviewed_assessment
             prior_explanation = assessment.explanation
 
+            # A later supported reliability review supersedes the earlier
+            # contested decision without mutating the old assessment.
+            db.add(EvidenceReviewRecord(
+                id=f"care-significance-review-supported-{suffix}",
+                person_id=person_id,
+                evidence_id=evidence_id,
+                review_type="reliability",
+                outcome="supported",
+                rationale="The source attribution was reviewed and supported.",
+                criteria=["source_attribution"],
+                policy_version="care-significance-test-v3",
+                source_attribution_snapshot="Family caregiver report; attribution supported",
+                reviewed_by_caregiver_id=caregiver_id,
+                request_fingerprint=f"review-supported-{suffix}",
+            ))
+            db.flush()
+            supported_changes = detect_event_changes(db, person_id, "fatigue", None, now)
+            assert supported_changes
+            supported_assessment = db.query(SignificanceAssessment).filter(
+                SignificanceAssessment.id == supported_changes[0].significance_assessment_id,
+                SignificanceAssessment.person_id == person_id,
+            ).one()
+            db.refresh(assessment)
+            assert supported_assessment.id != assessment.id
+            assert supported_assessment.evidence_status == EvidenceStatus.REPORTED
+            assert assessment.is_active is False
+            assessment = supported_assessment
+            prior_explanation = assessment.explanation
+
             # Withdrawal is a new source-state transition. It retires the active
             # assessment but leaves its original conclusion and dependency graph
             # intact for audit.
