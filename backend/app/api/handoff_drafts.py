@@ -2363,8 +2363,8 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
                     str(value) for value in (item.get("details", {}).get("source_assertion_ids") or [])
                     if isinstance(value, str) and value.strip()
                 ][:8],
-                "resolution_scope": item.get("details", {}).get("resolution_scope"),
-                "unresolved_remainder": item.get("details", {}).get("unresolved_remainder"),
+                "resolution_scope": str(item.get("details", {}).get("resolution_scope") or "")[:240] or None,
+                "unresolved_remainder": str(item.get("details", {}).get("unresolved_remainder") or "")[:240] or None,
             } if item.get("source_type") == "care_conflict" and isinstance(item.get("details"), dict) else None),
             "text": str(item.get("text") or "").strip()[:1200],
         }
@@ -2510,8 +2510,8 @@ def _generate_grounded_handoff(
                     str(value) for value in (item.get("details", {}).get("source_assertion_ids") or [])
                     if isinstance(value, str) and value.strip()
                 ][:8],
-                "resolution_scope": item.get("details", {}).get("resolution_scope"),
-                "unresolved_remainder": item.get("details", {}).get("unresolved_remainder"),
+                "resolution_scope": str(item.get("details", {}).get("resolution_scope") or "")[:240] or None,
+                "unresolved_remainder": str(item.get("details", {}).get("unresolved_remainder") or "")[:240] or None,
             } if item.get("source_type") == "care_conflict" and isinstance(item.get("details"), dict) else None),
             "text": item["text"][:3000],
         }
