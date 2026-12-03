@@ -180,6 +180,9 @@ def test_daily_capture_persists_one_authorized_source_across_history_and_lcr():
         evidence = db.query(Evidence).filter_by(id=evidence_id).one()
         assert event.person_id == evidence.person_id == "person-daily-test"
         assert event.created_by_caregiver_id == evidence.reported_by_caregiver_id == "caregiver-daily-test"
+        assert event.occurred_at is None
+        assert event.occurred_at_precision == evidence.occurred_at_precision == "unknown"
+        assert event.time_provenance == evidence.time_provenance == "unknown"
         assert event.evidence_ids == [evidence.id]
         assert evidence.evidence_kind == "caregiver_report"
         assert evidence.epistemic_status == "caregiver_reported"
@@ -3694,4 +3697,46 @@ def test_structured_capture_preserves_multiple_details_and_unvalidated_vital_val
             assert source_text[row.source_span_start:row.source_span_end] == row.source_passage
     finally:
         db.close()
+        teardown_db()
+
+
+def test_daily_capture_preserves_delayed_event_time_separately_from_recording_time():
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        response = client.post("/api/v1/daily-care/entries", headers=headers, json={
+            "person_id": "person-daily-test",
+            "caregiver_id": "caregiver-daily-test",
+            "occurred_at": "2026-11-28T08:30:00",
+            "occurred_at_precision": "exact",
+            "occurred_at_timezone": "Africa/Lagos",
+            "mood": "Calm",
+            "general_notes": "Caregiver entered this report several days after the event.",
+        })
+        assert response.status_code == 200, response.text
+        db = TestingSessionLocal()
+        try:
+            event = db.query(CareEvent).filter_by(id=response.json()["id"]).one()
+            evidence = db.query(Evidence).filter_by(id=response.json()["evidence_ids"][0]).one()
+            event_time = event.occurred_at
+            evidence_time = evidence.occurred_at
+            if event_time.tzinfo is None:
+                event_time = event_time.replace(tzinfo=timezone.utc)
+            if evidence_time.tzinfo is None:
+                evidence_time = evidence_time.replace(tzinfo=timezone.utc)
+            assert event_time == datetime(2026, 11, 28, 7, 30, tzinfo=timezone.utc)
+            assert evidence_time == event_time
+            assert event.recorded_at is not None
+            recorded_time = event.recorded_at
+            if recorded_time.tzinfo is None:
+                recorded_time = recorded_time.replace(tzinfo=timezone.utc)
+            assert recorded_time > event_time
+            assert event.occurred_at_precision == evidence.occurred_at_precision == "exact"
+            assert event.occurred_at_timezone == evidence.occurred_at_timezone == "Africa/Lagos"
+            assert event.time_provenance == evidence.time_provenance == "caregiver_reported_event_time"
+        finally:
+            db.close()
+    finally:
         teardown_db()
