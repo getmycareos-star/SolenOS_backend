@@ -164,3 +164,29 @@ def test_no_relevant_evidence_is_explicitly_not_documented():
     assert result["retrieval_status"] == "insufficient"
     assert any(item["status"] == "not_documented" for item in result["missing_information"])
     assert any("does not establish" in item["description"] for item in result["missing_information"])
+
+
+def test_correction_processing_states_are_not_conflated_with_verified_truth():
+    rows = [
+        {"id": "correction-complete", "target_type": "care_event", "target_id": "event-1",
+         "original_text": "Medication not given", "corrected_text": "Medication was given",
+         "processing_status": "completed", "created_at": "2026-12-04T10:00:00+00:00",
+         "processed_at": "2026-12-04T10:01:00+00:00", "caregiver_id": "caregiver-a"},
+        {"id": "correction-pending", "target_type": "care_event", "target_id": "event-2",
+         "original_text": "Fell", "corrected_text": "Nearly fell",
+         "processing_status": "pending", "created_at": "2026-12-04T11:00:00+00:00",
+         "caregiver_id": "caregiver-a"},
+        {"id": "correction-failed", "target_type": "care_event", "target_id": "event-3",
+         "original_text": "Ate lunch", "corrected_text": "Skipped lunch",
+         "processing_status": "failed", "created_at": "2026-12-04T12:00:00+00:00",
+         "caregiver_id": "caregiver-a"},
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True, "retrieval_projection_complete": True,
+        "sources": {"corrections": {"status": "available", "items": rows}},
+    })
+    corrections = {item["record_id"]: item for item in result["corrections"]}
+    assert corrections["correction-complete"]["processed_at"].startswith("2026-12-04")
+    assert "not independent verification" in corrections["correction-complete"]["interpretation_limit"]
+    assert "pending" in corrections["correction-pending"]["interpretation_limit"]
+    assert "failed" in corrections["correction-failed"]["interpretation_limit"]
