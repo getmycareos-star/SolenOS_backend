@@ -1091,6 +1091,18 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 ConversationMessage(id=message_b, session_id=session_b, role="user", content="B's private care report."),
             ])
             db.flush()
+            deleted_evidence_id = f"assertion-lineage-deleted-evidence-{suffix}"
+            db.add(Evidence(
+                id=deleted_evidence_id,
+                person_id=person_a,
+                type="note",
+                evidence_kind="caregiver_report",
+                epistemic_status="caregiver_reported",
+                source_text="This evidence was deleted by the caregiver.",
+                uploaded_by_caregiver_id=caregiver_a,
+                evidence_status="deleted_by_caregiver",
+            ))
+            db.flush()
             db.add_all([
                 AIOutputLCRProposal(
                     id=proposal_misbound, person_id=person_a, caregiver_id=caregiver_a,
@@ -1144,5 +1156,16 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
             assert assertion.source_message_id == message_a
             assert assertion.source_conversation_id == session_a
             assert assertion.source_proposal_id == proposal_valid
+
+            deleted_evidence_assertion = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="Deleted source should not be accepted",
+                source_label="Deleted evidence", source_text="This evidence was deleted by the caregiver.",
+                evidence_ids=[deleted_evidence_id],
+            )
+            with pytest.raises(HTTPException) as deleted_error:
+                create_assertion(db, deleted_evidence_assertion, commit=False)
+            assert deleted_error.value.status_code == 422
+            assert "active" in deleted_error.value.detail
         finally:
             db.rollback()
