@@ -560,6 +560,38 @@ def test_exact_event_chronology_compares_timezone_offsets_as_instants():
 
 
 
+
+def test_conflict_projection_preserves_resolution_scope_and_append_only_history():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {
+            "contradictions": {"status": "available", "items": [{
+                "id": "conflict-1", "person_id": "person-a", "subject_type": "person",
+                "subject_id": "person-a", "field": "mobility", "description": "Reports differ on transfer support.",
+                "resolution_status": "partially_resolved", "resolution_notes": "Two-person support was confirmed for mornings.",
+                "resolution_scope": "Morning transfers only", "unresolved_remainder": "Evening support remains unknown.",
+                "source_assertion_ids": ["assertion-a", "assertion-b"],
+                "evidence_ids": ["evidence-a", "evidence-b"],
+                "resolved_by_caregiver_id": "caregiver-a", "resolved_at": "2026-12-03T12:00:00+00:00",
+            }]},
+            "contradiction_resolution_events": {"status": "available", "items": [{
+                "id": "resolution-event-1", "contradiction_id": "conflict-1", "previous_status": "unresolved",
+                "new_status": "partially_resolved", "rationale": "The reports applied to different times of day.",
+                "resolution_scope": "Morning transfers only", "unresolved_remainder": "Evening support remains unknown.",
+                "evidence_ids": ["evidence-a"], "actor_caregiver_id": "caregiver-a",
+                "created_at": "2026-12-03T12:00:00+00:00",
+            }]},
+        },
+    })
+    conflict = result["conflicts"][0]
+    assert conflict["status"] == "partially_resolved"
+    assert conflict["resolution_scope"] == "Morning transfers only"
+    assert conflict["unresolved_remainder"] == "Evening support remains unknown."
+    assert conflict["source_assertion_ids"] == ["assertion-a", "assertion-b"]
+    assert conflict["resolution_history"][0]["new_status"] == "partially_resolved"
+    assert conflict["resolution_history"][0]["actor_caregiver_id"] == "caregiver-a"
+
 def test_historical_snapshot_manifest_is_stable_and_content_sensitive_without_exposing_source_text():
     first = {
         "retrieval_scan_complete": True,
