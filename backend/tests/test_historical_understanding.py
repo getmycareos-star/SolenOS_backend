@@ -192,3 +192,29 @@ def test_correction_processing_states_are_not_conflated_with_verified_truth():
     assert "not independent verification" in corrections["correction-complete"]["interpretation_limit"]
     assert "pending" in corrections["correction-pending"]["interpretation_limit"]
     assert "failed" in corrections["correction-failed"]["interpretation_limit"]
+
+
+def test_same_day_disagreement_is_not_reused_as_a_historical_change_signal():
+    rows = [
+        {"id": "day-one-a", "observation_kind": "direct_observation", "epistemic_status": "reported",
+         "subject_label": "Person", "attribute": "breakfast", "value_text": "ate breakfast",
+         "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+         "recorded_at": "2026-12-01T09:00:00+00:00", "observer_caregiver_id": "caregiver-a",
+         "source_passage": "Ate breakfast"},
+        {"id": "day-one-b", "observation_kind": "direct_observation", "epistemic_status": "reported",
+         "subject_label": "Person", "attribute": "breakfast", "value_text": "refused breakfast",
+         "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+         "recorded_at": "2026-12-01T09:15:00+00:00", "observer_caregiver_id": "caregiver-b",
+         "source_passage": "Refused breakfast"},
+        {"id": "day-two", "observation_kind": "direct_observation", "epistemic_status": "reported",
+         "subject_label": "Person", "attribute": "breakfast", "value_text": "ate breakfast",
+         "occurred_at": "2026-12-02T08:00:00+00:00", "occurred_at_precision": "exact",
+         "recorded_at": "2026-12-02T09:00:00+00:00", "observer_caregiver_id": "caregiver-a",
+         "source_passage": "Ate breakfast"},
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True, "retrieval_projection_complete": True,
+        "sources": {"evidence_observations": {"status": "available", "items": rows}},
+    })
+    assert any(x["source_type"] == "same_day_caregiver_report_disagreement" for x in result["conflicts"])
+    assert not any(x.get("source_type") == "observed_value_comparison" for x in result["changes"])
