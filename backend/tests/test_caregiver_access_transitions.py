@@ -1356,3 +1356,29 @@ def test_full_record_caregiver_without_document_permission_cannot_download_docum
         headers=owner_headers,
     )
     assert owner_document.status_code == 200, owner_document.text
+
+
+def test_member_management_flag_does_not_grant_non_primary_permission_wildcard():
+    from types import SimpleNamespace
+
+    non_primary = SimpleNamespace(
+        role="family",
+        status="active",
+        revoked_at=None,
+        access_scope="full_record",
+        permissions=[],
+        can_manage_members=True,
+    )
+    assert caregiver_has_permission(non_primary, "view_lcr") is False
+    assert caregiver_has_permission(non_primary, "correct_records") is False
+
+    primary = SimpleNamespace(
+        role="primary",
+        status="active",
+        revoked_at=None,
+        access_scope="full_record",
+        permissions=[],
+        can_manage_members=True,
+    )
+    assert caregiver_has_permission(primary, "view_lcr") is True
+    assert caregiver_has_permission(primary, "correct_records") is True
