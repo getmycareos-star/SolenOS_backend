@@ -103,12 +103,16 @@ def detect_patterns(
                 CareEvent.occurred_at <= now,
             ).all()
         }
+        # Match attribution to the eligibility rules used by exact-subject
+        # partitions. Unreviewed assertions cannot claim events away from the
+        # unassigned partition; rejected/inconclusive changes cannot claim them.
         attributed_event_ids = {
             row[0] for row in db.query(CareAssertion.source_event_id).filter(
                 CareAssertion.person_id == person_id,
                 CareAssertion.subject_type == subject_type,
                 CareAssertion.subject_id.is_not(None),
                 CareAssertion.subject_id != "",
+                CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
                 CareAssertion.source_event_id.is_not(None),
             ).all() if row[0]
         }
@@ -117,6 +121,8 @@ def detect_patterns(
             Change.subject_type == subject_type,
             Change.subject_id.is_not(None),
             Change.subject_id != "",
+            (Change.confirmation_status.is_(None))
+            | (Change.confirmation_status.notin_(("rejected", "inconclusive"))),
         ).all():
             attributed_event_ids.update(evidence_ids or [])
         unassigned_event_ids = sorted(eligible_event_ids - attributed_event_ids)

@@ -250,3 +250,41 @@ def test_partial_source_correction_supersedes_pattern_with_remaining_evidence():
             assert revised_recurrence.is_active is True
     finally:
         Base.metadata.drop_all(bind=engine)
+
+
+def test_unreviewed_assertion_does_not_steal_event_from_unassigned_partition():
+    Base.metadata.create_all(bind=engine)
+    try:
+        with Session() as db:
+            person_id = seed_person(db, "unreviewed-attribution")
+            events = db.query(CareEvent).filter_by(
+                person_id=person_id, event_type="fall"
+            ).order_by(CareEvent.id).all()
+            for index, event in enumerate(events):
+                db.add(CareAssertion(
+                    id=f"unreviewed-attribution-assertion-{index}",
+                    person_id=person_id, subject_type="fall",
+                    subject_id="provisional-subject", field="occurrence",
+                    assertion_kind="event",
+                    asserted_value=f"Provisional occurrence {index}",
+                    source_event_id=event.id,
+                    source_label="unreviewed caregiver report",
+                    assertion_status="review_required",
+                    epistemic_state="reported",
+                ))
+            db.commit()
+            patterns = detect_patterns(db, person_id, "fall", None, REFERENCE_TIME)
+            db.commit()
+            recurrence = [
+                pattern for pattern in patterns
+                if pattern.pattern_type.value == "recurrence"
+            ]
+            assert recurrence
+            assert all(pattern.subject_id == "" for pattern in recurrence)
+            assert set(recurrence[0].event_ids) == {event.id for event in events}
+            assert db.query(Pattern).filter_by(
+                person_id=person_id, subject_type="fall",
+                subject_id="provisional-subject", is_active=True,
+            ).count() == 0
+    finally:
+        Base.metadata.drop_all(bind=engine)
