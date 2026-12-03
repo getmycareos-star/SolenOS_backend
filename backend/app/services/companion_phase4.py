@@ -64,7 +64,7 @@ _CURRENT_SOURCE_STATUSES = {
     # These are usable source states, not claims of clinical verification.
     # "reported" and "contradictory" retain their epistemic meaning downstream.
     "accepted", "active", "current", "supported", "verified", "reviewed", "approved",
-    "recorded", "reported", "confirmed", "contradictory",
+    "recorded", "reported", "confirmed", "contradictory", "caregiver_reviewed",
 }
 
 
