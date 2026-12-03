@@ -154,6 +154,34 @@ def get_longitudinal_event_counts(
     }
 
 
+
+def _assess_baseline_coverage(
+    db: Session,
+    person_id: str,
+    event_type: str,
+    subject_id: Optional[str],
+    window_start: datetime,
+    window_end: datetime,
+) -> dict:
+    """Do not use domain-wide coverage to certify a subject-specific baseline.
+
+    ObservationCoverage has no subject identifier. Its records can support a
+    domain-level denominator only. Subject-level baselines remain incomplete
+    until coverage can be recorded against the same subject partition.
+    """
+    if subject_id:
+        return {
+            "coverage_status": "unknown",
+            "coverage_fraction": None,
+            "records": [],
+            "limitations": [
+                "Subject-level observation coverage is not recorded. Domain-wide coverage cannot establish observation coverage for this specific subject."
+            ],
+        }
+    return assess_observation_coverage(
+        db, person_id, event_type, window_start, window_end
+    )
+
 def build_baseline(
     db: Session,
     person_id: str,
@@ -182,7 +210,9 @@ def build_baseline(
         window_end = baseline_window_end
     event_count = len(baseline_events)
     window_days = max((_ensure_utc(window_end) - _ensure_utc(window_start)).days, 1)
-    coverage = assess_observation_coverage(db, person_id, event_type, window_start, window_end)
+    coverage = _assess_baseline_coverage(
+        db, person_id, event_type, subject_id, window_start, window_end
+    )
     coverage_complete = coverage["coverage_status"] == "covered"
     history_truncated = bool(counts.get("history_truncated"))
     baseline_complete = coverage_complete and not history_truncated

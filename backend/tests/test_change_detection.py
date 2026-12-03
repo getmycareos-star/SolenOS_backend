@@ -3764,3 +3764,59 @@ def test_subject_change_assessment_does_not_borrow_domain_coverage():
         db.close()
     finally:
         teardown_db()
+
+def test_subject_baseline_does_not_use_domain_wide_coverage_as_its_denominator():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="subject-baseline-coverage-person", name="Subject baseline")
+        caregiver = Caregiver(
+            id="subject-baseline-coverage-caregiver", name="Baseline caregiver",
+            email="subject-baseline-coverage@example.com", relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        events = []
+        for index, days_ago in enumerate((180, 150, 120, 90, 60)):
+            event = CareEvent(
+                id=f"subject-baseline-event-{index}", person_id=person.id,
+                event_type="fall", status="recorded",
+                occurred_at=now - timedelta(days=days_ago),
+                title=f"Subject fall {index}", created_by_caregiver_id=caregiver.id,
+            )
+            db.add(event)
+            events.append(event)
+        db.flush()
+        for index, event in enumerate(events):
+            db.add(CareAssertion(
+                id=f"subject-baseline-assertion-{index}", person_id=person.id,
+                subject_type="fall", subject_id="specific-fall-concern",
+                field="occurrence", assertion_kind="event",
+                asserted_value=f"Fall occurrence {index}", source_event_id=event.id,
+                source_label="caregiver report", assertion_status="accepted",
+                epistemic_state="reported",
+            ))
+        db.add(ObservationCoverage(
+            id="subject-baseline-domain-coverage", person_id=person.id,
+            subject_type="fall", window_start=now - timedelta(days=200),
+            window_end=now - timedelta(days=42), coverage_status="covered",
+            source_evidence_ids=[], rationale="Domain coverage only.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        from app.services.baseline import build_baseline
+        baseline = build_baseline(
+            db, person.id, "fall", "specific-fall-concern", now
+        )
+        assert baseline is not None
+        assert baseline.coverage_status == "unknown"
+        assert baseline.observation_density is None
+        assert baseline.is_stable is False
+        assert baseline.frequency_per_period is None
+        assert baseline.confidence.value == "low"
+        db.close()
+    finally:
+        teardown_db()
