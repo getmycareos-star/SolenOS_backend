@@ -7,10 +7,11 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 
 from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.change import Baseline, Change
-from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceSourceRelationship
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceSourceRelationship, EvidenceReviewRecord
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
@@ -353,7 +354,13 @@ def assess_change(
         baseline_conf_enum = BaselineConfidence.MODERATE
 
     baseline_event_count = (baseline.event_count if baseline else 0)
-    current_count = len({str(event.id) for event in events})
+    # Cessation assessments carry prior baseline events as supporting history;
+    # those rows must not be re-counted as current-window occurrences.
+    current_count = (
+        int(change.current_count or 0)
+        if change.change_type.value == "cessation"
+        else len({str(event.id) for event in events})
+    )
     eligible_source_ids = {
         str(event.id) for event in events
     } | {
@@ -523,6 +530,87 @@ def assess_change(
         }
         for event in sorted(events, key=lambda item: str(item.id))
     ]
+    source_reference_ids = sorted({
+        str(source_id)
+        for event in events for source_id in (event.evidence_ids or [])
+        if source_id
+    } | {
+        str(source_id) for source_id in (change.evidence_ids or []) if source_id
+    })
+    source_reference_snapshot = []
+    if source_reference_ids:
+        for row in db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(source_reference_ids),
+        ).order_by(Evidence.id.asc()).all():
+            source_reference_snapshot.append({
+                "source_type": "evidence", "id": str(row.id),
+                "status": row.evidence_status, "epistemic_status": row.epistemic_status,
+                "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
+                "precision": row.occurred_at_precision,
+                "ingested_at": _ensure_utc(row.ingested_at).isoformat() if row.ingested_at else None,
+                "source_text_sha256": row.source_text_sha256,
+            })
+        for row in db.query(EvidenceObservation).filter(
+            EvidenceObservation.person_id == person_id,
+            or_(
+                EvidenceObservation.id.in_(source_reference_ids),
+                EvidenceObservation.evidence_id.in_(source_reference_ids),
+            ),
+        ).order_by(EvidenceObservation.id.asc()).all():
+            source_reference_snapshot.append({
+                "source_type": "evidence_observation", "id": str(row.id),
+                "evidence_id": str(row.evidence_id),
+                "epistemic_status": row.epistemic_status,
+                "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
+                "precision": row.occurred_at_precision,
+                "supersedes_observation_id": row.supersedes_observation_id,
+                "negated": row.negated, "hedge_marker": row.hedge_marker,
+                "ambiguity_note": row.ambiguity_note,
+            })
+        for row in db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+            or_(
+                CareAssertion.id.in_(source_reference_ids),
+                CareAssertion.source_event_id.in_(source_reference_ids),
+            ),
+        ).order_by(CareAssertion.id.asc()).all():
+            source_reference_snapshot.append({
+                "source_type": "care_assertion", "id": str(row.id),
+                "assertion_status": row.assertion_status,
+                "epistemic_state": row.epistemic_state,
+                "observed_at": _ensure_utc(row.observed_at).isoformat() if row.observed_at else None,
+                "source_event_id": row.source_event_id,
+                "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+            })
+        for row in db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(source_reference_ids),
+        ).order_by(EvidenceReviewRecord.evidence_id.asc(), EvidenceReviewRecord.created_at.asc()).all():
+            source_reference_snapshot.append({
+                "source_type": "evidence_review", "id": str(row.id),
+                "evidence_id": str(row.evidence_id), "review_type": row.review_type,
+                "outcome": row.outcome, "policy_version": row.policy_version,
+                "criteria": row.criteria,
+            })
+        relationship_rows = db.query(EvidenceSourceRelationship).filter(
+            EvidenceSourceRelationship.person_id == person_id,
+            or_(
+                EvidenceSourceRelationship.source_evidence_id.in_(source_reference_ids),
+                EvidenceSourceRelationship.related_evidence_id.in_(source_reference_ids),
+            ),
+        ).order_by(EvidenceSourceRelationship.id.asc()).all()
+        for row in relationship_rows:
+            source_reference_snapshot.append({
+                "source_type": "evidence_source_relationship", "id": str(row.id),
+                "source_evidence_id": str(row.source_evidence_id),
+                "related_evidence_id": str(row.related_evidence_id),
+                "relationship_type": row.relationship_type,
+                "source_independence_status": row.source_independence_status,
+                "scope_type": row.scope_type, "scope_id": row.scope_id,
+                "origin_group_key": row.origin_group_key,
+            })
+
     fingerprint_payload = {
         "algorithm_version": "care-significance-evidence-v1",
         "person_id": str(person_id),
@@ -551,6 +639,7 @@ def assess_change(
         } if baseline else None),
         "change_evidence_ids": sorted(str(value) for value in (change.evidence_ids or [])),
         "events": source_snapshot,
+        "source_reference_snapshot": source_reference_snapshot,
         "contextual_association_ids": sorted(str(item["id"]) for item in associations),
     }
     evidence_fingerprint = hashlib.sha256(
@@ -626,7 +715,10 @@ def assess_change(
             )
         for row in db.query(EvidenceObservation).filter(
             EvidenceObservation.person_id == person_id,
-            EvidenceObservation.id.in_(sorted(referenced_ids)),
+            or_(
+                EvidenceObservation.id.in_(sorted(referenced_ids)),
+                EvidenceObservation.evidence_id.in_(sorted(referenced_ids)),
+            ),
         ).all():
             add_dependency(
                 "evidence_observation", row.id, "structured_observation",
@@ -642,7 +734,10 @@ def assess_change(
             )
         for row in db.query(CareAssertion).filter(
             CareAssertion.person_id == person_id,
-            CareAssertion.id.in_(sorted(referenced_ids)),
+            or_(
+                CareAssertion.id.in_(sorted(referenced_ids)),
+                CareAssertion.source_event_id.in_(sorted(referenced_ids)),
+            ),
         ).all():
             add_dependency(
                 "care_assertion", row.id, "source_attributed_assertion",
