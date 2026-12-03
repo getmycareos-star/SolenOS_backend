@@ -661,41 +661,65 @@ def _claim_dependency_blockers(
     assertion_statuses: dict[str, str],
     dependency_rows: list[dict[str, Any]],
 ) -> dict[str, list[str]]:
-    """Return terminal source claims that make a dependent assertion non-current.
+    """Return terminal source claims that invalidate required dependent claims.
 
-    A dependency edge is stored as dependent claim -> source claim. Supersedes
-    edges are intentionally excluded: a replacement claim remains meaningful
-    when the historical claim it replaces is withdrawn.
+    A dependency edge is stored as dependent claim -> source claim. Explicit
+    derivation/requirement edges are conjunctive. Support edges are alternatives:
+    a dependent remains supported while at least one declared support source
+    remains current. Qualification and supersession edges preserve context or
+    replacement lineage; they do not make the newer report depend on the old
+    report remaining current.
     """
     terminal = {"rejected", "superseded", "retracted", "withdrawn"}
-    dependents_by_source: dict[str, set[str]] = {}
+    required_by_source: dict[str, set[str]] = {}
+    support_sources_by_dependent: dict[str, set[str]] = {}
     for row in dependency_rows:
         dependent = str(row.get("claim_id") or "")
         source = str(row.get("depends_on_claim_id") or "")
         relationship = str(row.get("dependency_type") or "").strip().casefold()
-        if not dependent or not source or dependent == source or relationship == "supersedes":
+        if not dependent or not source or dependent == source:
             continue
-        dependents_by_source.setdefault(source, set()).add(dependent)
+        if relationship in {"derived_from", "requires"}:
+            required_by_source.setdefault(source, set()).add(dependent)
+        elif relationship == "supports":
+            support_sources_by_dependent.setdefault(dependent, set()).add(source)
 
-    blockers: dict[str, set[str]] = {}
-    pending = [
-        (claim_id, claim_id)
+    blockers: dict[str, set[str]] = {
+        claim_id: {claim_id}
         for claim_id, status in assertion_statuses.items()
         if str(status or "").strip().casefold() in terminal
-    ]
-    visited_pairs: set[tuple[str, str]] = set()
-    while pending:
-        source_id, root_id = pending.pop()
-        for dependent_id in dependents_by_source.get(source_id, ()):
-            pair = (dependent_id, root_id)
-            if pair in visited_pairs:
+    }
+    changed = True
+    while changed:
+        changed = False
+        # Any invalid required source invalidates the dependent interpretation.
+        for source_id, dependent_ids in required_by_source.items():
+            source_blockers = blockers.get(source_id)
+            if not source_blockers:
                 continue
-            visited_pairs.add(pair)
-            blockers.setdefault(dependent_id, set()).add(root_id)
-            pending.append((dependent_id, root_id))
+            for dependent_id in dependent_ids:
+                current = blockers.setdefault(dependent_id, set())
+                before = len(current)
+                current.update(source_blockers)
+                changed = changed or len(current) != before
+
+        # Support sources are alternatives, not a requirement that every
+        # corroborating source remain live. Block only when all declared
+        # support sources have themselves become terminal/non-current.
+        for dependent_id, source_ids in support_sources_by_dependent.items():
+            if not source_ids or not all(source_id in blockers for source_id in source_ids):
+                continue
+            current = blockers.setdefault(dependent_id, set())
+            before = len(current)
+            for source_id in source_ids:
+                current.update(blockers[source_id])
+            changed = changed or len(current) != before
+
     return {
         claim_id: sorted(source_ids)
         for claim_id, source_ids in blockers.items()
+        if claim_id not in assertion_statuses
+        or str(assertion_statuses.get(claim_id) or "").strip().casefold() not in terminal
     }
 
 
