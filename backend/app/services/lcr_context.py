@@ -2702,7 +2702,10 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
         # Empty or schema-absent source sections add no record context. Their
         # coverage remains in the metadata header; omitting these empty headings
         # preserves budget for actual source passages and caregiver reports.
-        if not items and source.get("status") in {"empty", "unavailable_schema", "unavailable_scope"}:
+        if not items:
+            # Source coverage and failure states remain in the metadata header.
+            # Empty/failed headings must not consume a first-record budget share
+            # that should be reserved for actual historical evidence.
             continue
         source_kind = (
             "; source_record_kind=appointment_workspace_caregiver_notes"
