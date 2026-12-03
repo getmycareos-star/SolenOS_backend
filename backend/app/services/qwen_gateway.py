@@ -179,6 +179,52 @@ def _enforce_prompt_context_budget(
     return estimate
 
 
+def qwen_prompt_context_budget(
+    messages: list[dict],
+    *,
+    options: dict | None = None,
+) -> dict[str, int | bool]:
+    """Estimate whether a workflow prompt fits the gateway's real bounded input budget.
+
+    This uses the same specialist routing, context limits, compact-contract selection,
+    and conservative token estimator as qwen_chat. Callers may use it to reduce
+    optional context before inference; it never raises the model's resource ceiling.
+    """
+    workflow_messages = apply_specialized_intelligence(
+        [dict(message) for message in (messages or []) if isinstance(message, dict)]
+    )
+    try:
+        num_ctx = max(1024, min(int(os.getenv("OLLAMA_NUM_CTX", "4096")), 8192))
+    except (TypeError, ValueError):
+        num_ctx = 4096
+    try:
+        num_predict = max(64, min(int(os.getenv("OLLAMA_NUM_PREDICT", "96")), 1024))
+    except (TypeError, ValueError):
+        num_predict = 96
+    if isinstance(options, dict):
+        try:
+            if "num_ctx" in options:
+                num_ctx = max(1024, min(int(options["num_ctx"]), num_ctx))
+        except (TypeError, ValueError):
+            pass
+        try:
+            if "num_predict" in options:
+                num_predict = max(64, min(int(options["num_predict"]), 1024))
+        except (TypeError, ValueError):
+            pass
+    input_budget = max(0, num_ctx - num_predict - 128)
+    prepared = apply_solenos_context_budget_contract(
+        workflow_messages,
+        max_prompt_tokens=input_budget,
+    )
+    estimated = _estimate_prompt_tokens(prepared)
+    return {
+        "fits": estimated <= input_budget,
+        "estimated_prompt_tokens": estimated,
+        "input_token_budget": input_budget,
+    }
+
+
 def _inference_audit_metadata(messages: list[dict], audit_context: dict | None = None) -> dict:
     """Build privacy-minimizing provenance for one gateway invocation."""
     system_text = "\n".join(
