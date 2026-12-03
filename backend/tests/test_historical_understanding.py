@@ -416,3 +416,34 @@ def test_approximate_observation_comparison_uses_day_groups_not_clock_order():
     assert set(comparison["earlier_record_ids"]) == {"sleep-old-a", "sleep-old-b"}
     assert comparison["later_record_ids"] == ["sleep-new"]
     assert comparison["event_dates"] == ["2026-12-01", "2026-12-03"]
+
+
+def test_recurrence_candidate_carries_each_supporting_record_epistemic_and_time_provenance():
+    rows = [
+        {
+            "id": f"sleep-{day}", "observation_kind": "direct_observation",
+            "epistemic_status": "reported" if day != 3 else "uncertain",
+            "subject_label": "Person", "attribute": "sleep",
+            "value_text": "woke overnight", "source_passage": "Woke overnight",
+            "occurred_at": f"2026-12-0{day}T02:00:00+00:00",
+            "occurred_at_precision": "date" if day == 2 else "exact",
+            "recorded_at": f"2026-12-04T10:0{day}:00+00:00",
+            "observer_caregiver_id": f"caregiver-{day}",
+        }
+        for day in (1, 2, 3)
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"evidence_observations": {"status": "available", "items": rows}},
+    })
+    pattern = result["patterns"][0]
+    assert pattern["occurrence_count"] == 3
+    assert pattern["supporting_record_count"] == 3
+    assert pattern["supporting_records_truncated"] is False
+    assert {item["record_id"] for item in pattern["supporting_records"]} == {
+        "sleep-1", "sleep-2", "sleep-3"
+    }
+    assert "uncertain" in pattern["epistemic_statuses"]
+    assert "date" in pattern["event_time_precisions"]
+    assert pattern["status"] == "documented_recurrence_candidate"
