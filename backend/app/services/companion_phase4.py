@@ -433,13 +433,16 @@ def extract_companion_response_sections(reply: str) -> dict[str, str]:
     sections: dict[str, list[str]] = {key: [] for key in _PHASE4_RESPONSE_SECTION_ALIASES}
     current: str | None = None
     for line in str(reply or "").splitlines():
-        heading = re.sub(r"^\s*(?:\d+[.)]\s*)?", "", line.strip())
+        heading = line.strip().strip(" \t#>*_:-")
+        heading = re.sub(r"^\d+[.)]\s*", "", heading)
         heading = re.sub(r"\s+", " ", heading.strip(" \t#>*_:-").casefold())
         if heading in aliases:
             current = aliases[heading]
         elif current is not None:
             sections[current].append(line.rstrip())
     return {key: "\n".join(lines).strip()[:1500] for key, lines in sections.items()}
+
+
 def build_companion_phase4_response_metadata(question: str, reply: str) -> dict[str, Any] | None:
     """Expose answer organization; section presence is not evidence of correctness."""
     intent = classify_companion_question_intent(question)
