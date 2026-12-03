@@ -22,7 +22,7 @@ def test_date_precision_uses_caregiver_local_day_boundary():
 
 
 def test_recurrence_requires_three_observations_on_multiple_days():
-    rows = [{"id": f"o{i}", "observation_kind": "direct_observation", "epistemic_status": "reported", "subject_label": "Person", "attribute": "sleep", "value_text": "woke overnight", "occurred_at": d+"T02:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-04T10:00:00+00:00", "source_passage": "Woke overnight"} for i,d in enumerate(("2026-12-01","2026-12-02","2026-12-02"))]
+    rows = [{"id": f"o{i}", "observation_kind": "direct_observation", "epistemic_status": "reported", "subject_label": "Person", "attribute": "sleep", "value_text": "woke overnight", "occurred_at": d+"T02:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-04T10:00:00+00:00", "source_passage": "Woke overnight"} for i,d in enumerate(("2026-12-01","2026-12-02","2026-12-03"))]
     result = build_historical_understanding({"retrieval_scan_complete": True, "retrieval_projection_complete": True, "history_coverage": "complete", "sources": {"evidence_observations": {"status": "available", "items": rows}}})
     assert result["patterns"][0]["occurrence_count"] == 3
 
@@ -32,3 +32,42 @@ def test_incomplete_history_is_explicit():
     assert result["retrieval_status"] == "insufficient"
     assert any("not completely retrieved" in x for x in result["limitations"])
     assert result["missing_information"]
+
+
+def test_caregiver_observation_uses_event_time_and_report_time_separately():
+    ctx = {
+        "retrieval_scan_complete": True, "retrieval_projection_complete": True,
+        "sources": {"caregiver_observations": {"status": "available", "items": [{
+            "id": "caregiver-observation", "observation_content": "Woke repeatedly overnight",
+            "observation_type": "sleep", "event_time": "2026-12-01T02:00:00+00:00",
+            "event_time_precision": "exact", "report_time": "2026-12-04T10:00:00+00:00",
+            "caregiver_id": "caregiver-a",
+        }]}}
+    }
+    item = build_historical_understanding(ctx)["evidence"][0]
+    assert item["event_time"].startswith("2026-12-01")
+    assert item["recorded_at"].startswith("2026-12-04")
+    assert item["recorded_by"] == "caregiver-a"
+
+
+def test_correction_source_is_preserved_with_original_and_corrected_text():
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True,
+           "sources": {"corrections": {"status": "available", "items": [{
+               "id": "correction-1", "target_type": "care_event", "target_id": "event-1",
+               "original_text": "Medication not given", "corrected_text": "Medication was given",
+               "reason": "Caregiver checked the medication chart", "processing_status": "processed",
+               "caregiver_id": "caregiver-a", "created_at": "2026-12-04T10:00:00+00:00",
+           }]}}}
+    correction = build_historical_understanding(ctx)["corrections"][0]
+    assert correction["original_text"] == "Medication not given"
+    assert correction["corrected_text"] == "Medication was given"
+
+
+def test_caregiver_preference_claim_is_retrieved_as_preference():
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True,
+           "sources": {"caregiver_perspectives": {"status": "available", "items": [{
+               "id": "preference-1", "claim_type": "preference", "claim_content": "Prefers tea with breakfast",
+               "timestamp": "2026-12-04T10:00:00+00:00", "caregiver_id": "caregiver-a",
+           }]}}}
+    result = build_historical_understanding(ctx)
+    assert result["preferences"][0]["value"] == "Prefers tea with breakfast"
