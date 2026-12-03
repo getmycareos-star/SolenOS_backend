@@ -16,6 +16,7 @@ from app.services.lcr_context import (
     _information_status,
     _claim_dependency_blockers,
     _claim_source_lifecycle,
+    _claim_dependency_unknowns,
 )
 
 
@@ -1686,3 +1687,25 @@ def test_claim_source_lifecycle_accepts_json_encoded_evidence_id_lists():
         evidence_schema_ready=True, event_schema_ready=True,
     )
     assert states == {"claim-a": "current"}
+
+
+def test_unknown_source_lineage_propagates_through_required_and_all_support_edges_only():
+    statuses = {
+        "source-unknown": "accepted",
+        "required-child": "accepted",
+        "support-child": "accepted",
+        "one-live-support": "accepted",
+        "qualified-only": "accepted",
+        "terminal-child": "withdrawn",
+    }
+    edges = [
+        {"claim_id": "required-child", "depends_on_claim_id": "source-unknown", "dependency_type": "requires"},
+        {"claim_id": "support-child", "depends_on_claim_id": "source-unknown", "dependency_type": "supports"},
+        {"claim_id": "support-child", "depends_on_claim_id": "required-child", "dependency_type": "supports"},
+        {"claim_id": "one-live-support", "depends_on_claim_id": "source-unknown", "dependency_type": "supports"},
+        {"claim_id": "one-live-support", "depends_on_claim_id": "source-live", "dependency_type": "supports"},
+        {"claim_id": "qualified-only", "depends_on_claim_id": "source-unknown", "dependency_type": "qualifies"},
+        {"claim_id": "terminal-child", "depends_on_claim_id": "source-unknown", "dependency_type": "requires"},
+    ]
+    unknowns = _claim_dependency_unknowns({"source-unknown"}, edges, statuses)
+    assert set(unknowns) == {"source-unknown", "required-child", "support-child"}
