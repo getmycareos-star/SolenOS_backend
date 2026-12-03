@@ -822,6 +822,186 @@ def _calculate_change_confidence(comparison: Dict[str, Any], event_count: int) -
     # Heuristic weights are not a calibrated probability; keep confidence unknown.
     return None
 
+def _assertion_dependency_snapshots(
+    db: Session,
+    person_id: str,
+    assertions: List[CareAssertion],
+) -> tuple[Dict[str, Dict[str, Any]], set[str]]:
+    """Resolve the full persisted source chain for time-bound assertions.
+
+    Returns one digest-ready snapshot per assertion and the IDs whose source
+    lineage is still eligible. A missing/withdrawn evidence or missing source
+    event cannot continue supporting an active transition.
+    """
+    event_ids = sorted({
+        str(row.source_event_id)
+        for row in assertions if row.source_event_id
+    })
+    events = {
+        str(row.id): row
+        for row in db.query(CareEvent).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.id.in_(event_ids),
+        ).all()
+    } if event_ids else {}
+
+    evidence_ids = {
+        str(value)
+        for row in assertions
+        for value in (row.evidence_ids or [])
+        if value
+    }
+    for event in events.values():
+        evidence_ids.update(str(value) for value in (event.evidence_ids or []) if value)
+    evidence = {
+        str(row.id): row
+        for row in db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(sorted(evidence_ids)),
+        ).all()
+    } if evidence_ids else {}
+
+    observations = db.query(EvidenceObservation).filter(
+        EvidenceObservation.person_id == person_id,
+        EvidenceObservation.evidence_id.in_(sorted(evidence_ids)),
+    ).order_by(EvidenceObservation.id.asc()).all() if evidence_ids else []
+    reviews = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == person_id,
+        EvidenceReviewRecord.evidence_id.in_(sorted(evidence_ids)),
+    ).order_by(EvidenceReviewRecord.id.asc()).all() if evidence_ids else []
+    document_reviews = db.query(DocumentReviewEvent).filter(
+        DocumentReviewEvent.person_id == person_id,
+        DocumentReviewEvent.source_evidence_id.in_(sorted(evidence_ids)),
+    ).order_by(
+        DocumentReviewEvent.analysis_id.asc(),
+        DocumentReviewEvent.candidate_index.asc(),
+        DocumentReviewEvent.decision_version.asc(),
+        DocumentReviewEvent.id.asc(),
+    ).all() if evidence_ids else []
+
+    observations_by_evidence: Dict[str, list[dict[str, Any]]] = {}
+    for row in observations:
+        observations_by_evidence.setdefault(str(row.evidence_id), []).append({
+            "id": str(row.id),
+            "supersedes_observation_id": row.supersedes_observation_id,
+            "correction_rationale_sha256": _canonical_digest(row.correction_rationale or ""),
+            "kind": row.observation_kind,
+            "epistemic_status": row.epistemic_status,
+            "subject": row.subject_label,
+            "attribute": row.attribute,
+            "normalized_value_sha256": _canonical_digest(row.normalized_value or ""),
+            "value_sha256": _canonical_digest(row.value_text or ""),
+            "units": row.units,
+            "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
+            "occurred_at_precision": row.occurred_at_precision,
+            "observed_at": _ensure_utc(row.observed_at).isoformat() if row.observed_at else None,
+            "reported_at": _ensure_utc(row.reported_at).isoformat() if row.reported_at else None,
+            "source_passage_sha256": _canonical_digest(row.source_passage or ""),
+            "source_span": [row.source_span_start, row.source_span_end],
+            "negated": row.negated,
+            "hedge_marker": row.hedge_marker,
+            "ambiguity_note_sha256": _canonical_digest(row.ambiguity_note or ""),
+            "extraction_method": row.extraction_method,
+            "extraction_version": row.extraction_version,
+            "extraction_run_id": row.extraction_run_id,
+            "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
+        })
+
+    reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
+    for row in reviews:
+        reviews_by_evidence.setdefault(str(row.evidence_id), []).append({
+            "id": str(row.id),
+            "review_type": row.review_type,
+            "outcome": row.outcome,
+            "rationale_sha256": _canonical_digest(row.rationale or ""),
+            "criteria_sha256": _canonical_digest(row.criteria or []),
+            "policy_version": row.policy_version,
+            "source_attribution_sha256": _canonical_digest(row.source_attribution_snapshot or ""),
+            "reviewed_by": row.reviewed_by_caregiver_id,
+            "request_fingerprint": row.request_fingerprint,
+            "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+        })
+
+    document_reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
+    latest_document_decisions: Dict[str, tuple[int, str]] = {}
+    for row in document_reviews:
+        evidence_key = str(row.source_evidence_id)
+        document_reviews_by_evidence.setdefault(evidence_key, []).append({
+            "id": str(row.id),
+            "analysis_id": str(row.analysis_id),
+            "candidate_index": row.candidate_index,
+            "decision_version": row.decision_version,
+            "decision": row.decision,
+            "before_state_sha256": _canonical_digest(row.before_state),
+            "after_state_sha256": _canonical_digest(row.after_state),
+            "rationale_sha256": _canonical_digest(row.rationale or ""),
+            "resulting_assertion_id": row.resulting_assertion_id,
+            "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+        })
+        if row.resulting_assertion_id:
+            key = str(row.resulting_assertion_id)
+            current = latest_document_decisions.get(key)
+            if current is None or row.decision_version >= current[0]:
+                latest_document_decisions[key] = (int(row.decision_version), str(row.decision))
+
+    snapshots: Dict[str, Dict[str, Any]] = {}
+    eligible: set[str] = set()
+    for assertion in assertions:
+        assertion_id = str(assertion.id)
+        linked_ids = {
+            str(value) for value in (assertion.evidence_ids or []) if value
+        }
+        source_event = events.get(str(assertion.source_event_id)) if assertion.source_event_id else None
+        if assertion.source_event_id and source_event is not None:
+            linked_ids.update(str(value) for value in (source_event.evidence_ids or []) if value)
+
+        lineage_valid = (
+            (not assertion.source_event_id or source_event is not None)
+            and all(
+                evidence_id in evidence
+                and str(getattr(evidence[evidence_id], "evidence_status", "") or "").lower()
+                    != "deleted_by_caregiver"
+                for evidence_id in linked_ids
+            )
+        )
+        latest_review = latest_document_decisions.get(assertion_id)
+        if latest_review and latest_review[1].lower() in {"reject", "rejected", "withdraw", "withdrawn"}:
+            lineage_valid = False
+        if lineage_valid:
+            eligible.add(assertion_id)
+
+        snapshots[assertion_id] = {
+            "source_event": ({
+                "id": str(source_event.id),
+                "event_type": source_event.event_type,
+                "status": source_event.status,
+                "occurred_at": _ensure_utc(source_event.occurred_at).isoformat() if source_event.occurred_at else None,
+                "recorded_at": _ensure_utc(source_event.recorded_at).isoformat() if source_event.recorded_at else None,
+                "evidence_ids": sorted(str(value) for value in (source_event.evidence_ids or [])),
+            } if source_event is not None else None),
+            "evidence": [
+                {
+                    "id": evidence_id,
+                    "status": evidence[evidence_id].evidence_status,
+                    "epistemic_status": evidence[evidence_id].epistemic_status,
+                    "source_text_sha256": _canonical_digest(evidence[evidence_id].source_text or ""),
+                    "occurred_at": _ensure_utc(evidence[evidence_id].occurred_at).isoformat()
+                        if evidence[evidence_id].occurred_at else None,
+                    "reported_at": _ensure_utc(getattr(evidence[evidence_id], "reported_at", None)).isoformat()
+                        if getattr(evidence[evidence_id], "reported_at", None) else None,
+                    "uploaded_by": evidence[evidence_id].uploaded_by_caregiver_id,
+                    "reported_by": evidence[evidence_id].reported_by_caregiver_id,
+                    "observations": observations_by_evidence.get(evidence_id, []),
+                    "evidence_reviews": reviews_by_evidence.get(evidence_id, []),
+                    "document_reviews": document_reviews_by_evidence.get(evidence_id, []),
+                }
+                for evidence_id in sorted(linked_ids) if evidence_id in evidence
+            ],
+            "lineage_valid": lineage_valid,
+        }
+    return snapshots, eligible
+
+
 def detect_assertion_changes(
     db: Session,
     person_id: str,
@@ -846,9 +1026,14 @@ def detect_assertion_changes(
         .all()
     )
 
+    dependency_snapshots, eligible_assertion_ids = _assertion_dependency_snapshots(
+        db, person_id, assertions
+    )
     grouped: Dict[tuple[str, str, str], List[CareAssertion]] = {}
     seen_source_events: set[tuple[str, str, str, str, str]] = set()
     for assertion in assertions:
+        if str(assertion.id) not in eligible_assertion_ids:
+            continue
         observed_at = _ensure_utc(assertion.observed_at)
         if observed_at is None or observed_at > now:
             continue
@@ -932,6 +1117,11 @@ def detect_assertion_changes(
                 "recorded_at": _ensure_utc(item.recorded_at).isoformat() if item.recorded_at else None,
                 "created_by_caregiver_id": item.created_by_caregiver_id,
                 "updated_by_caregiver_id": item.updated_by_caregiver_id,
+                # Include the complete dependency chain, not merely the
+                # assertion's stored evidence ID list. A review, source
+                # withdrawal, observation correction, or document decision
+                # must invalidate the dependent transition fingerprint.
+                "dependency_snapshot": dependency_snapshots.get(str(item.id), {}),
             }
             for item in [prior] + current_run
         ])
