@@ -1,12 +1,12 @@
 """Persist exact input snapshots for care significance assessments.
 
-Revision ID: 20261203_04_significance_snapshot
+Revision ID: 20261203_04_sig_snap
 Revises: 20261203_03_hist_sig_merge
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "20261203_04_significance_snapshot"
+revision = "20261203_04_sig_snap"
 down_revision = "20261203_03_hist_sig_merge"
 branch_labels = None
 depends_on = None
