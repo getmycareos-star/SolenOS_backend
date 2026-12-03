@@ -177,6 +177,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                         "attribute": row.get("attribute"), "value": row.get("value_text") or row.get("normalized_value") or row.get("source_passage"),
                         "event_time": event_time, "event_day": event_day,
                         "event_time_precision": record["event_time_precision"],
+                        "event_timezone": record["event_timezone"],
                         "recorded_at": record["recorded_at"],
                         "recorded_by": record["recorded_by"], "reported_by": record["reported_by"], "source_type": name,
                         "epistemic_status": record["epistemic_status"],
@@ -199,12 +200,13 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     "attribute": row.get("field"), "value": row.get("asserted_value"),
                     "event_time": event_time, "event_day": event_day,
                     "event_time_precision": record["event_time_precision"],
-                    "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"],
+                    "event_timezone": record["event_timezone"],
+                        "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"],
                     "reported_by": record["reported_by"], "source_type": name,
                     "epistemic_status": record["epistemic_status"],
                 })
             elif name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold():
-                preferences.append({"record_id": record["record_id"], "subject": "care recipient", "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"], "source_type": name, "epistemic_status": record["epistemic_status"]})
+                preferences.append({"record_id": record["record_id"], "subject": "care recipient", "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "event_timezone": record["event_timezone"], "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"], "source_type": name, "epistemic_status": record["epistemic_status"]})
             if name in {"change_analyses", "care_state_revisions"}:
                 changes.append({"record_id": record["record_id"], "source_type": name, "event_time": event_time, "recorded_at": record["recorded_at"], "description": body, "interpretation_limit": "A saved record change is not, by itself, proof of a real-world change."})
     for (subject, attribute), entries in attribute_records.items():
