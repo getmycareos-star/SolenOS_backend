@@ -79,12 +79,29 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "evidence_ids": row.get("evidence_ids") if isinstance(row.get("evidence_ids"), list) else ([str(row.get("evidence_id"))] if row.get("evidence_id") else []),
             }
             evidence.append(record)
-            if name in {"evidence_observations", "caregiver_observations"}:
-                if "preference" in (str(row.get("observation_kind") or "") + " " + str(row.get("attribute") or "") + " " + str(row.get("observation_type") or "")).casefold():
-                    preferences.append({"record_id": record["record_id"], "subject": row.get("subject_label"), "attribute": row.get("attribute"), "value": row.get("value_text"), "event_time": event_time, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
-                key = (str(row.get("subject_label") or row.get("subject_id") or "care recipient").strip().casefold(), str(row.get("attribute") or row.get("observation_type") or "observation").strip().casefold())
-                value = str(row.get("normalized_value") or row.get("value_text") or row.get("observation_content") or "").strip().casefold()
-                if all(key) and value and event_time: groups[(key[0], key[1], value)].append(record)
+            if name in {"events", "evidence_observations", "caregiver_observations"}:
+                if name != "events" and "preference" in (
+                    str(row.get("observation_kind") or "") + " "
+                    + str(row.get("attribute") or "") + " "
+                    + str(row.get("observation_type") or "")
+                ).casefold():
+                    preferences.append({
+                        "record_id": record["record_id"], "subject": row.get("subject_label"),
+                        "attribute": row.get("attribute"), "value": row.get("value_text"),
+                        "event_time": event_time, "recorded_at": record["recorded_at"],
+                        "epistemic_status": record["epistemic_status"],
+                    })
+                key = (
+                    str(row.get("subject_label") or row.get("subject_id") or "care recipient").strip().casefold(),
+                    str(row.get("attribute") or row.get("observation_type") or row.get("event_type") or "observation").strip().casefold(),
+                )
+                value = str(
+                    row.get("normalized_value") or row.get("value_text")
+                    or row.get("observation_content") or row.get("description")
+                    or row.get("title") or ""
+                ).strip().casefold()
+                if all(key) and value and event_time:
+                    groups[(key[0], key[1], value)].append(record)
             if name == "assertions" and ("preference" in str(row.get("assertion_kind") or "").casefold() or "preference" in str(row.get("field") or "").casefold()):
                 preferences.append({"record_id": record["record_id"], "subject": row.get("subject_id"), "attribute": row.get("field"), "value": row.get("asserted_value"), "event_time": event_time, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
             elif name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold():
@@ -128,7 +145,36 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "interpretation_limit": "Different recorded values may reflect context or reporting differences; they do not establish a real-world trend or cause.",
             })
     patterns.sort(key=lambda x: (-x["occurrence_count"], x["subject"], x["attribute"]))
-    evidence.sort(key=lambda x: (x.get("event_time") is None, x.get("event_time") or "", x.get("recorded_at") or "", x["record_id"]))
+    # Chronology is ordered at the precision actually supplied. Within a
+    # calendar day, exact timestamps can be compared only when every record in
+    # that day has exact precision. Approximate/date-only records are grouped by
+    # day and ordered by report time solely for stable presentation, not as an
+    # assertion about which event happened first.
+    dated_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    undated_records: list[dict[str, Any]] = []
+    for item in evidence:
+        event_time = item.get("event_time")
+        if event_time:
+            dated_groups[str(event_time)[:10]].append(item)
+        else:
+            undated_records.append(item)
+    ordered_evidence: list[dict[str, Any]] = []
+    for event_day in sorted(dated_groups):
+        day_records = dated_groups[event_day]
+        all_exact = all(item.get("event_time_precision") == "exact" for item in day_records)
+        if all_exact:
+            day_records.sort(key=lambda item: (item.get("event_time") or "", item.get("recorded_at") or "", item["record_id"]))
+            for item in day_records:
+                item["chronology_order"] = "exact_timestamp"
+        else:
+            day_records.sort(key=lambda item: (item.get("recorded_at") or "", item["record_id"]))
+            for item in day_records:
+                item["chronology_order"] = "date_group_only"
+        ordered_evidence.extend(day_records)
+    undated_records.sort(key=lambda item: (item.get("recorded_at") or "", item["record_id"]))
+    for item in undated_records:
+        item["chronology_order"] = "event_time_unknown"
+    evidence = ordered_evidence + undated_records
     dates = [x["event_time"] for x in evidence if x.get("event_time")]
     scan, complete = context.get("retrieval_scan_complete") is True, context.get("retrieval_projection_complete") is True
     limits = []
