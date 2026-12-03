@@ -70,11 +70,14 @@ def _actor_scope(request: Request, db: Session) -> tuple[str, str]:
     if scheme.lower() != "bearer" or not raw_token.strip():
         raise HTTPException(status_code=401, detail="A valid care-record session is required")
     token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    # Serialize privileged access-management mutations with session/grant
+    # revocation. A request that wins the row lock completes before revocation;
+    # a request that waits must re-evaluate the active predicates after it.
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
         AnonymousSession.expires_at > datetime.now(timezone.utc),
-    ).first()
+    ).with_for_update().first()
     if session is None:
         raise HTTPException(status_code=401, detail="Caregiver session is invalid or expired")
     grant = db.query(CaregiverAccessGrant).filter(
@@ -82,7 +85,7 @@ def _actor_scope(request: Request, db: Session) -> tuple[str, str]:
         CaregiverAccessGrant.caregiver_id == session.caregiver_id,
         CaregiverAccessGrant.status == "active",
         CaregiverAccessGrant.revoked_at.is_(None),
-    ).first()
+    ).with_for_update().first()
     if grant is None:
         raise HTTPException(status_code=403, detail="This caregiver no longer has access to this care record.")
     if not grant.can_manage_members:
