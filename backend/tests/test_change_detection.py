@@ -4217,6 +4217,110 @@ def test_numeric_observation_assessment_is_retired_when_its_source_evidence_is_d
         teardown_db()
 
 
+@pytest.mark.parametrize(
+    "review_type,outcome",
+    [("reliability", "contested"), ("quality", "insufficient")],
+)
+def test_numeric_assessment_retires_when_latest_source_review_blocks_measurement(review_type, outcome):
+    setup_db()
+    try:
+        from app.services.change_detection import detect_numeric_observation_changes
+
+        db = TestingSessionLocal()
+        person = Person(id="numeric-review-gate-person", name="Numeric Review Gate Person")
+        caregiver = Caregiver(
+            id="numeric-review-gate-caregiver",
+            name="Numeric Review Gate Caregiver",
+            email="numeric-review-gate@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        evidence = Evidence(
+            id="numeric-review-gate-evidence",
+            person_id=person.id,
+            type="measurement_record",
+            source_text="Two source-bound numeric readings.",
+            uploaded_by_caregiver_id=caregiver.id,
+            evidence_status="active",
+        )
+        db.add(evidence)
+        db.flush()
+        now = datetime.now(timezone.utc)
+        db.add_all([
+            EvidenceObservation(
+                id="numeric-review-gate-observation-a",
+                person_id=person.id,
+                evidence_id=evidence.id,
+                observation_kind="instrument_measurement",
+                epistemic_status="observed",
+                subject_label="Person",
+                attribute="weight",
+                normalized_value="70",
+                units="kg",
+                observed_at=now - timedelta(days=7),
+                occurred_at_precision="exact",
+                source_passage="70 kg",
+                source_span_start=0,
+                source_span_end=5,
+                extraction_method="test",
+                extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceObservation(
+                id="numeric-review-gate-observation-b",
+                person_id=person.id,
+                evidence_id=evidence.id,
+                observation_kind="instrument_measurement",
+                epistemic_status="observed",
+                subject_label="Person",
+                attribute="weight",
+                normalized_value="72",
+                units="kg",
+                observed_at=now,
+                occurred_at_precision="exact",
+                source_passage="72 kg",
+                source_span_start=0,
+                source_span_end=5,
+                extraction_method="test",
+                extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ])
+        db.commit()
+
+        initial = detect_numeric_observation_changes(db, person.id, now)
+        db.flush()
+        assert len(initial) == 1
+        prior_transition = initial[0]
+        assert prior_transition.is_active is True
+
+        db.add(EvidenceReviewRecord(
+            id=f"numeric-review-gate-{review_type}",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type=review_type,
+            outcome=outcome,
+            rationale="The source cannot support a current numeric comparison.",
+            criteria=["source_reliability"],
+            policy_version="test-v1",
+            source_attribution_snapshot="Caregiver review",
+            reviewed_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        reassessed = detect_numeric_observation_changes(db, person.id, now)
+        db.flush()
+        assert reassessed == []
+        db.refresh(prior_transition)
+        assert prior_transition.is_active is False
+        assert "fewer than two eligible" in prior_transition.explanation
+        db.close()
+    finally:
+        teardown_db()
+
+
 def test_assertion_transition_is_retired_when_latest_source_assertion_is_withdrawn():
     setup_db()
     try:
