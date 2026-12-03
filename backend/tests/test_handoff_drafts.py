@@ -1889,10 +1889,13 @@ def test_qwen_handoff_generation_bounds_context_and_attaches_only_selected_sourc
     prompt_sources = json.loads(observed["messages"][1]["content"])["sources"]
     assert result["status"] == "generated"
     assert result["sources_available"] == 10
-    assert result["sources_considered"] == 3
-    assert len(prompt_sources) == 6
+    assert result["sources_considered"] == 8
+    assert result["sources_omitted"] == 2
+    assert result["source_selection_policy"] == "conflict_bundle_then_recency_v1"
+    assert len(prompt_sources) == 8
     assert all(len(item["source_text"]) <= 600 for item in prompt_sources)
     assert prompt_sources[0]["source_ref"] == "care_events:event-9"
+    assert prompt_sources[-1]["source_ref"] == "care_events:event-2"
     assert result["sections"][0]["source_ref"] == "care_events:event-9"
     assert result["sections"][0]["text"] == records[9]["text"][:1200]
     assert result["sections"][0]["supporting_quote"] == "Exact source text for event 9."

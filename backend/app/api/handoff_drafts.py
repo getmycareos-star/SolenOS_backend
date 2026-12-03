@@ -45,6 +45,9 @@ POLICY_VERSION = "handoff-draft-v1"
 MAX_DAYS = 90
 MAX_ROWS_PER_SOURCE = 500
 SOURCE_PAGE_SIZE = 100
+# Keep Qwen context bounded without starving it of relevant LCR evidence.
+# Conflict bundles are preserved first; remaining slots are filled by recency.
+MAX_QWEN_HANDOFF_SOURCES = 8
 ALLOWED_HANDOFF_SECTION_LABELS = {
     "Care recipient and handoff context",
     "Current care situation",
@@ -2588,7 +2591,7 @@ def _generate_grounded_handoff(
             eligible_by_ref.get(f"care_assertions:{assertion_id}")
             for assertion_id in linked_assertion_ids
         ]
-        # The Qwen response is bounded to three source records. If more than
+        # The Qwen conflict bundle must fit intact. If more than
         # one conflict exists, more than two accounts are linked, or any linked
         # account is missing from the retrieved snapshot, do not ask Qwen to
         # produce a partial narrative. Use the exact-source fallback, which
@@ -2609,12 +2612,12 @@ def _generate_grounded_handoff(
         for assertion_id in conflict["conflict_context"].get("source_assertion_ids", []):
             assertion_ref = f"care_assertions:{assertion_id}"
             assertion = eligible_by_ref.get(assertion_ref)
-            if assertion is not None and assertion not in considered and len(considered) < 3:
+            if assertion is not None and assertion not in considered and len(considered) < MAX_QWEN_HANDOFF_SOURCES:
                 considered.append(assertion)
     considered_refs = {item["source_ref"] for item in considered}
     considered.extend(
         item for item in eligible
-        if item["source_ref"] not in considered_refs and len(considered) < 3
+        if item["source_ref"] not in considered_refs and len(considered) < MAX_QWEN_HANDOFF_SOURCES
     )
     model_sources = [
         {
@@ -2657,7 +2660,7 @@ def _generate_grounded_handoff(
             + f"Target {response_length_policy.target_words} words; maximum {response_length_policy.max_words}. "
             + audience_guidance + " " + purpose_guidance + " "
             "Return JSON only: {\"items\":[{\"section\":string,\"source_ref\":string,"
-            "\"summary\":string,\"supporting_quote\":string}]}. Select at most 3 relevant sources. "
+            "\"summary\":string,\"supporting_quote\":string}]}. Select at most 4 relevant sources from the supplied evidence set. "
             "When an unresolved conflict and linked caregiver assertions are supplied, preserve the disagreement "
             "explicitly, keep each account attributed to its own source, and never choose a winner, merge the "
             "accounts, or imply the conflict was resolved. "
@@ -2785,6 +2788,8 @@ def _generate_grounded_handoff(
             "sections": validated,
             "sources_considered": len(considered),
             "sources_available": len(eligible),
+            "sources_omitted": max(0, len(eligible) - len(considered)),
+            "source_selection_policy": "conflict_bundle_then_recency_v1",
             "rejected_item_count": rejected_item_count,
             "authority": "living_care_record_source_snapshot",
             "generation_contract": "qwen_paraphrase_with_exact_source_quote",
