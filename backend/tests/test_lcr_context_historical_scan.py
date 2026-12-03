@@ -1634,6 +1634,7 @@ def test_claim_source_lifecycle_blocks_only_when_all_declared_sources_are_termin
         {"id": "claim-deleted", "source_event_id": None, "evidence_ids": ["ev-deleted"]},
         {"id": "claim-alternative", "source_event_id": None, "evidence_ids": ["ev-deleted", "ev-live"]},
         {"id": "claim-missing", "source_event_id": None, "evidence_ids": ["ev-missing"]},
+        {"id": "claim-live-plus-missing", "source_event_id": None, "evidence_ids": ["ev-live", "ev-missing"]},
         {"id": "claim-event-invalid", "source_event_id": "event-invalid", "evidence_ids": []},
         {"id": "claim-event-live", "source_event_id": "event-live", "evidence_ids": []},
         {"id": "claim-unanchored", "source_event_id": None, "evidence_ids": []},
@@ -1654,6 +1655,7 @@ def test_claim_source_lifecycle_blocks_only_when_all_declared_sources_are_termin
         "claim-deleted": "blocked",
         "claim-alternative": "current",
         "claim-missing": "unknown",
+        "claim-live-plus-missing": "unknown",
         "claim-event-invalid": "blocked",
         "claim-event-live": "current",
         "claim-unanchored": "unknown",
@@ -1661,6 +1663,7 @@ def test_claim_source_lifecycle_blocks_only_when_all_declared_sources_are_termin
     assert blockers["claim-deleted"] == ["ev-deleted"]
     assert blockers["claim-event-invalid"] == ["event-invalid"]
     assert blockers["claim-missing"] == ["ev-missing"]
+    assert blockers["claim-live-plus-missing"] == ["ev-missing"]
 
 
 def test_claim_source_lifecycle_fails_closed_when_source_schema_or_reference_is_missing():
