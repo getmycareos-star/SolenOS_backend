@@ -2323,6 +2323,24 @@ def _verified_medication_source(db: Session, request: Request) -> tuple[dict, li
         }, []
 
 
+def _handoff_source_attribution(item: dict) -> dict | None:
+    """Return bounded, explicit attribution metadata without inferring a speaker."""
+    details = item.get("details") if isinstance(item.get("details"), dict) else {}
+    if item.get("source_type") != "care_assertion":
+        return None
+    context = details.get("source_context") if isinstance(details.get("source_context"), dict) else {}
+    candidate = context.get("document_candidate") if isinstance(context.get("document_candidate"), dict) else {}
+    source_attribution = candidate.get("source_attribution") or context.get("source_attribution")
+    return {
+        "source_label": str(details.get("source_label") or "")[:160] or None,
+        "source_attribution": str(source_attribution or "")[:80] or None,
+        "epistemic_state": str(details.get("epistemic_state") or item.get("epistemic_status") or "")[:40] or None,
+        "assertion_status": str(details.get("assertion_status") or item.get("record_status") or "")[:40] or None,
+        "event_time_text": str(details.get("event_time_text") or "")[:160] or None,
+        "source_context_kind": str(context.get("kind") or "")[:80] or None,
+    }
+
+
 def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
     """Produce a clearly labelled extractive draft when Qwen is unavailable.
 
@@ -2368,28 +2386,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
                 for correction in (item.get("pending_corrections") or [])
                 if isinstance(correction, dict)
             ],
-            # Preserve explicit speaker/source attribution as structured metadata.
-            # Do not infer that a caregiver observation is the person's own view.
-            "source_attribution": ({
-                "source_label": str(item.get("details", {}).get("source_label") or "")[:160] or None,
-                "source_attribution": (
-                    str(
-                        (
-                            item.get("details", {}).get("source_context", {}).get("document_candidate", {})
-                            if isinstance(item.get("details", {}).get("source_context"), dict)
-                            and isinstance(item.get("details", {}).get("source_context", {}).get("document_candidate"), dict)
-                            else {}
-                        ).get("source_attribution")
-                        or item.get("details", {}).get("source_context", {}).get("source_attribution")
-                        or ""
-                    )[:80] or None
-                ),
-                "epistemic_state": str(item.get("details", {}).get("epistemic_state") or item.get("epistemic_status") or "")[:40] or None,
-                "assertion_status": str(item.get("details", {}).get("assertion_status") or item.get("record_status") or "")[:40] or None,
-                "event_time_text": str(item.get("details", {}).get("event_time_text") or "")[:160] or None,
-                "source_context_kind": str(item.get("details", {}).get("source_context", {}).get("kind") or "")[:80] or None
-                    if isinstance(item.get("details", {}).get("source_context"), dict) else None,
-            } if item.get("source_type") == "care_assertion" and isinstance(item.get("details"), dict) else None),
+            "source_attribution": _handoff_source_attribution(item),
             "conflict_context": ({
                 "resolution_status": item.get("details", {}).get("resolution_status"),
                 "source_assertion_ids": [
@@ -2550,6 +2547,7 @@ def _generate_grounded_handoff(
             "information_status": item.get("information_status"),
             "correction_lineage_status": item.get("correction_lineage_status"),
             "interpretation_limit": item.get("interpretation_limit"),
+            "source_attribution": _handoff_source_attribution(item),
             "corrections": [
                 {
                     key: correction.get(key)
