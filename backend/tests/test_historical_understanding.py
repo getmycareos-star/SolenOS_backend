@@ -817,6 +817,8 @@ def test_unresolved_conflicts_are_prioritized_and_partial_remainder_survives_pro
     assert "Evening transfer support is still disputed." in prompt
     assert '"resolution_attention":"unresolved_remainder"' in prompt
     assert '"resolution_history_count":8' in prompt
+    assert '"contradiction_resolution_history_source"' in prompt
+    assert "[contradiction_resolution_events;" not in prompt
 
 
 def test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_timestamps():
