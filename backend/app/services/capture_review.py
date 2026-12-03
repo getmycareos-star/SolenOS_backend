@@ -395,6 +395,7 @@ def persist_source_grounded_daily_observations(
             reported_at=reported_at,
             occurred_at=occurred_at,
             occurred_at_precision=occurred_at_precision or ("exact" if occurred_at is not None else "unknown"),
+            occurred_at_timezone=occurred_at_timezone,
             observer_label="Caregiver",
             observer_caregiver_id=caregiver_id,
             observation_method="natural-language caregiver report",
@@ -533,6 +534,7 @@ def persist_structured_daily_capture_observations(
     recorded_at=None,
     occurred_at=None,
     occurred_at_precision: str | None = None,
+    occurred_at_timezone: str | None = None,
 ) -> int:
     """Persist deterministic, source-span-bound details already supplied in Daily Care.
 
@@ -709,6 +711,7 @@ def persist_structured_daily_capture_observations(
             negated=candidate.get("negated"),
             occurred_at=(occurred_at if occurred_at_precision is not None else candidate["observed_at"]),
             occurred_at_precision=(occurred_at_precision or ("exact" if candidate["observed_at"] is not None else "unknown")),
+            occurred_at_timezone=occurred_at_timezone,
             observed_at=candidate["observed_at"],
             reported_at=reported_at,
             recorded_at=recorded_at or reported_at,
@@ -832,6 +835,7 @@ def backfill_structured_daily_capture_observations(
                 recorded_at=evidence.ingested_at or event.recorded_at,
                 occurred_at=event.occurred_at,
                 occurred_at_precision=event.occurred_at_precision,
+                occurred_at_timezone=event.occurred_at_timezone,
             )
 
     return {
