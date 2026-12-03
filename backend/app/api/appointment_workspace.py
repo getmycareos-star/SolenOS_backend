@@ -518,7 +518,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         fact_select = [
             name for name in (
                 "id", "fact_type", "fact_value", "epistemic_status", "effective_at",
-                "created_at", "updated_at", "evidence_ids", "source_evidence_id",
+                "recorded_at", "created_at", "updated_at", "superseded_by_fact_id",
+                "created_by_caregiver_id", "evidence_ids", "source_evidence_id",
             ) if name in fact_columns
         ]
         if not {"id", "fact_type", "fact_value"}.issubset(fact_columns):
@@ -901,8 +902,24 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 "value": row["fact_value"],
                 "epistemic_status": (row["epistemic_status"] or "unknown") if "epistemic_status" in row else "unknown",
                 "effective_at": _iso(row["effective_at"]) if "effective_at" in row else None,
-                "recorded_at": _iso(row["created_at"]) if "created_at" in row else None,
+                # Preserve source recording time separately from creation time.
+                # A superseded fact remains visible as history but is never
+                # presented as the current account.
+                "recorded_at": _iso(row["recorded_at"] or row["created_at"])
+                    if "recorded_at" in row or "created_at" in row else None,
                 "updated_at": _iso(row["updated_at"]) if "updated_at" in row else None,
+                "created_by_caregiver_id": (
+                    str(row["created_by_caregiver_id"])
+                    if "created_by_caregiver_id" in row and row["created_by_caregiver_id"] else None
+                ),
+                "superseded_by_fact_id": (
+                    str(row["superseded_by_fact_id"])
+                    if "superseded_by_fact_id" in row and row["superseded_by_fact_id"] else None
+                ),
+                "currentness_status": (
+                    "superseded" if "superseded_by_fact_id" in row and row["superseded_by_fact_id"]
+                    else "not_assessed"
+                ),
                 "evidence_ids": _evidence_ids_from_row(row),
             })
 

@@ -2387,6 +2387,40 @@ def test_blocked_appointment_follow_up_rejects_another_persons_evidence(client):
     assert response.status_code == 422, response.text
 
 
+def test_appointment_brief_preserves_fact_provenance_and_supersession_state(client):
+    test_client, owner, _ = client
+    person_id = owner["person"]["id"]
+    with engine.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO care_facts
+                (id, person_id, subject_type, subject_id, fact_type, fact_value,
+                 epistemic_status, effective_at, recorded_at, created_at, updated_at,
+                 superseded_by_fact_id, created_by_caregiver_id)
+            VALUES
+                ('appointment-fact-old', :person_id, 'person', :person_id, 'sleep_pattern',
+                 'Earlier caregiver report', 'reported', '2026-10-01 07:00:00+00:00',
+                 '2026-10-01 08:00:00+00:00', '2026-10-01 08:01:00+00:00',
+                 '2026-10-02 08:00:00+00:00', 'appointment-fact-new', :caregiver_id),
+                ('appointment-fact-new', :person_id, 'person', :person_id, 'sleep_pattern',
+                 'Corrected caregiver report', 'reported', '2026-10-01 07:00:00+00:00',
+                 '2026-10-02 08:00:00+00:00', '2026-10-02 08:01:00+00:00',
+                 '2026-10-02 08:01:00+00:00', NULL, :caregiver_id)
+        """), {"person_id": person_id, "caregiver_id": owner["caregiver"]["id"]})
+
+    response = test_client.get(
+        "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
+        headers={"Authorization": f"Bearer {owner['access_token']}"},
+    )
+    assert response.status_code == 200, response.text
+    facts = {item["source_id"]: item for item in response.json()["facts"]}
+    assert facts["appointment-fact-old"]["currentness_status"] == "superseded"
+    assert facts["appointment-fact-old"]["superseded_by_fact_id"] == "appointment-fact-new"
+    assert facts["appointment-fact-old"]["recorded_at"].startswith("2026-10-01")
+    assert facts["appointment-fact-old"]["created_by_caregiver_id"] == owner["caregiver"]["id"]
+    assert facts["appointment-fact-new"]["currentness_status"] == "not_assessed"
+    assert facts["appointment-fact-new"]["recorded_at"].startswith("2026-10-02")
+
+
 def test_appointment_brief_discloses_when_lcr_fact_history_exceeds_its_projection_limit(client):
     test_client, owner, _ = client
     with engine.begin() as connection:
