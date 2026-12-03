@@ -123,6 +123,7 @@ from app.services.lcr_context import _expanded_search_terms, _information_status
 from app.services.response_length_policy import count_response_words, is_critical_safety_message, is_self_harm_safety_message, is_greeting_message, is_low_capacity_caregiver_message, resolve_response_length_policy, resolve_workflow_response_length_policy
 from app.services.companion_care_updates import proposal_payload
 from app.services.claim_provenance import build_claim_provenance, build_distinct_event_aggregate, context_lines_to_source_records, unmatched_material_claims
+from app.services.companion_phase4 import build_companion_phase4_context_lines
 from app.services.evidence_lineage import build_evidence_lineage, load_evidence_lineage_scope
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
 from app.schemas.care_continuity import CareAssertionCreate
@@ -3358,6 +3359,7 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     "evidence_observations", "caregiver_observations", "timeline",
     "provenance", "follow_up_links", "open_loop_records",
     "caregiver_contexts", "caregiver_perspectives",
+    "significance_assessments", "person_voice_context",
 )
 
 
@@ -3852,7 +3854,44 @@ def _humanize_model_context_line(line: str) -> str:
     prefix = (line[:brace].split(":", 1)[0] or "").casefold()
     source_type = str(payload.get("source_type") or "")
     label = source_type.replace("_", " ").strip()
-    if source_type == "assertions":
+    if source_type == "person_voice_context":
+        label = "Person's expressed preferences and wishes (explicit attribution only)"
+        fields = (
+            ("question_intent", "question type"),
+            ("status", "voice record availability"),
+            ("records", "source-linked expressions"),
+            ("interpretation_limit", "important limitation"),
+        )
+    elif source_type == "significance_assessments":
+        label = "Care Significance assessment (derived analysis, not a direct observation)"
+        fields = (
+            ("subject_type", "care area"),
+            ("verdict", "assessment outcome"),
+            ("evidence_status", "evidence status"),
+            ("explanation", "assessment explanation"),
+            ("dimensions", "assessed dimensions"),
+            ("evidence_ids", "supporting source references"),
+            ("algorithm_version", "assessment method version"),
+            ("created_at", "assessment date"),
+            ("currentness", "assessment currentness"),
+        )
+    elif source_type in {"assertions", "facts"} and record.get("person_voice_attribution"):
+        label = "Person's own expressed preference or wish (explicit source attribution)"
+        fields = (
+            ("field", "recorded topic"),
+            ("fact_type", "recorded topic"),
+            ("asserted_value", "recorded expression"),
+            ("fact_value", "recorded expression"),
+            ("person_voice_expression", "original expression"),
+            ("source_label", "explicit source"),
+            ("person_voice_attribution", "attribution basis"),
+            ("person_voice_status", "expression status"),
+            ("assertion_status", "record status"),
+            ("epistemic_state", "recorded certainty"),
+            ("source_text", "original source wording"),
+            ("recorded_at", "recorded date"),
+        )
+    elif source_type == "assertions":
         # The shared projection is the prompt's canonical source set. Preserve
         # the actual accepted assertion and its source/review status here;
         # omitting asserted_value silently turned a retrieved record into an
@@ -4212,6 +4251,7 @@ def _context_record_refs(lines: list[str]) -> list[dict[str, str]]:
                 "appointments": "appointment",
                 "appointment_workspaces": "appointment_workspace",
                 "appointment_workspace_revisions": "appointment_workspace_revision",
+                "significance_assessments": "significance_assessment",
             }
             record_type = source_type_map.get(source_type, source_type)
             record = payload.get("record") if isinstance(payload.get("record"), dict) else {}
@@ -10689,6 +10729,19 @@ async def companion_message(
             ]
             if not shared_lcr_context.get("temporal_window"):
                 shared_lcr_lines = _rank_lcr_context_lines(retrieval_query, shared_lcr_lines, 200)
+
+            # Phase 4 read-only integration: include person-attributed expressions
+            # and active Care Significance assessments only for Companion turns.
+            if payload.workflow == "companion" and not _is_casual_greeting(user_text):
+                shared_lcr_lines.extend(
+                    build_companion_phase4_context_lines(
+                        db=db,
+                        person_id=str(person_id),
+                        shared_lcr_context=shared_lcr_context,
+                        question=user_text,
+                    )
+                )
+
             document_question_for_fallback = bool(re.search(
                 r"\b(?:uploaded document|document|file|attachment|letter|pdf|discharge summary|medical record)\b",
                 user_text,

@@ -1,0 +1,359 @@
+"""Read-only Phase 4 context assembly for the AI Companion.
+
+This module does not create a parallel Person's Voice store. It surfaces only
+expressions whose source explicitly identifies the care recipient as speaker,
+and persisted Care Significance assessments with person-scoped source lineage.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+from typing import Any
+
+from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+
+
+_INTENT_PATTERNS = (
+    ("recent_changes", re.compile(r"\b(what has changed|recent changes|changed recently|what changed|new changes)\b", re.I)),
+    ("recorded_patterns", re.compile(r"\b(patterns?|recurring|repeated|persist(?:s|ent|ence)|trends?)\b", re.I)),
+    ("uncertainty", re.compile(r"\b(uncertain|uncertainty|conflict(?:ing)?|contradict(?:ion|ory|s)?|not sure|unverified)\b", re.I)),
+    ("missing_information", re.compile(r"\b(missing|not recorded|not documented|unknown|what information.*lack|information gaps?)\b", re.I)),
+    ("person_preferences", re.compile(r"\b(prefer(?:s|ence|ences)?|likes?|dislikes?|comfort preference|communication preference)\b", re.I)),
+    ("person_wishes", re.compile(r"\b(wish(?:es)?|would like|values?|what matters|personal goals)\b", re.I)),
+    ("caregiver_clarification", re.compile(r"\b(clarif(?:y|ication)|ask another caregiver|check with.*caregiver|who should.*ask)\b", re.I)),
+    ("professional_discussion", re.compile(r"\b(healthcare professional|health professional|doctor|clinician|discuss with.*professional|appointment discussion)\b", re.I)),
+)
+
+
+def classify_companion_question_intent(question: str) -> str:
+    """Classify question intent; this never controls person scope or permissions."""
+    text = str(question or "").strip()
+    for intent, pattern in _INTENT_PATTERNS:
+        if pattern.search(text):
+            return intent
+    return "general_care_context"
+
+
+_PERSON_SPEAKER_VALUES = {
+    "person", "care_recipient", "recipient", "patient", "self",
+    "person_self", "self_reported", "direct_from_person",
+}
+_RETIRED_STATUSES = {
+    "withdrawn", "rejected", "superseded", "corrected", "retracted",
+    "deleted", "deleted_by_caregiver", "archived", "expired",
+}
+_NON_CURRENT_STATUSES = {
+    "pending", "pending_review", "awaiting_review", "needs_review",
+    "draft", "queued", "processing", "failed", "unverified", "unreviewed",
+    "proposed", "candidate",
+}
+_VOICE_TOPIC = re.compile(
+    r"\b(prefer(?:ence|ences)?|wish(?:es)?|value(?:s)?|comfort|communication|"
+    r"routine choice|personal goal|what matters|dislike(?:s)?)\b",
+    re.I,
+)
+
+
+def _enum_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    return str(getattr(value, "value", value))
+
+
+def _iso(value: Any) -> str | None:
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text[:40] if text else None
+
+
+def _explicit_person_speaker(record: dict[str, Any]) -> tuple[bool, str | None]:
+    """Require an explicit speaker/source-role field; creator identity is not speaker identity."""
+    for key in (
+        "source_speaker", "speaker_role", "reported_by_role",
+        "original_author_role", "source_attribution_role", "source_label",
+        "original_author",
+    ):
+        value = record.get(key)
+        if value is None:
+            continue
+        normalized = re.sub(r"[^a-z0-9_]+", "_", str(value).casefold()).strip("_")
+        if normalized in _PERSON_SPEAKER_VALUES:
+            return True, key
+    return False, None
+
+
+def extract_explicit_person_voice_records(
+    shared_lcr_context: dict[str, Any] | None,
+    *,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """Extract current, explicitly person-attributed preference/wish records.
+
+    Caregiver-authored observations, caregiver perspectives and inferred
+    behaviour are not promoted into the person's own voice.
+    """
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    output: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+
+    for source_type in ("assertions", "facts"):
+        source = sources.get(source_type)
+        items = source.get("items") if isinstance(source, dict) and isinstance(source.get("items"), list) else []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            record_id = str(item.get("id") or "").strip()
+            if not record_id:
+                continue
+            speaker_ok, speaker_field = _explicit_person_speaker(item)
+            if not speaker_ok:
+                continue
+            topic = " ".join(str(item.get(key) or "") for key in (
+                "field", "fact_type", "subject_type", "assertion_kind", "category", "topic",
+            ))
+            if not _VOICE_TOPIC.search(topic):
+                continue
+
+            status = str(
+                item.get("assertion_status") or item.get("record_status") or item.get("status") or ""
+            ).casefold()
+            epistemic = str(item.get("epistemic_state") or item.get("epistemic_status") or "").casefold()
+            if status in _RETIRED_STATUSES or status in _NON_CURRENT_STATUSES:
+                continue
+            if epistemic in {"inferred", "interpretation", "assumed"}:
+                continue
+
+            expression = (
+                item.get("source_text")
+                or item.get("source_passage")
+                or item.get("original_expression")
+                or item.get("asserted_value")
+                or item.get("fact_value")
+            )
+            if not isinstance(expression, str) or not expression.strip():
+                continue
+            key = (source_type, record_id)
+            if key in seen:
+                continue
+            seen.add(key)
+
+            record = dict(item)
+            record["person_voice_attribution"] = "explicit_person_speaker_field:" + str(speaker_field)
+            record["person_voice_expression"] = expression.strip()[:700]
+            record["person_voice_status"] = (
+                "historical_or_currentness_unknown"
+                if status not in {"accepted", "active", "current", "supported"}
+                else "recorded_person_expression"
+            )
+            record["recorded_at"] = _iso(
+                item.get("recorded_at") or item.get("created_at") or item.get("recorded_time")
+            )
+            record["occurred_at"] = _iso(
+                item.get("occurred_at") or item.get("observed_at") or item.get("event_time")
+            )
+            output.append({"source_type": source_type, "source_id": record_id, "record": record})
+            if len(output) >= max(1, int(limit)):
+                return output
+    return output
+
+
+def _retrieved_source_statuses(shared_lcr_context: dict[str, Any] | None) -> dict[str, str]:
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    statuses: dict[str, str] = {}
+    for source in sources.values():
+        items = source.get("items") if isinstance(source, dict) and isinstance(source.get("items"), list) else []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            identifier = item.get("id") or item.get("source_id")
+            if identifier:
+                statuses[str(identifier)] = str(
+                    item.get("record_status") or item.get("assertion_status")
+                    or item.get("status") or item.get("epistemic_status") or ""
+                ).casefold()
+            for key in ("evidence_ids", "related_evidence_ids"):
+                values = item.get(key)
+                if isinstance(values, (list, tuple, set)):
+                    for value in values:
+                        if value:
+                            statuses.setdefault(str(value), "")
+            for key in ("evidence_id", "source_evidence_id"):
+                if item.get(key):
+                    statuses.setdefault(str(item[key]), "")
+    return statuses
+
+
+def _assessment_relevance(assessment: SignificanceAssessment, question: str, intent: str) -> int:
+    if intent in {"person_preferences", "person_wishes"}:
+        return -1
+    haystack = " ".join([
+        str(getattr(assessment, "subject_type", "") or ""),
+        str(getattr(assessment, "target_type", "") or ""),
+        str(getattr(assessment, "explanation", "") or ""),
+        " ".join(str(value) for value in (getattr(assessment, "dimensions", None) or [])),
+    ]).casefold()
+    tokens = {
+        token for token in re.findall(r"[a-z0-9]{4,}", str(question or "").casefold())
+        if token not in {"what", "with", "from", "that", "this", "have", "been", "does", "should", "recent"}
+    }
+    score = sum(1 for token in tokens if token in haystack)
+    if intent in {"recent_changes", "recorded_patterns", "professional_discussion", "uncertainty"}:
+        score += 1
+    return score
+
+
+def load_relevant_significance_assessments(
+    db: Any,
+    person_id: str,
+    shared_lcr_context: dict[str, Any] | None,
+    question: str,
+    *,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Load active assessments only when their source lineage is in retrieved LCR scope."""
+    retrieved_statuses = _retrieved_source_statuses(shared_lcr_context)
+    if not retrieved_statuses:
+        return []
+    assessments = (
+        db.query(SignificanceAssessment)
+        .filter(
+            SignificanceAssessment.person_id == str(person_id),
+            SignificanceAssessment.is_active.is_(True),
+            SignificanceAssessment.superseded_by_assessment_id.is_(None),
+        )
+        .order_by(SignificanceAssessment.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    if not assessments:
+        return []
+    assessment_ids = [str(item.id) for item in assessments]
+    links = (
+        db.query(SignificanceAssessmentEvidence)
+        .filter(
+            SignificanceAssessmentEvidence.person_id == str(person_id),
+            SignificanceAssessmentEvidence.assessment_id.in_(assessment_ids),
+        )
+        .all()
+    )
+    links_by_assessment: dict[str, list[dict[str, Any]]] = {}
+    for link in links:
+        source_id = str(link.source_id)
+        if source_id not in retrieved_statuses:
+            continue
+        if str(link.source_status or "").casefold() in _RETIRED_STATUSES:
+            continue
+        if retrieved_statuses[source_id] in _RETIRED_STATUSES:
+            continue
+        links_by_assessment.setdefault(str(link.assessment_id), []).append({
+            "source_type": str(link.source_type),
+            "source_id": source_id,
+            "evidence_role": str(link.evidence_role),
+            "source_status": str(link.source_status),
+            "occurred_at": _iso(link.occurred_at),
+            "recorded_at": _iso(link.recorded_at),
+            "temporal_precision": str(link.temporal_precision or "unknown"),
+        })
+
+    intent = classify_companion_question_intent(question)
+    ranked = []
+    for assessment in assessments:
+        linked = links_by_assessment.get(str(assessment.id), [])
+        if not linked:
+            continue
+        relevance = _assessment_relevance(assessment, question, intent)
+        if relevance < 0:
+            continue
+        ranked.append((relevance, assessment, linked))
+    ranked.sort(key=lambda row: (row[0], _iso(row[1].created_at) or ""), reverse=True)
+
+    output = []
+    for _, assessment, linked in ranked[:max(1, int(limit))]:
+        dimensions = []
+        for dimension in (assessment.dimensions or [])[:8]:
+            if isinstance(dimension, dict):
+                dimensions.append({
+                    "name": str(dimension.get("name") or "")[:80],
+                    "label": str(dimension.get("label") or "")[:120],
+                    "explanation": str(dimension.get("explanation") or "")[:300],
+                    "evidence_ids": [
+                        str(value) for value in (dimension.get("evidence_ids") or [])
+                        if str(value) in retrieved_statuses
+                    ][:12],
+                })
+        output.append({
+            "source_type": "significance_assessments",
+            "source_id": str(assessment.id),
+            "record": {
+                "id": str(assessment.id),
+                "person_id": str(person_id),
+                "subject_type": str(assessment.subject_type),
+                "subject_id": str(assessment.subject_id),
+                "target_type": str(assessment.target_type),
+                "target_id": str(assessment.target_id) if assessment.target_id else None,
+                "verdict": _enum_text(assessment.verdict),
+                "evidence_status": _enum_text(assessment.evidence_status),
+                "explanation": str(assessment.explanation or "")[:700],
+                "dimensions": dimensions,
+                "evidence_ids": list(dict.fromkeys(str(item["source_id"]) for item in linked))[:20],
+                "evidence_lineage": linked[:20],
+                "created_at": _iso(assessment.created_at),
+                "algorithm_version": str(assessment.algorithm_version or "unknown"),
+                "version": int(assessment.version or 1),
+                "reassessment_reason": str(assessment.reassessment_reason or "")[:120],
+                "assessment_kind": "derived_analysis_not_direct_observation",
+                "currentness": "active_assessment_with_retrieved_source_lineage",
+            },
+        })
+    return output
+
+
+def build_companion_phase4_context_lines(
+    *,
+    db: Any,
+    person_id: str,
+    shared_lcr_context: dict[str, Any] | None,
+    question: str,
+) -> list[str]:
+    """Build bounded, read-only context lines for a Companion turn."""
+    intent = classify_companion_question_intent(question)
+    voice_records = extract_explicit_person_voice_records(shared_lcr_context)
+    assessments = load_relevant_significance_assessments(
+        db, str(person_id), shared_lcr_context, question,
+    )
+    voice_status = (
+        "explicit_person_attributed_records_found" if voice_records
+        else "no_explicit_person_attributed_preference_or_wish_found_in_retrieved_context"
+    )
+    voice_limit = (
+        "Only explicit speaker/source attribution is treated as the person's own expression. "
+        "Caregiver opinion, observed behaviour and AI inference are not the person's voice. "
+        "No matching record in this retrieval does not prove the person has no preference or wish."
+    )
+    lines = [
+        "Companion question intent and Person's Voice retrieval boundary: " + __import__("json").dumps({
+            "source_type": "person_voice_context",
+            "record": {
+                "question_intent": intent,
+                "status": voice_status,
+                "records": [{"source_type": item["source_type"], "source_id": item["source_id"]} for item in voice_records],
+                "interpretation_limit": voice_limit,
+            },
+        }, ensure_ascii=False, separators=(",", ":"))
+    ]
+    for item in voice_records:
+        lines.append(
+            "Explicit person-attributed expression (preserve original wording; not caregiver inference): "
+            + __import__("json").dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
+        )
+    for item in assessments:
+        lines.append(
+            "Persisted Care Significance assessment (derived analysis; inspect linked evidence; not a direct observation): "
+            + __import__("json").dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
+        )
+    return lines

@@ -173,9 +173,14 @@ def context_lines_to_source_records(lines: list[str]) -> list[dict[str, Any]]:
                     "uncertainty_assessments": "care_uncertainty_assessment",
                     "open_questions": "open_question",
                     "corrections": "care_correction",
+                    "significance_assessments": "significance_assessment",
                 }
                 raw_source_type = str(payload.get("source_type") or record_type)
                 record_type = source_type_map.get(raw_source_type, raw_source_type)
+                # Derived significance assessments may explain an interpretation,
+                # but must never be treated as primary recorded evidence for a claim.
+                if record_type == "significance_assessment":
+                    continue
                 record_payload = payload.get("record") if isinstance(payload.get("record"), dict) else payload
                 if isinstance(record_payload, dict):
                     source_status = (
@@ -203,6 +208,7 @@ def context_lines_to_source_records(lines: list[str]) -> list[dict[str, Any]]:
                     record_metadata["reported_by"] = (
                         record_payload.get("reported_by_label")
                         or record_payload.get("original_author")
+                        or record_payload.get("source_label")
                     )
                     record_metadata["occurred_at"] = (
                         record_payload.get("occurred_at")
