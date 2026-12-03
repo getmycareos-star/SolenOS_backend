@@ -989,42 +989,62 @@ def _decide_verdict(change, baseline_count, current_count, magnitude, recurrence
 
 def _build_explanation(change, baseline, comparison, events, reporters,
                        evidence_status, verdict, sig_conf, possible_context):
-    parts = []
-    parts.append(f"{change.subject_type} {change.change_type.value} detected.")
-    if baseline:
-        if (
-            comparison.get("baseline_coverage_status") == "covered"
-            and comparison.get("current_coverage_status") == "covered"
-        ):
-            parts.append(
-                f"Compared to the explicitly covered baseline window "
-                f"({_iso(baseline.window_start)} to {_iso(baseline.window_end)}): "
-                f"baseline count {baseline.event_count}, current count {change.current_count}."
-            )
-        else:
-            parts.append(
-                f"A baseline window exists ({_iso(baseline.window_start)} to {_iso(baseline.window_end)}), "
-                f"but its comparison is limited by observation coverage "
-                f"(baseline: {comparison.get('baseline_coverage_status', 'unknown')}; "
-                f"current: {comparison.get('current_coverage_status', 'unknown')}). "
-                f"The recorded baseline count {baseline.event_count} does not establish prior absence."
-            )
-    rel = comparison.get("relative_change_percent")
-    if rel is not None and (
+    subject = str(change.subject_type or "care").replace("_", " ")
+    change_labels = {
+        "onset": "a new kind of report has appeared",
+        "emergence": "a new kind of report has appeared",
+        "increase": "more reports have been recorded",
+        "decrease": "fewer reports have been recorded",
+        "recurrence": "this has been reported again",
+        "cessation": "recent reports have stopped",
+        "transition": "the recorded information has changed",
+        "persistence": "reports have appeared over time",
+        "fluctuation": "reports have varied over time",
+        "stabilization": "reports have become more consistent",
+        "recovery": "reports suggest a possible improvement",
+        "disappearance": "recent reports are no longer appearing",
+    }
+    parts = [
+        f"SolenOS noticed that {subject} records may have changed: "
+        f"{change_labels.get(change.change_type.value, 'the recorded information may have changed')}."
+    ]
+
+    both_periods_covered = (
         comparison.get("baseline_coverage_status") == "covered"
         and comparison.get("current_coverage_status") == "covered"
-    ):
-        if math.isinf(rel):
-            parts.append("Relative change: infinite (zero recorded in the explicitly covered baseline window to present).")
-        else:
-            parts.append(f"Relative change: {rel:.1f}%.")
-    reporter_txt = f"Reported by {', '.join(reporters)}." if reporters else "No reporter attribution."
-    parts.append(reporter_txt)
-    parts.append(f"Evidence status: {evidence_status.value}.")
-    parts.append(f"Significance verdict: {verdict.value}.")
+    )
+    if baseline and both_periods_covered:
+        parts.append(
+            f"During the earlier period, {baseline.event_count} report(s) were recorded. "
+            f"During the recent period, {change.current_count} report(s) were recorded. "
+            "Records were kept during both periods, making this a more useful comparison."
+        )
+    else:
+        parts.append(
+            "There is not enough information about record-keeping during both periods "
+            "to make a fair comparison or say that this is new."
+        )
+
+    if reporters:
+        parts.append(f"The information was reported by {', '.join(reporters)}.")
+    else:
+        parts.append("The person who reported this could not be identified from the available record.")
+
+    if evidence_status == EvidenceStatus.CONTRADICTORY:
+        parts.append("Some reports disagree. SolenOS has kept the disagreement visible rather than choosing one account.")
+    elif evidence_status == EvidenceStatus.REPORTED:
+        parts.append("These details were reported by a caregiver and have not been confirmed by a care professional.")
+    elif evidence_status == EvidenceStatus.INFERRED:
+        parts.append("Part of this summary is based on other recorded information and needs review.")
+    elif evidence_status == EvidenceStatus.CONFIRMED:
+        parts.append("The available record includes confirmation, but this assessment is still not a diagnosis.")
+
     if possible_context:
-        parts.append("Uncertainty / unknowns: " + " | ".join(possible_context) + ".")
-    parts.append("This is an interpretation of longitudinal change, not a diagnosis.")
+        parts.append("What is still unclear: " + " ".join(possible_context))
+    parts.append(
+        "This summary is here to help caregivers review the care record. "
+        "It is not a medical diagnosis and does not decide how urgent a situation is."
+    )
     return " ".join(parts)
 
 
