@@ -8,6 +8,12 @@ from app.services.significance import (
     _independent_reporter_count,
     _temporally_comparable_events,
 )
+from app.core.care_taxonomy import (
+    FUNCTIONAL_DOMAINS,
+    FUNCTIONAL_EVENT_DOMAINS,
+    QUICK_CHECK_IN_CARE_AREAS,
+    QUICK_CHECK_IN_FUNCTIONAL_DOMAINS,
+)
 from datetime import datetime, timezone
 
 
@@ -158,3 +164,12 @@ def test_functional_event_taxonomy_does_not_promote_unregistered_narrative_label
         _event("event-3", "caregiver-a", event_type="possibly_not_eating_enough"),
     ]
     assert _functional_impact_details(unregistered) == []
+
+def test_event_and_quick_check_in_taxonomies_share_the_registered_domain_vocabulary():
+    assert _FUNCTIONAL_EVENT_DOMAINS is FUNCTIONAL_EVENT_DOMAINS
+    assert set(FUNCTIONAL_EVENT_DOMAINS.values()).issubset(FUNCTIONAL_DOMAINS)
+    assert set(QUICK_CHECK_IN_FUNCTIONAL_DOMAINS) == set(QUICK_CHECK_IN_CARE_AREAS)
+    assert set(QUICK_CHECK_IN_FUNCTIONAL_DOMAINS.values()).issubset(FUNCTIONAL_DOMAINS)
+    assert FUNCTIONAL_EVENT_DOMAINS["mobility_assistance_required"] == "mobility"
+    assert QUICK_CHECK_IN_FUNCTIONAL_DOMAINS["mood_and_behavior"] == "mood_behavior"
+
