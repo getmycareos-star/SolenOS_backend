@@ -325,9 +325,17 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 item.get("record_id") or "",
             ))
         elif all_have_recorded_time:
+            recorded_instants = {
+                item.get("record_id"): _event_instant(item.get("recorded_at"))
+                for item in rows
+            }
+            if any(value is None for value in recorded_instants.values()):
+                # A recording timestamp without an explicit zone cannot safely
+                # order records created in different application/database zones.
+                continue
             ordering_basis = "recorded_at"
             ordered = sorted(rows, key=lambda item: (
-                item.get("recorded_at") or "", item.get("record_id") or ""
+                recorded_instants.get(item.get("record_id")), item.get("record_id") or ""
             ))
         else:
             # Without one complete, shared clock there is no defensible order.
@@ -368,7 +376,17 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             "recorded_at": _iso(event.get("created_at")),
         })
     for history in resolution_history_by_conflict.values():
-        history.sort(key=lambda item: (item.get("recorded_at") or "", item.get("event_id") or ""))
+        instants = [_event_instant(item.get("recorded_at")) for item in history]
+        if history and all(value is not None for value in instants):
+            history.sort(key=lambda item: (
+                _event_instant(item.get("recorded_at")), item.get("event_id") or ""
+            ))
+            for item in history:
+                item["chronology_order"] = "exact_recorded_instant"
+        else:
+            history.sort(key=lambda item: (item.get("recorded_at") or "", item.get("event_id") or ""))
+            for item in history:
+                item["chronology_order"] = "recorded_timestamp_timezone_unknown"
     for name in ("contradictions", "conflicts", "reconciliations"):
         src = sources.get(name) or {}
         for row in src.get("items", []) if isinstance(src.get("items"), list) else []:
