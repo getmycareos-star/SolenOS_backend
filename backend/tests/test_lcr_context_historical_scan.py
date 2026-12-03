@@ -1561,3 +1561,67 @@ def test_claim_dependency_blocking_distinguishes_required_support_and_qualificat
         "derived": ["withdrawn-a"],
         "unsupported": ["withdrawn-a", "withdrawn-b"],
     }
+
+
+def test_contradiction_resolution_history_requires_person_scoped_parent():
+    _load_source_schema.cache_clear()
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    contradictions = Table(
+        "contradictions", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("resolution_status", String),
+        Column("created_at", DateTime),
+        Column("updated_at", DateTime),
+    )
+    resolutions = Table(
+        "contradiction_resolution_events", metadata,
+        Column("id", String, primary_key=True),
+        Column("contradiction_id", String, nullable=False),
+        Column("person_id", String, nullable=False),
+        Column("actor_caregiver_id", String),
+        Column("previous_status", String),
+        Column("new_status", String),
+        Column("rationale", String),
+        Column("resolution_scope", String),
+        Column("unresolved_remainder", String),
+        Column("evidence_ids", String),
+        Column("created_at", DateTime),
+    )
+    metadata.create_all(engine)
+    now = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    try:
+        with engine.begin() as connection:
+            connection.execute(contradictions.insert(), [
+                {"id": "contradiction-a", "person_id": "person-a", "resolution_status": "partially_resolved", "created_at": now, "updated_at": now},
+                {"id": "contradiction-b", "person_id": "person-b", "resolution_status": "resolved", "created_at": now, "updated_at": now},
+            ])
+            connection.execute(resolutions.insert(), [
+                {"id": "resolution-valid", "contradiction_id": "contradiction-a", "person_id": "person-a",
+                 "actor_caregiver_id": "caregiver-a", "previous_status": "open", "new_status": "partially_resolved",
+                 "rationale": "Only the medication date was clarified.", "resolution_scope": "date_only",
+                 "unresolved_remainder": "The dose remains disputed.", "evidence_ids": "[]", "created_at": now},
+                # A corrupted row whose own person_id is A but whose parent belongs to B.
+                {"id": "resolution-cross-parent", "contradiction_id": "contradiction-b", "person_id": "person-a",
+                 "actor_caregiver_id": "caregiver-a", "previous_status": "open", "new_status": "resolved",
+                 "rationale": "MUST NOT LEAK FROM ANOTHER PERSON'S CONTRADICTION.",
+                 "resolution_scope": "all", "unresolved_remainder": None, "evidence_ids": "[]", "created_at": now},
+                # A row attached to A's parent but carrying B's own person_id.
+                {"id": "resolution-cross-row", "contradiction_id": "contradiction-a", "person_id": "person-b",
+                 "actor_caregiver_id": "caregiver-b", "previous_status": "open", "new_status": "resolved",
+                 "rationale": "MUST NOT LEAK FROM ANOTHER PERSON'S HISTORY.",
+                 "resolution_scope": "all", "unresolved_remainder": None, "evidence_ids": "[]", "created_at": now},
+            ])
+        with Session(engine) as db:
+            context = build_lcr_context(
+                db, "person-a", only_sources={"contradictions", "contradiction_resolution_events"},
+                include_all_history=True,
+            )
+        rows = context["sources"]["contradiction_resolution_events"]["items"]
+        assert [row["id"] for row in rows] == ["resolution-valid"]
+        assert "MUST NOT LEAK" not in str(rows)
+        assert context["sources"]["contradiction_resolution_events"]["candidate_count"] == 1
+    finally:
+        _load_source_schema.cache_clear()
+        engine.dispose()
