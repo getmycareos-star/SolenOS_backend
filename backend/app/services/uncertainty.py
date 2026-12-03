@@ -1288,6 +1288,7 @@ class UncertaintyEngine:
                     self.db,
                     scoped_person_id,
                     workflow="contradiction_created",
+                    source_contradiction_id=str(db_contradiction.id),
                     source_assertion_ids=conflict_assertion_ids,
                 )
             else:
@@ -1405,6 +1406,7 @@ class UncertaintyEngine:
                     self.db,
                     db_contradiction.person_id,
                     workflow="contradiction_resolution_changed",
+                    source_contradiction_id=str(db_contradiction.id),
                     source_assertion_ids=conflict_assertion_ids,
                 )
             else:
