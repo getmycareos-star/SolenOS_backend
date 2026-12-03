@@ -1890,7 +1890,18 @@ def test_qwen_handoff_generation_bounds_context_and_attaches_only_selected_sourc
     assert result["status"] == "generated"
     assert result["sources_available"] == 10
     assert result["sources_considered"] == 8
-    assert result["sources_omitted"] == 2
+    assert result["sources_represented"] == 1
+    assert result["sources_omitted"] == 9
+    assert result["sources_omitted_from_context_count"] == 2
+    assert result["sources_considered_but_not_used_count"] == 7
+    assert result["sources_omitted_from_context_refs"] == [
+        "care_events:event-0", "care_events:event-1"
+    ]
+    assert result["sources_considered_but_not_used_refs"] == [
+        "care_events:event-2", "care_events:event-3", "care_events:event-4",
+        "care_events:event-5", "care_events:event-6", "care_events:event-7",
+        "care_events:event-8"
+    ]
     assert result["source_selection_policy"] == "conflict_bundle_then_recency_v1"
     assert len(prompt_sources) == 8
     assert all(len(item["source_text"]) <= 600 for item in prompt_sources)

@@ -2619,6 +2619,7 @@ def _generate_grounded_handoff(
         item for item in eligible
         if item["source_ref"] not in considered_refs and len(considered) < MAX_QWEN_HANDOFF_SOURCES
     )
+    considered_refs = {item["source_ref"] for item in considered}
     model_sources = [
         {
             "source_ref": item["source_ref"],
@@ -2781,6 +2782,12 @@ def _generate_grounded_handoff(
         if not validated:
             logger.warning("Qwen returned no source-verifiable briefing claims; using exact-source fallback")
             return _source_only_handoff_fallback(records, "no_verifiable_source_references_or_quotes")
+        represented_refs = {item["source_ref"] for item in validated}
+        omitted_from_context = sorted(
+            item["source_ref"] for item in eligible
+            if item["source_ref"] not in considered_refs
+        )
+        considered_but_unused = sorted(considered_refs - represented_refs)
         return {
             "status": "generated",
             "provider": "ollama",
@@ -2788,7 +2795,13 @@ def _generate_grounded_handoff(
             "sections": validated,
             "sources_considered": len(considered),
             "sources_available": len(eligible),
-            "sources_omitted": max(0, len(eligible) - len(considered)),
+            "sources_represented": len(represented_refs),
+            "sources_omitted": max(0, len(eligible) - len(represented_refs)),
+            "sources_omitted_from_context_count": len(omitted_from_context),
+            "sources_omitted_from_context_refs": omitted_from_context[:25],
+            "sources_considered_but_not_used_count": len(considered_but_unused),
+            "sources_considered_but_not_used_refs": considered_but_unused[:25],
+            "source_omission_refs_truncated": len(omitted_from_context) + len(considered_but_unused) > 25,
             "source_selection_policy": "conflict_bundle_then_recency_v1",
             "rejected_item_count": rejected_item_count,
             "authority": "living_care_record_source_snapshot",
