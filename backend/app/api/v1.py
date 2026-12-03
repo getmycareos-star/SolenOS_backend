@@ -696,7 +696,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
         "unknown" if occurred_at is None
         else "caregiver_reported_date" if occurred_at_precision == "date"
         else "caregiver_reported_approximate" if occurred_at_precision == "approximate"
-        else "caregiver_reported_at"
+        else "caregiver_reported_event_time"
     )
 
     # Keep the submitted structured fields intact in the event record. The
@@ -772,8 +772,10 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                         source_type="caregiver_report",
                         origin_channel=event_type,
                         collection_method="caregiver_form",
-                        time_provenance="server_recorded_at",
+                        time_provenance=existing_event.time_provenance or ("unknown" if existing_event.occurred_at is None else "legacy_unverified"),
                         occurred_at=existing_event.occurred_at,
+                        occurred_at_precision=existing_event.occurred_at_precision or ("unknown" if existing_event.occurred_at is None else "legacy_unverified"),
+                        occurred_at_timezone=existing_event.occurred_at_timezone,
                         ingestion_key=ingestion_key,
                         ingestion_request_sha256=capture_request_fingerprint,
                     )
@@ -959,9 +961,11 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                             source_type="caregiver_report",
                             origin_channel="daily_care_quick_checkin",
                             collection_method="caregiver_check_in",
-                            time_provenance="caregiver_reported_at",
+                            time_provenance=existing_event.time_provenance or event_time_provenance,
                             reported_at=datetime.fromisoformat(existing_quick["caregiver_reported_at"].replace("Z", "+00:00")),
                             occurred_at=existing_event.occurred_at,
+                            occurred_at_precision=existing_event.occurred_at_precision or occurred_at_precision,
+                            occurred_at_timezone=existing_event.occurred_at_timezone or event_timezone,
                             occurred_at_precision=existing_event.occurred_at_precision,
                             occurred_at_timezone=existing_event.occurred_at_timezone,
                             ingestion_key=ingestion_key,
@@ -1056,7 +1060,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
             source_type="caregiver_report",
             origin_channel="daily_care_quick_checkin",
             collection_method="caregiver_check_in",
-            time_provenance="caregiver_reported_at",
+            time_provenance=event_time_provenance,
             reported_at=datetime.fromisoformat(quick_check_in["caregiver_reported_at"].replace("Z", "+00:00")),
             occurred_at=occurred_at,
             occurred_at_precision=occurred_at_precision,
