@@ -193,17 +193,38 @@ def _change_source_snapshot_fingerprint(
                 "caregiver_id": row.caregiver_id,
                 "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
             })
-    target_ids = sorted(set(event_ids) | set(evidence_ids))
-    if target_ids:
+    assertion_ids = sorted({
+        str(item["id"]) for item in payload["care_assertions"] if item.get("id")
+    })
+    correction_predicates = []
+    if event_ids:
+        correction_predicates.append(and_(
+            Correction.target_type == "care_event",
+            Correction.target_id.in_(event_ids),
+        ))
+    if evidence_ids:
+        correction_predicates.append(and_(
+            Correction.target_type == "evidence",
+            Correction.target_id.in_(evidence_ids),
+        ))
+    if assertion_ids:
+        correction_predicates.append(and_(
+            Correction.target_type == "care_assertion",
+            Correction.target_id.in_(assertion_ids),
+        ))
+    if correction_predicates:
         for row in db.query(Correction).filter(
             Correction.person_id == person_id,
-            Correction.target_id.in_(target_ids),
-        ).order_by(Correction.id.asc()).all():
+            or_(*correction_predicates),
+        ).order_by(Correction.created_at.asc(), Correction.id.asc()).all():
             payload["corrections"].append({
                 "id": str(row.id), "target_type": row.target_type, "target_id": row.target_id,
                 "processing_status": row.processing_status,
+                "original_text_sha256": _canonical_digest(row.original_text or ""),
                 "corrected_text_sha256": _canonical_digest(row.corrected_text or ""),
                 "reason_sha256": _canonical_digest(row.reason or ""),
+                "caregiver_id": str(row.caregiver_id),
+                "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
                 "processed_at": _ensure_utc(row.processed_at).isoformat() if row.processed_at else None,
             })
     contradiction_rows = db.query(Contradiction).filter(
