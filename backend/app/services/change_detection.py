@@ -4,7 +4,7 @@ import json
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import List, Optional, Dict, Any
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, aliased
 from app.models.care import CareEvent, Evidence, Correction
 from app.models.change import Baseline, Change
@@ -879,6 +879,44 @@ def _assertion_dependency_snapshots(
         DocumentReviewEvent.id.asc(),
     ).all() if evidence_ids else []
 
+    assertion_scopes = sorted({
+        (str(row.subject_type), str(row.subject_id), str(row.field))
+        for row in assertions
+    })
+    contradiction_predicates = [
+        and_(
+            Contradiction.subject_type == subject_type,
+            Contradiction.subject_id == subject_id,
+            Contradiction.field == field,
+        )
+        for subject_type, subject_id, field in assertion_scopes
+    ]
+    contradictions = db.query(Contradiction).filter(
+        Contradiction.person_id == person_id,
+        or_(*contradiction_predicates),
+    ).order_by(Contradiction.id.asc()).all() if contradiction_predicates else []
+    contradiction_ids = [str(row.id) for row in contradictions]
+    resolution_events = db.query(ContradictionResolutionEvent).filter(
+        ContradictionResolutionEvent.person_id == person_id,
+        ContradictionResolutionEvent.contradiction_id.in_(contradiction_ids),
+    ).order_by(
+        ContradictionResolutionEvent.contradiction_id.asc(),
+        ContradictionResolutionEvent.created_at.asc(),
+        ContradictionResolutionEvent.id.asc(),
+    ).all() if contradiction_ids else []
+    resolutions_by_contradiction: Dict[str, list[dict[str, Any]]] = {}
+    for row in resolution_events:
+        resolutions_by_contradiction.setdefault(str(row.contradiction_id), []).append({
+            "id": str(row.id),
+            "previous_status": row.previous_status,
+            "new_status": row.new_status,
+            "rationale_sha256": _canonical_digest(row.rationale or ""),
+            "resolution_scope_sha256": _canonical_digest(row.resolution_scope or ""),
+            "unresolved_remainder_sha256": _canonical_digest(row.unresolved_remainder or ""),
+            "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+            "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+        })
+
     observations_by_evidence: Dict[str, list[dict[str, Any]]] = {}
     for row in observations:
         observations_by_evidence.setdefault(str(row.evidence_id), []).append({
@@ -987,10 +1025,35 @@ def _assertion_dependency_snapshots(
         latest_review = latest_document_decisions.get(assertion_id)
         if latest_review and latest_review[1].lower() in {"reject", "rejected", "withdraw", "withdrawn"}:
             lineage_valid = False
+        linked_conflicts = [
+            row for row in contradictions
+            if assertion_id in {str(value) for value in (row.source_assertion_ids or [])}
+        ]
+        if any(
+            str(row.resolution_status or "").lower()
+            in {"unresolved", "open", "reopened", "partially_resolved"}
+            for row in linked_conflicts
+        ):
+            lineage_valid = False
         if lineage_valid:
             eligible.add(assertion_id)
 
         snapshots[assertion_id] = {
+            "conflicts": [
+                {
+                    "id": str(row.id),
+                    "field": row.field,
+                    "resolution_status": row.resolution_status,
+                    "description_sha256": _canonical_digest(row.description or ""),
+                    "resolution_notes_sha256": _canonical_digest(row.resolution_notes or ""),
+                    "resolution_scope_sha256": _canonical_digest(row.resolution_scope or ""),
+                    "unresolved_remainder_sha256": _canonical_digest(row.unresolved_remainder or ""),
+                    "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+                    "source_assertion_ids": sorted(str(value) for value in (row.source_assertion_ids or [])),
+                    "resolution_events": resolutions_by_contradiction.get(str(row.id), []),
+                }
+                for row in linked_conflicts
+            ],
             "source_event": ({
                 "id": str(source_event.id),
                 "event_type": source_event.event_type,
