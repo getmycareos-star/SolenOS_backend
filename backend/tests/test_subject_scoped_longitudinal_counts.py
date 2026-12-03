@@ -34,13 +34,13 @@ def test_subject_id_is_resolved_through_source_links_not_treated_as_event_id():
         selected = CareEvent(
             id="source-selected", person_id=person.id, event_type="fall",
             status="recorded", occurred_at=now - timedelta(days=3),
-            title="Selected source event", evidence_ids=["evidence-selected"],
+            occurred_at_precision="exact", title="Selected source event", evidence_ids=["evidence-selected"],
             created_by_caregiver_id=caregiver.id,
         )
         unrelated = CareEvent(
             id="source-unrelated", person_id=person.id, event_type="fall",
             status="recorded", occurred_at=now - timedelta(days=2),
-            title="Unrelated source event", evidence_ids=["evidence-unrelated"],
+            occurred_at_precision="exact", title="Unrelated source event", evidence_ids=["evidence-unrelated"],
             created_by_caregiver_id=caregiver.id,
         )
         db.add_all([selected, unrelated])
@@ -98,7 +98,7 @@ def test_subject_scope_without_source_links_does_not_fall_back_to_unrelated_even
         db.add(CareEvent(
             id="unlinked-event", person_id=person.id, event_type="fall",
             status="recorded", occurred_at=now - timedelta(days=1),
-            title="Unlinked event", evidence_ids=[],
+            occurred_at_precision="exact", title="Unlinked event", evidence_ids=[],
             created_by_caregiver_id=caregiver.id,
         ))
         db.flush()
@@ -110,6 +110,47 @@ def test_subject_scope_without_source_links_does_not_fall_back_to_unrelated_even
         assert counts["all_events"] == []
         assert counts["current_window_count"] == 0
         assert counts["history_truncated"] is False
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
+
+
+def test_unknown_time_precision_is_not_counted_in_longitudinal_windows():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+    now = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
+    try:
+        person = Person(id="precision-person", name="Precision fixture")
+        caregiver = Caregiver(
+            id="precision-caregiver", name="Precision caregiver",
+            relationship="family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        db.add_all([
+            CareEvent(
+                id="exact-time-event", person_id=person.id, event_type="fall",
+                status="recorded", occurred_at=now - timedelta(days=2),
+                occurred_at_precision="exact", title="Precisely dated event",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            CareEvent(
+                id="unknown-time-event", person_id=person.id, event_type="fall",
+                status="recorded", occurred_at=now - timedelta(days=1),
+                occurred_at_precision="legacy_unverified", title="Uncertain event time",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ])
+        db.flush()
+        counts = get_longitudinal_event_counts(db, person.id, "fall", None, now)
+        assert [row.id for row in counts["all_events"]] == ["exact-time-event"]
+        assert counts["total_events"] == 1
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
