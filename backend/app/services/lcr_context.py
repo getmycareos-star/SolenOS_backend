@@ -791,11 +791,13 @@ def _claim_source_lifecycle(
         live = [source_id for source_id, state in source_states if state == "current"]
         unknown = [source_id for source_id, state in source_states if state == "unknown"]
         dead = [source_id for source_id, state in source_states if state == "blocked"]
-        if live:
-            states[claim_id] = "current"
-        elif unknown:
+        if unknown:
+            # Do not let one surviving source silently mask another declared
+            # source whose identity/status could not be verified.
             states[claim_id] = "unknown"
             blockers[claim_id] = unknown
+        elif live:
+            states[claim_id] = "current"
         else:
             states[claim_id] = "blocked"
             blockers[claim_id] = dead
