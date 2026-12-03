@@ -573,9 +573,15 @@ def _template_coverage(audience: str, statuses: dict) -> list[dict]:
             coverage = "not_assessed"
         else:
             source_states = [statuses.get(name, {}).get("status", "unavailable") for name in source_tables]
+            # A known-empty adapter cannot make an unavailable adapter disappear.
+            # Report absence only when every required source adapter was actually
+            # queried successfully and returned no records. Otherwise the section
+            # is unavailable (or partial when some source material was retrieved).
             if any(value == "available" for value in source_states):
                 coverage = "partial"
-            elif any(value == "empty" for value in source_states):
+            elif any(value in {"unavailable", "failed", "not_authorized", "restricted", "unknown"} for value in source_states):
+                coverage = "unavailable"
+            elif source_states and all(value == "empty" for value in source_states):
                 coverage = "no_records_returned"
             else:
                 coverage = "unavailable"
