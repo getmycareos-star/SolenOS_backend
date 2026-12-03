@@ -293,7 +293,6 @@ def _resolve_retrieved_source_status(
             str(item.get(key)).strip().casefold()
             for key in (
                 "record_status", "assertion_status", "status", "evidence_status",
-                "epistemic_status", "outcome", "resolution_status", "new_status",
             )
             if item.get(key) is not None and str(item.get(key)).strip()
         }
