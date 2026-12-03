@@ -61,7 +61,10 @@ _NON_CURRENT_STATUSES = {
     "proposed", "candidate",
 }
 _CURRENT_SOURCE_STATUSES = {
+    # These are usable source states, not claims of clinical verification.
+    # "reported" and "contradictory" retain their epistemic meaning downstream.
     "accepted", "active", "current", "supported", "verified", "reviewed", "approved",
+    "recorded", "reported", "confirmed", "contradictory",
 }
 
 
@@ -278,8 +281,12 @@ def load_relevant_significance_assessments(
             SignificanceAssessmentEvidence.person_id == str(person_id),
             SignificanceAssessmentEvidence.assessment_id.in_(assessment_ids),
         )
+        .order_by(SignificanceAssessmentEvidence.created_at.desc())
+        .limit(501)
         .all()
     )
+    lineage_truncated = len(links) > 500
+    links = links[:500]
     links_by_assessment: dict[str, list[dict[str, Any]]] = {}
     for link in links:
         source_id = str(link.source_id)
@@ -294,7 +301,8 @@ def load_relevant_significance_assessments(
             "source_type": str(link.source_type),
             "source_id": source_id,
             "evidence_role": str(link.evidence_role),
-            "source_status": str(link.source_status),
+            "assessment_source_status": str(link.source_status),
+            "current_source_status": retrieved_statuses[source_id],
             "occurred_at": _iso(link.occurred_at),
             "recorded_at": _iso(link.recorded_at),
             "temporal_precision": str(link.temporal_precision or "unknown"),
@@ -347,7 +355,8 @@ def load_relevant_significance_assessments(
                 "version": int(assessment.version or 1),
                 "reassessment_reason": str(assessment.reassessment_reason or "")[:120],
                 "assessment_kind": "derived_analysis_not_direct_observation",
-                "currentness": "active_assessment_with_retrieved_source_lineage",
+                "currentness": "active_assessment_and_live_source_statuses_checked",
+                "evidence_lineage_truncated": lineage_truncated,
             },
         })
     return output
@@ -389,7 +398,7 @@ def build_companion_phase4_context_lines(
     for item in voice_records:
         lines.append(
             "Explicit person-attributed expression (preserve original wording; not caregiver inference): "
-            + __import__("json").dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
+            + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
         )
     for item in assessments:
         lines.append(

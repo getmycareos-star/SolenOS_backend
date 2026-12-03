@@ -122,6 +122,10 @@ def test_significance_lineage_fails_closed_when_live_source_status_is_unknown():
     assert _source_is_currently_usable("accepted", "") is False
     assert _source_is_currently_usable("accepted", "withdrawn") is False
     assert _source_is_currently_usable("pending_review", "accepted") is False
+    assert _source_is_currently_usable("recorded", "recorded") is True
+    assert _source_is_currently_usable("reported", "reported") is True
+    assert _source_is_currently_usable("contradictory", "contradictory") is True
+    assert _source_is_currently_usable("inferred", "inferred") is False
 
 
 
