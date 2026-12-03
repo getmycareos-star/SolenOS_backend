@@ -9,6 +9,7 @@ from app.services.companion_phase4 import (
     _retrieved_source_statuses,
     _resolve_retrieved_source_status,
     load_relevant_significance_assessments,
+    load_relevant_significance_assessments_with_coverage,
 )
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 
@@ -149,14 +150,14 @@ class _QueryResult:
 
 class _SignificanceDB:
     def __init__(self, assessment, evidence_link):
-        self.assessment = assessment
-        self.evidence_link = evidence_link
+        self.assessments = assessment if isinstance(assessment, list) else [assessment]
+        self.evidence_links = evidence_link if isinstance(evidence_link, list) else [evidence_link]
 
     def query(self, model):
         if model is SignificanceAssessment:
-            return _QueryResult([self.assessment])
+            return _QueryResult(self.assessments)
         if model is SignificanceAssessmentEvidence:
-            return _QueryResult([self.evidence_link])
+            return _QueryResult(self.evidence_links)
         raise AssertionError(f"Unexpected query model: {model!r}")
 
 
@@ -383,3 +384,66 @@ def test_patient_reported_source_label_is_attributed_but_not_direct_capture():
     assert len(result) == 1
     assert result[0]["record"]["person_voice_attribution"] == "explicit_person_speaker_field:source_label"
     assert result[0]["record"]["person_voice_status"] == "caregiver_recorded_person_expression"
+
+
+
+def test_nested_patient_reported_document_attribution_is_preserved_as_caregiver_reported():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-document-person-voice",
+        "field": "personal_preference",
+        "asserted_value": "Prefers a quiet evening routine",
+        "source_label": "Person's own words, recorded in a caregiver-reviewed document",
+        "assertion_status": "accepted",
+        "epistemic_state": "reported",
+        "created_by_caregiver_id": "caregiver-3",
+        "source_context": {
+            "kind": "caregiver_reviewed_document_candidate",
+            "authority": "caregiver_reviewed_report_not_independently_verified",
+            "document_candidate": {"source_attribution": "patient_reported"},
+        },
+    }]}}}
+    result = extract_explicit_person_voice_records(context)
+    assert len(result) == 1
+    record = result[0]["record"]
+    assert record["person_voice_attribution"] == (
+        "explicit_person_speaker_field:source_context.document_candidate.source_attribution"
+    )
+    assert record["person_voice_status"] == "caregiver_recorded_person_expression"
+    assert record["source_attribution"] == "patient_reported"
+    assert "source_context" not in record
+    assert "created_by_caregiver_id" not in record
+
+
+def test_significance_assessment_is_excluded_when_any_linked_source_is_missing_from_retrieval():
+    assessment = SimpleNamespace(
+        id="assessment-partial", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-partial", target_type="change",
+        target_id="change-partial", verdict="significant", evidence_status="reported",
+        explanation="A multi-source care change", dimensions=[],
+        algorithm_version="v1", version=1, reassessment_reason="initial_assessment",
+    )
+    links = [
+        SimpleNamespace(
+            assessment_id="assessment-partial", person_id="person-1",
+            source_type="care_event", source_id="event-present",
+            evidence_role="supporting", source_status="recorded",
+            occurred_at=None, recorded_at=None, temporal_precision="unknown",
+        ),
+        SimpleNamespace(
+            assessment_id="assessment-partial", person_id="person-1",
+            source_type="care_event", source_id="event-not-retrieved",
+            evidence_role="contradicting", source_status="recorded",
+            occurred_at=None, recorded_at=None, temporal_precision="unknown",
+        ),
+    ]
+    context = {"sources": {"events": {"items": [{
+        "id": "event-present", "status": "recorded",
+    }]}}}
+    records, coverage = load_relevant_significance_assessments_with_coverage(
+        _SignificanceDB(assessment, links), "person-1", context,
+        "What has changed recently?",
+    )
+    assert records == []
+    assert coverage["status"] == "incomplete_lineage"
+    assert coverage["excluded_incomplete_lineage_assessments"] == 1
+    assert "does not prove" in coverage["interpretation_limit"]

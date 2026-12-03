@@ -3366,7 +3366,7 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     "evidence_observations", "caregiver_observations", "timeline",
     "provenance", "follow_up_links", "open_loop_records",
     "caregiver_contexts", "caregiver_perspectives",
-    "significance_assessments", "person_voice_context",
+    "significance_assessments", "significance_assessment_coverage", "person_voice_context",
 )
 
 
@@ -3867,6 +3867,17 @@ def _humanize_model_context_line(line: str) -> str:
             ("question_intent", "question type"),
             ("status", "voice record availability"),
             ("records", "source-linked expressions"),
+            ("interpretation_limit", "important limitation"),
+        )
+    elif source_type == "significance_assessment_coverage":
+        label = "Care change assessment availability"
+        fields = (
+            ("status", "retrieval status"),
+            ("active_assessments_considered", "active assessments checked"),
+            ("relevant_assessments_considered", "relevant assessments checked"),
+            ("included_assessments", "complete assessments available"),
+            ("excluded_incomplete_lineage_assessments", "assessments not used because their sources were incomplete"),
+            ("lineage_query_truncated", "whether source retrieval was truncated"),
             ("interpretation_limit", "important limitation"),
         )
     elif source_type == "significance_assessments":
@@ -11233,7 +11244,8 @@ async def companion_message(
         system_prompt += (
             "PHASE 4 EVIDENCE AND PERSON'S VOICE RULES: Keep recorded evidence, derived interpretation, "
             "uncertainty, and suggested follow-up distinct. A Care Significance assessment is derived analysis, "
-            "not a direct observation or diagnosis; inspect its linked evidence and limitations. One observation "
+            "not a direct observation or diagnosis; inspect its complete linked evidence and limitations. Only use an assessment when its evidence lineage is complete. "
+            "If assessment coverage is incomplete or no complete assessment is available, say so; do not treat missing assessments as proof that no pattern exists. One observation "
             "does not establish a recurring pattern. Label information as the person's own expression only when "
             "the supplied source explicitly identifies the person as the speaker. Never convert caregiver opinion, "
             "observed behaviour, or AI inference into the person's expressed preference or wish. A missing record "

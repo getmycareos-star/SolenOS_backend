@@ -104,20 +104,34 @@ def _iso(value: Any) -> str | None:
 
 
 def _explicit_person_speaker(record: dict[str, Any]) -> tuple[bool, str | None]:
-    """Require an explicit speaker/source-role field; creator identity is not speaker identity."""
-    for key in (
-        "source_speaker", "speaker_role", "reported_by_role",
-        "original_author_role", "source_attribution_role", "source_label",
-        "original_author",
-    ):
-        value = record.get(key)
+    """Require explicit person attribution, including structured document-candidate provenance."""
+    candidates = [
+        ("source_speaker", record.get("source_speaker")),
+        ("speaker_role", record.get("speaker_role")),
+        ("reported_by_role", record.get("reported_by_role")),
+        ("original_author_role", record.get("original_author_role")),
+        ("source_attribution_role", record.get("source_attribution_role")),
+        ("source_attribution", record.get("source_attribution")),
+        ("source_label", record.get("source_label")),
+        ("original_author", record.get("original_author")),
+    ]
+    source_context = record.get("source_context")
+    if isinstance(source_context, dict):
+        candidates.append(("source_context.source_attribution", source_context.get("source_attribution")))
+        document_candidate = source_context.get("document_candidate")
+        if isinstance(document_candidate, dict):
+            candidates.extend((
+                ("source_context.document_candidate.source_attribution", document_candidate.get("source_attribution")),
+                ("source_context.document_candidate.speaker_role", document_candidate.get("speaker_role")),
+                ("source_context.document_candidate.reported_by_role", document_candidate.get("reported_by_role")),
+            ))
+    for key, value in candidates:
         if value is None:
             continue
         normalized = re.sub(r"[^a-z0-9_]+", "_", str(value).casefold()).strip("_")
         if normalized in _PERSON_SPEAKER_VALUES:
             return True, key
     return False, None
-
 
 def extract_explicit_person_voice_records(
     shared_lcr_context: dict[str, Any] | None,
@@ -179,13 +193,38 @@ def extract_explicit_person_voice_records(
                 continue
             seen.add(key)
 
-            record = dict(item)
+            source_context = item.get("source_context") if isinstance(item.get("source_context"), dict) else {}
+            document_candidate = source_context.get("document_candidate") if isinstance(source_context.get("document_candidate"), dict) else {}
+            record = {
+                key: item.get(key)
+                for key in (
+                    "field", "fact_type", "subject_type", "assertion_kind", "category", "topic",
+                    "asserted_value", "source_text", "source_passage", "source_label",
+                    "source_speaker", "speaker_role", "reported_by_role", "reporter_role",
+                    "epistemic_state", "epistemic_status", "assertion_status", "record_status",
+                    "source_lifecycle_status", "information_status", "occurred_at", "observed_at",
+                    "event_time", "recorded_at", "created_at", "source_evidence_id", "evidence_ids",
+                )
+                if item.get(key) is not None
+            }
+            record["source_attribution"] = (
+                document_candidate.get("source_attribution")
+                or source_context.get("source_attribution")
+                or item.get("source_attribution")
+            )
+            record["source_context_kind"] = source_context.get("kind")
+            record["source_context_authority"] = source_context.get("authority")
             record["person_voice_attribution"] = "explicit_person_speaker_field:" + str(speaker_field)
             record["person_voice_expression"] = expression.strip()[:700]
             voice_current_statuses = {"accepted", "active", "current", "supported", "verified", "reviewed", "approved"}
             voice_reported_statuses = {"recorded", "reported"}
+            caregiver_reported_context = bool(
+                item.get("created_by_caregiver_id")
+                or source_context.get("kind") == "caregiver_reviewed_document_candidate"
+                or source_context.get("authority") == "caregiver_reviewed_report_not_independently_verified"
+            )
             if status_values and status_values.issubset(voice_current_statuses | voice_reported_statuses):
-                if item.get("created_by_caregiver_id"):
+                if caregiver_reported_context:
                     voice_status = "caregiver_recorded_person_expression"
                 elif status_values.intersection(voice_reported_statuses):
                     voice_status = "caregiver_reported_person_expression"
@@ -261,18 +300,24 @@ def _assessment_relevance(assessment: SignificanceAssessment, question: str, int
     return score
 
 
-def load_relevant_significance_assessments(
+def load_relevant_significance_assessments_with_coverage(
     db: Any,
     person_id: str,
     shared_lcr_context: dict[str, Any] | None,
     question: str,
     *,
     limit: int = 5,
-) -> list[dict[str, Any]]:
-    """Load active assessments only when their source lineage is in retrieved LCR scope."""
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load only active assessments whose complete source lineage is current and retrieved."""
     retrieved_statuses = _retrieved_source_statuses(shared_lcr_context)
     if not retrieved_statuses:
-        return []
+        return [], {
+            "status": "no_retrieved_lcr_sources",
+            "active_assessments_considered": 0,
+            "included_assessments": 0,
+            "excluded_incomplete_lineage_assessments": 0,
+            "lineage_query_truncated": False,
+        }
     assessments = (
         db.query(SignificanceAssessment)
         .filter(
@@ -285,7 +330,13 @@ def load_relevant_significance_assessments(
         .all()
     )
     if not assessments:
-        return []
+        return [], {
+            "status": "no_active_assessments",
+            "active_assessments_considered": 0,
+            "included_assessments": 0,
+            "excluded_incomplete_lineage_assessments": 0,
+            "lineage_query_truncated": False,
+        }
     assessment_ids = [str(item.id) for item in assessments]
     links = (
         db.query(SignificanceAssessmentEvidence)
@@ -297,10 +348,13 @@ def load_relevant_significance_assessments(
         .limit(501)
         .all()
     )
-    lineage_truncated = len(links) > 500
+    lineage_query_truncated = len(links) > 500
     links = links[:500]
+    total_links_by_assessment: dict[str, int] = {}
     links_by_assessment: dict[str, list[dict[str, Any]]] = {}
     for link in links:
+        assessment_id = str(link.assessment_id)
+        total_links_by_assessment[assessment_id] = total_links_by_assessment.get(assessment_id, 0) + 1
         source_id = str(link.source_id)
         if source_id not in retrieved_statuses:
             continue
@@ -309,7 +363,7 @@ def load_relevant_significance_assessments(
             str(link.source_status or ""),
         ):
             continue
-        links_by_assessment.setdefault(str(link.assessment_id), []).append({
+        links_by_assessment.setdefault(assessment_id, []).append({
             "source_type": str(link.source_type),
             "source_id": source_id,
             "evidence_role": str(link.evidence_role),
@@ -322,18 +376,30 @@ def load_relevant_significance_assessments(
 
     intent = classify_companion_question_intent(question)
     ranked = []
+    relevant_assessments_considered = 0
+    excluded_incomplete_lineage = 0
     for assessment in assessments:
-        linked = links_by_assessment.get(str(assessment.id), [])
-        if not linked:
-            continue
         relevance = _assessment_relevance(assessment, question, intent)
         if relevance < 0:
             continue
-        ranked.append((relevance, assessment, linked))
+        relevant_assessments_considered += 1
+        assessment_id = str(assessment.id)
+        linked = links_by_assessment.get(assessment_id, [])
+        total_linked = total_links_by_assessment.get(assessment_id, 0)
+        lineage_complete = (
+            not lineage_query_truncated
+            and total_linked > 0
+            and total_linked <= 20
+            and len(linked) == total_linked
+        )
+        if not lineage_complete:
+            excluded_incomplete_lineage += 1
+            continue
+        ranked.append((relevance, assessment, linked, total_linked))
     ranked.sort(key=lambda row: (row[0], _iso(row[1].created_at) or ""), reverse=True)
 
     output = []
-    for _, assessment, linked in ranked[:max(1, int(limit))]:
+    for _, assessment, linked, total_linked in ranked[:max(1, int(limit))]:
         dimensions = []
         for dimension in (assessment.dimensions or [])[:8]:
             if isinstance(dimension, dict):
@@ -360,18 +426,55 @@ def load_relevant_significance_assessments(
                 "evidence_status": _enum_text(assessment.evidence_status),
                 "explanation": str(assessment.explanation or "")[:700],
                 "dimensions": dimensions,
-                "evidence_ids": list(dict.fromkeys(str(item["source_id"]) for item in linked))[:20],
-                "evidence_lineage": linked[:20],
+                "evidence_ids": list(dict.fromkeys(str(item["source_id"]) for item in linked)),
+                "evidence_lineage": linked,
+                "total_linked_sources": total_linked,
+                "retrieved_linked_sources": len(linked),
+                "evidence_lineage_complete": True,
+                "evidence_lineage_truncated": False,
                 "created_at": _iso(assessment.created_at),
                 "algorithm_version": str(assessment.algorithm_version or "unknown"),
                 "version": int(assessment.version or 1),
                 "reassessment_reason": str(assessment.reassessment_reason or "")[:120],
                 "assessment_kind": "derived_analysis_not_direct_observation",
-                "currentness": "active_assessment_and_live_source_statuses_checked",
-                "evidence_lineage_truncated": lineage_truncated,
+                "currentness": "active_assessment_with_complete_live_source_lineage",
             },
         })
-    return output
+    coverage_status = (
+        "complete_with_exclusions" if output and excluded_incomplete_lineage else
+        "complete" if output else
+        "lineage_query_truncated" if lineage_query_truncated else
+        "incomplete_lineage" if excluded_incomplete_lineage else
+        "no_relevant_assessments"
+    )
+    coverage = {
+        "status": coverage_status,
+        "active_assessments_considered": len(assessments),
+        "relevant_assessments_considered": relevant_assessments_considered,
+        "included_assessments": len(output),
+        "excluded_incomplete_lineage_assessments": excluded_incomplete_lineage,
+        "lineage_query_truncated": lineage_query_truncated,
+        "interpretation_limit": (
+            "Only assessments with complete, retrieved, current source lineage are included. "
+            "No complete assessment in this retrieval does not prove that no care change or pattern exists."
+        ),
+    }
+    return output, coverage
+
+
+def load_relevant_significance_assessments(
+    db: Any,
+    person_id: str,
+    shared_lcr_context: dict[str, Any] | None,
+    question: str,
+    *,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Compatibility wrapper returning only complete, relevant assessments."""
+    records, _ = load_relevant_significance_assessments_with_coverage(
+        db, person_id, shared_lcr_context, question, limit=limit,
+    )
+    return records
 
 
 def build_companion_phase4_context_lines(
@@ -384,7 +487,7 @@ def build_companion_phase4_context_lines(
     """Build bounded, read-only context lines for a Companion turn."""
     intent = classify_companion_question_intent(question)
     voice_records = extract_explicit_person_voice_records(shared_lcr_context)
-    assessments = load_relevant_significance_assessments(
+    assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
         db, str(person_id), shared_lcr_context, question,
     )
     voice_status = (
@@ -405,7 +508,11 @@ def build_companion_phase4_context_lines(
                 "records": [{"source_type": item["source_type"], "source_id": item["source_id"]} for item in voice_records],
                 "interpretation_limit": voice_limit,
             },
-        }, ensure_ascii=False, separators=(",", ":"))
+        }, ensure_ascii=False, separators=(",", ":")),
+        "Care Significance assessment retrieval coverage (not a care conclusion): " + json.dumps({
+            "source_type": "significance_assessment_coverage",
+            "record": assessment_coverage,
+        }, ensure_ascii=False, separators=(",", ":")),
     ]
     for item in voice_records:
         lines.append(
@@ -414,7 +521,7 @@ def build_companion_phase4_context_lines(
         )
     for item in assessments:
         lines.append(
-            "Persisted Care Significance assessment (derived analysis; inspect linked evidence; not a direct observation): "
+            "Persisted Care Significance assessment (derived analysis; inspect complete linked evidence; not a direct observation): "
             + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
         )
     return lines
@@ -424,7 +531,7 @@ _PHASE4_RESPONSE_SECTION_ALIASES = {
     "recorded_evidence": {"recorded evidence", "what was recorded", "what the record shows"},
     "interpretation": {"interpretation", "what this may mean", "what this might mean"},
     "uncertainty": {"uncertainty", "what remains unclear", "what is still unclear"},
-    "suggested_follow_up": {"suggested follow up", "what could be clarified", "what to clarify next"},
+    "suggested_follow_up": {"suggested follow up", "suggested follow-up", "what could be clarified", "what to clarify next"},
 }
 
 
