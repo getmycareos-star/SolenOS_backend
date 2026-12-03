@@ -11,6 +11,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent
+from app.models.change import Change, Baseline
 from app.models.care_continuity import CareAssertion
 from app.services.change_detection import (
     detect_assertion_changes,
@@ -103,20 +104,30 @@ def reconcile_person_change_intelligence(
     # work; the guard must validate the pending row, not a pre-flush snapshot.
     db.flush()
     assert_source_assertions_preserved("start")
-    event_types = [
-        row[0]
-        for row in (
-            db.query(CareEvent.event_type)
-            .filter(
-                CareEvent.person_id == person_id,
-                CareEvent.event_type.is_not(None),
-            )
-            .distinct()
-            .order_by(CareEvent.event_type.asc())
-            .all()
-        )
-        if row[0]
-    ]
+    # Reconcile every event category that has ever produced a persisted
+    # baseline or change record for this person, not only categories still
+    # present in CareEvent. A hard-deleted/import-replaced final event must not
+    # leave its last assessment active merely because its category disappeared
+    # from the source-event query.
+    event_types = {
+        row[0] for row in db.query(CareEvent.event_type).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.event_type.is_not(None),
+        ).distinct().all() if row[0]
+    }
+    event_types.update(
+        row[0] for row in db.query(Change.subject_type).filter(
+            Change.person_id == person_id,
+            Change.subject_type.is_not(None),
+        ).distinct().all() if row[0]
+    )
+    event_types.update(
+        row[0] for row in db.query(Baseline.subject_type).filter(
+            Baseline.person_id == person_id,
+            Baseline.subject_type.is_not(None),
+        ).distinct().all() if row[0]
+    )
+    event_types = sorted(event_types)
     for event_type in event_types:
         detect_event_changes(db, person_id, event_type, None, reference_time)
         assert_source_assertions_preserved("event_change_detection")
