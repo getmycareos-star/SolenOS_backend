@@ -657,6 +657,45 @@ def get_change_detail(
                 )
                 .all()
             )
+            dependency_ids = {
+                kind: list(dict.fromkeys(
+                    str(row.source_id) for row in dependency_rows if row.source_type == kind
+                ))
+                for kind in ("care_event", "evidence", "evidence_observation", "care_assertion")
+            }
+            # The API returns the actual source records as well as a readable
+            # lineage list. Keep every lookup constrained to the requested person.
+            if dependency_ids["evidence"]:
+                source_evidence = (
+                    db.query(Evidence)
+                    .filter(
+                        Evidence.person_id == person_id,
+                        Evidence.id.in_(dependency_ids["evidence"]),
+                        Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+                    )
+                    .order_by(Evidence.occurred_at.asc(), Evidence.ingested_at.asc(), Evidence.id.asc())
+                    .all()
+                )
+            if dependency_ids["care_assertion"]:
+                assertion_evidence = (
+                    db.query(CareAssertion)
+                    .filter(
+                        CareAssertion.person_id == person_id,
+                        CareAssertion.id.in_(dependency_ids["care_assertion"]),
+                    )
+                    .order_by(CareAssertion.observed_at.asc(), CareAssertion.recorded_at.asc(), CareAssertion.id.asc())
+                    .all()
+                )
+            if dependency_ids["evidence_observation"]:
+                observation_evidence = (
+                    db.query(EvidenceObservation)
+                    .filter(
+                        EvidenceObservation.person_id == person_id,
+                        EvidenceObservation.id.in_(dependency_ids["evidence_observation"]),
+                    )
+                    .order_by(EvidenceObservation.observed_at.asc(), EvidenceObservation.id.asc())
+                    .all()
+                )
             source_type_labels = {
                 "care_event": "Care record",
                 "evidence": "Original note or document",
@@ -751,6 +790,7 @@ def get_change_detail(
             assessment_source_ids = list(dict.fromkeys(
                 [str(value) for value in (assessment.evidence_ids or []) if value]
                 + dimension_source_ids
+                + dependency_ids["care_event"]
             ))
             eligible_source_rows = (
                 db.query(CareEvent)
