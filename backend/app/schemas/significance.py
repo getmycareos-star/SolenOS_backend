@@ -43,6 +43,9 @@ class SignificanceAssessment(SignificanceAssessmentBase):
     superseded_by_assessment_id: Optional[str] = None
     is_active: bool = True
     version: int = 1
+    algorithm_version: str = "legacy-unversioned"
+    evidence_fingerprint: Optional[str] = None
+    reassessment_reason: Optional[str] = None
 
     class Config:
         from_attributes = True

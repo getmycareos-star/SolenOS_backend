@@ -90,11 +90,11 @@ def detect_event_changes(
                     SignificanceAssessment.person_id == person_id,
                 ).one_or_none()
                 if assessment and assessment.is_active:
+                    # Assessment payloads are immutable history. Only lifecycle
+                    # state changes; the source retirement reason is recorded on
+                    # the superseded Change and in the care-state revision log.
                     assessment.is_active = False
-                    assessment.explanation = (
-                        (assessment.explanation or "Care significance assessment.")
-                        + retirement_note
-                    )
+                    assessment.reassessment_reason = "source_evidence_no_longer_eligible"
         if stale:
             db.flush()
         return []
@@ -574,7 +574,21 @@ def _create_change(
         db.flush()
 
     from app.services.significance import assess_change
-    assess_change(db, change, baseline, comparison, events, now)
+    replacement_assessment = assess_change(db, change, baseline, comparison, events, now)
+    replacement_assessment.reassessment_reason = (
+        "source_evidence_changed" if existing else "initial_assessment"
+    )
+    for candidate in existing:
+        if not candidate.significance_assessment_id:
+            continue
+        prior_assessment = db.query(SignificanceAssessment).filter(
+            SignificanceAssessment.id == candidate.significance_assessment_id,
+            SignificanceAssessment.person_id == person_id,
+        ).with_for_update().one_or_none()
+        if prior_assessment and prior_assessment.id != replacement_assessment.id:
+            prior_assessment.is_active = False
+            prior_assessment.superseded_by_assessment_id = replacement_assessment.id
+            prior_assessment.reassessment_reason = "superseded_by_source_evidence_change"
     db.flush()
     return change
 

@@ -1,0 +1,103 @@
+from types import SimpleNamespace
+
+from app.services.significance import (
+    _eligible_assessment_events,
+    _functional_impact_details,
+    _independent_reporter_count,
+    _temporally_comparable_events,
+)
+from datetime import datetime, timezone
+
+
+def _event(event_id, caregiver_id, evidence_ids=None, **kwargs):
+    values = {
+        "id": event_id,
+        "person_id": "person-a",
+        "status": "recorded",
+        "occurred_at": None,
+        "occurred_at_precision": "unknown",
+        "recorded_at": None,
+        "evidence_ids": evidence_ids or [],
+        "created_by_caregiver_id": caregiver_id,
+        "event_type": "fatigue",
+    }
+    values.update(kwargs)
+    return SimpleNamespace(**values)
+
+
+def test_eligibility_is_person_scoped_deduplicated_and_excludes_retired_or_future():
+    now = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    accepted = _event("event-1", "caregiver-1")
+    duplicate = _event("event-1", "caregiver-1")
+    other_person = _event("event-2", "caregiver-2", person_id="person-b")
+    withdrawn = _event("event-3", "caregiver-3", status="withdrawn")
+    future = _event(
+        "event-4", "caregiver-4",
+        occurred_at=datetime(2026, 12, 4, tzinfo=timezone.utc),
+        occurred_at_precision="exact",
+    )
+    result = _eligible_assessment_events(
+        [accepted, duplicate, other_person, withdrawn, future], "person-a", now
+    )
+    assert [event.id for event in result] == ["event-1"]
+
+
+def test_shared_document_is_not_counted_as_independent_corroboration():
+    events = [
+        _event("event-1", "caregiver-a", ["document-1"]),
+        _event("event-2", "caregiver-b", ["document-1"]),
+        _event("event-3", "caregiver-c", ["document-1"]),
+    ]
+    assert _independent_reporter_count(events) == 1
+
+
+def test_distinct_sources_and_distinct_reporters_can_corroborate():
+    events = [
+        _event("event-1", "caregiver-a", ["source-a"]),
+        _event("event-2", "caregiver-b", ["source-b"]),
+    ]
+    assert _independent_reporter_count(events) == 2
+
+
+def test_repeated_entries_by_one_caregiver_do_not_increase_corroboration():
+    events = [
+        _event("event-1", "caregiver-a", ["source-a"]),
+        _event("event-2", "caregiver-a", ["source-b"]),
+    ]
+    assert _independent_reporter_count(events) == 1
+
+
+def test_functional_domain_requires_a_structured_event_type():
+    structured = _event("event-1", "caregiver-a", event_type="mobility_assistance_required")
+    narrative_only = _event("event-2", "caregiver-a", event_type="caregiver_worried_about_walking")
+    details = _functional_impact_details([structured, narrative_only])
+    assert len(details) == 1
+    assert details[0]["domain"] == "mobility"
+    assert details[0]["direction"] == "unknown"
+
+
+
+def test_approximate_and_legacy_times_do_not_create_temporal_patterns():
+    exact = _event(
+        "event-exact", "caregiver-a",
+        occurred_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        occurred_at_precision="exact",
+    )
+    date_only = _event(
+        "event-date", "caregiver-b",
+        occurred_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        occurred_at_precision="date",
+    )
+    approximate = _event(
+        "event-approx", "caregiver-c",
+        occurred_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        occurred_at_precision="approximate",
+    )
+    legacy = _event(
+        "event-legacy", "caregiver-d",
+        occurred_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        occurred_at_precision="legacy_unverified",
+    )
+    assert [event.id for event in _temporally_comparable_events(
+        [exact, date_only, approximate, legacy]
+    )] == ["event-exact", "event-date"]

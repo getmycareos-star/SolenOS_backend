@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import math
+import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 
@@ -8,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Caregiver
 from app.models.change import Baseline, Change
-from app.models.significance import SignificanceAssessment
+from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
 
@@ -50,6 +52,27 @@ def _baseline_confidence_score(conf: BaselineConfidence) -> float:
         BaselineConfidence.LOW: 0.4,
         BaselineConfidence.INSUFFICIENT: 0.2,
     }.get(conf, 0.2)
+
+
+def _eligible_assessment_events(
+    events: List[CareEvent], person_id: str, now: datetime
+) -> List[CareEvent]:
+    """Return distinct, same-person, non-retired events known by reference time."""
+    eligible = []
+    seen_ids = set()
+    for event in events or []:
+        if not event or str(event.person_id) != str(person_id):
+            continue
+        if event.status in ("invalidated", "superseded", "unparsed_raw", "rejected", "withdrawn"):
+            continue
+        if event.occurred_at and _ensure_utc(event.occurred_at) > now:
+            continue
+        event_id = str(event.id)
+        if event_id in seen_ids:
+            continue
+        seen_ids.add(event_id)
+        eligible.append(event)
+    return eligible
 
 
 def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id: str,
@@ -100,6 +123,7 @@ def _contextual_associations(db: Session, person_id: str, events: List[CareEvent
     dated_events = [
         event for event in events
         if _ensure_utc(event.occurred_at) is not None
+        and (getattr(event, "occurred_at_precision", None) or "unknown") in ("exact", "date")
     ]
     if not dated_events:
         return []
@@ -119,6 +143,7 @@ def _contextual_associations(db: Session, person_id: str, events: List[CareEvent
             CareEvent.occurred_at >= window_start,
             CareEvent.occurred_at <= window_end,
             CareEvent.occurred_at <= now,
+            CareEvent.occurred_at_precision.in_(("exact", "date")),
             ~CareEvent.event_type.in_(own_types),
         )
         .all()
@@ -135,12 +160,107 @@ def _contextual_associations(db: Session, person_id: str, events: List[CareEvent
     ]
 
 
+# Exact structured identifiers only; no keyword interpretation of narrative text.
+_FUNCTIONAL_EVENT_DOMAINS = {
+    "fall": "mobility", "injury": "safety",
+    "mobility_assistance_required": "mobility",
+    "transfer_assistance_required": "mobility",
+    "eating_assistance_required": "eating_drinking",
+    "drinking_assistance_required": "eating_drinking",
+    "reduced_oral_intake": "eating_drinking",
+    "swallowing_difficulty": "eating_drinking",
+    "personal_care_assistance_required": "personal_care",
+    "bathing_assistance_required": "personal_care",
+    "dressing_assistance_required": "personal_care",
+    "communication_difficulty": "communication", "speech_change": "communication",
+    "sleep_disturbance": "sleep_daily_routine", "routine_disruption": "sleep_daily_routine",
+    "medication_administration_assistance_required": "medication",
+    "medication_refusal": "medication",
+    "disorientation": "orientation_daily_activities",
+    "orientation_assistance_required": "orientation_daily_activities",
+    "safety_incident": "safety", "unsafe_wandering": "safety", "near_miss": "safety",
+    "social_withdrawal": "social_engagement",
+    "reduced_social_engagement": "social_engagement",
+}
+
+
+def _temporally_comparable_events(events: List[CareEvent]) -> List[CareEvent]:
+    """Only exact instants and explicit calendar dates support temporal windows."""
+    return [
+        event for event in events
+        if event.occurred_at is not None
+        and (getattr(event, "occurred_at_precision", None) or "unknown") in ("exact", "date")
+    ]
+
+
+def _functional_impact_details(events: List[CareEvent]) -> List[Dict[str, Any]]:
+    details = []
+    for event in events:
+        event_type = event.event_type.strip().lower() if isinstance(event.event_type, str) else ""
+        domain = _FUNCTIONAL_EVENT_DOMAINS.get(event_type)
+        if domain:
+            details.append({
+                "domain": domain, "event_type": event_type, "event_id": str(event.id),
+                "direction": "unknown",
+                "interpretation": "structured functional event recorded; direction and degree require caregiver review",
+            })
+    return details
+
+
 def _functional_impact(events: List[CareEvent]) -> bool:
-    return any(
-        isinstance(event.event_type, str)
-        and event.event_type.strip().lower() in _FUNCTIONAL_IMPACT_EVENT_TYPES
-        for event in events
-    )
+    return bool(_functional_impact_details(events))
+
+
+def _independent_reporter_count(events: List[CareEvent]) -> int:
+    """Maximum distinct reporter/source matches after collapsing shared sources."""
+    rows = [event for event in events if event.created_by_caregiver_id]
+    if not rows:
+        return 0
+    parent = list(range(len(rows)))
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left, right):
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    source_owner = {}
+    for index, event in enumerate(rows):
+        source_ids = {str(value) for value in (event.evidence_ids or []) if value}
+        if not source_ids:
+            source_ids = {f"care_event:{event.id}"}
+        for source_id in source_ids:
+            if source_id in source_owner:
+                union(index, source_owner[source_id])
+            else:
+                source_owner[source_id] = index
+
+    group_reporters = {}
+    for index, event in enumerate(rows):
+        group_reporters.setdefault(find(index), set()).add(str(event.created_by_caregiver_id))
+    reporter_to_group = {}
+
+    def match(group, visited):
+        for reporter in sorted(group_reporters[group]):
+            if reporter in visited:
+                continue
+            visited.add(reporter)
+            prior_group = reporter_to_group.get(reporter)
+            if prior_group is None or match(prior_group, visited):
+                reporter_to_group[reporter] = group
+                return True
+        return False
+
+    count = 0
+    for group in sorted(group_reporters):
+        if match(group, set()):
+            count += 1
+    return count
 
 
 def assess_change(
@@ -152,6 +272,7 @@ def assess_change(
     now: datetime,
 ) -> SignificanceAssessment:
     now = _ensure_utc(now) or datetime.now(timezone.utc)
+    events = _eligible_assessment_events(events, change.person_id, now)
     person_id = change.person_id
     subject_type = change.subject_type
     subject_id = change.subject_id
@@ -173,8 +294,16 @@ def assess_change(
         baseline_conf_enum = BaselineConfidence.MODERATE
 
     baseline_event_count = (baseline.event_count if baseline else 0)
-    current_count = change.current_count or 0
-    evidence_ids = list(change.evidence_ids or [])
+    current_count = len({str(event.id) for event in events})
+    eligible_source_ids = {
+        str(event.id) for event in events
+    } | {
+        str(source_id) for event in events for source_id in (event.evidence_ids or [])
+    }
+    evidence_ids = [
+        str(source_id) for source_id in (change.evidence_ids or [])
+        if str(source_id) in eligible_source_ids
+    ]
     reporter_ids = list(dict.fromkeys(
         str(event.created_by_caregiver_id)
         for event in events
@@ -191,22 +320,22 @@ def assess_change(
     novelty = 1.0 if baseline_event_count == 0 and comparison.get("baseline_coverage_status") == "covered" else 0.0
     recurrence = 1.0 if current_count >= 2 else 0.0
 
+    temporally_comparable_events = _temporally_comparable_events(events)
     event_span_days = 0
-    if len(events) >= 2:
-        starts = [_ensure_utc(e.occurred_at) for e in events if e.occurred_at]
-        if starts:
-            event_span_days = max(0, int((max(starts) - min(starts)).total_seconds() // 86400))
-    # Occurrence timestamps establish a span or clustering, not continuous
-    # persistence between observations. Persistence remains unmeasured here.
+    if len(temporally_comparable_events) >= 2:
+        starts = [_ensure_utc(event.occurred_at) for event in temporally_comparable_events]
+        event_span_days = max(0, int((max(starts) - min(starts)).total_seconds() // 86400))
     persistence_score = 0.0
-    clustering = 1.0 if (len(events) >= 2 and event_span_days <= 14) else 0.0
+    clustering = 1.0 if (
+        len(temporally_comparable_events) >= 2 and event_span_days <= 14
+    ) else 0.0
 
-    functional = _functional_impact(events)
+    functional_details = _functional_impact_details(events)
+    functional = bool(functional_details)
     functional_score = 1.0 if functional else 0.0
 
-    # Distinct caregiver identities, not display names, establish independent
-    # reporting. Two caregivers can legitimately share the same name.
-    corroboration_score = min((len(reporter_ids) - 1) / 2.0, 1.0) if reporter_ids else 0.0
+    independent_reporter_count = _independent_reporter_count(events)
+    corroboration_score = min(max(independent_reporter_count - 1, 0) / 2.0, 1.0)
 
     associations = _contextual_associations(db, person_id, events, now)
     contextual_score = 1.0 if associations else 0.0
@@ -242,10 +371,11 @@ def assess_change(
          "label": "events clustered" if clustering else "not clustered",
          "evidence_ids": [e.id for e in events]},
         {"name": "functional_consequence", "score": round(functional_score, 3),
-         "label": "functional impact documented" if functional else "functional impact not documented",
-         "evidence_ids": [e.id for e in events] if functional else []},
+         "label": "structured functional events recorded; direction requires review" if functional else "functional impact not documented",
+         "domains": functional_details,
+         "evidence_ids": [item["event_id"] for item in functional_details]},
         {"name": "corroboration", "score": round(corroboration_score, 3),
-         "label": f"{len(set(reporters))} reporter(s)", "evidence_ids": [e.id for e in events]},
+         "label": f"{independent_reporter_count} independent reporter/source pair(s); shared sources collapsed", "evidence_ids": [e.id for e in events]},
         {"name": "contextual_relevance", "score": round(contextual_score, 3),
          "label": f"{len(associations)} associated event(s) within 14 days" if associations
          else "no associated events within 14 days",
@@ -318,6 +448,28 @@ def assess_change(
         significance_confidence, possible_context,
     )
 
+    source_snapshot = [
+        {
+            "id": str(event.id), "status": event.status,
+            "occurred_at": _ensure_utc(event.occurred_at).isoformat() if event.occurred_at else None,
+            "precision": getattr(event, "occurred_at_precision", None) or "unknown",
+            "recorded_at": _ensure_utc(event.recorded_at).isoformat() if event.recorded_at else None,
+            "evidence_ids": sorted(str(value) for value in (event.evidence_ids or [])),
+            "reporter_id": str(event.created_by_caregiver_id) if event.created_by_caregiver_id else None,
+        }
+        for event in sorted(events, key=lambda item: str(item.id))
+    ]
+    fingerprint_payload = {
+        "algorithm_version": "care-significance-evidence-v1",
+        "person_id": str(person_id), "change_id": str(change.id),
+        "baseline_id": str(baseline.id) if baseline else None,
+        "change_evidence_ids": sorted(str(value) for value in (change.evidence_ids or [])),
+        "events": source_snapshot,
+    }
+    evidence_fingerprint = hashlib.sha256(
+        json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+
     assessment = SignificanceAssessment(
         person_id=person_id,
         subject_type=subject_type,
@@ -336,8 +488,38 @@ def assess_change(
         follow_up_candidate=follow_up_candidate,
         explanation=explanation,
         evidence_ids=evidence_ids,
+        algorithm_version="care-significance-evidence-v1",
+        evidence_fingerprint=evidence_fingerprint,
+        reassessment_reason="initial_assessment",
     )
     db.add(assessment)
+    db.flush()
+
+    dependency_rows = {}
+    for event in events:
+        dependency_rows[("care_event", str(event.id), "contributing_event")] = {
+            "occurred_at": event.occurred_at, "recorded_at": event.recorded_at,
+            "temporal_precision": getattr(event, "occurred_at_precision", None) or "unknown",
+            "source_status": event.status, "source_caregiver_id": event.created_by_caregiver_id,
+        }
+        for source_id in event.evidence_ids or []:
+            dependency_rows[("evidence_reference", str(source_id), "supporting_evidence")] = {
+                "occurred_at": None, "recorded_at": None, "temporal_precision": "unknown",
+                "source_status": "referenced", "source_caregiver_id": None,
+            }
+    for source_id in change.evidence_ids or []:
+        dependency_rows.setdefault(("change_evidence_reference", str(source_id), "change_input"), {
+            "occurred_at": None, "recorded_at": None, "temporal_precision": "unknown",
+            "source_status": "referenced", "source_caregiver_id": None,
+        })
+    for (source_type, source_id, evidence_role), metadata in dependency_rows.items():
+        db.add(SignificanceAssessmentEvidence(
+            assessment_id=assessment.id, person_id=person_id,
+            source_type=source_type, source_id=source_id, evidence_role=evidence_role,
+            occurred_at=metadata["occurred_at"], recorded_at=metadata["recorded_at"],
+            temporal_precision=metadata["temporal_precision"], source_status=metadata["source_status"],
+            source_caregiver_id=metadata["source_caregiver_id"],
+        ))
     db.flush()
 
     change.significance_assessment_id = assessment.id
