@@ -60,8 +60,8 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 })
                 continue
             if not _active(name, row):
-                if info in RETIRED or row.get("superseded_by_corrections") or row.get("pending_corrections"):
-                    corrections.append({"source_type": name, "record_id": str(row.get("id") or ""), "status": info or "superseded", "correction_refs": row.get("superseded_by_corrections", []) or row.get("pending_corrections", []), "recorded_at": _iso(row.get("recorded_at") or row.get("created_at"))})
+                if info in RETIRED or row.get("superseded_by_observation_ids") or row.get("superseded_by_corrections") or row.get("pending_corrections"):
+                    corrections.append({"source_type": name, "record_id": str(row.get("id") or ""), "status": info or "superseded", "correction_refs": row.get("superseded_by_observation_ids", []) or row.get("superseded_by_corrections", []) or row.get("pending_corrections", []), "recorded_at": _iso(row.get("recorded_at") or row.get("created_at"))})
                 continue
             body = _content(name, row)
             if not body: continue
