@@ -35,3 +35,35 @@ QUICK_CHECK_IN_FUNCTIONAL_DOMAINS = {
 
 if set(QUICK_CHECK_IN_FUNCTIONAL_DOMAINS) != set(QUICK_CHECK_IN_CARE_AREAS):
     raise RuntimeError("Every accepted Quick Check-In care area must map to exactly one functional domain")
+
+# Exact structured event identifiers used for functional-impact assessment.
+# Keep this registry beside the API's accepted care-area taxonomy so event
+# ingestion and significance interpretation have one reviewable vocabulary.
+FUNCTIONAL_EVENT_DOMAINS = {
+    "fall": "mobility",
+    "injury": "safety",
+    "mobility_assistance_required": "mobility",
+    "transfer_assistance_required": "mobility",
+    "eating_assistance_required": "eating_drinking",
+    "drinking_assistance_required": "eating_drinking",
+    "reduced_oral_intake": "eating_drinking",
+    "swallowing_difficulty": "eating_drinking",
+    "personal_care_assistance_required": "personal_care",
+    "bathing_assistance_required": "personal_care",
+    "dressing_assistance_required": "personal_care",
+    "communication_difficulty": "communication",
+    "speech_change": "communication",
+    "sleep_disturbance": "sleep_daily_routine",
+    "routine_disruption": "sleep_daily_routine",
+    "medication_administration_assistance_required": "medication",
+    "medication_refusal": "medication",
+    "disorientation": "orientation_daily_activities",
+    "orientation_assistance_required": "orientation_daily_activities",
+    "safety_incident": "safety",
+    "unsafe_wandering": "safety",
+    "near_miss": "safety",
+    "social_withdrawal": "social_engagement",
+    "reduced_social_engagement": "social_engagement",
+}
+FUNCTIONAL_EVENT_TYPES = frozenset(FUNCTIONAL_EVENT_DOMAINS)
+
