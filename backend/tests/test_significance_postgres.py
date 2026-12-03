@@ -215,13 +215,12 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assessment = supported_assessment
             prior_explanation = assessment.explanation
 
-            # Withdrawal is a new source-state transition. It retires the active
-            # assessment but leaves its original conclusion and dependency graph
-            # intact for audit.
-            event = db.query(CareEvent).filter(
-                CareEvent.id == event_id, CareEvent.person_id == person_id
+            # Withdrawing the only linked evidence source must retire the
+            # assessment even when the CareEvent row itself remains recorded.
+            source = db.query(Evidence).filter(
+                Evidence.id == evidence_id, Evidence.person_id == person_id
             ).one()
-            event.status = "invalidated"
+            source.evidence_status = "deleted_by_caregiver"
             db.flush()
             assert detect_event_changes(db, person_id, "fatigue", None, now) == []
             db.flush()
