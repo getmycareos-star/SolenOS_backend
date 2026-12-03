@@ -169,7 +169,20 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         if item.get("value") not in (None, ""):
             preference_groups[(str(item.get("subject") or "care recipient").casefold(), str(item.get("attribute") or "preference").casefold())].append(item)
     for (subject, attribute), rows in preference_groups.items():
-        ordered = sorted(rows, key=lambda item: (item.get("event_time") or item.get("recorded_at") or "", item.get("record_id") or ""))
+        # Never compare event time on one statement with recording time on
+        # another. A mixed-clock sort can manufacture an apparent preference
+        # transition when one source has an unknown event date.
+        all_have_event_time = all(item.get("event_time") for item in rows)
+        all_have_recorded_time = all(item.get("recorded_at") for item in rows)
+        if all_have_event_time:
+            ordering_basis = "event_time"
+            ordered = sorted(rows, key=lambda item: (item.get("event_time") or "", item.get("record_id") or ""))
+        elif all_have_recorded_time:
+            ordering_basis = "recorded_at"
+            ordered = sorted(rows, key=lambda item: (item.get("recorded_at") or "", item.get("record_id") or ""))
+        else:
+            # Without one complete, shared clock there is no defensible order.
+            continue
         distinct = []
         for item in ordered:
             if not distinct or str(item.get("value")).casefold() != str(distinct[-1].get("value")).casefold():
@@ -177,10 +190,15 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         if len(distinct) > 1:
             changes.append({
                 "source_type": "documented_preference_history", "subject": subject, "attribute": attribute,
+                "ordering_basis": ordering_basis,
                 "earlier": {"record_id": distinct[-2]["record_id"], "value": distinct[-2]["value"], "event_time": distinct[-2].get("event_time"), "recorded_at": distinct[-2].get("recorded_at"), "recorded_by": distinct[-2].get("recorded_by"), "reported_by": distinct[-2].get("reported_by"), "source_type": distinct[-2].get("source_type"), "epistemic_status": distinct[-2].get("epistemic_status")},
                 "later": {"record_id": distinct[-1]["record_id"], "value": distinct[-1]["value"], "event_time": distinct[-1].get("event_time"), "recorded_at": distinct[-1].get("recorded_at"), "recorded_by": distinct[-1].get("recorded_by"), "reported_by": distinct[-1].get("reported_by"), "source_type": distinct[-1].get("source_type"), "epistemic_status": distinct[-1].get("epistemic_status")},
-                "status": "documented_preference_change_candidate",
-                "interpretation_limit": "The records document different preference statements over time. Confirm with the person or caregiver before treating the newer statement as a settled current preference.",
+                "status": "documented_preference_change_candidate" if ordering_basis == "event_time" else "documented_preference_report_sequence",
+                "interpretation_limit": (
+                    "The records document different preference statements at different event times. Confirm with the person or caregiver before treating the newer statement as a settled current preference."
+                    if ordering_basis == "event_time" else
+                    "The records were entered at different times, but their real-world effective dates are not all known. This is a reporting sequence, not proof that the person's preference changed."
+                ),
             })
     for name in ("contradictions", "conflicts", "reconciliations"):
         src = sources.get(name) or {}
