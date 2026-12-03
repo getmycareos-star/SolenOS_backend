@@ -141,6 +141,11 @@ jobs:
         continue-on-error: true
         if: ${{ always() && steps.ollama.outcome == 'success' && steps.qwen_model.outcome == 'success' }}
         run: python -m pytest backend/live_tests/test_appointment_assist_live_inference.py -q -s
+      - name: Run generated appointment and handoff acceptance from accepted LCR records
+        id: qwen_generated_lcr_outputs
+        continue-on-error: true
+        if: ${{ always() && steps.ollama.outcome == 'success' && steps.qwen_model.outcome == 'success' }}
+        run: python -m pytest backend/live_tests/test_generated_lcr_outputs_live.py -q -s
       - name: Enforce every real-Qwen acceptance suite
         if: always()
         env:
@@ -149,9 +154,10 @@ jobs:
           COMPANION_OUTCOME: ${{ steps.qwen_companion.outcome || 'not_run' }}
           DAILY_CAPTURE_OUTCOME: ${{ steps.qwen_daily_capture.outcome || 'not_run' }}
           APPOINTMENT_OUTCOME: ${{ steps.qwen_appointment.outcome || 'not_run' }}
+          GENERATED_LCR_OUTPUTS_OUTCOME: ${{ steps.qwen_generated_lcr_outputs.outcome || 'not_run' }}
         run: |
           failed=0
-          for suite in DOCUMENT WORKFLOWS COMPANION DAILY_CAPTURE APPOINTMENT; do
+          for suite in DOCUMENT WORKFLOWS COMPANION DAILY_CAPTURE APPOINTMENT GENERATED_LCR_OUTPUTS; do
             variable_name="${suite}_OUTCOME"
             outcome="$(printenv "$variable_name")"
             printf '%s: %s\n' "$suite" "$outcome"
