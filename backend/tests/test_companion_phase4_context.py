@@ -169,12 +169,10 @@ def test_companion_does_not_load_assessment_when_live_evidence_status_is_missing
         occurred_at=None, recorded_at=None, temporal_precision="unknown",
     )
     context = {"sources": {"assertions": {"items": [{
-        "id": "assertion-1", "record_status": "accepted",
-        "evidence_ids": ["evidence-1"],
+        "id": "assertion-1", "evidence_ids": ["evidence-1"],
     }]}}}
-    # The linked assertion itself is accepted, but the assessment's source ID
-    # is not in the retrieved current source set. An evidence ID alone is not
-    # interchangeable with the assertion source ID.
+    # The source ID is present, but its live lifecycle status is absent. The
+    # assessment-time "accepted" value must not fill that missing live status.
     result = load_relevant_significance_assessments(
         _SignificanceDB(assessment, link), "person-1", context,
         "What has changed recently?",
