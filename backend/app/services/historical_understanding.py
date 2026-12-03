@@ -2,6 +2,7 @@
 from __future__ import annotations
 from collections import defaultdict
 from datetime import date, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 
 RETIRED = {"historical_event", "historical_observation", "historical_evidence", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
@@ -13,6 +14,22 @@ def _iso(v: Any) -> str | None:
     if v is None: return None
     if isinstance(v, (datetime, date)): return v.isoformat()
     return str(v).strip() or None
+
+
+def _event_day(value: str | None, timezone_name: Any = None) -> str | None:
+    """Return the event's local calendar day without changing its stored instant."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is not None and timezone_name:
+            try:
+                parsed = parsed.astimezone(ZoneInfo(str(timezone_name)))
+            except (ZoneInfoNotFoundError, ValueError, TypeError):
+                pass
+        return parsed.date().isoformat()
+    except (TypeError, ValueError):
+        return str(value)[:10] or None
 
 
 def _content(source: str, row: dict[str, Any]) -> str | None:
@@ -81,10 +98,13 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             event_time = _iso(row.get("occurred_at") or row.get("event_time") or row.get("effective_at") or row.get("observed_at"))
             if precision in {"unknown", "legacy_unverified"} or (not precision and row.get("time_provenance") == "server_recorded_at"):
                 event_time, precision = None, precision or "legacy_unverified"
+            event_timezone = row.get("occurred_at_timezone") or row.get("timezone") or row.get("timezone_name")
+            event_day = _event_day(event_time, event_timezone)
             record = {
                 "record_id": str(row.get("id") or ""), "source_type": name,
-                "event_time": event_time, "event_time_precision": precision or ("legacy_unverified" if event_time else "unknown"),
-                "event_timezone": row.get("occurred_at_timezone") or row.get("timezone") or row.get("timezone_name"),
+                "event_time": event_time, "event_day": event_day,
+                "event_time_precision": precision or ("legacy_unverified" if event_time else "unknown"),
+                "event_timezone": event_timezone,
                 "time_provenance": row.get("time_provenance") or row.get("event_time_provenance"),
                 "recorded_at": _iso(row.get("recorded_at") or row.get("report_time") or row.get("created_at") or row.get("uploaded_at") or row.get("ingested_at") or row.get("timestamp")),
                 "recorded_by": row.get("created_by_caregiver_id") or row.get("reported_by_caregiver_id") or row.get("uploaded_by_caregiver_id") or row.get("observer_caregiver_id") or row.get("caregiver_id"),
@@ -176,7 +196,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             missing.append({"source_type": name, "status": src.get("status"), "description": str(src.get("interpretation_limit") or "This source could not be fully checked.")[:1000]})
     patterns = []
     for (subject, attribute, value), rows in groups.items():
-        days = sorted({r["event_time"][:10] for r in rows if r.get("event_time")})
+        days = sorted({r["event_day"] for r in rows if r.get("event_day")})
         if len(days) >= 3:
             patterns.append({"subject": subject, "attribute": attribute, "value": value, "occurrence_count": len(days), "event_dates": days[:12], "supporting_record_ids": [r["record_id"] for r in rows[:12]], "status": "documented_recurrence_candidate", "interpretation_limit": "Repeated documentation does not establish cause, severity, or a clinical pattern."})
     # Different values on different event dates are documentation-change
@@ -242,7 +262,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         item["chronology_order"] = "event_time_unknown"
     evidence = ordered_evidence + undated_records
     dates = [x["event_time"] for x in evidence if x.get("event_time")]
-    event_days = [str(value)[:10] for value in dates]
+    event_days = [x["event_day"] for x in evidence if x.get("event_day")]
     range_precisions = {x.get("event_time_precision") for x in evidence if x.get("event_time")}
     scan, complete = context.get("retrieval_scan_complete") is True, context.get("retrieval_projection_complete") is True
     limits = []
