@@ -37,6 +37,15 @@ def _session(rows):
     return db
 
 
+def test_snapshot_fingerprint_changes_when_reviewed_content_changes():
+    first = execution._snapshot_fingerprint({"purpose": "neurology", "questions": ["A", "B"]})
+    same_content = execution._snapshot_fingerprint({"questions": ["A", "B"], "purpose": "neurology"})
+    changed_content = execution._snapshot_fingerprint({"purpose": "neurology", "questions": ["A", "C"]})
+
+    assert first == same_content
+    assert first != changed_content
+
+
 def test_shared_coordinator_validates_lineage_and_leaves_transaction_to_caller(monkeypatch):
     person = SimpleNamespace(id="person-1")
     event = SimpleNamespace(id="event-1", evidence_ids=["evidence-1"])

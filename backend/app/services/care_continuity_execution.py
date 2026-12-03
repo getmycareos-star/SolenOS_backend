@@ -50,6 +50,10 @@ def _execution_fingerprint(payload: dict[str, Any]) -> str:
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
+def _snapshot_fingerprint(value: Any) -> str:
+    """Fingerprint persisted JSON snapshots without copying them into receipts."""
+    return _execution_fingerprint({"snapshot": _stable_value(value)})
+
 
 def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) -> dict[str, Any]:
     refs = receipt.source_refs or {}
@@ -444,8 +448,16 @@ def execute_care_continuity_reconciliation(
                 "content_fingerprint": hashlib.sha256(str(getattr(message, "content", "") or "").encode("utf-8")).hexdigest(),
             } if message is not None else None
         ),
-        "appointment_revision": _row_state(appointment_revision, ("id", "revision_number", "changed_at", "created_at")) if appointment_revision is not None else None,
-        "handoff_revision": _row_state(handoff_revision, ("draft_id", "revision_number", "created_at")) if handoff_revision is not None else None,
+        # Receipts identify exact immutable content, not only revision IDs.
+        "appointment_revision": {
+            **_row_state(appointment_revision, ("id", "revision_number", "changed_at", "created_at")),
+            "payload_fingerprint": _snapshot_fingerprint(appointment_revision.payload),
+        } if appointment_revision is not None else None,
+        "handoff_revision": {
+            **_row_state(handoff_revision, ("draft_id", "revision_number", "created_at", "content_sha256", "change_type", "created_by_caregiver_id")),
+            "content_fingerprint": _snapshot_fingerprint(handoff_revision.content),
+            "source_snapshot_fingerprint": _snapshot_fingerprint(handoff_revision.source_snapshot),
+        } if handoff_revision is not None else None,
     }
     if idempotency_key is not None and (
         not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 256
