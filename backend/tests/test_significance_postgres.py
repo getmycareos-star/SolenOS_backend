@@ -253,6 +253,41 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assessment = supported_assessment
             prior_explanation = assessment.explanation
 
+            # If every currently eligible source is explicitly reviewed as
+            # insufficient, the evidence status must become unknown rather
+            # than retaining a reported basis for significance.
+            quality_review_time = now + timedelta(seconds=1)
+            quality_reference_time = now + timedelta(seconds=2)
+            db.add(EvidenceReviewRecord(
+                id=f"care-significance-review-insufficient-{suffix}",
+                person_id=person_id,
+                evidence_id=evidence_id,
+                review_type="quality",
+                outcome="insufficient",
+                rationale="The source does not contain enough reliable detail for assessment.",
+                criteria=["record_completeness"],
+                policy_version="care-significance-test-v4",
+                source_attribution_snapshot="Family caregiver report; insufficient detail",
+                reviewed_by_caregiver_id=caregiver_id,
+                request_fingerprint=f"review-insufficient-{suffix}",
+                created_at=quality_review_time,
+            ))
+            db.flush()
+            insufficient_changes = detect_event_changes(
+                db, person_id, "fatigue", None, quality_reference_time
+            )
+            assert insufficient_changes
+            insufficient_assessment = db.query(SignificanceAssessment).filter(
+                SignificanceAssessment.id == insufficient_changes[0].significance_assessment_id,
+                SignificanceAssessment.person_id == person_id,
+            ).one()
+            db.refresh(assessment)
+            assert insufficient_assessment.id != assessment.id
+            assert insufficient_assessment.evidence_status == EvidenceStatus.UNKNOWN
+            assert assessment.is_active is False
+            assessment = insufficient_assessment
+            prior_explanation = assessment.explanation
+
             # Withdrawing the only linked evidence source must retire the
             # assessment even when the CareEvent row itself remains recorded.
             source = db.query(Evidence).filter(
@@ -260,7 +295,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             ).one()
             source.evidence_status = "deleted_by_caregiver"
             db.flush()
-            assert detect_event_changes(db, person_id, "fatigue", None, now) == []
+            assert detect_event_changes(db, person_id, "fatigue", None, quality_reference_time) == []
             db.flush()
             db.refresh(assessment)
             assert assessment.is_active is False
