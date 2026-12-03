@@ -657,6 +657,48 @@ def _expanded_search_terms(terms: list[str]) -> list[str]:
     return list(dict.fromkeys(expanded))[:24]
 
 
+def _claim_dependency_blockers(
+    assertion_statuses: dict[str, str],
+    dependency_rows: list[dict[str, Any]],
+) -> dict[str, list[str]]:
+    """Return terminal source claims that make a dependent assertion non-current.
+
+    A dependency edge is stored as dependent claim -> source claim. Supersedes
+    edges are intentionally excluded: a replacement claim remains meaningful
+    when the historical claim it replaces is withdrawn.
+    """
+    terminal = {"rejected", "superseded", "retracted", "withdrawn"}
+    dependents_by_source: dict[str, set[str]] = {}
+    for row in dependency_rows:
+        dependent = str(row.get("claim_id") or "")
+        source = str(row.get("depends_on_claim_id") or "")
+        relationship = str(row.get("dependency_type") or "").strip().casefold()
+        if not dependent or not source or dependent == source or relationship == "supersedes":
+            continue
+        dependents_by_source.setdefault(source, set()).add(dependent)
+
+    blockers: dict[str, set[str]] = {}
+    pending = [
+        (claim_id, claim_id)
+        for claim_id, status in assertion_statuses.items()
+        if str(status or "").strip().casefold() in terminal
+    ]
+    visited_pairs: set[tuple[str, str]] = set()
+    while pending:
+        source_id, root_id = pending.pop()
+        for dependent_id in dependents_by_source.get(source_id, ()):
+            pair = (dependent_id, root_id)
+            if pair in visited_pairs:
+                continue
+            visited_pairs.add(pair)
+            blockers.setdefault(dependent_id, set()).add(root_id)
+            pending.append((dependent_id, root_id))
+    return {
+        claim_id: sorted(source_ids)
+        for claim_id, source_ids in blockers.items()
+    }
+
+
 def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, str]:
     if source_name == "events":
         event_status = str(item.get("status") or "").casefold()
@@ -781,6 +823,17 @@ def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, st
             "This fact was replaced or withdrawn. Keep it in the history, but do not present it as current.",
         )
     if source_name == "assertions":
+        dependency_state = str(item.get("dependency_currentness") or "").casefold()
+        if dependency_state == "blocked":
+            return (
+                "dependent_assertion_not_current",
+                "A care statement this report relies on was later withdrawn, rejected, or replaced. Keep this statement in the history, but do not present it as current until its source relationship is reviewed.",
+            )
+        if dependency_state == "unknown":
+            return (
+                "assertion_dependency_currentness_unknown",
+                "The source relationships for this care statement could not be checked. Preserve the report, but do not assume it is current.",
+            )
         return assertion_information_status(item.get("epistemic_state"), item.get("assertion_status"))
     if source_name == "appointment_workspaces":
         freshness = item.get("source_freshness") if isinstance(item.get("source_freshness"), dict) else {}
@@ -1239,6 +1292,11 @@ def _load_source_schema(bind: Any) -> tuple[frozenset[str], MetaData]:
     # even though it is auxiliary to the document-extraction source itself.
     if "evidence_uploads" in available_tables:
         present.append("evidence_uploads")
+    # Claim dependency edges are auxiliary lineage. They are reflected here
+    # so a source claim's later withdrawal can affect dependent assertions
+    # without rewriting either assertion or its append-only assessment history.
+    if "evidence_claim_dependencies" in available_tables:
+        present.append("evidence_claim_dependencies")
     if present:
         metadata.reflect(bind=bind, only=list(dict.fromkeys(present)), resolve_fks=False)
     return available_tables, metadata
@@ -2054,6 +2112,61 @@ def build_lcr_context(
                 "recent_records_page"
             ),
         }
+
+    # Resolve transitive claim dependencies against the complete same-person
+    # assertion graph, not merely the bounded page returned to the caller.
+    # This is a read-time currentness overlay: it never edits caregiver claims
+    # or rewrites append-only human assessments.
+    assertion_source = sources.get("assertions")
+    assertion_table = metadata.tables.get("care_assertions")
+    dependency_table = metadata.tables.get("evidence_claim_dependencies")
+    if assertion_source and assertion_source.get("items"):
+        assertion_items = assertion_source["items"]
+        if dependency_table is not None and assertion_table is not None:
+            try:
+                assertion_statuses = {
+                    str(row.get("id")): str(row.get("assertion_status") or "")
+                    for row in db.execute(
+                        select(assertion_table.c.id, assertion_table.c.assertion_status).where(
+                            assertion_table.c.person_id == str(person_id)
+                        )
+                    ).mappings().all()
+                    if row.get("id") is not None
+                }
+                dependency_rows = [
+                    dict(row)
+                    for row in db.execute(
+                        select(
+                            dependency_table.c.claim_id,
+                            dependency_table.c.depends_on_claim_id,
+                            dependency_table.c.dependency_type,
+                        ).where(dependency_table.c.person_id == str(person_id))
+                    ).mappings().all()
+                ]
+                blockers = _claim_dependency_blockers(assertion_statuses, dependency_rows)
+                for item in assertion_items:
+                    claim_id = str(item.get("id") or "")
+                    blocked_by = blockers.get(claim_id, [])
+                    item["dependency_currentness"] = "blocked" if blocked_by else "current"
+                    if blocked_by:
+                        item["dependency_blocking_claim_ids"] = blocked_by
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "assertions", item
+                    )
+            except SQLAlchemyError:
+                for item in assertion_items:
+                    item["dependency_currentness"] = "unknown"
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "assertions", item
+                    )
+                assertion_source.update({
+                    "status": "partial",
+                    "enrichment_status": "failed",
+                    "error_code": "claim_dependency_currentness_lookup_failed",
+                    "candidate_scan_complete": False,
+                    "returned_history_complete": False,
+                    "interpretation_limit": "Claim source relationships could not be checked. Retrieved dependent statements must not be treated as current.",
+                })
 
     # Attach append-only correction lineage to retrieved original events.
     # The event row itself is immutable; a correction relationship changes how
