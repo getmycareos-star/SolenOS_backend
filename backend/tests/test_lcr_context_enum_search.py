@@ -188,7 +188,11 @@ def test_postgres_unsearchable_optional_source_marks_projection_incomplete(monke
         assert context["history_coverage"] == "partial_search_coverage"
         prompt_context = format_lcr_context_for_prompt(context)
         assert '"history_coverage":"partial_search_coverage"' in prompt_context
-        assert "[evidence_reviews; status=unsearchable;" in prompt_context
+        # Empty source sections are intentionally omitted from the record
+        # stream; the metadata header must still expose the source as
+        # unsearchable so Companion cannot interpret the empty result as
+        # evidence that no matching care information exists.
+        assert '"source_type":"evidence_reviews","status":"unsearchable"' in prompt_context
         assert "cannot be searched for this topic" in prompt_context
     finally:
         _load_source_schema.cache_clear()
