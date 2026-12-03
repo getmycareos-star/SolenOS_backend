@@ -419,7 +419,7 @@ def test_temporal_history_page_collector_merges_pages_and_marks_complete(monkeyp
         "sources": {
             "events": {
                 "status": "available",
-                "items": [{"id": "event-1", "status": "recorded", "title": "Sleep disruption", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact"}],
+                "items": [{"id": "event-1", "status": "recorded", "title": "Woke overnight", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact"}],
                 "candidate_count": 3,
                 "returned_count": 1,
                 "candidate_scan_complete": True,
