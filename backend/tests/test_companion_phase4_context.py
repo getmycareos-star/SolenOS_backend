@@ -706,3 +706,27 @@ def test_significance_lineage_preserves_inferred_and_unknown_evidence_states():
     assert by_id["evidence-inferred"]["lineage_validation"] == "live_epistemic_status_preserved"
     assert by_id["evidence-unknown"]["lineage_validation"] == "live_epistemic_status_preserved"
     assert by_id["evidence-inferred"]["current_source_status"] == "inferred"
+
+
+def test_evidence_lifecycle_status_takes_precedence_over_epistemic_status():
+    from app.services.companion_phase4 import _retrieved_source_statuses
+
+    context = {"sources": {"evidence": {"items": [{
+        "id": "evidence-dimensions-differ",
+        "evidence_status": "accepted",
+        "epistemic_status": "reported",
+    }]}}}
+    statuses = _retrieved_source_statuses(context)
+    assert statuses[("evidence", "evidence-dimensions-differ")] == "accepted"
+
+
+def test_evidence_status_falls_back_to_epistemic_status_when_lifecycle_missing():
+    from app.services.companion_phase4 import _retrieved_source_statuses
+
+    context = {"sources": {"evidence": {"items": [{
+        "id": "evidence-no-lifecycle",
+        "evidence_status": None,
+        "epistemic_status": "inferred",
+    }]}}}
+    statuses = _retrieved_source_statuses(context)
+    assert statuses[("evidence", "evidence-no-lifecycle")] == "inferred"

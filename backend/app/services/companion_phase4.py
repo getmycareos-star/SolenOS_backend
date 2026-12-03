@@ -250,19 +250,30 @@ def extract_explicit_person_voice_records(
     return output
 
 
-def _resolve_retrieved_source_status(item: dict[str, Any]) -> str:
-    """Resolve lifecycle status without hiding contradictory status fields."""
-    values = {
-        str(item.get(key)).strip().casefold()
-        for key in (
-            "record_status", "assertion_status", "status", "evidence_status",
-            "epistemic_status", "outcome", "resolution_status", "new_status",
-        )
-        if item.get(key) is not None and str(item.get(key)).strip()
+def _resolve_retrieved_source_status(item: dict[str, Any], context_key: str) -> str:
+    """Read the same status dimension used by the Significance dependency writer.
+
+    Lifecycle and epistemic fields are distinct. For Evidence, the dependency
+    writer intentionally prefers evidence_status and falls back to
+    epistemic_status; treating both fields as conflicting would discard valid
+    current evidence whenever those dimensions differ.
+    """
+    status_fields = {
+        "events": ("status",),
+        "evidence": ("evidence_status", "epistemic_status"),
+        "evidence_observations": ("epistemic_status",),
+        "observations": ("epistemic_status",),
+        "assertions": ("assertion_status",),
+        "evidence_reviews": ("outcome",),
+        "contradictions": ("resolution_status",),
+        "conflicts": ("resolution_status",),
+        "contradiction_resolution_events": ("new_status",),
     }
-    if len(values) != 1:
-        return next(iter(values)) if len(values) == 1 else ""
-    return values.pop()
+    for key in status_fields.get(context_key, ()):
+        value = item.get(key)
+        if value is not None and str(value).strip():
+            return str(value).strip().casefold()
+    return ""
 
 
 _SIGNIFICANCE_SOURCE_CONTEXT_KEYS = {
@@ -318,7 +329,7 @@ def _retrieved_source_statuses(
             if identifier:
                 for source_type, context_keys in _SIGNIFICANCE_SOURCE_CONTEXT_KEYS.items():
                     if context_key in context_keys:
-                        add(source_type, identifier, _resolve_retrieved_source_status(item))
+                        add(source_type, identifier, _resolve_retrieved_source_status(item, context_key))
             for key in ("evidence_ids", "related_evidence_ids"):
                 values = item.get(key)
                 if isinstance(values, (list, tuple, set)):
