@@ -1482,6 +1482,60 @@ def test_lcr_context_marks_dependent_assertions_non_current_after_source_withdra
 
 
 
+
+def test_lcr_context_fails_closed_when_claim_dependency_schema_is_missing():
+    _load_source_schema.cache_clear()
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    assertions = Table(
+        "care_assertions", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("subject_type", String),
+        Column("subject_id", String),
+        Column("field", String),
+        Column("assertion_kind", String),
+        Column("asserted_value", String),
+        Column("epistemic_state", String),
+        Column("assertion_status", String),
+        Column("recorded_at", DateTime),
+        Column("created_at", DateTime),
+    )
+    metadata.create_all(engine)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    with engine.begin() as connection:
+        connection.execute(assertions.insert(), {
+            "id": "claim-a",
+            "person_id": "person-a",
+            "subject_type": "person",
+            "subject_id": "person-a",
+            "field": "mobility",
+            "assertion_kind": "current_state",
+            "asserted_value": "Walks independently",
+            "epistemic_state": "reported",
+            "assertion_status": "accepted",
+            "recorded_at": now,
+            "created_at": now,
+        })
+
+    try:
+        with Session(engine) as db:
+            context = build_lcr_context(
+                db, "person-a", limit_per_source=20, include_all_history=True,
+            )
+        source = context["sources"]["assertions"]
+        claim = source["items"][0]
+        assert source["status"] == "partial"
+        assert source["error_code"] == "claim_dependency_schema_unavailable"
+        assert claim["dependency_currentness"] == "unknown"
+        assert claim["information_status"] == "assertion_dependency_currentness_unknown"
+        assert source["candidate_scan_complete"] is False
+        assert source["returned_history_complete"] is False
+    finally:
+        _load_source_schema.cache_clear()
+        engine.dispose()
+
+
 def test_claim_dependency_blocking_distinguishes_required_support_and_qualification_edges():
     blockers = _claim_dependency_blockers(
         {
