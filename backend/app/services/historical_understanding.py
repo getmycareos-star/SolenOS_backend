@@ -425,11 +425,37 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     "unresolved_remainder": str(row.get("unresolved_remainder") or "")[:1000] or None,
                     "resolved_at": _iso(row.get("resolved_at") or row.get("reviewed_at")),
                     "resolved_by": row.get("resolved_by_caregiver_id") or row.get("reviewed_by_caregiver_id"),
-                    "resolution_history": resolution_history_by_conflict.get(conflict_id, []),
-                    "interpretation_limit": "A recorded resolution describes the review decision and its stated scope. It does not independently verify the underlying care facts; any unresolved remainder stays unresolved.",
+                    "resolution_history": resolution_history_by_conflict.get(conflict_id, [])[-5:],
+                    "resolution_history_count": len(resolution_history_by_conflict.get(conflict_id, [])),
+                    "resolution_history_truncated": len(resolution_history_by_conflict.get(conflict_id, [])) > 5,
+                    "resolution_attention": (
+                        "unresolved_remainder"
+                        if str(row.get("unresolved_remainder") or "").strip()
+                        else "review_required"
+                        if str(row.get("resolution_status") or row.get("status") or row.get("reconciliation_status") or "").casefold()
+                        in {"unresolved", "open", "contested", "pending", "in_review", "partially_resolved"}
+                        else "recorded_resolution"
+                        if str(row.get("resolution_status") or row.get("status") or row.get("reconciliation_status") or "").casefold()
+                        in {"resolved", "closed", "accepted"}
+                        else "status_unclear"
+                    ),
+                    "interpretation_limit": "A recorded resolution describes the review decision and its stated scope. It does not independently verify the underlying care facts; any unresolved remainder stays unresolved. A resolved status does not close a separately recorded unresolved remainder.",
                 })
     er = context.get("entity_resolution")
     if isinstance(er, dict): conflicts.extend({"source_type": "assertion_conflict", **x} for x in er.get("assertion_conflicts", [])[:8] if isinstance(x, dict))
+    # Put unresolved or partially resolved conflicts ahead of closed items.
+    # Unknown states remain review-relevant; a status label alone is never
+    # treated as evidence that the underlying care assertion is true.
+    def conflict_priority(item: dict[str, Any]) -> tuple[int, str]:
+        attention = str(item.get("resolution_attention") or "").casefold()
+        priority = {
+            "unresolved_remainder": 0,
+            "review_required": 1,
+            "status_unclear": 2,
+            "recorded_resolution": 3,
+        }.get(attention, 2)
+        return priority, str(item.get("record_id") or "")
+    conflicts.sort(key=conflict_priority)
     for name in ("information_gaps", "missing_information", "uncertainties", "open_questions"):
         src = sources.get(name) or {}
         for row in src.get("items", []) if isinstance(src.get("items"), list) else []:
