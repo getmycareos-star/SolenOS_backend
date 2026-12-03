@@ -1187,6 +1187,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 recorded_at=evidence.ingested_at or event.recorded_at,
                 occurred_at=event.occurred_at,
                 occurred_at_precision=event.occurred_at_precision,
+                occurred_at_timezone=event.occurred_at_timezone,
             )
             db.commit()
             structured_details_status = "verified" if structured_detail_count else "not_applicable"
@@ -1371,6 +1372,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 reported_at=event.recorded_at,
                 occurred_at=event.occurred_at,
                 occurred_at_precision=event.occurred_at_precision,
+                occurred_at_timezone=event.occurred_at_timezone,
             )
             db.commit()
             for candidate in observations:
