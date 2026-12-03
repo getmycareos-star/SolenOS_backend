@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Correction, Evidence, Person
+from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
 from app.models.uncertainty import Contradiction
@@ -81,6 +82,7 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "source_conversation_id": refs.get("source_conversation_id"),
         "correction_id": refs.get("correction_id"),
         "source_contradiction_id": refs.get("source_contradiction_id"),
+        "source_action_id": refs.get("source_action_id"),
         "source_assertion_id": refs.get("source_assertion_id"),
         "source_assertion_ids": refs.get("source_assertion_ids") or ([refs["source_assertion_id"]] if refs.get("source_assertion_id") else []),
         "source_appointment_workspace_id": refs.get("source_appointment_workspace_id"),
@@ -110,6 +112,7 @@ def execute_care_continuity_reconciliation(
     source_conversation_id: str | None = None,
     correction_id: str | None = None,
     source_contradiction_id: str | None = None,
+    source_action_id: str | None = None,
     source_assertion_id: str | None = None,
     source_assertion_ids: list[str] | None = None,
     source_appointment_workspace_id: str | None = None,
@@ -142,7 +145,7 @@ def execute_care_continuity_reconciliation(
         [value for value in (source_assertion_ids or []) if isinstance(value, str) and value.strip()]
         + ([source_assertion_id] if source_assertion_id else [])
     ))
-    if not event_ids and not evidence_ids and not source_message_id and not correction_id and not source_contradiction_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
+    if not event_ids and not evidence_ids and not source_message_id and not correction_id and not source_contradiction_id and not source_action_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
         raise CareContinuityExecutionError("At least one persisted source reference is required")
     if source_message_id and (not source_conversation_id or not source_caregiver_id):
         raise CareContinuityExecutionError(
@@ -217,6 +220,42 @@ def execute_care_continuity_reconciliation(
             raise CareContinuityExecutionError(
                 "The source evidence is not linked to the supplied source events"
             )
+
+    source_action = None
+    action_source_evidence_rows = []
+    action_source_event = None
+    if source_action_id:
+        source_action = db.query(Action).filter(
+            Action.id == source_action_id,
+            Action.person_id == person_id,
+        ).first()
+        if source_action is None:
+            raise CareContinuityExecutionError(
+                "The registered action is missing or belongs to another care record"
+            )
+        action_evidence_ids = list(dict.fromkeys(
+            [str(source_action.source_evidence_id)]
+            + [str(value) for value in (source_action.source_evidence_ids or []) if value]
+        ))
+        for action_evidence_id in action_evidence_ids:
+            action_evidence = db.query(Evidence).filter(
+                Evidence.id == action_evidence_id,
+                Evidence.person_id == person_id,
+            ).first()
+            if action_evidence is None:
+                raise CareContinuityExecutionError(
+                    "The registered action references evidence missing from or outside this care record"
+                )
+            action_source_evidence_rows.append(action_evidence)
+        if source_action.depends_on_event_id:
+            action_source_event = db.query(CareEvent).filter(
+                CareEvent.id == source_action.depends_on_event_id,
+                CareEvent.person_id == person_id,
+            ).first()
+            if action_source_event is None:
+                raise CareContinuityExecutionError(
+                    "The registered action references an event missing from or outside this care record"
+                )
 
     contradiction = None
     if source_contradiction_id:
@@ -502,6 +541,7 @@ def execute_care_continuity_reconciliation(
         "source_conversation_id": source_conversation_id,
         "correction_id": correction_id,
         "source_contradiction_id": source_contradiction_id,
+        "source_action_id": source_action_id,
         "source_assertion_id": source_assertion_id,
         "source_assertion_ids": sorted(assertion_ids),
         "source_appointment_workspace_id": source_appointment_workspace_id,
@@ -525,6 +565,12 @@ def execute_care_continuity_reconciliation(
         ], key=lambda item: str(item.get("id") or "")),
         "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
         "contradiction": _row_state(contradiction, ("id", "subject_type", "subject_id", "field", "description", "event_id", "effective_from", "effective_to", "evidence_ids", "source_assertion_ids", "resolution_status", "resolution_notes", "resolution_scope", "unresolved_remainder", "resolved_at", "resolved_by_caregiver_id", "updated_at")) if contradiction is not None else None,
+        "registered_action": _row_state(source_action, ("id", "person_id", "source_evidence_id", "source_evidence_ids", "depends_on_event_id", "status", "version", "approved_at", "completed_at", "deferred_until", "cancelled_at", "expired_at", "updated_at")) if source_action is not None else None,
+        "registered_action_source_evidence": sorted([
+            _row_state(row, ("id", "evidence_status", "source_type", "uploaded_at", "recorded_at", "source_text_sha256"))
+            for row in action_source_evidence_rows
+        ], key=lambda item: str(item.get("id") or "")),
+        "registered_action_source_event": _row_state(action_source_event, ("id", "event_type", "occurred_at", "status", "evidence_ids")) if action_source_event is not None else None,
         "message": (
             {
                 "id": message.id,
