@@ -11,6 +11,7 @@ from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitatio
 from app.models.caregiver_intelligence import CaregiverResponsibility, CaregiverHandoff
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_account import CaregiverAccount
+from app.services.caregiver_permissions import caregiver_has_permission
 
 pytestmark = pytest.mark.session_security
 
@@ -49,6 +50,36 @@ def create_primary(client):
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_documents_only_grant_cannot_read_lcr_or_conversations():
+    from types import SimpleNamespace
+
+    grant = SimpleNamespace(
+        status="active",
+        revoked_at=None,
+        access_scope="documents_only",
+        permissions=["view_documents"],
+        can_manage_members=False,
+    )
+    assert caregiver_has_permission(grant, "view_documents") is True
+    assert caregiver_has_permission(grant, "view_lcr") is False
+    assert caregiver_has_permission(grant, "view_conversations") is False
+    assert caregiver_has_permission(grant, "add_evidence") is False
+
+
+def test_revoked_grant_cannot_authorize_any_operation():
+    from types import SimpleNamespace
+
+    grant = SimpleNamespace(
+        status="revoked",
+        revoked_at=None,
+        access_scope="full_record",
+        permissions=["view_lcr", "view_documents"],
+        can_manage_members=True,
+    )
+    assert caregiver_has_permission(grant, "view_lcr") is False
+    assert caregiver_has_permission(grant, "view_documents") is False
 
 
 def test_new_anonymous_session_receives_explicit_primary_grant():
