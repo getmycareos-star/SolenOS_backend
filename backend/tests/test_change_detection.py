@@ -12,7 +12,7 @@ from app.core.change_enums import ChangeType, ChangeDirection
 from app.core.database import Base, SessionLocal as DefaultSessionLocal
 import app.main as main_module
 from app.main import app
-from app.models.care import Person, Caregiver, CareEvent, Evidence
+from app.models.care import Person, Caregiver, CareEvent, Evidence, Correction
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion, EvidenceObservation
@@ -3959,6 +3959,26 @@ def test_longitudinal_source_fingerprint_tracks_evidence_linked_assertions_obser
         )
         assert reviewed_fingerprint != fingerprint
         fingerprint = reviewed_fingerprint
+
+        correction = Correction(
+            id="fingerprint-assertion-correction",
+            person_id=person.id,
+            target_type="care_assertion",
+            target_id=assertion.id,
+            original_text="Needs one-person assistance",
+            corrected_text="Needs two-person assistance",
+            reason="The caregiver corrected the number of people needed.",
+            caregiver_id=caregiver.id,
+            processing_status="completed",
+            processed_at=datetime.now(timezone.utc),
+        )
+        db.add(correction)
+        db.flush()
+        correction_fingerprint = _change_source_snapshot_fingerprint(
+            db, person.id, [event], "mobility", None
+        )
+        assert correction_fingerprint != fingerprint
+        fingerprint = correction_fingerprint
 
         # Changing the registered domain vocabulary/version is itself a
         # semantic assessment input and must force a new source fingerprint.
