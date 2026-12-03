@@ -2742,6 +2742,7 @@ def current_care_projection(
             or context.get("missing_optional_sources")
             or evidence_authorization_status == "failed"
             or context.get("evidence_lineage", {}).get("status") == "failed"
+            or any(non_current_claims.values())
             else "empty" if not ordered else "available"
         ),
         "evidence_authorization_status": evidence_authorization_status,
@@ -2798,7 +2799,11 @@ def current_care_projection(
             }
             for name, value in sources.items()
         },
-        "notice": "This summary uses the care information currently available. Different reports are kept separate when they do not agree. It is not a diagnosis or medical advice.",
+        "notice": (
+            "Some care claims were withheld because their source lineage is blocked or could not be checked. "
+            "Review the underlying record history before relying on those claims. "
+            if any(non_current_claims.values()) else ""
+        ) + "This summary uses the care information currently available. Different reports are kept separate when they do not agree. It is not a diagnosis or medical advice.",
     }
 
 
