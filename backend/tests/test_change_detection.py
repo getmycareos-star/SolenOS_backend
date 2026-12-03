@@ -3002,6 +3002,117 @@ def test_numeric_observation_change_requires_comparable_source_bound_measurement
         teardown_db()
 
 
+def test_simultaneous_latest_numeric_observations_retire_prior_transition():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="numeric-simultaneous-person", name="Numeric simultaneous person")
+        caregiver = Caregiver(
+            id="numeric-simultaneous-caregiver", name="Numeric simultaneous caregiver",
+            email="numeric-simultaneous@example.com", relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        evidence_rows = [
+            Evidence(
+                id=f"numeric-simultaneous-evidence-{index}",
+                person_id=person.id,
+                type="measurement",
+                source_text=f"Instrument measurement {index}",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            )
+            for index in range(3)
+        ]
+        db.add_all(evidence_rows)
+        db.flush()
+        prior_time = now - timedelta(days=7)
+        latest_time = now - timedelta(days=1)
+        observations = [
+            EvidenceObservation(
+                id="numeric-simultaneous-observation-a",
+                person_id=person.id,
+                evidence_id=evidence_rows[0].id,
+                observation_kind="instrument_measurement",
+                epistemic_status="observed",
+                subject_label="Person",
+                attribute="weight",
+                normalized_value="70",
+                units="kg",
+                observed_at=prior_time,
+                occurred_at_precision="exact",
+                source_passage="70 kg",
+                source_span_start=0,
+                source_span_end=5,
+                extraction_method="test",
+                extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceObservation(
+                id="numeric-simultaneous-observation-b",
+                person_id=person.id,
+                evidence_id=evidence_rows[1].id,
+                observation_kind="instrument_measurement",
+                epistemic_status="observed",
+                subject_label="Person",
+                attribute="weight",
+                normalized_value="72",
+                units="kg",
+                observed_at=latest_time,
+                occurred_at_precision="exact",
+                source_passage="72 kg",
+                source_span_start=0,
+                source_span_end=5,
+                extraction_method="test",
+                extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ]
+        db.add_all(observations)
+        db.commit()
+
+        from app.services.change_detection import detect_numeric_observation_changes
+        detected = detect_numeric_observation_changes(db, person.id, now)
+        db.flush()
+        assert len(detected) == 1
+        prior_transition = detected[0]
+        assert prior_transition.is_active is True
+
+        # A second measurement at the same latest instant is not a later
+        # reading. The old 70-to-72 transition must no longer remain active.
+        db.add(EvidenceObservation(
+            id="numeric-simultaneous-observation-c",
+            person_id=person.id,
+            evidence_id=evidence_rows[2].id,
+            observation_kind="instrument_measurement",
+            epistemic_status="observed",
+            subject_label="Person",
+            attribute="weight",
+            normalized_value="71",
+            units="kg",
+            observed_at=latest_time,
+            occurred_at_precision="exact",
+            source_passage="71 kg",
+            source_span_start=0,
+            source_span_end=5,
+            extraction_method="test",
+            extraction_version="test-v1",
+            created_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        reassessed = detect_numeric_observation_changes(db, person.id, now)
+        db.flush()
+        assert reassessed == []
+        db.refresh(prior_transition)
+        assert prior_transition.is_active is False
+        assert "share the same observation time" in prior_transition.explanation
+        db.close()
+    finally:
+        teardown_db()
+
+
 def test_numeric_observation_change_with_zero_prior_value_has_no_relative_ratio():
     setup_db()
     try:
