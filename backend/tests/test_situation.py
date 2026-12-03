@@ -2498,3 +2498,62 @@ def test_situation_understanding_preserves_information_gap_reason_for_caregiver_
         assert gap["description"] == "The caregiver has not provided the appointment date."
     finally:
         teardown_db()
+
+
+@pytest.mark.session_security
+def test_situation_capture_reconciles_complete_dependency_graph_after_source_commit(monkeypatch):
+    """The capture path must refresh observation/assertion-derived assessments, not only event counts."""
+    setup_db()
+    calls = []
+
+    def reconciliation_spy(db, person_id, reference_time=None, **kwargs):
+        evidence = db.query(Evidence).filter(Evidence.person_id == person_id).one()
+        event = db.query(CareEvent).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.evidence_ids.contains([evidence.id]),
+        ).one()
+        observations = db.query(EvidenceObservation).filter(
+            EvidenceObservation.person_id == person_id,
+            EvidenceObservation.evidence_id == evidence.id,
+        ).all()
+        # The source transaction must be durable before derived reconciliation starts.
+        assert event.id
+        assert observations
+        calls.append({
+            "person_id": person_id,
+            "event_id": event.id,
+            "evidence_id": evidence.id,
+            "observation_ids": [row.id for row in observations],
+            "reference_time": reference_time,
+        })
+
+    try:
+        from app.core.database import get_db
+        import app.services.situation as situation_service
+
+        monkeypatch.setattr(
+            situation_service,
+            "reconcile_person_change_intelligence",
+            reconciliation_spy,
+        )
+        app.dependency_overrides[get_db] = override_get_db
+        client = TestClient(app)
+        created, headers = create_authenticated_session(client, "Reconciliation Capture Person")
+        response = client.post(
+            "/api/situation",
+            headers=headers,
+            json={
+                "caregiver_id": created["caregiver"]["id"],
+                "person_id": created["person"]["id"],
+                "raw_input": "Nurse: The person needed help standing this morning.",
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["analysis_status"] == "complete"
+        assert len(calls) == 1
+        assert calls[0]["person_id"] == created["person"]["id"]
+        assert calls[0]["event_id"] == response.json()["care_event_id"]
+        assert calls[0]["evidence_id"] == response.json()["evidence_id"]
+        assert calls[0]["observation_ids"]
+    finally:
+        teardown_db()
