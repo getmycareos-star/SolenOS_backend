@@ -1,5 +1,43 @@
 """Pure adversarial tests for the independent longitudinal interpretation evaluator."""
+from types import SimpleNamespace
+
+from app.models.care import CareEvent, Evidence
+from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.delta_engine import evaluate_longitudinal_interpretations
+
+
+class _Rows:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def first(self):
+        return self.rows[0] if self.rows else None
+
+    def all(self):
+        return list(self.rows)
+
+
+class _ScopedDB:
+    """Small query double; production scoping remains in SQL expressions."""
+
+    def __init__(self, rows_by_entity):
+        self.rows_by_entity = rows_by_entity
+
+    def query(self, *entities):
+        return _Rows(self.rows_by_entity.get(entities[0], []))
+
+
+def _db_rows(**rows):
+    return _ScopedDB({
+        CareEvent: rows.get("care_events", []),
+        Evidence: rows.get("evidence", []),
+        CareAssertion: rows.get("assertions", []),
+        EvidenceObservation: rows.get("observations", []),
+        EvidenceObservation.id: rows.get("observation_successors", []),
+    })
 
 
 def _item(**overrides):
@@ -112,3 +150,85 @@ def test_invalid_source_reference_overrides_conflicting_interpretation():
     assert item["interpretation_caregiver_visible"] is False
     assert item["interpretation_supporting_evidence_ids"] == []
     assert item["interpretation_invalid_source_ids"] == ["unverifiable-report", "unverifiable-report-2"]
+
+
+def test_withdrawn_care_assertion_cannot_support_a_longitudinal_interpretation():
+    assertion = SimpleNamespace(
+        assertion_status="withdrawn",
+        epistemic_state="reported",
+        evidence_ids=[],
+        source_event_id=None,
+        review_after_days=None,
+        observed_at=None,
+    )
+    item = _item(source_record_refs=[
+        {"record_type": "care_assertion", "record_id": "claim-withdrawn"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item], db=_db_rows(assertions=[assertion]), person_id="person-1"
+    )
+    assert result["overall_status"] == "stale_evidence"
+    assert item["interpretation_status"] == "stale_evidence"
+    assert item["interpretation_caregiver_visible"] is False
+
+
+def test_replacement_observation_is_not_stale_merely_because_it_supersedes_an_older_observation():
+    observation = SimpleNamespace(
+        epistemic_status="reported",
+        supersedes_observation_id="observation-old",
+        evidence_id="evidence-1",
+    )
+    parent_evidence = SimpleNamespace(evidence_status="active")
+    item = _item(source_record_refs=[
+        {"record_type": "evidence_observation", "record_id": "observation-new"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item],
+        db=_db_rows(observations=[observation], evidence=[parent_evidence]),
+        person_id="person-1",
+    )
+    assert result["overall_status"] == "supported"
+    assert item["interpretation_status"] == "supported"
+
+
+def test_observation_with_a_later_successor_is_not_current_longitudinal_support():
+    observation = SimpleNamespace(
+        epistemic_status="reported",
+        supersedes_observation_id=None,
+        evidence_id="evidence-1",
+    )
+    parent_evidence = SimpleNamespace(evidence_status="active")
+    item = _item(source_record_refs=[
+        {"record_type": "evidence_observation", "record_id": "observation-old"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item],
+        db=_db_rows(
+            observations=[observation],
+            evidence=[parent_evidence],
+            observation_successors=[object()],
+        ),
+        person_id="person-1",
+    )
+    assert result["overall_status"] == "stale_evidence"
+    assert item["interpretation_status"] == "stale_evidence"
+
+
+def test_care_assertion_with_missing_upstream_evidence_is_unsupported():
+    assertion = SimpleNamespace(
+        assertion_status="accepted",
+        epistemic_state="reported",
+        evidence_ids=["missing-evidence"],
+        source_event_id=None,
+        review_after_days=None,
+        observed_at=None,
+    )
+    item = _item(source_record_refs=[
+        {"record_type": "care_assertion", "record_id": "claim-with-missing-source"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item], db=_db_rows(assertions=[assertion]), person_id="person-1"
+    )
+    assert result["overall_status"] == "unsupported"
+    assert item["interpretation_status"] == "unsupported"
+    assert item["interpretation_invalid_source_ids"] == ["claim-with-missing-source"]
