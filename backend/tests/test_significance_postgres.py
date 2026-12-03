@@ -89,6 +89,21 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             ).one()
             assert assessment.algorithm_version == "care-significance-evidence-v1"
             assert len(assessment.evidence_fingerprint or "") == 64
+            snapshot = assessment.source_snapshot
+            assert snapshot["snapshot_version"] == "care-significance-source-snapshot.v1"
+            assert snapshot["algorithm_version"] == assessment.algorithm_version
+            assert snapshot["person_id"] == person_id
+            assert any(
+                item["id"] == event_id
+                and item["event_type"] == "fatigue"
+                and item["description"] == "One caregiver-reported fatigue observation."
+                for item in snapshot["events"]
+            )
+            assert any(
+                item["id"] == evidence_id
+                and item["source_text_sha256"]
+                for item in snapshot["source_records"]
+            )
 
             dependencies = db.query(SignificanceAssessmentEvidence).filter(
                 SignificanceAssessmentEvidence.assessment_id == assessment.id,
