@@ -1660,6 +1660,8 @@ def create_event(event: CareEventCreate, request: Request, db: Session = Depends
                 parsed = parsed.replace(tzinfo=ZoneInfo(timezone_name))
             event_time_value = parsed.isoformat()
         elif precision == "unknown":
+            if event.occurred_at is not None:
+                raise ValueError("An unknown event time cannot include occurred_at")
             event_time_value = None
         else:
             raise ValueError("Unsupported occurred_at_precision")
