@@ -3958,3 +3958,89 @@ def test_longitudinal_source_fingerprint_tracks_evidence_linked_assertions_obser
         db.close()
     finally:
         teardown_db()
+
+
+def test_numeric_observation_assessment_is_retired_when_its_source_evidence_is_deleted():
+    setup_db()
+    try:
+        from app.services.change_detection import detect_numeric_observation_changes
+
+        db = TestingSessionLocal()
+        person = Person(id="numeric-retirement-person", name="Numeric Retirement Person")
+        caregiver = Caregiver(
+            id="numeric-retirement-caregiver",
+            name="Numeric Retirement Caregiver",
+            email="numeric-retirement@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        evidence = Evidence(
+            id="numeric-retirement-evidence",
+            person_id=person.id,
+            type="measurement_record",
+            source_text="Two dated measurements.",
+            uploaded_by_caregiver_id=caregiver.id,
+            evidence_status="active",
+        )
+        db.add(evidence)
+        db.flush()
+        db.add_all([
+            EvidenceObservation(
+                id="numeric-retirement-observation-1",
+                person_id=person.id,
+                evidence_id=evidence.id,
+                observation_kind="instrument_measurement",
+                epistemic_status="observed",
+                subject_label="Person",
+                attribute="weight",
+                normalized_value="70",
+                units="kg",
+                observed_at=datetime.now(timezone.utc) - timedelta(days=14),
+                source_passage="Weight: 70 kg",
+                source_span_start=0,
+                source_span_end=13,
+                extraction_method="test",
+                extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceObservation(
+                id="numeric-retirement-observation-2",
+                person_id=person.id,
+                evidence_id=evidence.id,
+                observation_kind="instrument_measurement",
+                epistemic_status="observed",
+                subject_label="Person",
+                attribute="weight",
+                normalized_value="72",
+                units="kg",
+                observed_at=datetime.now(timezone.utc) - timedelta(days=7),
+                source_passage="Weight: 72 kg",
+                source_span_start=0,
+                source_span_end=13,
+                extraction_method="test",
+                extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ])
+        db.commit()
+
+        detected = detect_numeric_observation_changes(db, person.id)
+        db.flush()
+        assert len(detected) == 1
+        prior_assessment = detected[0]
+        assert prior_assessment.is_active is True
+
+        evidence.evidence_status = "deleted_by_caregiver"
+        db.commit()
+
+        after_deletion = detect_numeric_observation_changes(db, person.id)
+        db.flush()
+        assert after_deletion == []
+        db.refresh(prior_assessment)
+        assert prior_assessment.is_active is False
+        assert "source observations are no longer eligible" in prior_assessment.explanation
+        db.close()
+    finally:
+        teardown_db()
