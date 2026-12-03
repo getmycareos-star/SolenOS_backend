@@ -1069,6 +1069,7 @@ def detect_numeric_observation_changes(
             ),
             has_current_version,
             EvidenceObservation.observed_at.is_not(None),
+            EvidenceObservation.occurred_at_precision.in_(("exact", "date")),
             EvidenceObservation.normalized_value.is_not(None),
             EvidenceObservation.units.is_not(None),
             EvidenceObservation.units != "",
