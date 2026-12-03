@@ -1103,6 +1103,31 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 evidence_status="deleted_by_caregiver",
             ))
             db.flush()
+            linked_event_evidence_id = f"assertion-lineage-linked-evidence-{suffix}"
+            unrelated_event_evidence_id = f"assertion-lineage-unrelated-evidence-{suffix}"
+            source_event_id = f"assertion-lineage-event-{suffix}"
+            db.add_all([
+                Evidence(
+                    id=linked_event_evidence_id, person_id=person_a, type="note",
+                    evidence_kind="caregiver_report", epistemic_status="caregiver_reported",
+                    source_text="Evidence linked to the source event.",
+                    uploaded_by_caregiver_id=caregiver_a,
+                ),
+                Evidence(
+                    id=unrelated_event_evidence_id, person_id=person_a, type="note",
+                    evidence_kind="caregiver_report", epistemic_status="caregiver_reported",
+                    source_text="Unrelated evidence from the same care record.",
+                    uploaded_by_caregiver_id=caregiver_a,
+                ),
+            ])
+            db.flush()
+            db.add(CareEvent(
+                id=source_event_id, person_id=person_a, event_type="care_observation",
+                title="Source event for assertion lineage",
+                description="Caregiver-recorded event.",
+                evidence_ids=[linked_event_evidence_id],
+            ))
+            db.flush()
             db.add_all([
                 AIOutputLCRProposal(
                     id=proposal_misbound, person_id=person_a, caregiver_id=caregiver_a,
@@ -1156,6 +1181,40 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
             assert assertion.source_message_id == message_a
             assert assertion.source_conversation_id == session_a
             assert assertion.source_proposal_id == proposal_valid
+
+            missing_event_evidence = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="Event evidence omitted",
+                source_event_id=source_event_id, source_label="Daily Care event",
+                source_text="Caregiver-recorded event.",
+            )
+            with pytest.raises(HTTPException) as missing_event_source_error:
+                create_assertion(db, missing_event_evidence, commit=False)
+            assert missing_event_source_error.value.status_code == 422
+            assert "preserve the evidence" in missing_event_source_error.value.detail
+
+            unrelated_event_evidence = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="Unrelated evidence attached",
+                source_event_id=source_event_id, source_label="Daily Care event",
+                source_text="Caregiver-recorded event.",
+                evidence_ids=[unrelated_event_evidence_id],
+            )
+            with pytest.raises(HTTPException) as unrelated_event_source_error:
+                create_assertion(db, unrelated_event_evidence, commit=False)
+            assert unrelated_event_source_error.value.status_code == 422
+            assert "preserve the evidence" in unrelated_event_source_error.value.detail
+
+            linked_event_evidence = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="Linked evidence preserved",
+                source_event_id=source_event_id, source_label="Daily Care event",
+                source_text="Caregiver-recorded event.",
+                evidence_ids=[linked_event_evidence_id],
+            )
+            linked_assertion = create_assertion(db, linked_event_evidence, commit=False)
+            assert linked_assertion.source_event_id == source_event_id
+            assert linked_assertion.evidence_ids == [linked_event_evidence_id]
 
             deleted_evidence_assertion = CareAssertionCreate(
                 person_id=person_a, subject_type="person", subject_id=person_a,
