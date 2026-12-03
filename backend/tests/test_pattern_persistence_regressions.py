@@ -213,3 +213,40 @@ def test_unscoped_pattern_detection_partitions_distinct_subjects():
             assert not any(pattern.subject_id == "" for pattern in recurrence_patterns)
     finally:
         Base.metadata.drop_all(bind=engine)
+
+def test_partial_source_correction_supersedes_pattern_with_remaining_evidence():
+    Base.metadata.create_all(bind=engine)
+    try:
+        with Session() as db:
+            person_id = seed_person(db, "partial-correction")
+            original = detect_patterns(db, person_id, "fall", None, REFERENCE_TIME)
+            db.commit()
+            original_recurrence = next(
+                pattern for pattern in original if pattern.pattern_type.value == "recurrence"
+            )
+            original_event_ids = set(original_recurrence.event_ids)
+            assert len(original_event_ids) == 3
+
+            withdrawn_event_id = sorted(
+                db.query(CareEvent.id).filter_by(
+                    person_id=person_id, event_type="fall"
+                ).all()
+            )[-1][0]
+            db.query(CareEvent).filter_by(id=withdrawn_event_id).update(
+                {"status": "invalidated"}, synchronize_session=False
+            )
+            db.flush()
+
+            revised = detect_patterns(db, person_id, "fall", None, REFERENCE_TIME)
+            db.commit()
+            revised_recurrence = next(
+                pattern for pattern in revised if pattern.pattern_type.value == "recurrence"
+            )
+            db.refresh(original_recurrence)
+            assert original_recurrence.is_active is False
+            assert original_recurrence.superseded_by_pattern_id == revised_recurrence.id
+            assert set(revised_recurrence.event_ids) == original_event_ids - {withdrawn_event_id}
+            assert withdrawn_event_id not in revised_recurrence.event_ids
+            assert revised_recurrence.is_active is True
+    finally:
+        Base.metadata.drop_all(bind=engine)
