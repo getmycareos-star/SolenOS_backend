@@ -278,14 +278,26 @@ def extract_explicit_person_voice_records(
     return output
 
 
-def _resolve_retrieved_source_status(item: dict[str, Any], context_key: str) -> str:
-    """Read the same status dimension used by the Significance dependency writer.
+def _resolve_retrieved_source_status(
+    item: dict[str, Any],
+    context_key: str | None = None,
+) -> str:
+    """Read the status dimension used by the Significance dependency writer.
 
-    Lifecycle and epistemic fields are distinct. For Evidence, the dependency
-    writer intentionally prefers evidence_status and falls back to
-    epistemic_status; treating both fields as conflicting would discard valid
-    current evidence whenever those dimensions differ.
+    The context-key-free form remains a strict compatibility helper for tests
+    and callers that need generic conflict detection. Production retrieval
+    supplies the source key so lifecycle and epistemic dimensions stay distinct.
     """
+    if context_key is None:
+        values = {
+            str(item.get(key)).strip().casefold()
+            for key in (
+                "record_status", "assertion_status", "status", "evidence_status",
+                "epistemic_status", "outcome", "resolution_status", "new_status",
+            )
+            if item.get(key) is not None and str(item.get(key)).strip()
+        }
+        return next(iter(values)) if len(values) == 1 else ""
     status_fields = {
         "events": ("status",),
         "evidence": ("evidence_status", "epistemic_status"),
