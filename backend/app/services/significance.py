@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 
 from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.change import Baseline, Change
@@ -292,7 +292,8 @@ def _functional_impact(events: List[CareEvent]) -> bool:
 
 
 def _reviewed_independent_corroborated_events(
-    db: Session, person_id: str, events: List[CareEvent]
+    db: Session, person_id: str, events: List[CareEvent],
+    valid_evidence_ids: Optional[set[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Require reviewed independent sources scoped to the specific care event.
 
@@ -303,7 +304,10 @@ def _reviewed_independent_corroborated_events(
     independent_statuses = ("independent", "independent_source", "independently_observed")
     corroboration_types = ("corroborates", "independently_corroborates")
     for event in events:
-        source_ids = sorted({str(value) for value in (event.evidence_ids or []) if value})
+        source_ids = sorted({
+            str(value) for value in (event.evidence_ids or []) if value
+            and (valid_evidence_ids is None or str(value) in valid_evidence_ids)
+        })
         if len(source_ids) < 2:
             continue
         relationships = db.query(EvidenceSourceRelationship).filter(
@@ -349,7 +353,9 @@ def _reviewed_independent_corroborated_events(
     return corroborated
 
 
-def _independent_reporter_count(events: List[CareEvent]) -> int:
+def _independent_reporter_count(
+    events: List[CareEvent], valid_evidence_ids: Optional[set[str]] = None
+) -> int:
     """Maximum distinct reporter/source matches after collapsing shared sources."""
     rows = [event for event in events if event.created_by_caregiver_id]
     if not rows:
@@ -369,7 +375,10 @@ def _independent_reporter_count(events: List[CareEvent]) -> int:
 
     source_owner = {}
     for index, event in enumerate(rows):
-        source_ids = {str(value) for value in (event.evidence_ids or []) if value}
+        source_ids = {
+            str(value) for value in (event.evidence_ids or []) if value
+            and (valid_evidence_ids is None or str(value) in valid_evidence_ids)
+        }
         if not source_ids:
             source_ids = {f"care_event:{event.id}"}
         for source_id in source_ids:
@@ -410,7 +419,8 @@ def assess_change(
     now: datetime,
 ) -> SignificanceAssessment:
     now = _ensure_utc(now) or datetime.now(timezone.utc)
-    events = _eligible_assessment_events(events, change.person_id, now)
+    events = _eligible_assessment_events(events, change.person_id, now, db=db)
+    valid_evidence_ids = _eligible_source_evidence_ids(db, events, change.person_id)
     person_id = change.person_id
     subject_type = change.subject_type
     subject_id = change.subject_id
@@ -483,9 +493,9 @@ def assess_change(
 
     # Reporter diversity is descriptive only. Corroboration requires an
     # explicit, person-scoped, source-independence review linked to this event.
-    reporter_source_pair_candidates = _independent_reporter_count(events)
+    reporter_source_pair_candidates = _independent_reporter_count(events, valid_evidence_ids)
     reviewed_corroboration = _reviewed_independent_corroborated_events(
-        db, person_id, events
+        db, person_id, events, valid_evidence_ids
     )
     corroboration_score = min(len(reviewed_corroboration), 1.0)
 
@@ -498,7 +508,9 @@ def assess_change(
     )
     evidence_confidence = round(min(max(evidence_confidence, 0.0), 1.0), 3)
 
-    evidence_status = _evidence_status_from_events(db, events, person_id, subject_type, subject_id)
+    evidence_status = _evidence_status_from_events(
+        db, events, person_id, subject_type, subject_id, valid_evidence_ids
+    )
 
     dims: List[Dict[str, Any]] = [
         {"name": "magnitude", "score": round(magnitude_score, 3), "label": _magnitude_label(change, relative_change),
