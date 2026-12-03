@@ -4406,7 +4406,16 @@ def test_unresolved_conflict_suppresses_assertion_transition_until_explicit_reso
         db.flush()
         assert while_qualified == []
 
+        # A resolved label cannot erase an explicitly recorded unresolved
+        # remainder; significance must continue treating the evidence as contested.
         conflict.resolution_status = "resolved"
+        conflict.unresolved_remainder = "The reports still disagree about transfer assistance."
+        db.commit()
+        while_remainder_open = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert while_remainder_open == []
+
+        conflict.unresolved_remainder = None
         conflict.resolution_notes = "Caregiver reviewed both reports and resolved the conflict."
         conflict.resolved_at = now
         conflict.resolved_by_caregiver_id = caregiver.id
