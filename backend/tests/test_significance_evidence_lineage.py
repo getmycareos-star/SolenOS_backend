@@ -1,8 +1,10 @@
+import json
 from types import SimpleNamespace
 
 from app.services.significance import (
     _eligible_assessment_events,
     _functional_impact_details,
+    _functional_impact,
     _FUNCTIONAL_EVENT_DOMAINS,
     _FUNCTIONAL_IMPACT_EVENT_TYPES,
     _independent_reporter_count,
@@ -172,4 +174,42 @@ def test_event_and_quick_check_in_taxonomies_share_the_registered_domain_vocabul
     assert set(QUICK_CHECK_IN_FUNCTIONAL_DOMAINS.values()).issubset(FUNCTIONAL_DOMAINS)
     assert FUNCTIONAL_EVENT_DOMAINS["mobility_assistance_required"] == "mobility"
     assert QUICK_CHECK_IN_FUNCTIONAL_DOMAINS["mood_and_behavior"] == "mood_behavior"
+
+def test_quick_check_in_selected_areas_are_traceable_but_not_functional_change_evidence():
+    selected = _event(
+        "quick-checkin-selected",
+        "caregiver-a",
+        event_type="quick_daily_checkin",
+        description=json.dumps({
+            "quick_check_in": {
+                "schema_version": 1,
+                "kind": "change",
+                "selected_areas": ["mobility", "sleep"],
+                "scope": "selected_areas_only",
+                "epistemic_status": "caregiver_reported",
+            }
+        }),
+    )
+    details = _functional_impact_details([selected])
+    assert {item["care_area"] for item in details} == {"mobility", "sleep"}
+    assert {item["domain"] for item in details} == {"mobility", "sleep_daily_routine"}
+    assert all(item["impact_eligible"] is False for item in details)
+    assert all(item["epistemic_status"] == "caregiver_reported" for item in details)
+    assert _functional_impact([selected]) is False
+
+    overall_only = _event(
+        "quick-checkin-overall",
+        "caregiver-a",
+        event_type="quick_daily_checkin",
+        description=json.dumps({
+            "quick_check_in": {
+                "schema_version": 1,
+                "kind": "uncertain",
+                "selected_areas": [],
+                "scope": "overall_impression_only",
+                "epistemic_status": "caregiver_reported",
+            }
+        }),
+    )
+    assert _functional_impact_details([overall_only]) == []
 
