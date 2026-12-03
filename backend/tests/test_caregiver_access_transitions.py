@@ -189,6 +189,19 @@ def test_revoking_member_revokes_existing_sessions_and_blocks_future_requests():
     client = TestClient(app)
     primary = create_primary(client)
     owner_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+    uploaded = client.post(
+        "/api/v1/upload",
+        headers=owner_headers,
+        data={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": primary["caregiver"]["id"],
+            "evidence_type": "document",
+        },
+        files={"file": ("private-care-note.txt", b"Private care document.", "text/plain")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    evidence_id = uploaded.json()["evidence_id"]
+
     invite = client.post(
         "/api/v1/caregiver-access/invitations",
         headers=owner_headers,
@@ -216,6 +229,20 @@ def test_revoking_member_revokes_existing_sessions_and_blocks_future_requests():
         headers={"Authorization": f"Bearer {accepted['access_token']}"},
     )
     assert denied.status_code == 401
+
+    # Revocation must invalidate previously usable resource URLs and Companion
+    # access, not merely the generic evidence-list endpoint.
+    denied_download = client.get(
+        f"/api/v1/upload/{evidence_id}",
+        headers={"Authorization": f"Bearer {accepted['access_token']}"},
+    )
+    assert denied_download.status_code == 401
+    denied_companion = client.post(
+        "/api/v1/conversation/message",
+        headers={"Authorization": f"Bearer {accepted['access_token']}"},
+        json={"person_id": primary["person"]["id"], "text": "Summarize this care record."},
+    )
+    assert denied_companion.status_code == 401
 
     db = TestSessionLocal()
     try:
