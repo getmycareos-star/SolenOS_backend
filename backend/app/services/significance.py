@@ -215,6 +215,26 @@ def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id
         ):
             return EvidenceStatus.CONTRADICTORY
 
+        quality_reviews = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(sorted(evidence_set)),
+            EvidenceReviewRecord.review_type == "quality",
+        ).order_by(
+            EvidenceReviewRecord.created_at.asc(),
+            EvidenceReviewRecord.id.asc(),
+        ).all()
+        latest_quality: Dict[str, EvidenceReviewRecord] = {}
+        for review in quality_reviews:
+            latest_quality[str(review.evidence_id)] = review
+        # An explicit "insufficient" quality review on every currently eligible
+        # source means the event has no adequate source basis for a significance
+        # conclusion. Do not silently treat it as ordinary reported evidence.
+        if evidence_set and set(latest_quality) == evidence_set and all(
+            str(review.outcome or "").strip().casefold() == "insufficient"
+            for review in latest_quality.values()
+        ):
+            return EvidenceStatus.UNKNOWN
+
     # Source prose cannot establish professional identity or authority. This
     # schema has no verified professional credential binding for the evidence
     # author, so no evidence is promoted to CONFIRMED by text matching.
