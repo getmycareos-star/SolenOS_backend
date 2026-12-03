@@ -69,10 +69,11 @@ def main() -> None:
             fail(f"invalid working rule range: {cells[0]}")
         covered.extend(range(start, end + 1))
         range_rows += 1
-        if cells[4] not in VALID_STATUSES and not all(
-            status in VALID_STATUSES for status in re.split(r"\s*/\s*", cells[4])
+        status_cell = cells[3]
+        if status_cell not in VALID_STATUSES and not all(
+            status in VALID_STATUSES for status in re.split(r"\s*/\s*", status_cell)
         ):
-            fail(f"unknown status in range {cells[0]}: {cells[4]}")
+            fail(f"unknown status in range {cells[0]}: {status_cell}")
     if range_rows == 0 or sorted(covered) != list(range(1, 101)):
         fail("working rule ranges must cover 01–100 exactly once with no gaps or overlaps")
 
