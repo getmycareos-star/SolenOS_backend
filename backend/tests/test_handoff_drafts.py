@@ -2763,3 +2763,102 @@ def test_daily_care_handoff_fingerprint_changes_when_correction_lineage_changes(
     finally:
         db.close()
 
+
+
+def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_assertions(monkeypatch):
+    import app.api.handoff_drafts as handoff_drafts
+
+    captured = []
+    monkeypatch.setattr(
+        handoff_drafts, "get_ollama_config",
+        lambda: ("http://ollama", "qwen-test", 30),
+    )
+
+    records = [
+        {
+            "source_table": "contradictions",
+            "source_id": "mobility-conflict",
+            "source_type": "care_conflict",
+            "epistemic_status": "conflicting",
+            "record_status": "not_recorded",
+            "event_at": "2026-11-01T09:00:00+00:00",
+            "recorded_at": "2026-11-02T09:00:00+00:00",
+            "details": {
+                "resolution_status": "unresolved",
+                "source_assertion_ids": ["daughter-assertion", "son-assertion"],
+                "resolution_scope": "mobility support during morning transfers",
+                "unresolved_remainder": "The accounts have not been reconciled.",
+            },
+            "text": "Conflicting care information: family reports differ about mobility support.",
+        },
+        {
+            "source_table": "care_assertions",
+            "source_id": "daughter-assertion",
+            "source_type": "care_assertion",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "accepted",
+            "event_at": "2026-10-31T08:00:00+00:00",
+            "recorded_at": "2026-10-31T09:00:00+00:00",
+            "text": "Daughter reported that Mum needed two-person support during morning transfers.",
+        },
+        {
+            "source_table": "care_assertions",
+            "source_id": "son-assertion",
+            "source_type": "care_assertion",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "accepted",
+            "event_at": "2026-10-31T08:00:00+00:00",
+            "recorded_at": "2026-10-31T10:00:00+00:00",
+            "text": "Son reported that Mum transferred with one-person support during the same morning period.",
+        },
+        {
+            "source_table": "care_events",
+            "source_id": "newer-unrelated-event",
+            "source_type": "care_event",
+            "epistemic_status": "caregiver_reported",
+            "record_status": "recorded",
+            "event_at": "2026-12-02T10:00:00+00:00",
+            "recorded_at": "2026-12-02T10:05:00+00:00",
+            "text": "A newer unrelated observation was recorded.",
+        },
+    ]
+
+    def capture(messages, **kwargs):
+        captured.append(messages)
+        return json.dumps({"items": [
+            {
+                "section": "Recent observations",
+                "source_ref": "care_assertions:daughter-assertion",
+                "summary": "The daughter reported that two-person support was needed.",
+                "supporting_quote": "Daughter reported that Mum needed two-person support during morning transfers.",
+            },
+            {
+                "section": "Recent observations",
+                "source_ref": "care_assertions:son-assertion",
+                "summary": "The son reported that one-person support was used.",
+                "supporting_quote": "Son reported that Mum transferred with one-person support during the same morning period.",
+            },
+        ]})
+
+    monkeypatch.setattr(handoff_drafts, "qwen_chat", capture)
+    result = handoff_drafts._generate_grounded_handoff(
+        records, "family_transition", "family"
+    )
+
+    assert result["status"] == "generated"
+    model_payload = json.loads(captured[0][1]["content"])
+    model_sources = {item["source_ref"]: item for item in model_payload["sources"]}
+    assert set(model_sources) == {
+        "contradictions:mobility-conflict",
+        "care_assertions:daughter-assertion",
+        "care_assertions:son-assertion",
+    }
+    assert "newer-unrelated-event" not in json.dumps(model_payload)
+    conflict = model_sources["contradictions:mobility-conflict"]["conflict_context"]
+    assert conflict["resolution_status"] == "unresolved"
+    assert conflict["source_assertion_ids"] == ["daughter-assertion", "son-assertion"]
+    assert "never choose a winner" in captured[0][0]["content"]
+    assert {item["source_ref"] for item in result["sections"]} == {
+        "care_assertions:daughter-assertion",
+        "care_assertions:son-assertion",
+    }
