@@ -244,6 +244,23 @@ def test_completed_person_linked_event_correction_retires_original_from_current_
     assert retired["correction_refs"] == [{"id": "correction-completed", "processing_status": "completed"}]
 
 
+
+def test_completed_correction_wording_does_not_claim_target_link_was_verified():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"corrections": {"status": "available", "items": [{
+            "id": "completed-correction", "target_type": "care_event", "target_id": "unverified-target",
+            "original_text": "Original report", "corrected_text": "Corrected report",
+            "processing_status": "completed",
+        }]}},
+    })
+    interpretation = result["corrections"][0]["interpretation_limit"].casefold()
+    assert "marked as processed" in interpretation
+    assert "does not independently verify its target relationship" in interpretation
+    assert "linked to its target" not in interpretation
+
+
 def test_correction_processing_states_are_not_conflated_with_verified_truth():
     rows = [
         {"id": "correction-complete", "target_type": "care_event", "target_id": "event-1",
