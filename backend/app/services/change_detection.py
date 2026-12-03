@@ -1544,6 +1544,36 @@ def detect_numeric_observation_changes(
             "created_at": _ensure_utc(review.created_at).isoformat() if review.created_at else None,
         })
 
+    # A review is a current eligibility decision, not just fingerprint
+    # decoration. Mirror the shared evidence policy: a latest contested
+    # reliability review blocks its source; an explicitly insufficient
+    # quality review blocks that measurement. "Limited" remains eligible but
+    # is retained in the source fingerprint and does not imply verification.
+    latest_numeric_reviews: Dict[tuple[str, str], EvidenceReviewRecord] = {}
+    for review in sorted(
+        numeric_reviews,
+        key=lambda item: (
+            _ensure_utc(item.created_at) or datetime.min.replace(tzinfo=timezone.utc),
+            str(item.id),
+        ),
+    ):
+        latest_numeric_reviews[(str(review.evidence_id), str(review.review_type))] = review
+    blocked_numeric_evidence_ids = {
+        evidence_id
+        for evidence_id in numeric_evidence_ids
+        if (
+            (review := latest_numeric_reviews.get((evidence_id, "reliability"))) is not None
+            and str(review.outcome or "").strip().casefold() == "contested"
+        ) or (
+            (review := latest_numeric_reviews.get((evidence_id, "quality"))) is not None
+            and str(review.outcome or "").strip().casefold() == "insufficient"
+        )
+    }
+    observations = [
+        row for row in observations
+        if str(row.evidence_id) not in blocked_numeric_evidence_ids
+    ]
+
     # Corrections supersede prior observation versions. Filter those versions
     # in SQL before applying the history bound; filtering after LIMIT can let
     # obsolete rows crowd out valid current observations and distort adjacency.
