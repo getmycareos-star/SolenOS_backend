@@ -4316,6 +4316,31 @@ def test_numeric_assessment_retires_when_latest_source_review_blocks_measurement
         db.refresh(prior_transition)
         assert prior_transition.is_active is False
         assert "fewer than two eligible" in prior_transition.explanation
+
+        # A later append-only review can restore eligibility without mutating
+        # or reactivating the historical transition.
+        recovery_outcome = "supported" if review_type == "reliability" else "sufficient"
+        db.add(EvidenceReviewRecord(
+            id=f"numeric-review-gate-{review_type}-recovery",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type=review_type,
+            outcome=recovery_outcome,
+            rationale="A later review supports use of the source for descriptive comparison.",
+            criteria=["source_reliability"],
+            policy_version="test-v2",
+            source_attribution_snapshot="Caregiver follow-up review",
+            reviewed_by_caregiver_id=caregiver.id,
+            created_at=now + timedelta(seconds=1),
+        ))
+        db.commit()
+        restored = detect_numeric_observation_changes(db, person.id, now)
+        db.flush()
+        assert len(restored) == 1
+        assert restored[0].id != prior_transition.id
+        assert restored[0].is_active is True
+        db.refresh(prior_transition)
+        assert prior_transition.is_active is False
         db.close()
     finally:
         teardown_db()
