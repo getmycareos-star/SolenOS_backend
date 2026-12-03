@@ -232,3 +232,41 @@ def test_care_assertion_with_missing_upstream_evidence_is_unsupported():
     assert result["overall_status"] == "unsupported"
     assert item["interpretation_status"] == "unsupported"
     assert item["interpretation_invalid_source_ids"] == ["claim-with-missing-source"]
+
+
+def test_malformed_care_assertion_source_lineage_is_not_treated_as_unlinked_support():
+    assertion = SimpleNamespace(
+        assertion_status="accepted",
+        epistemic_state="reported",
+        evidence_ids="{not-valid-json",
+        source_event_id=None,
+        review_after_days=None,
+        observed_at=None,
+    )
+    item = _item(source_record_refs=[
+        {"record_type": "care_assertion", "record_id": "claim-malformed-lineage"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item], db=_db_rows(assertions=[assertion]), person_id="person-1"
+    )
+    assert result["overall_status"] == "unsupported"
+    assert item["interpretation_invalid_source_ids"] == ["claim-malformed-lineage"]
+
+
+def test_care_assertion_with_missing_source_event_is_unsupported():
+    assertion = SimpleNamespace(
+        assertion_status="accepted",
+        epistemic_state="reported",
+        evidence_ids=[],
+        source_event_id="missing-event",
+        review_after_days=None,
+        observed_at=None,
+    )
+    item = _item(source_record_refs=[
+        {"record_type": "care_assertion", "record_id": "claim-orphaned-event"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item], db=_db_rows(assertions=[assertion]), person_id="person-1"
+    )
+    assert result["overall_status"] == "unsupported"
+    assert item["interpretation_invalid_source_ids"] == ["claim-orphaned-event"]
