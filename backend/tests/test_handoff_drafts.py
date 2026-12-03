@@ -3199,4 +3199,7 @@ def test_generation_omitted_sources_are_deduplicated_and_empty_for_source_only_f
     assert _generation_omitted_source_refs({
         "generation": {"status": "source_only_fallback"}
     }) == []
+    assert _generation_omitted_source_refs({
+        "generation": {"sources_omitted_from_context_count": 3}
+    }) == ["omitted_source_references_not_fully_listed"]
     assert _generation_omitted_source_refs({}) == []
