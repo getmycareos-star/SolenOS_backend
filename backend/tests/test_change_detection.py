@@ -4315,6 +4315,48 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
         assert active_change.is_active is False
         active_change = after_evidence_review[0]
 
+        db.add(EvidenceReviewRecord(
+            id="assertion-dependency-reliability-contested",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type="reliability",
+            outcome="contested",
+            rationale="The linked source reliability was challenged.",
+            criteria=["source_attribution"],
+            policy_version="test-v1",
+            source_attribution_snapshot="Contested source attribution",
+            reviewed_by_caregiver_id=caregiver.id,
+            created_at=now - timedelta(seconds=2),
+        ))
+        db.flush()
+        after_reliability_contest = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert after_reliability_contest == []
+        db.refresh(active_change)
+        assert active_change.is_active is False
+
+        db.add(EvidenceReviewRecord(
+            id="assertion-dependency-reliability-supported",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type="reliability",
+            outcome="supported",
+            rationale="The source attribution was reviewed and supported.",
+            criteria=["source_attribution"],
+            policy_version="test-v2",
+            source_attribution_snapshot="Supported source attribution",
+            reviewed_by_caregiver_id=caregiver.id,
+            created_at=now - timedelta(seconds=1),
+        ))
+        db.flush()
+        after_reliability_support = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_reliability_support) == 1
+        assert after_reliability_support[0].id != active_change.id
+        db.refresh(active_change)
+        assert active_change.is_active is False
+        active_change = after_reliability_support[0]
+
         analysis = CaptureAnalysis(
             id="assertion-dependency-analysis",
             person_id=person.id,
