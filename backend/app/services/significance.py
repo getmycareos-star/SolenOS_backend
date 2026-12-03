@@ -498,21 +498,21 @@ def assess_change(
     possible_context: List[str] = []
     if len(distinct_observation_dates) >= 2:
         possible_context.append(
-            f"observations are recorded across {len(distinct_observation_dates)} distinct dates over {event_span_days} days; "
-            "continuity between observations is not established"
+            f"Reports were recorded on {len(distinct_observation_dates)} different dates over {event_span_days} days. "
+            "This does not show that the change continued between those dates."
         )
     else:
-        possible_context.append("insufficient temporally precise observations to assess persistence")
+        possible_context.append("There are not enough clearly dated reports to tell how long this change lasted.")
     if (
         comparison.get("baseline_coverage_status") == "covered"
         and comparison.get("current_coverage_status") == "covered"
     ):
         possible_context.append(
-            "Both comparison windows have explicit observation-coverage records; this supports comparing recorded rates but does not prove every event was captured."
+            "Records were kept during both comparison periods. This makes the counts more useful, but it does not prove that every event was recorded."
         )
     else:
         possible_context.append(
-            "Observation coverage is incomplete or unknown; recorded event rates may reflect documentation changes."
+            "The record may not include everything that happened during both periods, so the counts may not be directly comparable."
         )
     if evidence_status == EvidenceStatus.REPORTED:
         possible_context.append("These details were reported by caregivers and have not been confirmed by a care professional.")
