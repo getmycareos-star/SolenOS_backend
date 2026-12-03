@@ -568,9 +568,11 @@ def detect_event_changes(
                         else "Baseline event count unavailable because eligible source history was truncated"
                     ),
                     current_state=(
-                        f"{current_count} separate reports across {span_days:.1f} days in the current window"
+                        f"{current_count} separate reports across {span_days:.1f} days; "
+                        f"minimum persistence threshold {persistence_threshold_days} days"
                         if persistence_established
-                        else f"{current_count} events clustered within {span_days:.1f} days in the current window"
+                        else f"{current_count} events clustered within {span_days:.1f} days; "
+                        f"below the {persistence_threshold_days}-day persistence threshold"
                     ),
                     previous_count=(
                         baseline.event_count
@@ -748,6 +750,22 @@ def _create_change(
     # Keep only actual care-event IDs in evidence_ids; baseline_id already has its
     # own foreign-key field. This also makes repeated assessments idempotent.
     evidence_ids = sorted({e.id for e in events if e.id})
+    dated_event_times = [
+        _ensure_utc(event.occurred_at)
+        for event in events
+        if event.occurred_at is not None
+        and (getattr(event, "occurred_at_precision", None) or "unknown") in ("exact", "date")
+    ]
+    distinct_event_dates = sorted({value.date() for value in dated_event_times if value is not None})
+    persistence_days = (
+        (distinct_event_dates[-1] - distinct_event_dates[0]).days
+        if len(distinct_event_dates) >= 2 else None
+    )
+    persistence_threshold_days = max(1, int(comparison.get("minimum_persistence_days", 14)))
+    is_persistent = (
+        persistence_days >= persistence_threshold_days
+        if persistence_days is not None else None
+    )
     normalized_subject_id = subject_id or ""
     existing = (
         db.query(Change)
@@ -776,6 +794,8 @@ def _create_change(
             ("current_coverage_status", comparison.get("current_coverage_status")),
             ("baseline_coverage_fraction", comparison.get("baseline_coverage_fraction")),
             ("current_coverage_fraction", comparison.get("current_coverage_fraction")),
+            ("persistence_days", persistence_days),
+            ("is_persistent", is_persistent),
         )
         for field, expected in comparisons:
             actual = getattr(candidate, field, None)
@@ -831,6 +851,8 @@ def _create_change(
         baseline_id=baseline_id,
         comparison_window_start=comparison.get("current_window_start"),
         comparison_window_end=comparison.get("current_window_end"),
+        persistence_days=persistence_days,
+        is_persistent=is_persistent,
         confidence=None,
         baseline_coverage_status=comparison.get("baseline_coverage_status"),
         current_coverage_status=comparison.get("current_coverage_status"),
