@@ -546,7 +546,7 @@ def test_documentation_density_spike_not_treated_as_real_event():
         corroboration = next(d for d in sig.dimensions if d["name"] == "corroboration")
         assert corroboration["score"] == 0.0
         persistence = next(d for d in sig.dimensions if d["name"] == "persistence")
-        assert persistence["score"] == 0.0
+        assert persistence["score"] is None
         assert persistence["measurement_status"] == "unknown"
         # NOT an alert: two same-time reports of a low-signal observation from
         # one reporter do not earn attention, even if flagged for follow-up.

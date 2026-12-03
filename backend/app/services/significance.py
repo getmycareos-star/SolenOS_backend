@@ -62,6 +62,7 @@ def _eligible_assessment_events(
     """Return distinct, same-person, non-retired events known by reference time."""
     eligible = []
     seen_ids = set()
+    seen_occurrences = set()
     for event in events or []:
         if not event or str(event.person_id) != str(person_id):
             continue
@@ -73,6 +74,29 @@ def _eligible_assessment_events(
         if event_id in seen_ids:
             continue
         seen_ids.add(event_id)
+
+        # Prefer the server-issued idempotency key. Where older records have
+        # no key, collapse only exact same-type/same-time/same-source repeats.
+        # A shared source alone is not enough to merge events at different
+        # times or in different care domains.
+        ingestion_key = str(getattr(event, "ingestion_key", None) or "").strip()
+        source_ids = tuple(sorted(str(value) for value in (event.evidence_ids or []) if value))
+        if ingestion_key:
+            occurrence_identity = ("ingestion", ingestion_key)
+        elif source_ids:
+            occurred_at = _ensure_utc(event.occurred_at)
+            occurrence_identity = (
+                "source_occurrence",
+                str(event.event_type or "").strip().casefold(),
+                occurred_at.isoformat() if occurred_at else "unknown_time",
+                getattr(event, "occurred_at_precision", None) or "unknown",
+                source_ids,
+            )
+        else:
+            occurrence_identity = ("event", event_id)
+        if occurrence_identity in seen_occurrences:
+            continue
+        seen_occurrences.add(occurrence_identity)
         eligible.append(event)
     return eligible
 
@@ -388,9 +412,12 @@ def assess_change(
 
     temporally_comparable_events = _temporally_comparable_events(events)
     event_span_days = 0
-    if len(temporally_comparable_events) >= 2:
-        starts = [_ensure_utc(event.occurred_at) for event in temporally_comparable_events]
-        event_span_days = max(0, int((max(starts) - min(starts)).total_seconds() // 86400))
+    distinct_observation_dates = sorted({
+        _ensure_utc(event.occurred_at).date()
+        for event in temporally_comparable_events
+    })
+    if len(distinct_observation_dates) >= 2:
+        event_span_days = max(0, (distinct_observation_dates[-1] - distinct_observation_dates[0]).days)
     persistence_score = 0.0
     clustering = 1.0 if (
         len(temporally_comparable_events) >= 2 and event_span_days <= 14
@@ -422,9 +449,20 @@ def assess_change(
     dims: List[Dict[str, Any]] = [
         {"name": "magnitude", "score": round(magnitude_score, 3), "label": _magnitude_label(change, relative_change),
          "evidence_ids": [e for e in evidence_ids if e != (baseline.id if baseline else None)]},
-        {"name": "persistence", "score": round(persistence_score, 3),
-         "label": "continuous persistence not established by occurrence timestamps",
-         "measurement_status": "unknown", "evidence_ids": [e.id for e in events]},
+        {"name": "persistence", "score": None,
+         "label": (
+             f"observations span {event_span_days} days across {len(distinct_observation_dates)} distinct dates; "
+             "continuity between observations is not established"
+             if len(distinct_observation_dates) >= 2
+             else "insufficient temporally precise observations to assess persistence"
+         ),
+         "measurement_status": (
+             "observed_across_distinct_dates" if len(distinct_observation_dates) >= 2
+             else "unknown"
+         ),
+         "observed_span_days": event_span_days if len(distinct_observation_dates) >= 2 else None,
+         "distinct_observation_dates": [value.isoformat() for value in distinct_observation_dates],
+         "evidence_ids": [event.id for event in temporally_comparable_events]},
         {"name": "novelty", "score": round(novelty, 3),
          "label": (
              "no prior event recorded in explicitly covered baseline window" if novelty
@@ -457,7 +495,13 @@ def assess_change(
     ]
 
     possible_context: List[str] = []
-    possible_context.append("continuous persistence is not established by occurrence timestamps alone")
+    if len(distinct_observation_dates) >= 2:
+        possible_context.append(
+            f"observations are recorded across {len(distinct_observation_dates)} distinct dates over {event_span_days} days; "
+            "continuity between observations is not established"
+        )
+    else:
+        possible_context.append("insufficient temporally precise observations to assess persistence")
     if (
         comparison.get("baseline_coverage_status") == "covered"
         and comparison.get("current_coverage_status") == "covered"

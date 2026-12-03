@@ -101,3 +101,23 @@ def test_approximate_and_legacy_times_do_not_create_temporal_patterns():
     assert [event.id for event in _temporally_comparable_events(
         [exact, date_only, approximate, legacy]
     )] == ["event-exact", "event-date"]
+
+
+
+def test_duplicate_same_source_occurrence_is_not_counted_twice():
+    occurred_at = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+    first = _event(
+        "event-first", "caregiver-a", ["same-source"],
+        event_type="fatigue", occurred_at=occurred_at,
+        occurred_at_precision="exact",
+    )
+    duplicate = _event(
+        "event-duplicate", "caregiver-b", ["same-source"],
+        event_type="fatigue", occurred_at=occurred_at,
+        occurred_at_precision="exact",
+    )
+    result = _eligible_assessment_events(
+        [first, duplicate], "person-a",
+        datetime(2026, 12, 3, tzinfo=timezone.utc),
+    )
+    assert [event.id for event in result] == ["event-first"]
