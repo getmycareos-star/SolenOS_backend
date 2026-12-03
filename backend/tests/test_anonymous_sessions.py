@@ -1780,3 +1780,63 @@ def test_partial_temporal_contradiction_update_preserves_resolver_attribution():
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["resolved_by_caregiver_id"] == owner["caregiver"]["id"]
+
+
+def test_direct_event_write_preserves_unknown_event_time_without_entry_time_fallback():
+    from app.models.care import CareEvent
+
+    client = TestClient(app)
+    created = create_session(client, "Unknown event time recipient")
+    response = client.post("/api/v1/events", headers={"Authorization": f"Bearer {created['access_token']}"}, json={
+        "person_id": created["person"]["id"], "event_type": "care_observation",
+        "title": "Uncertain date report", "description": "Caregiver cannot recall the date.",
+        "created_by_caregiver_id": created["caregiver"]["id"], "evidence_ids": [],
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["occurred_at"] is None
+    assert response.json()["occurred_at_precision"] == "unknown"
+    db = TestSessionLocal()
+    try:
+        saved = db.query(CareEvent).filter_by(id=response.json()["id"]).one()
+        assert saved.occurred_at is None
+        assert saved.occurred_at_precision == "unknown"
+        assert saved.time_provenance == "unknown"
+    finally:
+        db.close()
+
+
+def test_direct_event_write_normalizes_date_precision_to_caregiver_timezone():
+    from datetime import datetime, timezone
+    from app.models.care import CareEvent
+
+    client = TestClient(app)
+    created = create_session(client, "Date precision recipient")
+    response = client.post("/api/v1/events", headers={"Authorization": f"Bearer {created['access_token']}"}, json={
+        "person_id": created["person"]["id"], "event_type": "care_observation",
+        "occurred_at": "2026-12-01T00:00:00", "occurred_at_precision": "date",
+        "occurred_at_timezone": "Africa/Lagos", "title": "Breakfast report",
+        "description": "Caregiver remembers the date, not the time.",
+        "created_by_caregiver_id": created["caregiver"]["id"], "evidence_ids": [],
+    })
+    assert response.status_code == 200, response.text
+    db = TestSessionLocal()
+    try:
+        saved = db.query(CareEvent).filter_by(id=response.json()["id"]).one()
+        assert saved.occurred_at == datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
+        assert saved.occurred_at_precision == "date"
+        assert saved.occurred_at_timezone == "Africa/Lagos"
+        assert saved.time_provenance == "caregiver_reported_date"
+    finally:
+        db.close()
+
+
+def test_direct_event_write_rejects_unknown_precision_with_a_supplied_event_time():
+    client = TestClient(app)
+    created = create_session(client, "Invalid event precision recipient")
+    response = client.post("/api/v1/events", headers={"Authorization": f"Bearer {created['access_token']}"}, json={
+        "person_id": created["person"]["id"], "event_type": "care_observation",
+        "occurred_at": "2026-12-01T08:00:00Z", "occurred_at_precision": "unknown",
+        "title": "Invalid unknown time", "created_by_caregiver_id": created["caregiver"]["id"],
+        "evidence_ids": [],
+    })
+    assert response.status_code == 422, response.text

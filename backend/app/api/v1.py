@@ -1641,6 +1641,32 @@ def create_event(event: CareEventCreate, request: Request, db: Session = Depends
         db, event.person_id, event.created_by_caregiver_id
     )
 
+    precision = event.occurred_at_precision or ("exact" if event.occurred_at is not None else "unknown")
+    if precision == "legacy_unverified":
+        raise HTTPException(status_code=422, detail="legacy_unverified is reserved for historical records.")
+    timezone_name = event.occurred_at_timezone or "UTC"
+    try:
+        if precision == "date":
+            if event.occurred_at is None:
+                raise ValueError("occurred_at is required when precision is date")
+            if any((event.occurred_at.hour, event.occurred_at.minute, event.occurred_at.second, event.occurred_at.microsecond)):
+                raise ValueError("Date precision must not include a time of day")
+            event_time_value = event.occurred_at.date().isoformat()
+        elif precision in {"exact", "approximate"}:
+            if event.occurred_at is None:
+                raise ValueError("occurred_at is required when precision is exact or approximate")
+            parsed = event.occurred_at
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                parsed = parsed.replace(tzinfo=ZoneInfo(timezone_name))
+            event_time_value = parsed.isoformat()
+        elif precision == "unknown":
+            event_time_value = None
+        else:
+            raise ValueError("Unsupported occurred_at_precision")
+        normalized_event_time = parse_occurred_at(event_time_value, precision, timezone_name)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     ingestion_key = event.ingestion_key
     request_fingerprint = None
     if ingestion_key:
@@ -1689,6 +1715,15 @@ def create_event(event: CareEventCreate, request: Request, db: Session = Depends
             )
 
     event_payload = event.model_dump(exclude={"ingestion_key"})
+    event_payload["occurred_at"] = normalized_event_time
+    event_payload["occurred_at_precision"] = precision
+    event_payload["occurred_at_timezone"] = timezone_name
+    event_payload["time_provenance"] = (
+        "caregiver_reported_event_time" if precision == "exact"
+        else "caregiver_reported_approximate" if precision == "approximate"
+        else "caregiver_reported_date" if precision == "date"
+        else "unknown"
+    )
     event_payload["ingestion_key"] = ingestion_key
     event_payload["ingestion_request_sha256"] = request_fingerprint
     db_event = CareEventModel(**event_payload)
