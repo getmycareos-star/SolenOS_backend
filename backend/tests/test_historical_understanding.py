@@ -249,3 +249,49 @@ def test_two_same_day_observations_do_not_count_as_multi_day_history():
     result = build_historical_understanding(ctx)
     assert any("multiple event days" in item for item in result["limitations"])
     assert result["patterns"] == []
+
+
+def test_preference_history_never_mixes_event_time_and_recording_time():
+    ctx = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {
+            "assertions": {"status": "available", "items": [
+                {"id": "event-dated", "assertion_kind": "preference", "field": "drink",
+                 "asserted_value": "tea", "event_time_text": "2026-11-20",
+                 "observed_at": "2026-11-20T09:00:00+00:00",
+                 "recorded_at": "2026-12-02T09:00:00+00:00",
+                 "epistemic_state": "reported", "assertion_status": "active"},
+            ]},
+            "caregiver_perspectives": {"status": "available", "items": [
+                {"id": "record-only", "claim_type": "preference", "claim_content": "Prefers coffee",
+                 "timestamp": "2026-11-25T09:00:00+00:00", "caregiver_id": "caregiver-a"},
+            ]},
+        },
+    }
+    result = build_historical_understanding(ctx)
+    assert not any(
+        item.get("source_type") == "documented_preference_history"
+        for item in result["changes"]
+    )
+
+
+def test_preference_report_sequence_is_not_claimed_as_real_world_change():
+    ctx = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"caregiver_perspectives": {"status": "available", "items": [
+            {"id": "pref-old", "claim_type": "preference", "claim_content": "Prefers tea",
+             "timestamp": "2026-12-01T10:00:00+00:00", "caregiver_id": "caregiver-a"},
+            {"id": "pref-new", "claim_type": "preference", "claim_content": "Prefers coffee",
+             "timestamp": "2026-12-03T10:00:00+00:00", "caregiver_id": "caregiver-a"},
+        ]}},
+    }
+    result = build_historical_understanding(ctx)
+    history = next(
+        item for item in result["changes"]
+        if item.get("source_type") == "documented_preference_history"
+    )
+    assert history["ordering_basis"] == "recorded_at"
+    assert history["status"] == "documented_preference_report_sequence"
+    assert "not proof" in history["interpretation_limit"]
