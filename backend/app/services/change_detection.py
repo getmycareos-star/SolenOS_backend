@@ -785,6 +785,22 @@ def _create_change(
     )
 
     def same_assessment_provenance(candidate: Change) -> bool:
+        # An unchanged source snapshot must still be reassessed when the scoring
+        # algorithm changes. Otherwise the idempotency fast path would preserve
+        # an old assessment version indefinitely after a code upgrade.
+        from app.services.significance import SIGNIFICANCE_ALGORITHM_VERSION
+        if not candidate.significance_assessment_id:
+            return False
+        prior_assessment = db.query(SignificanceAssessment).filter(
+            SignificanceAssessment.id == candidate.significance_assessment_id,
+            SignificanceAssessment.person_id == person_id,
+        ).one_or_none()
+        if (
+            prior_assessment is None
+            or prior_assessment.algorithm_version != SIGNIFICANCE_ALGORITHM_VERSION
+        ):
+            return False
+
         # Coverage is part of the assessment, not merely explanatory metadata.
         # A later coverage record can change whether the same event counts support
         # a comparable rate. Do not return a stale assessment just because its
