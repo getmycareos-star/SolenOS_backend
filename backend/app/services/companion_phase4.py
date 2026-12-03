@@ -400,6 +400,7 @@ def load_relevant_significance_assessments_with_coverage(
 
     output = []
     for _, assessment, linked, total_linked in ranked[:max(1, int(limit))]:
+        linked_source_ids = {str(item["source_id"]) for item in linked}
         dimensions = []
         for dimension in (assessment.dimensions or [])[:8]:
             if isinstance(dimension, dict):
@@ -409,7 +410,7 @@ def load_relevant_significance_assessments_with_coverage(
                     "explanation": str(dimension.get("explanation") or "")[:300],
                     "evidence_ids": [
                         str(value) for value in (dimension.get("evidence_ids") or [])
-                        if str(value) in retrieved_statuses
+                        if str(value) in linked_source_ids
                     ][:12],
                 })
         output.append({

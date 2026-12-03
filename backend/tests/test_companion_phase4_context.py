@@ -447,3 +447,31 @@ def test_significance_assessment_is_excluded_when_any_linked_source_is_missing_f
     assert coverage["status"] == "incomplete_lineage"
     assert coverage["excluded_incomplete_lineage_assessments"] == 1
     assert "does not prove" in coverage["interpretation_limit"]
+
+
+
+def test_assessment_dimension_evidence_is_limited_to_its_own_complete_lineage():
+    assessment = SimpleNamespace(
+        id="assessment-dimension", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-dimension", target_type="change",
+        target_id="change-dimension", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change",
+        dimensions=[{"name": "recurrence", "evidence_ids": ["event-linked", "event-unrelated"]}],
+        algorithm_version="v1", version=1, reassessment_reason="initial_assessment",
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-dimension", person_id="person-1",
+        source_type="care_event", source_id="event-linked",
+        evidence_role="supporting", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {"events": {"items": [
+        {"id": "event-linked", "status": "recorded"},
+        {"id": "event-unrelated", "status": "recorded"},
+    ]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, link), "person-1", context,
+        "What patterns have been recorded?",
+    )
+    assert len(result) == 1
+    assert result[0]["record"]["dimensions"][0]["evidence_ids"] == ["event-linked"]
