@@ -1344,6 +1344,16 @@ def test_postgres_historical_context_excludes_corrected_event_as_current_but_kee
                 processing_status="completed",
                 processing_attempts=1,
             ))
+            db.add(CareRecordRelationship(
+                person_id=person_id,
+                source_type="correction",
+                source_id=correction_id,
+                relationship_type="corrects",
+                target_type="care_event",
+                target_id=event_id,
+                provenance="PostgreSQL integration fixture: explicit correction lineage",
+                created_by_caregiver_id=caregiver_id,
+            ))
             db.commit()
 
         # A fresh session proves that correction lineage is reconstructed from
@@ -1375,6 +1385,12 @@ def test_postgres_historical_context_excludes_corrected_event_as_current_but_kee
         assert "not independent verification" in correction["interpretation_limit"]
     finally:
         with SessionLocal() as db:
+            db.query(CareStateRevision).filter(
+                CareStateRevision.person_id == person_id
+            ).delete(synchronize_session=False)
+            db.query(CareRecordRelationship).filter(
+                CareRecordRelationship.person_id == person_id
+            ).delete(synchronize_session=False)
             db.query(Correction).filter(Correction.id == correction_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
@@ -1475,6 +1491,9 @@ def test_postgres_historical_event_order_uses_persisted_instants_and_person_scop
         }
     finally:
         with SessionLocal() as db:
+            db.query(CareStateRevision).filter(
+                CareStateRevision.person_id.in_([person_id, other_person_id])
+            ).delete(synchronize_session=False)
             db.query(CareEvent).filter(
                 CareEvent.id.in_([earlier_id, later_id, other_event_id])
             ).delete(synchronize_session=False)
