@@ -923,7 +923,7 @@ def _assertion_dependency_snapshots(
         })
 
     document_reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
-    latest_document_decisions: Dict[str, tuple[int, str]] = {}
+    latest_document_decisions: Dict[str, tuple[datetime, str]] = {}
     for row in document_reviews:
         evidence_key = str(row.source_evidence_id)
         document_reviews_by_evidence.setdefault(evidence_key, []).append({
@@ -941,8 +941,9 @@ def _assertion_dependency_snapshots(
         if row.resulting_assertion_id:
             key = str(row.resulting_assertion_id)
             current = latest_document_decisions.get(key)
-            if current is None or row.decision_version >= current[0]:
-                latest_document_decisions[key] = (int(row.decision_version), str(row.decision))
+            decision_time = _ensure_utc(row.created_at) or datetime.min.replace(tzinfo=timezone.utc)
+            if current is None or decision_time >= current[0]:
+                latest_document_decisions[key] = (decision_time, str(row.decision))
 
     snapshots: Dict[str, Dict[str, Any]] = {}
     eligible: set[str] = set()
