@@ -1,7 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
-from app.models.care import CareEvent
+from sqlalchemy import func, or_
+from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion
 from app.models.change import Baseline, Change
 from app.core.change_enums import BaselineType, BaselineConfidence
@@ -126,6 +127,36 @@ def get_longitudinal_event_counts(
         query.order_by(CareEvent.occurred_at.desc(), CareEvent.id.asc())
         .yield_per(LONGITUDINAL_FETCH_BATCH_SIZE)
     )
+
+    # A persisted event is not eligible for a current longitudinal assessment
+    # when every linked source has been withdrawn, invalidated, superseded, or
+    # is missing from this person's evidence set. Legacy events with no source
+    # links remain visible; they are not silently discarded for lacking a file.
+    linked_evidence_ids = sorted({
+        str(value)
+        for event in queried_events
+        for value in (event.evidence_ids or [])
+        if value
+    })
+    valid_evidence_ids = {
+        str(row[0])
+        for row in db.query(Evidence.id).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(linked_evidence_ids),
+            or_(
+                Evidence.evidence_status.is_(None),
+                func.lower(Evidence.evidence_status).notin_(
+                    ("deleted_by_caregiver", "invalidated", "superseded")
+                ),
+            ),
+        ).all()
+    } if linked_evidence_ids else set()
+    queried_events = [
+        event for event in queried_events
+        if not event.evidence_ids
+        or any(str(value) in valid_evidence_ids for value in (event.evidence_ids or []) if value)
+    ]
+
     history_truncated = False
     queried_events.sort(key=lambda event: (_ensure_utc(event.occurred_at), event.id))
     # A copied event is only deduplicated when the same source evidence anchors
