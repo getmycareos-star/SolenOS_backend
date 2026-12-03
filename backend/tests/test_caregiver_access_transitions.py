@@ -1042,6 +1042,18 @@ def test_legacy_situation_and_orientation_routes_enforce_operation_permissions()
     )
     assert denied_orientation.status_code == 403, denied_orientation.text
 
+    denied_capture = client.post(
+        "/api/situation",
+        headers=limited_headers,
+        json={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": limited["caregiver_id"],
+            "raw_input": "Margaret seemed more confused this morning.",
+            "capture_category": "behavior",
+        },
+    )
+    assert denied_capture.status_code == 403, denied_capture.text
+
     denied_display_name_change = client.patch(
         "/api/situation",
         headers=limited_headers,
