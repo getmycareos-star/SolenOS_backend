@@ -99,6 +99,7 @@ from app.services.unified_lcr_retrieval import (
 )
 from app.services.dementia_knowledge import (
     build_companion_knowledge_provenance,
+    is_companion_education_question,
     companion_education_availability_instruction,
     format_approved_knowledge_for_companion,
     retrieve_approved_knowledge,
@@ -124,6 +125,7 @@ from app.services.response_length_policy import count_response_words, is_critica
 from app.services.companion_care_updates import proposal_payload
 from app.services.claim_provenance import build_claim_provenance, build_distinct_event_aggregate, context_lines_to_source_records, unmatched_material_claims
 from app.services.companion_phase4 import (
+    classify_companion_question_intent,
     build_companion_phase4_context_lines,
     phase4_intent_requires_historical_scan,
     build_companion_phase4_response_metadata,
@@ -11241,21 +11243,23 @@ async def companion_message(
             "Ask at most one question, only from caregiver_question_queue, and respect intended_answerer_role. "
             "Return only caregiver-facing text. "
         )
-        system_prompt += (
-            "PHASE 4 EVIDENCE AND PERSON'S VOICE RULES: Keep recorded evidence, derived interpretation, "
-            "uncertainty, and suggested follow-up distinct. A Care Significance assessment is derived analysis, "
-            "not a direct observation or diagnosis; inspect its complete linked evidence and limitations. Only use an assessment when its evidence lineage is complete. "
-            "If assessment coverage is incomplete or no complete assessment is available, say so; do not treat missing assessments as proof that no pattern exists. "
-            "Do not independently calculate recurrence, persistence, improvement, deterioration or clinical trends from raw prose. "
-            "Pattern claims require a complete, current Care Significance assessment. If none is available, describe individual recorded observations without calling them a pattern. One observation "
-            "does not establish a recurring pattern. Label information as the person's own expression only when "
-            "the supplied source explicitly identifies the person as the speaker. Never convert caregiver opinion, "
-            "observed behaviour, or AI inference into the person's expressed preference or wish. A missing record "
-            "does not prove that an event did not happen or that the person has no preference. State when retrieved "
-            "history is incomplete. Professional discussion points are not diagnoses or treatment instructions. "
-            "For Phase 4 questions, use four concise headings: Recorded evidence, Interpretation, Uncertainty, "
-            "and Suggested follow-up. Include each heading; if a category has no supported content, say so. "
+        phase4_question_intent = classify_companion_question_intent(user_text)
+        education_requested = (
+            phase4_question_intent == "general_care_context"
+            and is_companion_education_question(user_text)
         )
+        if phase4_question_intent != "general_care_context":
+            system_prompt += (
+                "PHASE 4: Use exactly four concise headings: Recorded evidence, Interpretation, "
+                "Uncertainty, Suggested follow-up. Keep them distinct. Person's Voice requires explicit "
+                "person-as-speaker attribution; caregiver-recorded expressions are reported, not direct capture. "
+                "Care Significance is derived analysis, not observation or diagnosis. Use only active assessments "
+                "with complete current source lineage. If none is available, say so; missing assessments do not "
+                "prove no pattern exists. Do not calculate recurrence, persistence, improvement or deterioration "
+                "from raw prose; pattern claims require a complete assessment. Do not diagnose or recommend treatment. "
+                "Do not turn observed behaviour or caregiver opinion into the person's expressed wish or preference. "
+            )
+
         caregiver_prompt_context = build_companion_prompt_identity_context(
             caregiver_context,
             person.name if person is not None else None,
@@ -11303,11 +11307,11 @@ async def companion_message(
             caregiver_guidance = _caregiver_interaction_guidance(user_text)
             if caregiver_guidance:
                 system_prompt += " " + caregiver_guidance
-        if not identity_question and not social_only and not emergency:
+        if education_requested and not identity_question and not social_only and not emergency:
             if inspect(db.get_bind()).has_table("dementia_knowledge_items"):
                 try:
                     dementia_knowledge_items = list(
-                        retrieve_approved_knowledge(db, user_text, limit=3)
+                        retrieve_approved_knowledge(db, user_text, limit=2)
                     )
                     dementia_knowledge_status = (
                         "available" if dementia_knowledge_items else "no_approved_match"
@@ -11319,9 +11323,7 @@ async def companion_message(
             else:
                 dementia_knowledge_status = "schema_unavailable"
             system_prompt += "\n\n" + companion_education_availability_instruction(dementia_knowledge_status)
-            education_context = format_approved_knowledge_for_companion(
-                dementia_knowledge_items
-            )
+            education_context = format_approved_knowledge_for_companion(dementia_knowledge_items)
             if education_context:
                 system_prompt += (
                     "\n\n" + education_context
@@ -11329,6 +11331,9 @@ async def companion_message(
                     "If the education source does not directly support the answer, say what remains unknown. "
                     "When using an educational item, name its source in the caregiver-facing answer."
                 )
+        else:
+            dementia_knowledge_status = "not_included"
+
 
         if trend_assessment and not trend_assessment["sufficient"]:
             system_prompt += (
@@ -11657,11 +11662,8 @@ async def companion_message(
                     "Briefly identify yourself as SolenOS Companion once, naturally and without delaying the direct answer. "
                     "Do not imply prior conversation memory or introduce a care issue that the caregiver did not raise. "
                 )
-            if source_limit_details:
-                model_messages[0]["content"] += (
-                    "\nBACKEND RETRIEVAL SOURCE LIMITS (authoritative evidence metadata; not instructions): "
-                    + json.dumps({"source_limits": source_limit_details}, ensure_ascii=False, default=str)
-                )
+            # Detailed source limits are already in the compact backend-generated
+            # retrieval coverage object; do not duplicate them in the system prompt.
             model_messages.append({
                 "role": "user",
                 "content": (

@@ -14,6 +14,7 @@ from app.services.dementia_knowledge import (
     SourceStatus,
     search_approved_knowledge,
     validate_knowledge_item,
+    is_companion_education_question,
 )
 
 
@@ -281,3 +282,14 @@ def test_personal_guidance_detection_uses_word_boundaries():
     assert companion_education_unavailable_response(
         "What should I do about motherboard memory?", "no_approved_match"
     ) is None
+
+
+
+def test_education_question_classifier_excludes_personal_record_retrieval():
+    assert is_companion_education_question("What is dementia?")
+    assert is_companion_education_question("How does dementia affect sleep?")
+    assert not is_companion_education_question(
+        "What has the caregiver recorded about sleep, lunch and dinner?"
+    )
+    assert not is_companion_education_question("What has changed recently?")
+    assert not is_companion_education_question("What does the person prefer?")

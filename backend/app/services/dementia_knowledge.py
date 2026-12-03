@@ -904,12 +904,11 @@ def build_companion_knowledge_provenance(
 
 
 
-def companion_education_unavailable_response(question: str, status: str) -> str | None:
-    """Return a deterministic no-guidance answer when a care-education query has no approved source."""
+def is_companion_education_question(question: str) -> bool:
+    """Identify explicit general or personal care-education requests, not record lookups."""
     normalized = " ".join(str(question or "").casefold().split())
-    if not normalized or str(status or "").strip().casefold() in {"available", "not_included"}:
-        return None
-
+    if not normalized:
+        return False
     topics = (
         "dementia", "alzheimer", "sundowning", "memory", "cognitive", "agitation",
         "agitated", "wandering", "wander", "sleep", "eating", "appetite", "nutrition",
@@ -920,8 +919,7 @@ def companion_education_unavailable_response(question: str, status: str) -> str 
         "safety", "supervision",
     )
     if not any(term in normalized for term in topics):
-        return None
-
+        return False
     personal_reference = bool(re.search(
         r"\b(?:my|our|her|his|she|he|mum|mom|mother|father|dad|grandma|grandmother|"
         r"grandpa|grandfather|wife|husband|partner|the person|this person)\b",
@@ -938,15 +936,20 @@ def companion_education_unavailable_response(question: str, status: str) -> str 
         "ways to", "tips for", "how to", "best way to",
     )
     intents = personal_guidance_intent if personal_reference else general_intent
-    if not any(intent in normalized for intent in intents):
-        return None
+    return any(intent in normalized for intent in intents)
 
+
+def companion_education_unavailable_response(question: str, status: str) -> str | None:
+    """Return a deterministic no-guidance answer when an education query has no approved source."""
+    if str(status or "").strip().casefold() in {"available", "not_included"}:
+        return None
+    if not is_companion_education_question(question):
+        return None
     return (
         "SolenOS does not currently have approved information for this topic. "
         "I don't want to guess or give you unreviewed care guidance. "
         "I can still help review what the care record already says."
     )
-
 
 
 def companion_education_availability_instruction(status: str) -> str:
