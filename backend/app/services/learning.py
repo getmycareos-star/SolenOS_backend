@@ -90,11 +90,19 @@ class LearningEngine:
                     target_type="care_event",
                     target_id=target_id,
                     provenance=(
-                        "Caregiver-submitted correction; original care event retained "
-                        "unchanged and correction remains a separate reported record."
+                        "Caregiver-submitted correction. The original event remains "
+                        "unchanged as history; it is no longer used in current "
+                        "assessments until the corrected information is reviewed."
                     ),
                     created_by_caregiver_id=correction.caregiver_id,
                 ))
+            # A free-text correction is not yet a reviewed replacement event.
+            # Retire the old event from current calculations and reassess its
+            # dependent findings in the same caller-owned transaction.
+            original.status = "superseded"
+            self.db.flush()
+            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+            reconcile_person_change_intelligence(self.db, person_id)
             if commit:
                 self.db.commit()
             return
@@ -116,6 +124,13 @@ class LearningEngine:
                 CareRecordRelationship.target_type == "care_assertion",
             ).first()
             if existing_link is not None:
+                # A retry must also recover any incomplete downstream work.
+                original.assertion_status = "superseded"
+                self.db.flush()
+                from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+                reconcile_person_change_intelligence(
+                    self.db, person_id, protected_assertion_ids=[existing_link.target_id]
+                )
                 if commit:
                     self.db.commit()
                 return
@@ -166,6 +181,11 @@ class LearningEngine:
                     created_by_caregiver_id=correction.caregiver_id,
                 ),
             ])
+            self.db.flush()
+            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+            reconcile_person_change_intelligence(
+                self.db, person_id, protected_assertion_ids=[replacement.id]
+            )
             if commit:
                 self.db.commit()
             return
