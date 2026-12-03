@@ -16,7 +16,7 @@ from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
-from app.core.care_taxonomy import FUNCTIONAL_EVENT_DOMAINS
+from app.core.care_taxonomy import FUNCTIONAL_EVENT_DOMAINS, FUNCTIONAL_DOMAIN_REGISTRY_VERSION
 
 
 # The domain map is the single registry for structured functional event
@@ -767,6 +767,10 @@ def assess_change(
 
     fingerprint_payload = {
         "algorithm_version": "care-significance-evidence-v1",
+        "functional_domain_registry": {
+            "version": FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
+            "event_domains": FUNCTIONAL_EVENT_DOMAINS,
+        },
         "person_id": str(person_id),
         "change": {
             "id": str(change.id),
@@ -843,8 +847,9 @@ def assess_change(
         return value
 
     persisted_source_snapshot = json.loads(json.dumps(snapshot_safe({
-        "snapshot_version": "care-significance-source-snapshot.v1",
+        "snapshot_version": "care-significance-source-snapshot.v2",
         "algorithm_version": "care-significance-evidence-v1",
+        "functional_domain_registry": fingerprint_payload["functional_domain_registry"],
         "captured_at": now.isoformat(),
         "person_id": str(person_id),
         "change": {
