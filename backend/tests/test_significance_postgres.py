@@ -84,6 +84,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                     source_attribution_snapshot="Family caregiver report",
                     reviewed_by_caregiver_id=caregiver_id,
                     request_fingerprint=f"review-request-{suffix}",
+                    created_at=now - timedelta(seconds=2),
                 ),
                 CareEvent(
                     id=other_event_id, person_id=other_person_id,
@@ -166,6 +167,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                 source_attribution_snapshot="Family caregiver report; context incomplete",
                 reviewed_by_caregiver_id=caregiver_id,
                 request_fingerprint=f"review-followup-{suffix}",
+                created_at=now - timedelta(seconds=1),
             ))
             db.flush()
             reviewed_changes = detect_event_changes(db, person_id, "fatigue", None, now)
@@ -197,6 +199,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                 source_attribution_snapshot="Family caregiver report; attribution supported",
                 reviewed_by_caregiver_id=caregiver_id,
                 request_fingerprint=f"review-supported-{suffix}",
+                created_at=now,
             ))
             db.flush()
             supported_changes = detect_event_changes(db, person_id, "fatigue", None, now)
