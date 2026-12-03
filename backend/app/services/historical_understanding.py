@@ -475,3 +475,30 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         },
         "interpretation_boundary": "Only linked source records support these results. Repeated records are not proof of causation or diagnosis. Missing documentation is not evidence that an event did not occur.",
     }
+
+
+def test_unreviewed_document_extraction_is_not_accepted_historical_evidence():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"document_extractions": {"status": "available", "items": [{
+            "id": "unreviewed-document-extraction",
+            "source_evidence_id": "original-document",
+            "source_text": "The discharge document mentions interrupted sleep.",
+            "extraction_status": "available",
+            "created_at": "2026-12-02T10:00:00+00:00",
+            "caregiver_id": "caregiver-a",
+            "information_status": "document_extracted_unreviewed",
+        }]}},
+    })
+    assert result["evidence"] == []
+    assert result["patterns"] == []
+    assert result["retrieval_status"] == "insufficient"
+    assert result["document_sources"][0]["record_id"] == "unreviewed-document-extraction"
+    assert result["document_sources"][0]["source_evidence_id"] == "original-document"
+    assert result["document_sources"][0]["information_status"] == "document_extracted_unreviewed"
+    assert any(
+        item["status"] == "document_extracted_unreviewed"
+        for item in result["missing_information"]
+    )
