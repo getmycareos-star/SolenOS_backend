@@ -1344,7 +1344,9 @@ def detect_numeric_observation_changes(
             Evidence.person_id == person_id,
             or_(
                 Evidence.evidence_status.is_(None),
-                func.lower(Evidence.evidence_status) != "deleted_by_caregiver",
+                func.lower(Evidence.evidence_status).notin_(
+                    ("deleted_by_caregiver", "invalidated", "superseded")
+                ),
             ),
             has_current_version,
             EvidenceObservation.observed_at.is_not(None),
@@ -1367,6 +1369,61 @@ def detect_numeric_observation_changes(
     )
     truncated = len(queried) > max_observations
     observations = queried[:max_observations]
+
+    # Prefetch every dependency family once for the bounded observation set.
+    # A review or source mutation must change the assessment fingerprint even
+    # when the two numeric values and their observation IDs remain unchanged.
+    numeric_evidence_ids = sorted({
+        str(row.evidence_id) for row in observations if row.evidence_id
+    })
+    numeric_evidence = {
+        str(row.id): row
+        for row in db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(numeric_evidence_ids),
+        ).all()
+    } if numeric_evidence_ids else {}
+    numeric_reviews = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == person_id,
+        EvidenceReviewRecord.evidence_id.in_(numeric_evidence_ids),
+    ).order_by(EvidenceReviewRecord.id.asc()).all() if numeric_evidence_ids else []
+    numeric_document_reviews = db.query(DocumentReviewEvent).filter(
+        DocumentReviewEvent.person_id == person_id,
+        DocumentReviewEvent.source_evidence_id.in_(numeric_evidence_ids),
+    ).order_by(
+        DocumentReviewEvent.analysis_id.asc(),
+        DocumentReviewEvent.candidate_index.asc(),
+        DocumentReviewEvent.decision_version.asc(),
+        DocumentReviewEvent.id.asc(),
+    ).all() if numeric_evidence_ids else []
+    numeric_reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
+    for review in numeric_reviews:
+        numeric_reviews_by_evidence.setdefault(str(review.evidence_id), []).append({
+            "id": str(review.id),
+            "review_type": review.review_type,
+            "outcome": review.outcome,
+            "rationale_sha256": _canonical_digest(review.rationale or ""),
+            "criteria_sha256": _canonical_digest(review.criteria or []),
+            "policy_version": review.policy_version,
+            "source_attribution_sha256": _canonical_digest(review.source_attribution_snapshot or ""),
+            "reviewed_by": review.reviewed_by_caregiver_id,
+            "request_fingerprint": review.request_fingerprint,
+            "created_at": _ensure_utc(review.created_at).isoformat() if review.created_at else None,
+        })
+    numeric_document_reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
+    for review in numeric_document_reviews:
+        numeric_document_reviews_by_evidence.setdefault(str(review.source_evidence_id), []).append({
+            "id": str(review.id),
+            "analysis_id": str(review.analysis_id),
+            "candidate_index": review.candidate_index,
+            "decision_version": review.decision_version,
+            "decision": review.decision,
+            "before_state_sha256": _canonical_digest(review.before_state),
+            "after_state_sha256": _canonical_digest(review.after_state),
+            "resulting_assertion_id": review.resulting_assertion_id,
+            "created_at": _ensure_utc(review.created_at).isoformat() if review.created_at else None,
+        })
+
     # Corrections supersede prior observation versions. Filter those versions
     # in SQL before applying the history bound; filtering after LIMIT can let
     # obsolete rows crowd out valid current observations and distort adjacency.
@@ -1443,6 +1500,53 @@ def detect_numeric_observation_changes(
             .all()
         )
         evidence_ids = [prior_row.id, current_row.id]
+        source_snapshot_fingerprint = _canonical_digest({
+            "algorithm_version": "numeric-observation-assessment-v2",
+            "person_id": str(person_id),
+            "subject_key": subject_key,
+            "observations": [
+                {
+                    "id": str(row.id),
+                    "evidence_id": str(row.evidence_id),
+                    "supersedes_observation_id": row.supersedes_observation_id,
+                    "correction_rationale_sha256": _canonical_digest(row.correction_rationale or ""),
+                    "observation_kind": row.observation_kind,
+                    "epistemic_status": row.epistemic_status,
+                    "subject_label": row.subject_label,
+                    "attribute": row.attribute,
+                    "normalized_value": str(value),
+                    "units": row.units,
+                    "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
+                    "occurred_at_precision": row.occurred_at_precision,
+                    "observed_at": _ensure_utc(row.observed_at).isoformat() if row.observed_at else None,
+                    "reported_at": _ensure_utc(row.reported_at).isoformat() if row.reported_at else None,
+                    "source_passage_sha256": _canonical_digest(row.source_passage or ""),
+                    "source_span": [row.source_span_start, row.source_span_end],
+                    "negated": row.negated,
+                    "hedge_marker": row.hedge_marker,
+                    "ambiguity_note_sha256": _canonical_digest(row.ambiguity_note or ""),
+                    "extraction_method": row.extraction_method,
+                    "extraction_version": row.extraction_version,
+                    "extraction_run_id": row.extraction_run_id,
+                    "recorded_at": _ensure_utc(row.recorded_at).isoformat() if row.recorded_at else None,
+                }
+                for row, value in (prior_row, prior_value), (current_row, current_value)
+            ],
+            "sources": [
+                {
+                    "evidence_id": evidence_id,
+                    "status": numeric_evidence[evidence_id].evidence_status,
+                    "epistemic_status": numeric_evidence[evidence_id].epistemic_status,
+                    "source_text_sha256": _canonical_digest(numeric_evidence[evidence_id].source_text or ""),
+                    "uploaded_by": numeric_evidence[evidence_id].uploaded_by_caregiver_id,
+                    "reported_by": numeric_evidence[evidence_id].reported_by_caregiver_id,
+                    "reviews": numeric_reviews_by_evidence.get(evidence_id, []),
+                    "document_reviews": numeric_document_reviews_by_evidence.get(evidence_id, []),
+                }
+                for evidence_id in sorted({str(prior_row.evidence_id), str(current_row.evidence_id)})
+                if evidence_id in numeric_evidence
+            ],
+        })
         if prior_value == current_value:
             # Do not report a current numeric difference when the latest two
             # comparable measurements match. Preserve the earlier transition.
@@ -1457,18 +1561,15 @@ def detect_numeric_observation_changes(
                 db.flush()
             continue
 
-        if any(
-            set(old.evidence_ids or []) == set(evidence_ids)
+        matching = next((
+            old for old in existing
+            if set(old.evidence_ids or []) == set(evidence_ids)
             and old.previous_state == f"{prior_value} {units}"
             and old.current_state == f"{current_value} {units}"
-            for old in existing
-        ):
-            results.append(next(
-                old for old in existing
-                if set(old.evidence_ids or []) == set(evidence_ids)
-                and old.previous_state == f"{prior_value} {units}"
-                and old.current_state == f"{current_value} {units}"
-            ))
+            and old.source_snapshot_fingerprint == source_snapshot_fingerprint
+        ), None)
+        if matching is not None:
+            results.append(matching)
             continue
 
         absolute_delta = current_value - prior_value
@@ -1513,6 +1614,7 @@ def detect_numeric_observation_changes(
             baseline_coverage_status="not_applicable",
             current_coverage_status="not_applicable",
             evidence_ids=evidence_ids,
+            source_snapshot_fingerprint=source_snapshot_fingerprint,
             explanation=explanation,
             time_provenance="observed_at_from_source_bound_numeric_observations",
             significance_verdict=SignificanceVerdict.INSUFFICIENT_EVIDENCE,
