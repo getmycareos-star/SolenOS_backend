@@ -620,7 +620,7 @@ def get_change_detail(
                 if assessment_source_ids else []
             )
             eligible_source_ids = [row.id for row in eligible_source_rows]
-            traceability_complete = set(eligible_source_ids) == set(assessment_source_ids)
+            traceability_complete = bool(assessment_source_ids) and set(eligible_source_ids) == set(assessment_source_ids)
             if assessment.attention_candidate:
                 why_attention = (
                     "The recorded comparison met the engine's criteria for caregiver review. "
@@ -670,6 +670,7 @@ def get_change_detail(
         observations=observation_evidence,
         source_evidence=source_evidence,
         confirmation_history=history,
+        significance_assessment=significance_assessment,
     )
 
 
