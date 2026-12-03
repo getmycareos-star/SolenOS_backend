@@ -624,10 +624,14 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         evidence_rows = db.query(Evidence.id).filter(
             Evidence.person_id == payload.person_id,
             Evidence.id.in_(effective_payload.evidence_ids),
+            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
         ).all()
         found = {row[0] for row in evidence_rows}
         if found != set(effective_payload.evidence_ids):
-            raise HTTPException(status_code=422, detail="Every evidence ID must exist and belong to the same care record")
+            raise HTTPException(
+                status_code=422,
+                detail="Every evidence ID must be active and belong to the same care record",
+            )
     db.add(assertion)
     db.flush()
 
