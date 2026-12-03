@@ -1674,7 +1674,7 @@ def detect_numeric_observation_changes(
         )
         evidence_ids = [prior_row.id, current_row.id]
         source_snapshot_fingerprint = _canonical_digest({
-            "algorithm_version": "numeric-observation-assessment-v2",
+            "algorithm_version": "numeric-observation-assessment-v3",
             "person_id": str(person_id),
             "subject_key": subject_key,
             "observations": [
