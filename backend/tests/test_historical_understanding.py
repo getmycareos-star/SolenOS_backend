@@ -557,3 +557,35 @@ def test_exact_event_chronology_compares_timezone_offsets_as_instants():
         item["chronology_order"] == "exact_timestamp"
         for item in result["evidence"]
     )
+
+
+def test_exact_naive_preference_times_use_the_recorded_source_timezone():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"assertions": {"status": "available", "items": [
+            {
+                "id": "preference-tea", "assertion_kind": "preference",
+                "field": "drink", "asserted_value": "tea",
+                "observed_at": "2026-12-01T08:00:00",
+                "occurred_at_precision": "exact",
+                "occurred_at_timezone": "Africa/Lagos",
+                "epistemic_state": "reported", "assertion_status": "accepted",
+            },
+            {
+                "id": "preference-coffee", "assertion_kind": "preference",
+                "field": "drink", "asserted_value": "coffee",
+                "observed_at": "2026-12-02T08:00:00",
+                "occurred_at_precision": "exact",
+                "occurred_at_timezone": "Africa/Lagos",
+                "epistemic_state": "reported", "assertion_status": "accepted",
+            },
+        ]}},
+    })
+    history = next(
+        item for item in result["changes"]
+        if item.get("source_type") == "documented_preference_history"
+    )
+    assert history["ordering_basis"] == "event_time"
+    assert history["earlier"]["record_id"] == "preference-tea"
+    assert history["later"]["record_id"] == "preference-coffee"
