@@ -1037,9 +1037,16 @@ def _assertion_dependency_snapshots(
         ]
         if any(
             str(row.resolution_status or "").lower()
-            in {"unresolved", "open", "reopened", "qualified", "partially_resolved"}
+            in {
+                "unresolved", "open", "reopened", "qualified",
+                "partially_resolved", "contested", "pending", "in_review",
+            }
+            or bool(str(row.unresolved_remainder or "").strip())
             for row in linked_conflicts
         ):
+            # Match the significance evidence-status policy: a nominally
+            # resolved conflict with an explicitly recorded unresolved remainder
+            # is still contradictory for the linked assertion transition.
             lineage_valid = False
         if lineage_valid:
             eligible.add(assertion_id)
