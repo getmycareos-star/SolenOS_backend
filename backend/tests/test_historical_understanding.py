@@ -559,6 +559,56 @@ def test_exact_event_chronology_compares_timezone_offsets_as_instants():
     )
 
 
+
+def test_historical_snapshot_manifest_is_stable_and_content_sensitive_without_exposing_source_text():
+    first = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {
+            "events": {"status": "available", "items": [
+                {"id": "event-b", "title": "Private care detail B"},
+                {"id": "event-a", "title": "Private care detail A"},
+            ]},
+        },
+    }
+    reordered = {
+        **first,
+        "sources": {
+            "events": {"status": "available", "items": list(reversed(first["sources"]["events"]["items"]))},
+        },
+    }
+    changed = {
+        **first,
+        "sources": {
+            "events": {"status": "available", "items": [
+                {"id": "event-b", "title": "Private care detail B"},
+                {"id": "event-a", "title": "Corrected private care detail A"},
+            ]},
+        },
+    }
+    result = build_historical_understanding(first)
+    reordered_result = build_historical_understanding(reordered)
+    changed_result = build_historical_understanding(changed)
+    manifest = result["reproducibility"]
+    assert manifest["algorithm_version"] == "historical-understanding.v2"
+    assert manifest["snapshot_status"] == "complete_retrieved_projection"
+    assert manifest["source_snapshot_sha256"] == reordered_result["reproducibility"]["source_snapshot_sha256"]
+    assert manifest["source_snapshot_sha256"] != changed_result["reproducibility"]["source_snapshot_sha256"]
+    assert "Private care detail" not in str(manifest)
+    assert len(manifest["source_manifest"]["events"]["records"]) == 2
+
+
+def test_historical_snapshot_manifest_marks_partial_retrieval_as_partial():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": False,
+        "retrieval_projection_complete": True,
+        "history_coverage": "partial_source_history",
+        "sources": {"events": {"status": "partial", "items": [{"id": "event-1", "title": "Care detail"}]}},
+    })
+    assert result["reproducibility"]["snapshot_status"] == "partial_retrieved_projection"
+    assert result["retrieval_status"] == "insufficient"
+
 def test_exact_naive_preference_times_use_the_recorded_source_timezone():
     result = build_historical_understanding({
         "retrieval_scan_complete": True,
