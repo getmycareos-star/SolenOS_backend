@@ -659,6 +659,76 @@ def load_relevant_significance_assessments(
     return records
 
 
+def build_person_voice_retrieval_coverage(
+    shared_lcr_context: dict[str, Any] | None,
+    records: list[dict[str, Any]],
+    *,
+    limit: int = 8,
+) -> dict[str, Any]:
+    """Describe the actual assertion slice used for Person's Voice retrieval."""
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    source = sources.get("assertions") if isinstance(sources.get("assertions"), dict) else {}
+    items = source.get("items") if isinstance(source.get("items"), list) else []
+    has_more = source.get("has_more") is True
+    candidate_scan_complete = source.get("candidate_scan_complete")
+    returned_history_complete = source.get("returned_history_complete")
+    potentially_incomplete = (
+        has_more
+        or candidate_scan_complete is False
+        or returned_history_complete is False
+        or len(records) >= max(1, int(limit))
+    )
+    return {
+        "source_status": str(source.get("status") or "unavailable"),
+        "assertion_rows_returned": len(items),
+        "person_attributed_records_included": len(records),
+        "candidate_count": source.get("candidate_count"),
+        "candidate_scan_complete": candidate_scan_complete,
+        "returned_history_complete": returned_history_complete,
+        "has_more": has_more,
+        "limit": source.get("limit"),
+        "coverage": "potentially_incomplete" if potentially_incomplete else "retrieved_slice_only",
+        "interpretation_limit": (
+            "This is a bounded view of the retrieved assertion history. No result does not prove "
+            "that the person has no preference or wish, and a recorded expression is not assumed current."
+        ),
+    }
+
+
+def summarize_person_voice_expressions(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep multiple expressions visible without guessing whether they conflict or supersede."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in records:
+        record = item.get("record") if isinstance(item.get("record"), dict) else {}
+        topic = str(
+            record.get("field") or record.get("category") or record.get("topic")
+            or record.get("fact_type") or "unspecified_preference_or_wish"
+        ).strip().casefold()
+        grouped.setdefault(topic, []).append(item)
+
+    summaries = []
+    for topic, items in grouped.items():
+        expressions = list(dict.fromkeys(
+            str(item.get("record", {}).get("person_voice_expression") or "").strip()
+            for item in items
+            if isinstance(item.get("record"), dict)
+            and str(item.get("record", {}).get("person_voice_expression") or "").strip()
+        ))
+        summaries.append({
+            "topic": topic,
+            "source_record_count": len(items),
+            "distinct_recorded_expressions": expressions[:6],
+            "source_ids": [str(item.get("source_id")) for item in items[:6]],
+            "interpretation": (
+                "multiple_recorded_expressions_currentness_unresolved"
+                if len(expressions) > 1 else
+                "one_recorded_expression_currentness_unestablished"
+            ),
+        })
+    return summaries
+
+
 def build_companion_phase4_context_lines(
     *,
     db: Any,
@@ -670,7 +740,11 @@ def build_companion_phase4_context_lines(
     intent = classify_companion_question_intent(question)
     if intent == "general_care_context":
         return []
-    voice_records = extract_explicit_person_voice_records(shared_lcr_context)
+    voice_records = extract_explicit_person_voice_records(shared_lcr_context, limit=8)
+    voice_coverage = build_person_voice_retrieval_coverage(
+        shared_lcr_context, voice_records, limit=8,
+    )
+    voice_expression_summary = summarize_person_voice_expressions(voice_records)
     assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
         db, str(person_id), shared_lcr_context, question,
     )
@@ -690,7 +764,17 @@ def build_companion_phase4_context_lines(
             "record": {
                 "question_intent": intent,
                 "status": voice_status,
-                "records": [{"source_type": item["source_type"], "source_id": item["source_id"]} for item in voice_records],
+                "records": [{
+                    "source_type": item["source_type"],
+                    "source_id": item["source_id"],
+                    "person_voice_status": item["record"].get("person_voice_status"),
+                    "preference_currentness": item["record"].get("preference_currentness"),
+                    "expression": item["record"].get("person_voice_expression"),
+                    "occurred_at": item["record"].get("occurred_at"),
+                    "recorded_at": item["record"].get("recorded_at"),
+                } for item in voice_records],
+                "expression_summary": voice_expression_summary,
+                "retrieval_coverage": voice_coverage,
                 "interpretation_limit": voice_limit,
             },
         }, ensure_ascii=False, separators=(",", ":")),

@@ -886,3 +886,39 @@ def test_significance_contextual_association_keeps_non_causal_role_and_checks_ev
     assert item["assessment_source_status"] == "associated_not_causal"
     assert item["current_source_status"] == "recorded"
     assert item["lineage_validation"] == "live_contextual_event_status_checked"
+
+
+def test_person_voice_retrieval_coverage_surfaces_bounded_history_and_truncation():
+    from app.services.companion_phase4 import build_person_voice_retrieval_coverage
+
+    context = {"sources": {"assertions": {
+        "status": "partial",
+        "items": [{"id": f"assertion-{i}"} for i in range(20)],
+        "returned_count": 20,
+        "candidate_count": 47,
+        "candidate_scan_complete": False,
+        "returned_history_complete": False,
+        "has_more": True,
+        "limit": 20,
+    }}}
+    coverage = build_person_voice_retrieval_coverage(context, [{"source_id": "assertion-1"}], limit=8)
+    assert coverage["assertion_rows_returned"] == 20
+    assert coverage["candidate_count"] == 47
+    assert coverage["coverage"] == "potentially_incomplete"
+    assert coverage["has_more"] is True
+
+
+def test_person_voice_multiple_preferences_are_not_silently_collapsed_to_latest():
+    from app.services.companion_phase4 import summarize_person_voice_expressions
+
+    records = [
+        {"source_id": "voice-1", "record": {"field": "personal_preference", "person_voice_expression": "Prefers quiet meals."}},
+        {"source_id": "voice-2", "record": {"field": "personal_preference", "person_voice_expression": "Enjoys meals with family."}},
+    ]
+    summary = summarize_person_voice_expressions(records)
+    assert len(summary) == 1
+    assert summary[0]["source_record_count"] == 2
+    assert summary[0]["distinct_recorded_expressions"] == [
+        "Prefers quiet meals.", "Enjoys meals with family.",
+    ]
+    assert summary[0]["interpretation"] == "multiple_recorded_expressions_currentness_unresolved"
