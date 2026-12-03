@@ -1,0 +1,34 @@
+from app.services.historical_understanding import build_historical_understanding
+from app.services.temporal import parse_occurred_at
+
+
+def test_delayed_entry_preserves_event_and_recording_times():
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "history_coverage": "complete", "sources": {"events": {"status": "available", "items": [{"id": "late", "status": "recorded", "title": "Refused breakfast", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-04T10:00:00+00:00", "created_by_caregiver_id": "caregiver-a"}]}}}
+    item = build_historical_understanding(ctx)["evidence"][0]
+    assert item["event_time"].startswith("2026-12-01") and item["recorded_at"].startswith("2026-12-04")
+    assert item["recorded_by"] == "caregiver-a"
+
+
+def test_unknown_time_never_falls_back_to_recording_time():
+    assert parse_occurred_at(None, "unknown", "America/New_York") is None
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "history_coverage": "complete", "sources": {"events": {"status": "available", "items": [{"id": "unknown", "status": "recorded", "title": "Care update", "occurred_at": None, "occurred_at_precision": "unknown", "recorded_at": "2026-12-04T10:00:00+00:00"}]}}}
+    result = build_historical_understanding(ctx)
+    assert result["evidence"][0]["event_time"] is None
+    assert result["evidence"][0]["event_time_precision"] == "unknown"
+
+
+def test_date_precision_uses_caregiver_local_day_boundary():
+    assert parse_occurred_at("2026-12-01", "date", "America/New_York").isoformat() == "2026-12-01T05:00:00+00:00"
+
+
+def test_recurrence_requires_three_observations_on_multiple_days():
+    rows = [{"id": f"o{i}", "observation_kind": "direct_observation", "epistemic_status": "reported", "subject_label": "Person", "attribute": "sleep", "value_text": "woke overnight", "occurred_at": d+"T02:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-04T10:00:00+00:00", "source_passage": "Woke overnight"} for i,d in enumerate(("2026-12-01","2026-12-02","2026-12-02"))]
+    result = build_historical_understanding({"retrieval_scan_complete": True, "retrieval_projection_complete": True, "history_coverage": "complete", "sources": {"evidence_observations": {"status": "available", "items": rows}}})
+    assert result["patterns"][0]["occurrence_count"] == 3
+
+
+def test_incomplete_history_is_explicit():
+    result = build_historical_understanding({"retrieval_scan_complete": False, "retrieval_projection_complete": False, "history_coverage": "partial_source_history", "sources": {"events": {"status": "partial", "items": []}}}, "Has sleep changed?")
+    assert result["retrieval_status"] == "insufficient"
+    assert any("not completely retrieved" in x for x in result["limitations"])
+    assert result["missing_information"]

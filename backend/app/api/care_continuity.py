@@ -26,6 +26,7 @@ from app.api.care_delta import _scoped_identity
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.core.caregiver_enums import ClaimType, ObservationType, InformationVisibility
 from app.services.lcr_context import SOURCE_SPECS, build_lcr_context
+from app.services.temporal import parse_occurred_at, OCCURRED_AT_PRECISIONS
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
 from app.services.care_attention_intelligence import build_care_attention_assessment, CARE_ATTENTION_POLICY_VERSION
 from app.services.care_continuity import get_freshness
@@ -7221,13 +7222,23 @@ def create_evidence_observation(
     ).first()
     if duplicate and superseded_observation is None:
         raise HTTPException(status_code=409, detail="An identical observation already exists; use supersedes_observation_id for a correction")
+    occurrence_value = payload.get("occurred_at")
+    occurrence_precision = payload.get("occurred_at_precision") or ("exact" if occurrence_value not in (None, "") else "unknown")
+    if occurrence_precision not in OCCURRED_AT_PRECISIONS - {"legacy_unverified"}:
+        raise HTTPException(status_code=422, detail="occurred_at_precision must be exact, approximate, date, or unknown")
+    caregiver_timezone = db.query(Caregiver.timezone).filter(Caregiver.id == caregiver_id, Caregiver.person_id == person_id).scalar() or "UTC"
+    try:
+        parsed_occurrence = parse_occurred_at(occurrence_value, occurrence_precision, evidence.occurred_at_timezone or caregiver_timezone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     row = EvidenceObservation(
         person_id=person_id, evidence_id=evidence_id, supersedes_observation_id=superseded_observation.id if superseded_observation else None,
         correction_rationale=correction_rationale.strip() if isinstance(correction_rationale, str) else None,
         observation_kind=kind, epistemic_status=status,
         subject_label=subject.strip(), attribute=attribute.strip(), value_text=value,
         normalized_value=payload.get("normalized_value"), units=payload.get("units"), context=payload.get("context"),
-        occurred_at=_observation_datetime(payload.get("occurred_at"), "occurred_at"),
+        occurred_at=parsed_occurrence,
+        occurred_at_precision=occurrence_precision,
         observed_at=_observation_datetime(payload.get("observed_at"), "observed_at"),
         reported_at=_observation_datetime(payload.get("reported_at"), "reported_at"),
         observer_label=observer_label.strip() if isinstance(observer_label, str) else None,
@@ -7317,7 +7328,7 @@ def _evidence_observation_response(row):
         "observation_kind": row.observation_kind, "epistemic_status": row.epistemic_status,
         "subject_label": row.subject_label, "attribute": row.attribute, "value_text": row.value_text,
         "normalized_value": row.normalized_value, "units": row.units, "context": row.context,
-        "occurred_at": row.occurred_at, "observed_at": row.observed_at, "reported_at": row.reported_at,
+        "occurred_at": row.occurred_at, "occurred_at_precision": row.occurred_at_precision, "observed_at": row.observed_at, "reported_at": row.reported_at,
         "observer_label": row.observer_label, "observer_caregiver_id": row.observer_caregiver_id,
         "observation_method": row.observation_method, "source_passage": row.source_passage,
         "source_span_start": row.source_span_start, "source_span_end": row.source_span_end,

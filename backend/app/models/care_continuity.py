@@ -506,6 +506,7 @@ class EvidenceObservation(Base):
     units = Column(String(80), nullable=True)
     context = Column(Text, nullable=True)
     occurred_at = Column(DateTime(timezone=True), nullable=True)
+    occurred_at_precision = Column(String(24), nullable=False, default="legacy_unverified", server_default="legacy_unverified")
     observed_at = Column(DateTime(timezone=True), nullable=True)
     reported_at = Column(DateTime(timezone=True), nullable=True)
     observer_label = Column(Text, nullable=True)

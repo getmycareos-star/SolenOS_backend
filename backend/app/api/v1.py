@@ -24,6 +24,7 @@ from app.services.uncertainty import persist_source_clarification_questions
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.lcr_context import build_lcr_context
+from app.services.temporal import parse_occurred_at
 from app.services.caregiver_permissions import require_request_caregiver_permission
 from app.models.anonymous_session import AnonymousSession
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
@@ -685,20 +686,18 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
     except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(status_code=422, detail="occurred_at_timezone must be a valid IANA time zone")
 
-    occurred_at = datetime.now(timezone.utc)
-    event_time_provenance = "server_recorded_at"
     supplied_event_time = payload.get("occurred_at")
-    if supplied_event_time is not None:
-        if not isinstance(supplied_event_time, str) or not supplied_event_time.strip():
-            raise HTTPException(status_code=422, detail="occurred_at must be an ISO datetime with a timezone offset")
-        try:
-            parsed_event_time = datetime.fromisoformat(supplied_event_time.replace("Z", "+00:00"))
-            if parsed_event_time.tzinfo is None or parsed_event_time.utcoffset() is None:
-                raise ValueError("Timezone offset is required")
-            occurred_at = parsed_event_time.astimezone(timezone.utc)
-            event_time_provenance = "caregiver_reported_at"
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=422, detail="occurred_at must be an ISO datetime with a timezone offset")
+    occurred_at_precision = payload.get("occurred_at_precision") or ("exact" if supplied_event_time not in (None, "") else "unknown")
+    try:
+        occurred_at = parse_occurred_at(supplied_event_time, occurred_at_precision, event_timezone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    event_time_provenance = (
+        "unknown" if occurred_at is None
+        else "caregiver_reported_date" if occurred_at_precision == "date"
+        else "caregiver_reported_approximate" if occurred_at_precision == "approximate"
+        else "caregiver_reported_at"
+    )
 
     # Keep the submitted structured fields intact in the event record. The
     # existing schema has no separate medication/vitals/scales tables yet.
@@ -961,6 +960,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                             time_provenance="caregiver_reported_at",
                             reported_at=datetime.fromisoformat(existing_quick["caregiver_reported_at"].replace("Z", "+00:00")),
                             occurred_at=existing_event.occurred_at,
+                            occurred_at_precision=existing_event.occurred_at_precision,
                             occurred_at_timezone=existing_event.occurred_at_timezone,
                             ingestion_key=ingestion_key,
                         )
@@ -1057,6 +1057,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
             time_provenance="caregiver_reported_at",
             reported_at=datetime.fromisoformat(quick_check_in["caregiver_reported_at"].replace("Z", "+00:00")),
             occurred_at=occurred_at,
+            occurred_at_precision=occurred_at_precision,
             occurred_at_timezone=event_timezone,
             ingestion_key=f"daily-checkin:{caregiver_id}:{quick_check_in['idempotency_key']}"[:128],
         )
@@ -1092,6 +1093,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
             collection_method="caregiver_form",
             time_provenance=event_time_provenance,
             occurred_at=occurred_at,
+            occurred_at_precision=occurred_at_precision,
             occurred_at_timezone=event_timezone,
             ingestion_key=(
                 f"daily-capture:{caregiver_id}:{capture_idempotency_key}"[:128]
@@ -1110,6 +1112,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
         event_type=event_type,
         status="recorded",
         occurred_at=occurred_at,
+        occurred_at_precision=occurred_at_precision,
         occurred_at_timezone=event_timezone,
         title=title,
         description=json.dumps(detail, ensure_ascii=False, default=str),

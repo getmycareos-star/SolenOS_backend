@@ -72,6 +72,7 @@ class EvidenceBase(BaseModel):
     collected_by_caregiver_id: Optional[str] = None
     collected_at: Optional[datetime] = None
     occurred_at: Optional[datetime] = None
+    occurred_at_precision: Optional[Literal["exact", "approximate", "date", "unknown", "legacy_unverified"]] = None
     occurred_at_timezone: Optional[str] = None
     origin_channel: Optional[str] = None
     original_source_reference: Optional[str] = None
@@ -106,7 +107,8 @@ class CareEventBase(BaseModel):
     person_id: str
     event_type: str
     status: str = "recorded"
-    occurred_at: datetime
+    occurred_at: Optional[datetime] = None
+    occurred_at_precision: Literal["exact", "approximate", "date", "unknown", "legacy_unverified"] = "unknown"
     occurred_at_timezone: Optional[str] = None
     title: str
     description: Optional[str] = None

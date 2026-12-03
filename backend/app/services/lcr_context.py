@@ -16,7 +16,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import MetaData, String, Table, and_, cast, desc, false, func, inspect, or_, select
+from sqlalchemy import MetaData, String, Table, and_, case, cast, desc, false, func, inspect, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -35,7 +35,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
     "events": {
         "table": "care_events",
         "required": True,
-        "fields": ["id", "event_type", "status", "occurred_at", "occurred_at_timezone", "recorded_at",
+        "fields": ["id", "event_type", "status", "occurred_at", "occurred_at_precision", "occurred_at_timezone", "recorded_at",
                    "title", "description", "location", "evidence_ids", "time_provenance",
                    "location_provenance", "created_by_caregiver_id", "significance_verdict",
                    "attention_candidate", "follow_up_candidate", "situation_id"],
@@ -49,7 +49,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
             "uploaded_by_caregiver_id", "time_provenance", "location", "evidence_status",
             "source_type", "source_span_start", "source_span_end", "original_author",
             "reported_by_label", "reported_by_caregiver_id", "collected_by_caregiver_id",
-            "collected_at", "occurred_at", "occurred_at_timezone", "origin_channel",
+            "collected_at", "occurred_at", "occurred_at_precision", "occurred_at_timezone", "origin_channel",
             "original_source_reference", "parent_evidence_id", "source_text_sha256",
             "ingested_at", "reported_at", "collection_method", "origin_device_ref",
             "transfer_source", "transfer_reference",
@@ -119,7 +119,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         "required": False,
         "fields": ["id", "evidence_id", "supersedes_observation_id", "correction_rationale",
                    "observation_kind", "epistemic_status", "subject_label", "attribute", "value_text",
-                   "normalized_value", "units", "context", "occurred_at", "observed_at", "reported_at",
+                   "normalized_value", "units", "context", "occurred_at", "occurred_at_precision", "observed_at", "reported_at",
                    "observer_label", "observer_caregiver_id", "observation_method", "source_passage",
                    "source_span_start", "source_span_end", "negated", "hedge_marker", "ambiguity_note",
                    "extraction_method", "extraction_version", "extraction_run_id",
@@ -1689,6 +1689,10 @@ def build_lcr_context(
                     "document_extractions": ("created_at",),
                 }.get(source_name, temporal_fields)
             temporal_columns = [table.c[name] for name in temporal_fields if name in table.c]
+            if temporal_intent == "event" and source_name in {"events", "evidence", "evidence_observations"}:
+                precision_column = table.c.get("occurred_at_precision")
+                if precision_column is not None:
+                    statement = statement.where(precision_column.in_(("exact", "approximate", "date")))
             if temporal_columns:
                 start_value = datetime.fromisoformat(temporal_window["start"])
                 end_value = datetime.fromisoformat(temporal_window["end"])
@@ -1785,8 +1789,13 @@ def build_lcr_context(
             }
             continue
         order_field = next((name for name in spec["order"] if name in table.c), None)
-        if order_field:
-            statement = statement.order_by(desc(table.c[order_field]))
+        if source_name in {"events", "evidence", "evidence_observations"} and "occurred_at" in table.c and "occurred_at_precision" in table.c:
+            event_order = case((table.c.occurred_at_precision.in_(("exact", "approximate", "date")), table.c.occurred_at), else_=None)
+            statement = statement.order_by(event_order.desc().nullslast())
+            if "recorded_at" in table.c:
+                statement = statement.order_by(table.c.recorded_at.desc().nullslast())
+        elif order_field:
+            statement = statement.order_by(desc(table.c[order_field]).nullslast())
         if "id" in table.c and order_field != "id":
             statement = statement.order_by(desc(table.c.id))
         # Query-driven retrieval scans every matching row in deterministic
@@ -2413,7 +2422,7 @@ def build_lcr_context(
         name for name in failed_sources if not SOURCE_SPECS.get(name, {}).get("required")
     )
     schema_status = "complete" if not missing_required and not missing_optional and not failed_sources else "partial"
-    return {
+    result = {
         "person_id": str(person_id),
         "as_of": datetime.now().astimezone().isoformat(),
         "read_only": True,
@@ -2479,6 +2488,9 @@ def build_lcr_context(
         "sources": sources,
         "evidence_lineage": evidence_lineage,
     }
+    from app.services.historical_understanding import build_historical_understanding
+    result["historical_understanding"] = build_historical_understanding(result, query=query)
+    return result
 
 
 def _prompt_safe_lcr_record(value: Any) -> Any:
@@ -2643,6 +2655,18 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "review_required": lineage.get("review_required", False),
             },
             "assertion_conflicts": entity_resolution.get("assertion_conflicts", [])[:6],
+            "historical_understanding": {
+                "retrieval_status": (context.get("historical_understanding") or {}).get("retrieval_status"),
+                "event_range": (context.get("historical_understanding") or {}).get("event_range"),
+                "evidence": [{key: item.get(key) for key in ("record_id", "source_type", "event_time", "event_time_precision", "recorded_at", "epistemic_status", "information_status", "content")} for item in (context.get("historical_understanding") or {}).get("evidence", [])[:8]],
+                "patterns": (context.get("historical_understanding") or {}).get("patterns", [])[:5],
+                "preferences": (context.get("historical_understanding") or {}).get("preferences", [])[:5],
+                "changes": (context.get("historical_understanding") or {}).get("changes", [])[:5],
+                "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:5],
+                "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:5],
+                "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:8],
+                "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:8],
+            },
         }, ensure_ascii=False, separators=(",", ":"))
     )
 
