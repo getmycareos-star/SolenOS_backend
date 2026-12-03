@@ -3,7 +3,7 @@ import hashlib
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import List, Optional, Dict, Any
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from app.models.care import CareEvent, Evidence
 from app.models.change import Baseline, Change
 from app.models.significance import SignificanceAssessment
@@ -719,6 +719,11 @@ def detect_numeric_observation_changes(
     significance, cause, or diagnosis.
     """
     now = _ensure_utc(reference_time) or datetime.now(timezone.utc)
+    superseding_observation = aliased(EvidenceObservation)
+    has_current_version = ~db.query(superseding_observation.id).filter(
+        superseding_observation.person_id == person_id,
+        superseding_observation.supersedes_observation_id == EvidenceObservation.id,
+    ).exists()
     queried = (
         db.query(EvidenceObservation)
         # EvidenceObservation.person_id and evidence_id are separate foreign
@@ -729,6 +734,7 @@ def detect_numeric_observation_changes(
         .filter(
             EvidenceObservation.person_id == person_id,
             Evidence.person_id == person_id,
+            has_current_version,
             EvidenceObservation.observed_at.is_not(None),
             EvidenceObservation.normalized_value.is_not(None),
             EvidenceObservation.units.is_not(None),
@@ -748,20 +754,11 @@ def detect_numeric_observation_changes(
     )
     truncated = len(queried) > max_observations
     observations = queried[:max_observations]
-    # Corrections supersede prior observation versions. Comparing both versions
-    # would double-count the same source claim as two independent measurements.
-    superseded_ids = {
-        row[0] for row in db.query(EvidenceObservation.supersedes_observation_id)
-        .filter(
-            EvidenceObservation.person_id == person_id,
-            EvidenceObservation.supersedes_observation_id.is_not(None),
-        )
-        .all()
-    }
+    # Corrections supersede prior observation versions. Filter those versions
+    # in SQL before applying the history bound; filtering after LIMIT can let
+    # obsolete rows crowd out valid current observations and distort adjacency.
     grouped: Dict[tuple[str, str, str, str, str], list[tuple[EvidenceObservation, Decimal]]] = {}
     for observation in observations:
-        if observation.id in superseded_ids:
-            continue
         try:
             value = Decimal(str(observation.normalized_value).strip())
         except (InvalidOperation, ValueError, TypeError):

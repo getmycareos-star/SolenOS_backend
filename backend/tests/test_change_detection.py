@@ -3664,3 +3664,63 @@ def test_numeric_observation_change_excludes_cross_person_source_evidence():
         db.close()
     finally:
         teardown_db()
+
+def test_numeric_observation_history_bound_applies_after_superseded_versions_are_excluded():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="numeric-lineage-person", name="Lineage recipient")
+        caregiver = Caregiver(
+            id="numeric-lineage-caregiver", name="Lineage caregiver",
+            email="numeric-lineage@example.com", relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        evidence_rows = []
+        for index, value in enumerate(("10", "12", "14")):
+            evidence = Evidence(
+                id=f"numeric-lineage-evidence-{index}", person_id=person.id,
+                type="measurement", source_text=f"Instrument recorded {value} kg.",
+                uploaded_by_caregiver_id=caregiver.id,
+            )
+            db.add(evidence)
+            evidence_rows.append(evidence)
+        db.flush()
+        prior = EvidenceObservation(
+            id="z-obsolete-observation", person_id=person.id, evidence_id=evidence_rows[0].id,
+            observation_kind="instrument_measurement", epistemic_status="observed",
+            subject_label="Person", attribute="weight", normalized_value="10", units="kg",
+            observed_at=now - timedelta(days=1), source_passage="10 kg",
+            source_span_start=0, source_span_end=5, extraction_method="manual",
+            extraction_version="test-v1", created_by_caregiver_id=caregiver.id,
+        )
+        correction = EvidenceObservation(
+            id="a-corrected-observation", person_id=person.id, evidence_id=evidence_rows[1].id,
+            supersedes_observation_id=prior.id, correction_rationale="Caregiver corrected the value.",
+            observation_kind="instrument_measurement", epistemic_status="observed",
+            subject_label="Person", attribute="weight", normalized_value="12", units="kg",
+            observed_at=now - timedelta(days=1), source_passage="12 kg",
+            source_span_start=0, source_span_end=5, extraction_method="manual",
+            extraction_version="test-v1", created_by_caregiver_id=caregiver.id,
+        )
+        current = EvidenceObservation(
+            id="b-current-observation", person_id=person.id, evidence_id=evidence_rows[2].id,
+            observation_kind="instrument_measurement", epistemic_status="observed",
+            subject_label="Person", attribute="weight", normalized_value="14", units="kg",
+            observed_at=now, source_passage="14 kg", source_span_start=0, source_span_end=5,
+            extraction_method="manual", extraction_version="test-v1",
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add_all([prior, correction, current])
+        db.commit()
+
+        from app.services.change_detection import detect_numeric_observation_changes
+        changes = detect_numeric_observation_changes(db, person.id, now, max_observations=2)
+        assert len(changes) == 1
+        assert changes[0].previous_state == "12 kg"
+        assert changes[0].current_state == "14 kg"
+        assert set(changes[0].evidence_ids) == {correction.id, current.id}
+        db.close()
+    finally:
+        teardown_db()
