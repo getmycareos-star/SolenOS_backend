@@ -5492,6 +5492,7 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
         assert calls == [{
             "person_id": person.id,
             "workflow": "contradiction_created",
+            "source_contradiction_id": conflict_id,
             "source_assertion_ids": ["conflict-reconcile-local-assertion"],
         }]
 
@@ -5509,11 +5510,13 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
             {
                 "person_id": person.id,
                 "workflow": "contradiction_created",
+                "source_contradiction_id": conflict_id,
                 "source_assertion_ids": ["conflict-reconcile-local-assertion"],
             },
             {
                 "person_id": person.id,
                 "workflow": "contradiction_resolution_changed",
+                "source_contradiction_id": conflict_id,
                 "source_assertion_ids": ["conflict-reconcile-local-assertion"],
             },
         ]
