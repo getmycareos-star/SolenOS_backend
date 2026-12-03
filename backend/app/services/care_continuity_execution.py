@@ -257,6 +257,26 @@ def execute_care_continuity_reconciliation(
                     "A source assertion does not belong to the supplied source events"
                 )
 
+        if assertion.source_message_id:
+            if not assertion.source_conversation_id or not assertion.created_by_caregiver_id:
+                raise CareContinuityExecutionError(
+                    "A Companion source assertion is missing its conversation or creator lineage"
+                )
+            assertion_conversation = db.query(ConversationSession).filter(
+                ConversationSession.id == assertion.source_conversation_id,
+                ConversationSession.person_id == person_id,
+                ConversationSession.caregiver_id == assertion.created_by_caregiver_id,
+            ).first()
+            assertion_message = db.query(ConversationMessage).filter(
+                ConversationMessage.id == assertion.source_message_id,
+                ConversationMessage.session_id == assertion.source_conversation_id,
+                ConversationMessage.role == "user",
+            ).first()
+            if assertion_conversation is None or assertion_message is None:
+                raise CareContinuityExecutionError(
+                    "A source assertion references a Companion message missing from or outside this care record"
+                )
+
         if source_message_id and (
             str(assertion.source_message_id or "") != str(source_message_id)
             or str(assertion.source_conversation_id or "") != str(source_conversation_id)
