@@ -223,6 +223,44 @@ class CaregiverIntelligenceService:
         self.db.refresh(handoff)
         return handoff
 
+    def reject_handoff(
+        self,
+        handoff_id: str,
+        rejection_reason: str,
+        *,
+        person_id: str,
+        rejecting_caregiver_id: str,
+    ) -> Optional[CaregiverHandoff]:
+        reason = str(rejection_reason or "").strip()
+        if not reason:
+            raise ValueError("A reason is required when declining a responsibility handoff")
+        if len(reason) > 2000:
+            raise ValueError("Rejection reason must be 2,000 characters or fewer")
+        handoff = self.db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.id == handoff_id,
+            CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.to_caregiver_id == rejecting_caregiver_id,
+        ).with_for_update().first()
+        if handoff is None:
+            return None
+        if handoff.acceptance_status == HandoffAcceptanceStatus.REJECTED:
+            if (
+                handoff.rejection_reason == reason
+                and str(handoff.rejected_by_caregiver_id or "") == str(rejecting_caregiver_id)
+            ):
+                return handoff
+            raise ValueError("This handoff has already been declined")
+        if handoff.acceptance_status != HandoffAcceptanceStatus.UNCONFIRMED:
+            raise ValueError("Only an unconfirmed responsibility handoff can be declined")
+        handoff.acceptance_status = HandoffAcceptanceStatus.REJECTED
+        handoff.rejection_reason = reason
+        handoff.rejected_by_caregiver_id = rejecting_caregiver_id
+        handoff.rejected_at = _utc_now()
+        handoff.updated_by_caregiver_id = rejecting_caregiver_id
+        self.db.commit()
+        self.db.refresh(handoff)
+        return handoff
+
     def complete_handoff(
         self,
         handoff_id: str,

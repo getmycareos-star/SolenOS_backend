@@ -38,6 +38,7 @@ from app.schemas.caregiver_intelligence import (
     CaregiverPerspectiveCreate,
     CaregiverPerspective,
     CaregiverHandoffCreate,
+    CaregiverHandoffRejection,
     CaregiverHandoff,
     CaregiverActivityCreate,
     CaregiverActivity,
@@ -828,6 +829,41 @@ def accept_handoff(handoff_id: str, request: Request, acceptance_evidence: Optio
         "acceptance_status": handoff.acceptance_status.value,
         "accepted_by_caregiver_id": handoff.accepted_by_caregiver_id,
         "accepted_at": handoff.accepted_at,
+        "is_completed": handoff.is_completed,
+    }
+
+
+@router.post("/caregiver-handoffs/{handoff_id}/reject")
+def reject_handoff(
+    handoff_id: str,
+    payload: CaregiverHandoffRejection,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    person_id, session_caregiver_id, current_profile = _session_profile(request, db)
+    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
+    service = CaregiverIntelligenceService(db)
+    try:
+        handoff = service.reject_handoff(
+            handoff_id,
+            payload.reason,
+            person_id=person_id,
+            rejecting_caregiver_id=current_profile.id,
+        )
+    except ValueError as exc:
+        logger.warning("Caregiver handoff decline rejected: exception_type=%s", type(exc).__name__)
+        raise HTTPException(
+            status_code=409,
+            detail="This responsibility handoff could not be declined in its current state.",
+        ) from exc
+    if not handoff:
+        raise HTTPException(status_code=404, detail="Handoff not found")
+    return {
+        "id": handoff.id,
+        "acceptance_status": handoff.acceptance_status.value,
+        "rejection_reason": handoff.rejection_reason,
+        "rejected_by_caregiver_id": handoff.rejected_by_caregiver_id,
+        "rejected_at": handoff.rejected_at,
         "is_completed": handoff.is_completed,
     }
 

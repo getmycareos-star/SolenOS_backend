@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
 from typing import Optional, List, Any
 from app.core.caregiver_enums import (
@@ -180,13 +180,29 @@ class CaregiverHandoffBase(BaseModel):
 
 
 class CaregiverHandoffCreate(CaregiverHandoffBase):
-    pass
+    @model_validator(mode="after")
+    def must_start_unconfirmed_and_incomplete(self):
+        if (
+            self.acceptance_status != HandoffAcceptanceStatus.UNCONFIRMED
+            or self.acceptance_evidence is not None
+            or self.completion_evidence is not None
+            or self.is_completed
+        ):
+            raise ValueError("A new caregiver handoff must start unconfirmed and incomplete")
+        return self
+
+
+class CaregiverHandoffRejection(BaseModel):
+    reason: str = Field(min_length=3, max_length=2000)
 
 
 class CaregiverHandoff(CaregiverHandoffBase):
     id: str
     timestamp: datetime
     created_at: datetime
+    rejection_reason: Optional[str] = None
+    rejected_by_caregiver_id: Optional[str] = None
+    rejected_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

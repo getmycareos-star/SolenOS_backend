@@ -252,6 +252,72 @@ def test_handoff_acceptance_is_limited_to_the_intended_recipient():
         db.close()
 
 
+def test_assigned_recipient_can_decline_responsibility_handoff_without_completing_it():
+    client = TestClient(app)
+    session = create_session(client)
+    person_id = session["person"]["id"]
+    own_profile_id = session["caregiver"]["profile_id"]
+    sender_profile_id, _ = create_second_profile(person_id)
+
+    db = TestSessionLocal()
+    try:
+        handoff = CaregiverHandoff(
+            person_id=person_id,
+            from_caregiver_id=sender_profile_id,
+            to_caregiver_id=own_profile_id,
+            responsibility_type="appointment_follow_up",
+        )
+        db.add(handoff)
+        db.commit()
+        db.refresh(handoff)
+        handoff_id = handoff.id
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/caregiver-handoffs/{handoff_id}/reject",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={"reason": "I am not available to take responsibility for this follow-up."},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["acceptance_status"] == "rejected"
+    assert body["rejected_by_caregiver_id"] == own_profile_id
+    assert body["rejected_at"] is not None
+    assert body["is_completed"] is False
+
+    db = TestSessionLocal()
+    try:
+        persisted = db.query(CaregiverHandoff).filter_by(id=handoff_id).one()
+        assert persisted.acceptance_status.value == "rejected"
+        assert persisted.rejection_reason == "I am not available to take responsibility for this follow-up."
+        assert persisted.rejected_by_caregiver_id == own_profile_id
+        assert persisted.rejected_at is not None
+        assert persisted.accepted_at is None
+        assert persisted.is_completed is False
+    finally:
+        db.close()
+
+
+def test_caregiver_handoff_creation_cannot_forge_acceptance_or_completion():
+    from pydantic import ValidationError
+    from app.schemas.caregiver_intelligence import CaregiverHandoffCreate
+
+    common = {
+        "from_caregiver_id": "sender-profile",
+        "to_caregiver_id": "recipient-profile",
+        "person_id": "person-1",
+        "responsibility_type": "appointment_follow_up",
+    }
+    with pytest.raises(ValidationError):
+        CaregiverHandoffCreate(**common, acceptance_status="accepted")
+    with pytest.raises(ValidationError):
+        CaregiverHandoffCreate(**common, is_completed=True)
+    valid = CaregiverHandoffCreate(**common)
+    assert valid.acceptance_status.value == "unconfirmed"
+    assert valid.is_completed is False
+
+
 def test_caregiver_role_lifecycle_is_scoped_and_persisted():
     client = TestClient(app)
     session = create_session(client)
