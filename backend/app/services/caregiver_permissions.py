@@ -37,7 +37,7 @@ def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str,
         CaregiverAccessGrant.caregiver_id == str(caregiver_id),
         CaregiverAccessGrant.status == "active",
         CaregiverAccessGrant.revoked_at.is_(None),
-    ).first()
+    ).populate_existing().with_for_update(read=True).first()
     if not caregiver_has_permission(grant, permission):
         raise HTTPException(status_code=403, detail=f"This caregiver does not have permission to {permission.replace('_', ' ')}.")
     return grant
