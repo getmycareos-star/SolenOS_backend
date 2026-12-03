@@ -4655,6 +4655,29 @@ def test_unresolved_conflict_suppresses_assertion_transition_until_explicit_reso
         db.flush()
         assert len(after_unlinked_resolution) == 1
         assert after_unlinked_resolution[0].id != after_resolution[0].id
+
+        # A conflict explicitly scoped to a disjoint historical interval must
+        # not suppress later assertions on the same subject and field.
+        historical_conflict = Contradiction(
+            id="assertion-conflict-historical-window",
+            person_id=person.id,
+            subject_type="person",
+            subject_id=person.id,
+            field="mobility",
+            description="Historical mobility reports conflicted in an earlier period.",
+            source_assertion_ids=[],
+            evidence_ids=[],
+            effective_from=now - timedelta(days=60),
+            effective_to=now - timedelta(days=30),
+            resolution_status="unresolved",
+        )
+        db.add(historical_conflict)
+        db.commit()
+        after_historical_conflict = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_historical_conflict) == 1
+        assert after_historical_conflict[0].id == after_unlinked_resolution[0].id
+        assert after_historical_conflict[0].is_active is True
         db.close()
     finally:
         teardown_db()
