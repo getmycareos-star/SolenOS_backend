@@ -2,12 +2,66 @@
 from __future__ import annotations
 from collections import defaultdict
 from datetime import date, datetime, timezone
+import hashlib
+import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 
 RETIRED = {"historical_event", "historical_observation", "historical_evidence", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
 UNACCEPTED_REVIEW_STATES = {"pending", "pending_review", "proposed", "draft", "unreviewed", "awaiting_review", "declined"}
+HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v2"
+
+
+def _canonical_json(value: Any) -> str:
+    """Serialize JSON-shaped source projections deterministically for hashing."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def _build_source_snapshot_manifest(context: dict[str, Any]) -> dict[str, Any]:
+    """Fingerprint the exact retrieved source projection without copying care text.
+
+    This is an integrity manifest for the inputs actually supplied to this
+    projection. It is not a claim that the database retained an immutable
+    historical snapshot or that omitted/unretrieved rows are represented.
+    """
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    source_manifest: dict[str, Any] = {}
+    for source_name in sorted(sources):
+        source = sources.get(source_name)
+        if not isinstance(source, dict):
+            source = {"value": source}
+        items = source.get("items") if isinstance(source.get("items"), list) else []
+        hashed_items = []
+        for item in items:
+            row = item if isinstance(item, dict) else {"value": item}
+            row_digest = hashlib.sha256(_canonical_json(row).encode("utf-8")).hexdigest()
+            hashed_items.append({"record_id": str(row.get("id") or "") if isinstance(row, dict) else "", "sha256": row_digest})
+        hashed_items.sort(key=lambda entry: (entry["record_id"], entry["sha256"]))
+        metadata = {key: value for key, value in source.items() if key != "items"}
+        source_payload = {"metadata": metadata, "records": hashed_items}
+        source_manifest[str(source_name)] = {
+            "status": source.get("status"),
+            "record_count": len(items),
+            "sha256": hashlib.sha256(_canonical_json(source_payload).encode("utf-8")).hexdigest(),
+            "records": hashed_items,
+        }
+    snapshot_basis = {
+        "history_coverage": context.get("history_coverage"),
+        "retrieval_scan_complete": context.get("retrieval_scan_complete") is True,
+        "retrieval_projection_complete": context.get("retrieval_projection_complete") is True,
+        "missing_required_sources": context.get("missing_required_sources", []),
+        "missing_optional_sources": context.get("missing_optional_sources", []),
+        "sources": source_manifest,
+    }
+    return {
+        "algorithm_version": HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION,
+        "hash_algorithm": "sha256-canonical-json-v1",
+        "snapshot_status": "complete_retrieved_projection" if snapshot_basis["retrieval_scan_complete"] and snapshot_basis["retrieval_projection_complete"] else "partial_retrieved_projection",
+        "source_snapshot_sha256": hashlib.sha256(_canonical_json(snapshot_basis).encode("utf-8")).hexdigest(),
+        "source_manifest": source_manifest,
+        "interpretation_limit": "The digest fingerprints only the source rows and retrieval metadata supplied to this run. It does not preserve source contents, prove database immutability, or represent records that retrieval did not return.",
+    }
 
 
 def _iso(v: Any) -> str | None:
@@ -488,8 +542,10 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             + ". Additional retrieved records were not included in this context."
         )
     historical_projection_complete = not truncated_sections
+    reproducibility = _build_source_snapshot_manifest(context)
     return {
-        "contract_version": "historical-understanding.v1",
+        "contract_version": "historical-understanding.v2",
+        "reproducibility": reproducibility,
         "query": (query or "")[:1000],
         "retrieval_status": (
             "available"
