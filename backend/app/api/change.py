@@ -11,7 +11,7 @@ from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.anonymous_session import AnonymousSession
 from app.models.change import Baseline, Change, ChangeConfirmationEvent, Pattern, Situation
 from app.models.significance import SignificanceAssessment
-from app.core.change_enums import ChangeType, SituationState
+from app.core.change_enums import ChangeType, SituationState, EvidenceStatus
 from app.schemas.change import (
     BaselineCreate,
     Baseline as BaselineSchema,
