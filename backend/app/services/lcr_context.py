@@ -2661,7 +2661,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             "historical_understanding": {
                 "retrieval_status": (context.get("historical_understanding") or {}).get("retrieval_status"),
                 "event_range": (context.get("historical_understanding") or {}).get("event_range"),
-                "evidence": [{key: item.get(key) for key in ("record_id", "source_type", "event_time", "event_time_precision", "recorded_at", "epistemic_status", "information_status")} for item in (context.get("historical_understanding") or {}).get("evidence", [])[:5]],
+                "evidence": [{key: item.get(key) for key in ("record_id", "source_type", "event_time", "event_day", "event_time_precision", "event_timezone", "time_provenance", "recorded_at", "recorded_by", "epistemic_status", "information_status", "interpretation_limit")} for item in (context.get("historical_understanding") or {}).get("evidence", [])[:5]],
                 "patterns": (context.get("historical_understanding") or {}).get("patterns", [])[:3],
                 "preferences": (context.get("historical_understanding") or {}).get("preferences", [])[:3],
                 "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
