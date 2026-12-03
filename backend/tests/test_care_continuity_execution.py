@@ -1373,9 +1373,14 @@ def test_shared_coordinator_binds_conflict_id_and_assertion_lineage(monkeypatch)
         asserted_value="Needs transfer assistance", is_baseline=False,
         updated_by_caregiver_id="caregiver-1", recorded_at=None,
     )
+    conflict_evidence = SimpleNamespace(
+        id="conflict-evidence", person_id=person.id,
+        evidence_status="active", source_type="caregiver_report",
+        uploaded_at=None, recorded_at=None, source_text_sha256="conflict-source-hash",
+    )
     conflict = SimpleNamespace(
         id="conflict-1", person_id=person.id,
-        source_assertion_ids=["assertion-conflict"], evidence_ids=[],
+        source_assertion_ids=["assertion-conflict"], evidence_ids=["conflict-evidence"],
         event_id=None, subject_type="person", subject_id=person.id,
         field="mobility", description="Two reports disagree",
         effective_from=None, effective_to=None, resolution_status="unresolved",
@@ -1386,6 +1391,7 @@ def test_shared_coordinator_binds_conflict_id_and_assertion_lineage(monkeypatch)
         Person: person,
         Contradiction: conflict,
         CareAssertion: assertion,
+        Evidence: conflict_evidence,
     })
     reconciled = Mock()
     monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
@@ -1399,6 +1405,7 @@ def test_shared_coordinator_binds_conflict_id_and_assertion_lineage(monkeypatch)
     )
 
     assert result["source_contradiction_id"] == conflict.id
+    assert result["source_conflict_evidence_ids"] == ["conflict-evidence"]
     assert result["source_assertion_ids"] == ["assertion-conflict"]
     reconciled.assert_called_once_with(
         db, person.id, None, protected_assertion_ids=["assertion-conflict"],
