@@ -346,3 +346,24 @@ def test_person_voice_rejects_conflicting_or_withdrawn_lifecycle_status():
         "record_status": "withdrawn",
     }]}}}
     assert extract_explicit_person_voice_records(context) == []
+
+
+def test_phase4_response_structure_is_a_required_validation_gate():
+    from app.services.companion_phase4 import companion_phase4_response_is_incomplete
+
+    assert companion_phase4_response_is_incomplete(
+        "What has changed recently?", "A change was recorded last week."
+    )
+    complete = """Recorded evidence:
+A change was recorded last week.
+
+Interpretation:
+This may be different from the earlier routine.
+
+Uncertainty:
+The reason is not established.
+
+Suggested follow-up:
+Ask the caregiver who was present."""
+    assert not companion_phase4_response_is_incomplete("What has changed recently?", complete)
+    assert not companion_phase4_response_is_incomplete("Hello", "Hello there")

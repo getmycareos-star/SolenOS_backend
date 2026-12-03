@@ -464,3 +464,9 @@ def build_companion_phase4_response_metadata(question: str, reply: str) -> dict[
             "independent claim provenance validation; section presence does not establish correctness."
         ),
     }
+
+
+def companion_phase4_response_is_incomplete(question: str, reply: str) -> bool:
+    """Require all four response categories for Phase 4 care-history questions."""
+    metadata = build_companion_phase4_response_metadata(question, reply)
+    return bool(metadata and metadata.get("structure_status") != "complete")
