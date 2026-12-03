@@ -91,7 +91,7 @@ def _seed_fixture(database_url: str, ids: dict[str, str], document: bytes) -> No
                 INSERT INTO caregiver_access_grants
                     (id, person_id, caregiver_id, role, access_scope, status,
                      can_manage_members, granted_by_caregiver_id, granted_at)
-                VALUES (:id, :person_id, :caregiver_id, 'family', 'full_record',
+                VALUES (:id, :person_id, :caregiver_id, 'primary', 'full_record',
                         'active', true, :caregiver_id, :granted_at)
             """), {
                 "id": str(uuid.uuid4()),
