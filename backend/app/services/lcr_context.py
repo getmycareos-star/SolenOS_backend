@@ -1941,11 +1941,12 @@ def build_lcr_context(
                     and "type" in evidence_table.c
                     and "source_evidence_id" in table.c
                 ):
+                    document_source_evidence = evidence_table.alias("document_source_evidence")
                     is_document_upload = exists(
-                        select(1).select_from(evidence_table).where(
-                            evidence_table.c.id == table.c.source_evidence_id,
-                            evidence_table.c.person_id == str(person_id),
-                            func.lower(cast(evidence_table.c.type, String)) == "document",
+                        select(1).select_from(document_source_evidence).where(
+                            document_source_evidence.c.id == table.c.source_evidence_id,
+                            document_source_evidence.c.person_id == str(person_id),
+                            func.lower(cast(document_source_evidence.c.type, String)) == "document",
                         )
                     )
                     statement = statement.where(or_(document_candidate, is_document_upload))
