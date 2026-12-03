@@ -605,21 +605,48 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
                     status_code=422,
                     detail="Companion proposal contains evidence outside its care record",
                 )
-        if set(str(value) for value in (payload.evidence_ids or [])) != set(proposal_evidence_ids):
-            raise HTTPException(
-                status_code=422,
-                detail="Accepted assertion evidence must exactly preserve its Companion proposal sources",
-            )
-        if payload.source_event_id and payload.source_event_id not in proposal_event_ids:
-            raise HTTPException(
-                status_code=422,
-                detail="Accepted assertion event source must be present in its Companion proposal",
-            )
-        if len(proposal_event_ids) == 1 and payload.source_event_id != proposal_event_ids[0]:
-            raise HTTPException(
-                status_code=422,
-                detail="Accepted assertion must preserve the Companion proposal's single event source",
-            )
+        if source_proposal.proposal_type == "appointment_workspace_outcome":
+            # Appointment outcomes are different by design: the immutable
+            # workspace revision is the proposal source, and a dedicated
+            # source_evidence row is created during caregiver acceptance.
+            # Bind that new evidence to this exact proposal via its deterministic
+            # ingestion key instead of requiring it to pre-exist in the proposal.
+            appointment_evidence_key = f"appointment-outcome:{source_proposal.id}"[:128]
+            if payload.source_event_id or not payload.evidence_ids:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Appointment outcome acceptance requires its proposal-bound source evidence",
+                )
+            appointment_evidence_ids = {
+                str(row[0]) for row in db.query(Evidence.id).filter(
+                    Evidence.person_id == payload.person_id,
+                    Evidence.id.in_(payload.evidence_ids),
+                    Evidence.source_type == "appointment_workspace_review",
+                    Evidence.ingestion_key == appointment_evidence_key,
+                    Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+                ).all()
+            }
+            if appointment_evidence_ids != set(str(value) for value in payload.evidence_ids):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Appointment outcome evidence must be created for this exact reviewed proposal",
+                )
+        else:
+            if set(str(value) for value in (payload.evidence_ids or [])) != set(proposal_evidence_ids):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Accepted assertion evidence must exactly preserve its Companion proposal sources",
+                )
+            if payload.source_event_id and payload.source_event_id not in proposal_event_ids:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Accepted assertion event source must be present in its Companion proposal",
+                )
+            if len(proposal_event_ids) == 1 and payload.source_event_id != proposal_event_ids[0]:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Accepted assertion must preserve the Companion proposal's single event source",
+                )
         if (
             payload.source_message_id
             and (
