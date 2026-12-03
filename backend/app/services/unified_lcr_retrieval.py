@@ -923,6 +923,8 @@ def build_unified_lcr_context(
         context.get("sources", {}),
     )
     context["entity_resolution"] = entity_resolution
+    from app.services.historical_understanding import build_historical_understanding
+    context["historical_understanding"] = build_historical_understanding(context, query=query)
     conversation = _conversation_context(
         db,
         person_id=str(person_id),
