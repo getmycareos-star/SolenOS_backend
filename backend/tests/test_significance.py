@@ -13,7 +13,7 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.change import Change
 from app.core.change_enums import ChangeType, ChangeDirection
 from app.models.observation_coverage import ObservationCoverage
-from app.models.significance import SignificanceAssessment
+from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus
 
@@ -1328,4 +1328,77 @@ def test_corroboration_requires_reviewed_independent_sources_scoped_to_event():
         ) == []
     finally:
         db.close()
+        teardown_db()
+
+
+def test_significance_snapshot_preserves_resolved_conflict_remainder_and_resolution_history():
+    setup_db()
+    try:
+        from app.core.database import get_db
+        from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
+        from app.services.change_detection import detect_event_changes
+
+        app.dependency_overrides[get_db] = override_get_db
+        db, person, caregiver = _seed_person()
+        now = datetime.now(timezone.utc)
+        event = _add_event(
+            db, person, caregiver, "confusion",
+            "Caregiver reported a disputed medication-related confusion episode",
+            days_ago=1,
+            evidence_text="Caregiver report: the timing was clarified, but the dose remains disputed.",
+        )
+        evidence_ids = list(event.evidence_ids or [])
+        conflict = Contradiction(
+            person_id=person.id,
+            subject_type="confusion",
+            subject_id="",
+            field="reported_state",
+            description="Two caregiver accounts disagree about the medication dose.",
+            evidence_ids=evidence_ids,
+            matching_candidate_ids=[event.id],
+            source_assertion_ids=[],
+            resolution_status="resolved",
+            resolution_scope="The event date was clarified only.",
+            unresolved_remainder="The medication dose remains disputed.",
+        )
+        db.add(conflict)
+        db.flush()
+        resolution = ContradictionResolutionEvent(
+            contradiction_id=conflict.id,
+            person_id=person.id,
+            actor_caregiver_id=caregiver.id,
+            previous_status="unresolved",
+            new_status="resolved",
+            rationale="The event date was confirmed; the medication dose was not resolved.",
+            resolution_scope="event_date_only",
+            unresolved_remainder="The medication dose remains disputed.",
+            evidence_ids=evidence_ids,
+        )
+        db.add(resolution)
+        db.commit()
+
+        changes = detect_event_changes(db, person.id, "confusion", None, now)
+        assert len(changes) == 1
+        assessment = db.query(SignificanceAssessment).filter(
+            SignificanceAssessment.id == changes[0].significance_assessment_id
+        ).one()
+        assert assessment.evidence_status == EvidenceStatus.CONTRADICTORY
+        snapshot = assessment.source_snapshot
+        assert snapshot["relevant_conflicts"][0]["resolution_status"] == "resolved"
+        assert snapshot["relevant_conflicts"][0]["unresolved_remainder"] == (
+            "The medication dose remains disputed."
+        )
+        assert snapshot["conflict_resolution_history"][0]["rationale"] == (
+            "The event date was confirmed; the medication dose was not resolved."
+        )
+        lineage = db.query(SignificanceAssessmentEvidence).filter(
+            SignificanceAssessmentEvidence.assessment_id == assessment.id
+        ).all()
+        assert any(
+            row.source_type == "contradiction_resolution_event"
+            and row.source_id == resolution.id
+            for row in lineage
+        )
+        db.close()
+    finally:
         teardown_db()
