@@ -236,6 +236,16 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         ],
         "order": ["updated_at", "created_at"],
     },
+    "contradiction_resolution_events": {
+        "table": "contradiction_resolution_events",
+        "required": False,
+        "fields": [
+            "id", "contradiction_id", "person_id", "actor_caregiver_id",
+            "previous_status", "new_status", "rationale", "resolution_scope",
+            "unresolved_remainder", "evidence_ids", "created_at",
+        ],
+        "order": ["created_at"],
+    },
     "uncertainties": {
         "table": "care_uncertainties",
         "required": False,
