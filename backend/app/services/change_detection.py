@@ -313,7 +313,8 @@ def detect_event_changes(
                 Change.is_active.is_(True),
                 Change.change_type.in_((
                     ChangeType.INCREASE, ChangeType.DECREASE,
-                    ChangeType.EMERGENCE, ChangeType.RECURRENCE, ChangeType.CESSATION,
+                    ChangeType.EMERGENCE, ChangeType.RECURRENCE, ChangeType.PERSISTENCE,
+                    ChangeType.CESSATION,
                 )),
                 Change.confirmation_status.in_(("detected", "awaiting_confirmation")),
             )
@@ -345,6 +346,7 @@ def detect_event_changes(
     current_count = counts["current_window_count"]
     comparison = compare_to_baseline(baseline, current_count, 42)
     comparison["baseline_history_truncated"] = bool(counts.get("history_truncated"))
+    comparison["minimum_persistence_days"] = max(1, int(min_persistence_days))
     current_window_start = counts["current_window_start"]
     baseline_coverage = _assess_change_coverage(
         db, person_id, event_type, subject_id, baseline.window_start, baseline.window_end
@@ -544,19 +546,32 @@ def detect_event_changes(
             last_at = _ensure_utc(last_event.occurred_at)
             span_days = (last_at - first_at).days if first_at and last_at else 10**9
             if span_days <= 42:
+                persistence_threshold_days = max(1, int(min_persistence_days))
+                persistence_established = span_days >= persistence_threshold_days
+                detected_type = (
+                    ChangeType.PERSISTENCE if persistence_established
+                    else ChangeType.RECURRENCE
+                )
                 change = _create_change(
                     db=db,
                     person_id=person_id,
                     subject_type=event_type,
                     subject_id=subject_id or "",
-                    change_type=ChangeType.RECURRENCE,
-                    change_direction=ChangeDirection.INCREASING,
+                    change_type=detected_type,
+                    change_direction=(
+                        ChangeDirection.UNKNOWN if persistence_established
+                        else ChangeDirection.INCREASING
+                    ),
                     previous_state=(
                         f"{baseline.event_count} events in baseline window"
                         if not comparison.get("baseline_history_truncated", False)
                         else "Baseline event count unavailable because eligible source history was truncated"
                     ),
-                    current_state=f"{current_count} events in current window",
+                    current_state=(
+                        f"{current_count} separate reports across {span_days:.1f} days in the current window"
+                        if persistence_established
+                        else f"{current_count} events clustered within {span_days:.1f} days in the current window"
+                    ),
                     previous_count=(
                         baseline.event_count
                         if not comparison.get("baseline_history_truncated", False)
@@ -585,7 +600,8 @@ def detect_event_changes(
             Change.is_active.is_(True),
             Change.change_type.in_((
                 ChangeType.INCREASE, ChangeType.DECREASE,
-                ChangeType.EMERGENCE, ChangeType.RECURRENCE, ChangeType.CESSATION,
+                ChangeType.EMERGENCE, ChangeType.RECURRENCE, ChangeType.PERSISTENCE,
+                ChangeType.CESSATION,
             )),
             Change.confirmation_status.in_(("detected", "awaiting_confirmation")),
         )
@@ -641,13 +657,21 @@ def detect_event_changes(
                 and comparison.get("current_coverage_status") == "covered"
                 and set(stale.evidence_ids or []) == set(baseline.evidence_ids or [])
             )
-        elif stale.change_type == ChangeType.RECURRENCE:
+        elif stale.change_type in (ChangeType.RECURRENCE, ChangeType.PERSISTENCE):
+            span_is_supported = (
+                recurrence_span_days is not None
+                and recurrence_span_days <= 42
+                and (
+                    recurrence_span_days >= max(1, int(min_persistence_days))
+                    if stale.change_type == ChangeType.PERSISTENCE
+                    else recurrence_span_days < max(1, int(min_persistence_days))
+                )
+            )
             still_supported = bool(
                 stale.evidence_ids
                 and set(stale.evidence_ids).issubset(current_event_ids)
                 and current_count >= 2
-                and recurrence_span_days is not None
-                and recurrence_span_days <= 42
+                and span_is_supported
             )
         if still_supported:
             continue
@@ -678,7 +702,15 @@ def _create_change(
                  events: List[CareEvent],
                  now: datetime,
 ) -> Change:
-    if change_type == ChangeType.CESSATION:
+    if change_type == ChangeType.PERSISTENCE:
+        explanation = (
+            f"Reports of {subject_type} were recorded across at least "
+            f"{max(1, int(comparison.get('minimum_persistence_days', 14)))} days. "
+            f"{current_state}. This establishes persistence in the available records only; "
+            "it does not prove the issue was continuously present between reports, its cause, "
+            "or its current clinical state. Caregiver review is required."
+        )
+    elif change_type == ChangeType.CESSATION:
         explanation = (
             f"No matching {subject_type} events were recorded during a fully covered current observation window. "
             f"Previously recorded: {previous_state}. Current observation: {current_state}. "
