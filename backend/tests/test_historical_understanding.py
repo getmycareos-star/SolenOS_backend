@@ -198,6 +198,25 @@ def test_pending_event_correction_keeps_original_accepted_report_in_historical_e
     assert "pending" in correction["interpretation_limit"]
 
 
+
+def test_completed_but_unverified_correction_link_does_not_retire_original_event():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"events": {"status": "available", "items": [{
+            "id": "event-unverified-link", "status": "recorded",
+            "title": "Medication report", "description": "Caregiver reported medicine was missed.",
+            "occurred_at": "2026-12-02T08:00:00+00:00",
+            "occurred_at_precision": "exact",
+            "correction_lineage_status": "failed",
+            "information_status": "event_currentness_unknown",
+            "superseded_by_corrections": [{"id": "orphan-correction", "processing_status": "completed"}],
+        }]}},
+    })
+    assert any(item["record_id"] == "event-unverified-link" for item in result["evidence"])
+    assert not any(item.get("record_id") == "event-unverified-link" for item in result["corrections"])
+
+
 def test_completed_person_linked_event_correction_retires_original_from_current_evidence():
     result = build_historical_understanding({
         "retrieval_scan_complete": True,
