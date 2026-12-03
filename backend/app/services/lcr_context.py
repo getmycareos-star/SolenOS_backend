@@ -1916,8 +1916,12 @@ def build_lcr_context(
                     and "type" in evidence_table.c
                     and "source_evidence_id" in table.c
                 ):
-                    is_document_upload = (
-                        func.lower(cast(evidence_table.c.type, String)) == "document"
+                    is_document_upload = exists(
+                        select(1).select_from(evidence_table).where(
+                            evidence_table.c.id == table.c.source_evidence_id,
+                            evidence_table.c.person_id == str(person_id),
+                            func.lower(cast(evidence_table.c.type, String)) == "document",
+                        )
                     )
                     statement = statement.where(or_(document_candidate, is_document_upload))
                 else:
