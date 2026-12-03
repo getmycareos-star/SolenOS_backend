@@ -166,7 +166,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             if name == "corrections":
                 processing_status = str(row.get("processing_status") or "legacy_unverified").casefold()
                 correction_limit = (
-                    "The caregiver correction was processed and linked to its target. It records the caregiver's corrected account; it is not independent verification."
+                    "The correction record is marked as processed. This projection does not independently verify its target relationship or the underlying care facts; the corrected wording remains the caregiver's corrected account, not independent verification."
                     if processing_status == "completed" else
                     "Correction processing failed. Do not assume the corrected wording replaced the original accepted record."
                     if processing_status == "failed" else
