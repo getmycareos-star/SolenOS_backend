@@ -2508,10 +2508,12 @@ def test_situation_capture_reconciles_complete_dependency_graph_after_source_com
 
     def reconciliation_spy(db, person_id, reference_time=None, **kwargs):
         evidence = db.query(Evidence).filter(Evidence.person_id == person_id).one()
-        event = db.query(CareEvent).filter(
-            CareEvent.person_id == person_id,
-            CareEvent.evidence_ids.contains([evidence.id]),
-        ).one()
+        event = next(
+            row for row in db.query(CareEvent).filter(
+                CareEvent.person_id == person_id,
+            ).all()
+            if evidence.id in (row.evidence_ids or [])
+        )
         observations = db.query(EvidenceObservation).filter(
             EvidenceObservation.person_id == person_id,
             EvidenceObservation.evidence_id == evidence.id,
