@@ -1813,7 +1813,7 @@ def test_direct_event_write_normalizes_date_precision_to_caregiver_timezone():
     created = create_session(client, "Date precision recipient")
     response = client.post("/api/v1/events", headers={"Authorization": f"Bearer {created['access_token']}"}, json={
         "person_id": created["person"]["id"], "event_type": "care_observation",
-        "occurred_at": "2026-12-01T00:00:00", "occurred_at_precision": "date",
+        "occurred_at": "2026-12-01",
         "occurred_at_timezone": "Africa/Lagos", "title": "Breakfast report",
         "description": "Caregiver remembers the date, not the time.",
         "created_by_caregiver_id": created["caregiver"]["id"], "evidence_ids": [],

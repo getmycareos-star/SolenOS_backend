@@ -1,4 +1,5 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+import re
 from datetime import datetime, date
 from typing import Optional, List, Any, Literal
 
@@ -104,6 +105,20 @@ class Evidence(EvidenceBase):
 
 
 class CareEventBase(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def preserve_date_only_event_precision(cls, value):
+        if isinstance(value, dict):
+            raw_time = value.get("occurred_at")
+            if (
+                value.get("occurred_at_precision") is None
+                and isinstance(raw_time, str)
+                and re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", raw_time.strip())
+            ):
+                value = dict(value)
+                value["occurred_at_precision"] = "date"
+        return value
+
     person_id: str
     event_type: str
     status: str = "recorded"
