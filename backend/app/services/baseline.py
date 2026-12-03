@@ -59,7 +59,13 @@ def get_longitudinal_event_counts(
     query = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.event_type == event_type,
-        CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
+        CareEvent.status.notin_((
+            "invalidated", "superseded", "unparsed_raw", "rejected", "withdrawn",
+        )),
+        # Only explicitly dated or precisely timed records may enter a
+        # comparison window. Legacy timestamps with unknown precision remain
+        # visible as history but cannot manufacture an exact baseline.
+        CareEvent.occurred_at_precision.in_(("exact", "date")),
         # Exclude future-dated records, while allowing a one-second timestamp
         # tolerance for capture/reference-time ordering at the instant of entry.
         # Scheduled items days ahead must never inflate an occurrence count.
