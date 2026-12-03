@@ -815,7 +815,9 @@ def get_change_detail(
                     })
 
             source_target_ids = list(dict.fromkeys(
-                dependency_ids["care_event"] + dependency_ids["care_assertion"]
+                dependency_ids["care_event"]
+                + dependency_ids["care_assertion"]
+                + [str(value) for value in (assessment.evidence_ids or []) if value]
             ))
             correction_links = (
                 db.query(CareRecordRelationship).filter(
