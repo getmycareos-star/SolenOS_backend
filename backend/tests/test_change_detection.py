@@ -4539,6 +4539,37 @@ def test_unresolved_conflict_suppresses_assertion_transition_until_explicit_reso
         assert after_resolution[0].is_active is True
         db.refresh(original_change)
         assert original_change.is_active is False
+
+        # Conflict rows created before explicit assertion-ID linkage must
+        # still gate the matching subject/field scope.
+        unlinked_conflict = Contradiction(
+            id="assertion-conflict-unlinked-record",
+            person_id=person.id,
+            subject_type="person",
+            subject_id=person.id,
+            field="mobility",
+            description="An unlinked conflict record still disputes mobility.",
+            source_assertion_ids=[],
+            evidence_ids=[],
+            resolution_status="unresolved",
+        )
+        db.add(unlinked_conflict)
+        db.commit()
+        while_unlinked_conflicted = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert while_unlinked_conflicted == []
+        db.refresh(after_resolution[0])
+        assert after_resolution[0].is_active is False
+
+        unlinked_conflict.resolution_status = "resolved"
+        unlinked_conflict.resolution_notes = "The caregiver reviewed the mobility reports."
+        unlinked_conflict.resolved_at = now
+        unlinked_conflict.resolved_by_caregiver_id = caregiver.id
+        db.commit()
+        after_unlinked_resolution = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_unlinked_resolution) == 1
+        assert after_unlinked_resolution[0].id != after_resolution[0].id
         db.close()
     finally:
         teardown_db()
