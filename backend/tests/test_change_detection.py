@@ -4118,3 +4118,165 @@ def test_assertion_transition_is_retired_when_latest_source_assertion_is_withdra
         db.close()
     finally:
         teardown_db()
+
+
+def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or_review_changes():
+    setup_db()
+    try:
+        from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
+        from app.services.change_detection import detect_assertion_changes
+
+        db = TestingSessionLocal()
+        person = Person(id="assertion-dependency-person", name="Assertion Dependency Person")
+        caregiver = Caregiver(
+            id="assertion-dependency-caregiver",
+            name="Assertion Dependency Caregiver",
+            email="assertion-dependency@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        evidence = Evidence(
+            id="assertion-dependency-evidence",
+            person_id=person.id,
+            type="document",
+            source_text="The person needed help standing.",
+            uploaded_by_caregiver_id=caregiver.id,
+            evidence_status="active",
+        )
+        db.add_all([person, caregiver, evidence])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        assertions = []
+        for index, (value, days_ago) in enumerate((
+            ("Walked independently", 14),
+            ("Needed one-person assistance", 7),
+        )):
+            event = CareEvent(
+                id=f"assertion-dependency-event-{index}",
+                person_id=person.id,
+                event_type="mobility",
+                status="recorded",
+                occurred_at=now - timedelta(days=days_ago),
+                title=f"Mobility report {index}",
+                evidence_ids=[evidence.id],
+                created_by_caregiver_id=caregiver.id,
+            )
+            db.add(event)
+            db.flush()
+            assertion = CareAssertion(
+                id=f"assertion-dependency-claim-{index}",
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value=value,
+                source_event_id=event.id,
+                source_label="Care document",
+                evidence_ids=[evidence.id],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=now - timedelta(days=days_ago),
+                created_by_caregiver_id=caregiver.id,
+            )
+            db.add(assertion)
+            assertions.append(assertion)
+        db.commit()
+
+        first = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(first) == 1
+        active_change = first[0]
+
+        observation = EvidenceObservation(
+            id="assertion-dependency-observation",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            observation_kind="mobility",
+            epistemic_status="reported",
+            subject_label="Person",
+            attribute="mobility",
+            value_text="Needs one-person assistance",
+            source_passage="The person needed help standing.",
+            source_span_start=0,
+            source_span_end=34,
+            extraction_method="test",
+            extraction_version="test-v1",
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add(observation)
+        db.flush()
+        after_observation = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_observation) == 1
+        assert after_observation[0].id != active_change.id
+        db.refresh(active_change)
+        assert active_change.is_active is False
+        active_change = after_observation[0]
+
+        db.add(EvidenceReviewRecord(
+            id="assertion-dependency-evidence-review",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type="source_quality",
+            outcome="accepted",
+            rationale="Source reviewed.",
+            criteria=["source_identity"],
+            policy_version="test-v1",
+            source_attribution_snapshot="Care document",
+            reviewed_by_caregiver_id=caregiver.id,
+        ))
+        db.flush()
+        after_evidence_review = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_evidence_review) == 1
+        assert after_evidence_review[0].id != active_change.id
+        db.refresh(active_change)
+        assert active_change.is_active is False
+        active_change = after_evidence_review[0]
+
+        analysis = CaptureAnalysis(
+            id="assertion-dependency-analysis",
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            source_evidence_id=evidence.id,
+            source_text=evidence.source_text,
+            extraction_status="completed",
+            candidates=[],
+        )
+        db.add(analysis)
+        db.flush()
+        db.add(DocumentReviewEvent(
+            id="assertion-dependency-document-review",
+            analysis_id=analysis.id,
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            source_evidence_id=evidence.id,
+            candidate_index=0,
+            decision_version=1,
+            decision="accept",
+            rationale="Caregiver accepted the candidate.",
+            before_state={"status": "pending"},
+            after_state={"status": "accepted"},
+            resulting_assertion_id=assertions[1].id,
+        ))
+        db.flush()
+        after_document_review = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_document_review) == 1
+        assert after_document_review[0].id != active_change.id
+        db.refresh(active_change)
+        assert active_change.is_active is False
+        active_change = after_document_review[0]
+
+        evidence.evidence_status = "deleted_by_caregiver"
+        db.commit()
+        after_withdrawal = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert after_withdrawal == []
+        db.refresh(active_change)
+        assert active_change.is_active is False
+        assert "does not reproduce it" in active_change.explanation
+        db.close()
+    finally:
+        teardown_db()
