@@ -7,6 +7,7 @@ the Living Care Record.
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import re
 from enum import Enum as PyEnum
@@ -22,6 +23,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.care_continuity import CareStateRevision
 from app.services.epistemic_contract import assertion_information_status
+
+logger = logging.getLogger(__name__)
 
 # Only caregiver-relevant fields are exposed. Internal storage paths, raw tokens,
 # and operational secrets are deliberately excluded.
@@ -2257,8 +2260,16 @@ def build_lcr_context(
                     # value. Resolve that uncommon page with a count fallback.
                     fallback_count = statement.with_only_columns(func.count()).order_by(None).limit(None).offset(None)
                     candidate_count = int(db.execute(fallback_count).scalar_one() or 0)
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
             source_query_failed = True
+            # Keep the failure visible without logging SQL parameters or care text.
+            logger.error(
+                "LCR source retrieval failed source=%s table=%s error_type=%s sqlstate=%s",
+                source_name,
+                table_name,
+                type(exc).__name__,
+                getattr(getattr(exc, "orig", None), "sqlstate", None),
+            )
 
         ranked_items.sort(key=lambda entry: (entry[0], -entry[1]), reverse=True)
         items = (
