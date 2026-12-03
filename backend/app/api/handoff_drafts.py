@@ -2476,7 +2476,7 @@ def _generate_grounded_handoff(
             "conflict_context": ({
                 "resolution_status": item.get("details", {}).get("resolution_status"),
                 "source_assertion_ids": [
-                    str(value) for value in item.get("details", {}).get("source_assertion_ids", [])
+                    str(value) for value in (item.get("details", {}).get("source_assertion_ids") or [])
                     if isinstance(value, str) and value.strip()
                 ][:8],
                 "resolution_scope": item.get("details", {}).get("resolution_scope"),
