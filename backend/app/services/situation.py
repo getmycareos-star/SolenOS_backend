@@ -175,6 +175,7 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
                         title=prior_event.title,
                         description=prior_event.description,
                         occurred_at=prior_event.occurred_at,
+                        occurred_at_precision=prior_event.occurred_at_precision,
                         time_provenance=prior_event.time_provenance,
                         evidence_ids=prior_evidence_ids,
                     )
@@ -214,6 +215,8 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
         occurred_at_precision = "exact"
     else:
         occurred_at_precision = "unknown"
+    if timestamp and len(timestamp.strip()) == 10 and occurred_at_precision != "date":
+        raise ValueError("A date-only timestamp must use occurred_at_precision='date'.")
     if timestamp and occurred_at_precision in {"exact", "approximate"}:
         try:
             parsed_input = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
@@ -450,6 +453,7 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
             title=e.title,
             description=e.description,
             occurred_at=e.occurred_at,
+            occurred_at_precision=e.occurred_at_precision,
             time_provenance=e.time_provenance,
             evidence_ids=e.evidence_ids or [],
         )
