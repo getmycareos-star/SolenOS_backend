@@ -2441,6 +2441,17 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
     omitted_conflicts = max(0, len(unresolved_conflicts) - sum(
         1 for item in selected if item.get("source_type") == "care_conflict"
     ))
+    all_linked_assertion_refs = {
+        f"care_assertions:{assertion_id}"
+        for conflict in unresolved_conflicts
+        for assertion_id in conflict.get("conflict_context", {}).get("source_assertion_ids", [])
+    }
+    selected_linked_assertion_refs = {
+        item["source_ref"] for item in selected
+        if item["source_ref"] in all_linked_assertion_refs
+    }
+    omitted_linked_assertions = len(all_linked_assertion_refs - selected_linked_assertion_refs)
+    omitted_source_records = max(0, len(eligible) - len(selected))
     return {
         "status": "source_only_fallback",
         "provider": None,
@@ -2448,9 +2459,10 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         "sections": sections,
         "sources_considered": len(selected),
         "sources_available": len(eligible),
-        "sources_omitted": max(0, len(eligible) - len(selected)),
+        "sources_omitted": omitted_source_records,
         "unresolved_conflicts_available": len(unresolved_conflicts),
         "unresolved_conflicts_omitted": omitted_conflicts,
+        "linked_assertions_omitted": omitted_linked_assertions,
         "authority": "living_care_record_source_snapshot",
         "generation_contract": "exact_source_text_only_no_model_paraphrase",
         "semantic_entailment_status": "not_applicable_no_paraphrase",
@@ -2458,9 +2470,20 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
             "The writing assistant was unavailable or the unresolved conflict history was too complex to summarize safely. "
             "This draft shows saved source wording only; it has not been summarized or interpreted. "
             + (
-                f"{omitted_conflicts} unresolved conflict record(s) could not fit in this briefing. "
-                "Open the Living Care Record to review the complete conflict history. "
-                if omitted_conflicts else ""
+                (
+                    f"{omitted_conflicts} unresolved conflict record(s) and "
+                    if omitted_conflicts else ""
+                )
+                + (
+                    f"{omitted_linked_assertions} linked caregiver account(s) "
+                    if omitted_linked_assertions else ""
+                )
+                + "could not fit in this briefing. Open the Living Care Record to review the complete conflict history. "
+                if omitted_conflicts or omitted_linked_assertions else ""
+            )
+            + (
+                f"{omitted_source_records} other source record(s) were also omitted by the briefing limit. "
+                if omitted_source_records and not (omitted_conflicts or omitted_linked_assertions) else ""
             )
             + "Review each item and its dates before sharing."
         ),
