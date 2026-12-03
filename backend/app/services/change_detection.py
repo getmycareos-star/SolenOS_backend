@@ -880,6 +880,24 @@ def _assertion_dependency_snapshots(
         DocumentReviewEvent.decision_version.asc(),
         DocumentReviewEvent.id.asc(),
     ).all() if evidence_ids else []
+    assertion_ids = sorted(str(row.id) for row in assertions if row.id)
+    assertion_corrections = db.query(Correction).filter(
+        Correction.person_id == person_id,
+        Correction.target_type == "care_assertion",
+        Correction.target_id.in_(assertion_ids),
+    ).order_by(Correction.created_at.asc(), Correction.id.asc()).all() if assertion_ids else []
+    corrections_by_assertion: Dict[str, list[dict[str, Any]]] = {}
+    for row in assertion_corrections:
+        corrections_by_assertion.setdefault(str(row.target_id), []).append({
+            "id": str(row.id),
+            "processing_status": row.processing_status,
+            "original_text_sha256": _canonical_digest(row.original_text or ""),
+            "corrected_text_sha256": _canonical_digest(row.corrected_text or ""),
+            "reason_sha256": _canonical_digest(row.reason or ""),
+            "caregiver_id": str(row.caregiver_id),
+            "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
+            "processed_at": _ensure_utc(row.processed_at).isoformat() if row.processed_at else None,
+        })
 
     assertion_scopes = sorted({
         (str(row.subject_type), str(row.subject_id), str(row.field))
@@ -1058,6 +1076,7 @@ def _assertion_dependency_snapshots(
             eligible.add(assertion_id)
 
         snapshots[assertion_id] = {
+            "corrections": corrections_by_assertion.get(assertion_id, []),
             "conflicts": [
                 {
                     "id": str(row.id),
