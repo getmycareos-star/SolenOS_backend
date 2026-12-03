@@ -126,10 +126,10 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                 SignificanceAssessment.id == changes[0].significance_assessment_id,
                 SignificanceAssessment.person_id == person_id,
             ).one()
-            assert assessment.algorithm_version == "care-significance-evidence-v1"
+            assert assessment.algorithm_version == "care-significance-evidence-v2"
             assert len(assessment.evidence_fingerprint or "") == 64
             snapshot = assessment.source_snapshot
-            assert snapshot["snapshot_version"] == "care-significance-source-snapshot.v2"
+            assert snapshot["snapshot_version"] == "care-significance-source-snapshot.v3"
             assert snapshot["functional_domain_registry"]["version"] == "functional-care-domains-v1"
             assert len(snapshot["functional_domain_registry"]["event_domains"]) == 24
             assert len(snapshot["functional_domain_registry"]["registered_domains"]) == 11
