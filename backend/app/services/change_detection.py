@@ -1120,7 +1120,9 @@ def detect_assertion_changes(
             CareAssertion.person_id == person_id,
             CareAssertion.assertion_kind == "time_bound_observation",
             CareAssertion.observed_at.is_not(None),
-            CareAssertion.assertion_status.in_(("reported", "review_required", "accepted")),
+            CareAssertion.assertion_status.in_((
+                "reported", "review_required", "accepted", "caregiver_reviewed",
+            )),
         )
         .order_by(CareAssertion.observed_at.asc(), CareAssertion.recorded_at.asc(), CareAssertion.id.asc())
         .all()

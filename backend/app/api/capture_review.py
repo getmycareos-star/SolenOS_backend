@@ -312,15 +312,30 @@ def review_capture_candidate(
                 source_evidence_id=analysis.source_evidence_id,
                 stage_statuses={
                     "extraction": "available",
-                    "assessment": "pending",
-                    "review": "required" if remaining_reviewable else "completed",
+                    # This candidate has just received an explicit caregiver
+                    # decision. Other unreviewed suggestions in the same
+                    # extraction remain excluded; they must not block the
+                    # accepted assertion from being reconciled.
+                    "assessment": "available",
+                    "review": "completed",
                 },
             )
-            execution["stages"]["review"] = (
+            if (
+                execution.get("lifecycle_status") != "reconciliation_staged"
+                or execution.get("stages", {}).get("reconciliation")
+                != "staged_in_caller_transaction"
+            ):
+                raise RuntimeError(
+                    "Care-continuity coordinator did not stage reassessment"
+                )
+            # Keep analysis-level review progress separate from this
+            # candidate's completed review. Pending sibling candidates are
+            # still visible but cannot suppress the accepted candidate's
+            # evidence-backed reassessment.
+            analysis.execution_status = dict(execution["stages"])
+            analysis.execution_status["review"] = (
                 "required" if remaining_reviewable else "completed"
             )
-            execution["stages"]["reconciliation"] = "completed"
-            analysis.execution_status = dict(execution["stages"])
             change_intelligence_status = "available"
         except Exception as exc:
             logger.exception(
@@ -338,6 +353,7 @@ def review_capture_candidate(
     db.commit()
     if execution is not None:
         execution["stages"]["reconciliation"] = "committed"
+        execution["lifecycle_status"] = "committed"
         try:
             projection = build_lcr_context(
                 db,

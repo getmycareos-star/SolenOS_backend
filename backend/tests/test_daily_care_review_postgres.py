@@ -20,6 +20,7 @@ from app.api.daily_care_intelligence import _history_bundle
 from app.core.database import get_db
 from app.main import app
 from app.models.care import CareEvent, Caregiver, Evidence, Person
+from app.models.change import Change
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
@@ -225,6 +226,24 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                 description=json.dumps({"notes": original_text}), evidence_ids=[evidence_id],
                 created_by_caregiver_id=caregiver_id, time_provenance="caregiver_reported",
             )
+            # A prior caregiver-accepted observation establishes a real
+            # longitudinal comparison. The newly accepted Daily Care
+            # observation must be eligible for the same reconciliation pass.
+            prior_assertion = CareAssertion(
+                id=f"daily-prior-assertion-{suffix}",
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="sleep",
+                assertion_kind="time_bound_observation",
+                asserted_value="sleep: Mum woke once overnight.",
+                source_label="Earlier caregiver-reported observation",
+                source_text="Mum woke once overnight.",
+                evidence_ids=[],
+                assertion_status="accepted",
+                observed_at=now - timedelta(days=1),
+                created_by_caregiver_id=caregiver_id,
+            )
             analysis = CaptureAnalysis(
                 id=analysis_id, person_id=person_id, caregiver_id=caregiver_id,
                 source_event_id=event_id, source_evidence_id=evidence_id,
@@ -237,7 +256,7 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                 ]},
                 review_history=[],
             )
-            db.add_all([evidence, event, analysis])
+            db.add_all([evidence, event, prior_assertion, analysis])
             db.commit()
 
             stale_snapshot_rejected = False
@@ -322,6 +341,19 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                 db,
             )
             assert accepted["written_to_lcr"] is True
+            assert accepted["change_intelligence_status"] == "available"
+            execution_result = accepted["care_continuity_execution"]
+            assert execution_result["lifecycle_status"] == "committed"
+            assert execution_result["stages"]["reconciliation"] == "committed"
+            # Even though the second extracted candidate is still awaiting
+            # review, this explicitly accepted assertion must be reconciled.
+            transition = db.query(Change).filter(
+                Change.person_id == person_id,
+                Change.subject_type == "assertion:person.sleep",
+                Change.is_active.is_(True),
+            ).one()
+            assert transition.change_type.value == "transition"
+            assert transition.current_state == "sleep: Mum woke three times overnight."
             assertion_id = accepted["assertion_id"]
             assertion = db.query(CareAssertion).filter_by(id=assertion_id).one()
             assert assertion.person_id == person_id
