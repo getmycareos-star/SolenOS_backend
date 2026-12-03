@@ -6,6 +6,7 @@ from app.services.companion_phase4 import (
     extract_explicit_person_voice_records,
     phase4_intent_requires_historical_scan,
     _source_is_currently_usable,
+    _retrieved_source_statuses,
     _resolve_retrieved_source_status,
     load_relevant_significance_assessments,
 )
@@ -96,11 +97,11 @@ def test_person_voice_does_not_promote_inference_or_retired_records():
 def test_person_voice_unknown_status_is_not_promoted_as_current():
     context = {
         "sources": {
-            "facts": {
+            "assertions": {
                 "items": [{
-                    "id": "fact-1",
-                    "fact_type": "personal_preference",
-                    "fact_value": "Enjoys familiar music",
+                    "id": "assertion-unknown-currentness",
+                    "field": "personal_preference",
+                    "asserted_value": "Enjoys familiar music",
                     "reported_by_role": "patient",
                 }]
             }
@@ -108,8 +109,8 @@ def test_person_voice_unknown_status_is_not_promoted_as_current():
     }
     result = extract_explicit_person_voice_records(context)
     assert len(result) == 1
+    assert result[0]["source_id"] == "assertion-unknown-currentness"
     assert result[0]["record"]["person_voice_status"] == "historical_or_currentness_unknown"
-
 
 
 def test_significance_lineage_fails_closed_when_live_source_status_is_unknown():
@@ -221,3 +222,39 @@ def test_live_lifecycle_status_resolution_rejects_conflicting_fields():
     assert _resolve_retrieved_source_status({
         "epistemic_status": "reported",
     }) == ""
+
+
+def test_retrieved_evidence_status_uses_live_epistemic_state():
+    context = {"sources": {"evidence": {"items": [{
+        "id": "evidence-reported",
+        "evidence_status": "reported",
+        "epistemic_status": "reported",
+    }]}}}
+    assert _retrieved_source_statuses(context) == {"evidence-reported": "reported"}
+
+
+def test_significance_response_exposes_both_assessment_and_live_source_status():
+    assessment = SimpleNamespace(
+        id="assessment-3", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-3", target_type="change",
+        target_id="change-3", verdict="significant", evidence_status="reported",
+        explanation="A relevant care change", dimensions=[],
+        algorithm_version="v1", version=1, reassessment_reason="initial_assessment",
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-3", person_id="person-1",
+        source_type="care_event", source_id="event-3",
+        evidence_role="contributing_event", source_status="recorded",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {"events": {"items": [{
+        "id": "event-3", "status": "recorded",
+    }]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, link), "person-1", context,
+        "What has changed recently?",
+    )
+    assert len(result) == 1
+    lineage = result[0]["record"]["evidence_lineage"][0]
+    assert lineage["assessment_source_status"] == "recorded"
+    assert lineage["current_source_status"] == "recorded"

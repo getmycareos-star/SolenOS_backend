@@ -133,7 +133,7 @@ def extract_explicit_person_voice_records(
     output: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
 
-    for source_type in ("assertions", "facts"):
+    for source_type in ("assertions",):
         source = sources.get(source_type)
         items = source.get("items") if isinstance(source, dict) and isinstance(source.get("items"), list) else []
         for item in items:
@@ -403,6 +403,6 @@ def build_companion_phase4_context_lines(
     for item in assessments:
         lines.append(
             "Persisted Care Significance assessment (derived analysis; inspect linked evidence; not a direct observation): "
-            + __import__("json").dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
+            + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
         )
     return lines
