@@ -3638,6 +3638,10 @@ def prepare_handoff_draft(
     # Bind the model's actual evidence-selection boundary into the immutable,
     # integrity-protected snapshot. Editable presentation revisions cannot
     # erase evidence the model did not inspect.
+    generated_sections_for_scope = (
+        generated_document.get("sections")
+        if isinstance(generated_document.get("sections"), list) else []
+    )
     source_snapshot["generation_evidence_scope"] = {
         "model_sources_available": int(generated_document.get("sources_available") or 0),
         "model_sources_considered": int(generated_document.get("sources_considered") or 0),
@@ -3646,7 +3650,7 @@ def prepare_handoff_draft(
         "selection_policy": generated_document.get("source_selection_policy"),
         "final_generated_source_refs": list(dict.fromkeys(
             str(item.get("source_ref")).strip()
-            for item in generated_sections
+            for item in generated_sections_for_scope
             if isinstance(item, dict) and isinstance(item.get("source_ref"), str) and item.get("source_ref").strip()
         )),
     }
