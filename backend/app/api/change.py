@@ -523,7 +523,6 @@ def transition_change_confirmation(
     )
 
 
-@router.get("/changes/{person_id}/{change_id}", response_model=ChangeDetailResponse)
 def _significance_clarification_questions(assessment, change, source_rows, unresolved_source_ids):
     """Return bounded, evidence-aware caregiver questions without creating tasks."""
     questions = []
@@ -563,6 +562,7 @@ def _significance_clarification_questions(assessment, change, source_rows, unres
     return list(dict.fromkeys(questions))[:4]
 
 
+@router.get("/changes/{person_id}/{change_id}", response_model=ChangeDetailResponse)
 def get_change_detail(
     person_id: str,
     change_id: str,
