@@ -4044,3 +4044,74 @@ def test_numeric_observation_assessment_is_retired_when_its_source_evidence_is_d
         db.close()
     finally:
         teardown_db()
+
+
+def test_assertion_transition_is_retired_when_latest_source_assertion_is_withdrawn():
+    setup_db()
+    try:
+        from app.services.change_detection import detect_assertion_changes
+
+        db = TestingSessionLocal()
+        person = Person(id="assertion-retirement-person", name="Assertion Retirement Person")
+        caregiver = Caregiver(
+            id="assertion-retirement-caregiver",
+            name="Assertion Retirement Caregiver",
+            email="assertion-retirement@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        earlier = CareAssertion(
+            id="assertion-retirement-earlier",
+            person_id=person.id,
+            subject_type="person",
+            subject_id=person.id,
+            field="mobility",
+            assertion_kind="time_bound_observation",
+            asserted_value="Walked independently",
+            source_label="Caregiver report",
+            assertion_status="accepted",
+            epistemic_state="reported",
+            observed_at=now - timedelta(days=14),
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        later = CareAssertion(
+            id="assertion-retirement-later",
+            person_id=person.id,
+            subject_type="person",
+            subject_id=person.id,
+            field="mobility",
+            assertion_kind="time_bound_observation",
+            asserted_value="Needs one-person assistance",
+            source_label="Caregiver report",
+            assertion_status="accepted",
+            epistemic_state="reported",
+            observed_at=now - timedelta(days=7),
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        db.add_all([earlier, later])
+        db.commit()
+
+        detected = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(detected) == 1
+        prior_transition = detected[0]
+        assert prior_transition.is_active is True
+        assert prior_transition.source_snapshot_fingerprint
+
+        later.assertion_status = "withdrawn"
+        db.commit()
+
+        reassessed = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert reassessed == []
+        db.refresh(prior_transition)
+        assert prior_transition.is_active is False
+        assert "does not reproduce it" in prior_transition.explanation
+        db.close()
+    finally:
+        teardown_db()
