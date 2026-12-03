@@ -270,3 +270,25 @@ def test_care_assertion_with_missing_source_event_is_unsupported():
     )
     assert result["overall_status"] == "unsupported"
     assert item["interpretation_invalid_source_ids"] == ["claim-orphaned-event"]
+
+
+
+def test_historical_conflicting_reports_are_retained_but_not_presented_as_current_conflict():
+    historical_event = SimpleNamespace(status="historical")
+    item = _item(
+        change_type="conflicting",
+        classification="conflicting",
+        source_record_refs=[
+            {"record_type": "care_event", "record_id": "report-a"},
+            {"record_type": "care_event", "record_id": "report-b"},
+        ],
+    )
+    result = evaluate_longitudinal_interpretations(
+        [item], db=_db_rows(care_events=[historical_event]), person_id="person-1"
+    )
+    assert result["overall_status"] == "stale_evidence"
+    assert item["interpretation_status"] == "stale_evidence"
+    assert item["interpretation_caregiver_visible"] is False
+    assert item["interpretation_has_conflicting_sources"] is True
+    assert item["interpretation_contradictory_evidence_ids"] == ["report-a", "report-b"]
+    assert item["interpretation_stale_source_ids"] == ["report-a", "report-b"]
