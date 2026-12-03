@@ -489,3 +489,44 @@ def test_phase4_context_builder_skips_engine_queries_for_general_chat():
         shared_lcr_context={"sources": {}},
         question="Hello there",
     ) == []
+
+
+def test_phase4_claim_provenance_maps_statements_to_explicit_sections_without_upgrading_support():
+    from app.services.companion_phase4 import annotate_phase4_claim_provenance
+
+    reply = """Recorded evidence:
+The caregiver recorded that breakfast was partly eaten.
+
+Interpretation:
+This may be a change from the usual routine.
+
+Uncertainty:
+The reason is not recorded.
+
+Suggested follow-up:
+Ask whether the meal was typical."""
+    provenance = {"claims": [
+        {"claim_id": "c1", "text": "The caregiver recorded that breakfast was partly eaten.", "support_status": "matched_saved_wording"},
+        {"claim_id": "c2", "text": "This may be a change from the usual routine.", "support_status": "not_matched_to_saved_wording"},
+        {"claim_id": "c3", "text": "The reason is not recorded.", "support_status": "not_matched_to_saved_wording"},
+        {"claim_id": "c4", "text": "Ask whether the meal was typical.", "support_status": "not_matched_to_saved_wording"},
+    ]}
+    result = annotate_phase4_claim_provenance("What has changed recently?", reply, provenance)
+    mapped = {claim["claim_id"]: claim["response_section"] for claim in result["claims"]}
+    assert mapped == {
+        "c1": "recorded_evidence", "c2": "interpretation",
+        "c3": "uncertainty", "c4": "suggested_follow_up",
+    }
+    assert result["claims"][1]["support_status"] == "not_matched_to_saved_wording"
+    assert result["phase4_section_coverage"]["sections"]["interpretation"]["unsupported_statement_count"] == 1
+
+
+def test_phase4_claim_provenance_does_not_invent_section_for_unheaded_text():
+    from app.services.companion_phase4 import annotate_phase4_claim_provenance
+
+    result = annotate_phase4_claim_provenance(
+        "What has changed recently?", "A caregiver recorded a change.",
+        {"claims": [{"claim_id": "c1", "text": "A caregiver recorded a change.", "support_status": "not_matched_to_saved_wording"}]},
+    )
+    assert result["claims"][0]["response_section"] == "unclassified"
+    assert result["phase4_section_coverage"]["unclassified_statement_count"] == 1

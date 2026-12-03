@@ -130,6 +130,7 @@ from app.services.companion_phase4 import (
     phase4_intent_requires_historical_scan,
     build_companion_phase4_response_metadata,
     companion_phase4_response_is_incomplete,
+    annotate_phase4_claim_provenance,
 )
 from app.services.evidence_lineage import build_evidence_lineage, load_evidence_lineage_scope
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
@@ -13097,6 +13098,7 @@ async def companion_message(
         validated_aggregates,
         expected_person_id=str(person_id),
     )
+    claim_provenance = annotate_phase4_claim_provenance(user_text, reply, claim_provenance)
     # Companion's ordinary chat path must enforce the same claim-level gate
     # as /assistant/assist. The broad lexical validators above are necessary
     # but cannot establish that every material care assertion is source-bound.

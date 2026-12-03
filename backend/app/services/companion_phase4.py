@@ -585,3 +585,83 @@ def companion_phase4_response_is_incomplete(question: str, reply: str) -> bool:
     """Require all four response categories for Phase 4 care-history questions."""
     metadata = build_companion_phase4_response_metadata(question, reply)
     return bool(metadata and metadata.get("structure_status") != "complete")
+
+
+def annotate_phase4_claim_provenance(
+    question: str,
+    reply: str,
+    claim_provenance: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Attach each validated statement to its explicit answer section.
+
+    Section assignment is metadata only: it never upgrades support_status or
+    creates a source match.
+    """
+    if not isinstance(claim_provenance, dict):
+        return claim_provenance
+    metadata = build_companion_phase4_response_metadata(question, reply)
+    if metadata is None:
+        return claim_provenance
+
+    def normalise(value: Any) -> str:
+        value = str(value or "").casefold()
+        value = re.sub(r"^\\s*(?:[-*•]+|\\d+[.)])\\s*", "", value, flags=re.M)
+        return re.sub(r"\\s+", " ", value).strip(" \\t\\r\\n.,;:!?\\\"'()[]{}")
+
+    section_text = {
+        key: normalise(value)
+        for key, value in (metadata.get("sections") or {}).items()
+    }
+    claims = []
+    grouped: dict[str, list[dict[str, Any]]] = {
+        key: [] for key in _PHASE4_RESPONSE_SECTION_ALIASES
+    }
+    unclassified = []
+    for original in claim_provenance.get("claims", []) or []:
+        claim = dict(original) if isinstance(original, dict) else {"text": str(original)}
+        statement = normalise(claim.get("text"))
+        matches = [
+            section for section, body in section_text.items()
+            if statement and body and statement in body
+        ]
+        section = matches[0] if len(matches) == 1 else (
+            "ambiguous_section" if len(matches) > 1 else "unclassified"
+        )
+        claim["response_section"] = section
+        claims.append(claim)
+        if section in grouped:
+            grouped[section].append(claim)
+        else:
+            unclassified.append(claim)
+
+    section_coverage = {}
+    for section, section_claims in grouped.items():
+        section_coverage[section] = {
+            "statement_count": len(section_claims),
+            "supported_statement_count": sum(
+                1 for item in section_claims
+                if item.get("support_status") in {
+                    "matched_saved_wording", "matched_validated_aggregate",
+                }
+            ),
+            "unsupported_statement_count": sum(
+                1 for item in section_claims
+                if item.get("support_status") not in {
+                    "matched_saved_wording", "matched_validated_aggregate",
+                }
+            ),
+            "claim_ids": [str(item.get("claim_id")) for item in section_claims],
+        }
+    result = dict(claim_provenance)
+    result["claims"] = claims
+    result["phase4_section_coverage"] = {
+        "contract_version": "phase4-claim-section-map-v1",
+        "sections": section_coverage,
+        "unclassified_statement_count": len(unclassified),
+        "unclassified_claim_ids": [str(item.get("claim_id")) for item in unclassified],
+        "interpretation_limit": (
+            "Section assignment reflects explicit heading placement only; it does not establish factual support, "
+            "source independence, clinical significance or correctness."
+        ),
+    }
+    return result
