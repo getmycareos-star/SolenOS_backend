@@ -1068,6 +1068,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
     message_b = f"assertion-lineage-message-b-{suffix}"
     proposal_misbound = f"assertion-lineage-proposal-misbound-{suffix}"
     proposal_valid = f"assertion-lineage-proposal-valid-{suffix}"
+    proposal_unfounded = f"assertion-lineage-proposal-unfounded-{suffix}"
     appointment_proposal = f"assertion-lineage-appointment-proposal-{suffix}"
     appointment_evidence = f"assertion-lineage-appointment-evidence-{suffix}"
 
@@ -1148,6 +1149,13 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                     status="pending_authorization",
                 ),
                 AIOutputLCRProposal(
+                    id=proposal_unfounded, person_id=person_a, caregiver_id=caregiver_a,
+                    proposal_type="qwen_assistance_summary",
+                    proposed_change_json={"asserted_value": "Unsupported generated summary"},
+                    source_event_ids_json=[], source_evidence_ids_json=[], uncertainty_json={},
+                    status="pending_authorization",
+                ),
+                AIOutputLCRProposal(
                     id=appointment_proposal, person_id=person_a, caregiver_id=caregiver_a,
                     proposal_type="appointment_workspace_outcome",
                     proposed_change_json={"asserted_value": "Caregiver-reported appointment outcome"},
@@ -1189,6 +1197,18 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 create_assertion(db, misbound_proposal, commit=False)
             assert proposal_error.value.status_code == 422
             assert "original message" in proposal_error.value.detail
+
+            unfounded_qwen_summary = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_summary", asserted_value="Unsupported generated summary",
+                source_label="Caregiver-approved Qwen summary",
+                source_text="Generated summary without persisted care sources.",
+                source_proposal_id=proposal_unfounded,
+            )
+            with pytest.raises(HTTPException) as unfounded_error:
+                create_assertion(db, unfounded_qwen_summary, commit=False)
+            assert unfounded_error.value.status_code == 422
+            assert "without persisted care sources" in unfounded_error.value.detail
 
             valid = CareAssertionCreate(
                 person_id=person_a, subject_type="person", subject_id=person_a,
