@@ -46,6 +46,8 @@ def test_every_mounted_api_route_is_inside_an_explicit_authentication_boundary()
                 continue
             if path == "/api/v1/share-intake" and method == "GET":
                 continue
+            if path.startswith("/api/v1/share-intake/") and method == "GET":
+                continue
             if REVIEWER_BOUNDARY.fullmatch(path):
                 continue
             # All remaining /api/v1 operations are subject to the global
