@@ -1949,7 +1949,7 @@ def build_lcr_context(
                             func.lower(cast(document_source_evidence.c.type, String)) == "document",
                         )
                     )
-                    statement = statement.where(or_(document_candidate, is_document_upload))
+                    statement = statement.where(is_document_upload)
                 else:
                     statement = statement.where(document_candidate)
             if not document_upload_hash_cache_loaded:

@@ -756,6 +756,13 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
                 id="failed-document-evidence", person_id="person-a", type="document",
                 source_text="Uploaded but unreadable clinic letter", uploaded_by_caregiver_id="caregiver-a",
             )
+            # A candidate envelope is not proof that its linked source is a
+            # document. Daily Care evidence must never enter document retrieval.
+            daily_care_evidence = Evidence(
+                id="daily-care-source-evidence", person_id="person-a", type="daily_care",
+                source_text="Caregiver recorded reduced appetite during Daily Care.",
+                uploaded_by_caregiver_id="caregiver-a",
+            )
             document_source_text = "Clinic letter: sleep disturbance was reported by the family."
             document_original_bytes = b"original clinic letter"
             document_binary_sha256 = hashlib.sha256(document_original_bytes).hexdigest()
@@ -780,6 +787,13 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
                 id="failed-document-extraction", person_id="person-a", caregiver_id="caregiver-a",
                 source_evidence_id="failed-document-evidence", source_text="Must not be retrieved",
                 extraction_status="failed", candidates={"kind": "document_extraction_v1"}, review_history=[],
+            )
+            daily_care_misclassified_extraction = CaptureAnalysis(
+                id="daily-care-misclassified-as-document", person_id="person-a",
+                caregiver_id="caregiver-a", source_evidence_id="daily-care-source-evidence",
+                source_text="Daily Care text must remain in its own source family.",
+                extraction_status="available",
+                candidates={"kind": "document_extraction_v1"}, review_history=[],
             )
             other_person_event = CareEvent(
                 id="other-person-event", person_id="person-b", event_type="daily_observation",
@@ -808,8 +822,8 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
             )
             db.add_all([
                 event, *longitudinal_events, accepted, pending, rejected, superseded, withdrawn, retracted,
-                caregiver_reviewed, document_evidence, failed_document_evidence,
-                extraction, other_caregiver_extraction, failed_extraction,
+                caregiver_reviewed, document_evidence, failed_document_evidence, daily_care_evidence,
+                extraction, other_caregiver_extraction, failed_extraction, daily_care_misclassified_extraction,
                 other_person_event, other_person_assertion,
                 other_person_extraction, prior_session, other_caregiver_session, other_person_session,
             ])
@@ -877,6 +891,9 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
         assert "pending-assertion" not in str(sources["assertions"])
         assert "failed-document-extraction" not in str(sources["assertions"])
         assert "other-caregiver-document" not in str(sources["document_extractions"])
+        assert "daily-care-misclassified-as-document" not in str(sources["document_extractions"]), (
+            "candidate JSON must not override the linked Evidence type"
+        )
         assert "other-person-document" not in str(sources["document_extractions"])
         assert "other-person-event" not in str(sources["events"])
         assert "other-person-assertion" not in str(sources["assertions"])
