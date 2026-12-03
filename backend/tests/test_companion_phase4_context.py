@@ -297,3 +297,25 @@ def test_phase4_response_metadata_is_not_applied_to_general_chat():
     from app.services.companion_phase4 import build_companion_phase4_response_metadata
 
     assert build_companion_phase4_response_metadata("Hello", "Hello there") is None
+
+
+
+def test_phase4_response_parser_accepts_markdown_and_numbered_headings():
+    from app.services.companion_phase4 import extract_companion_response_sections
+
+    reply = """### 1. Recorded evidence:
+A caregiver recorded a preference.
+
+**2. Interpretation**
+This may reflect a choice.
+
+### 3. Uncertainty:
+The record does not establish whether it remains current.
+
+**4. Suggested follow-up**
+Confirm the preference with the person when appropriate."""
+    sections = extract_companion_response_sections(reply)
+    assert "recorded a preference" in sections["recorded_evidence"]
+    assert "may reflect" in sections["interpretation"]
+    assert "does not establish" in sections["uncertainty"]
+    assert "Confirm the preference" in sections["suggested_follow_up"]

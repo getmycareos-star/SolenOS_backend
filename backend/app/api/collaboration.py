@@ -3882,7 +3882,7 @@ def _humanize_model_context_line(line: str) -> str:
             ("currentness", "assessment currentness"),
         )
     elif source_type in {"assertions", "facts"} and record.get("person_voice_attribution"):
-        label = "Person's own expressed preference or wish (explicit source attribution)"
+        label = "Person-attributed preference or wish (source and reporter status preserved)"
         fields = (
             ("field", "recorded topic"),
             ("fact_type", "recorded topic"),
@@ -4274,7 +4274,7 @@ def _context_record_refs(lines: list[str]) -> list[dict[str, str]]:
             if record_id is not None and record_type:
                 reference = {"record_type": str(record_type), "record_id": str(record_id)}
                 if record.get("person_voice_attribution"):
-                    reference["label"] = "Person's own words"
+                    reference["label"] = "Person's words, as reported"
                 elif source_type == "significance_assessments":
                     reference["label"] = "Review of possible care changes"
                 if reference not in references:

@@ -151,12 +151,16 @@ def extract_explicit_person_voice_records(
             if not _VOICE_TOPIC.search(topic):
                 continue
 
-            status = str(
-                item.get("assertion_status") or item.get("record_status") or item.get("status") or ""
-            ).casefold()
-            epistemic = str(item.get("epistemic_state") or item.get("epistemic_status") or "").casefold()
-            if status in _RETIRED_STATUSES or status in _NON_CURRENT_STATUSES:
+            status_values = {
+                str(item.get(key)).strip().casefold()
+                for key in ("source_lifecycle_status", "record_status", "assertion_status", "status")
+                if item.get(key) is not None and str(item.get(key)).strip()
+            }
+            if status_values.intersection(_RETIRED_STATUSES | _NON_CURRENT_STATUSES):
                 continue
+            if status_values and not status_values.issubset(_CURRENT_SOURCE_STATUSES | {"recorded", "reported"}):
+                continue
+            epistemic = str(item.get("epistemic_state") or item.get("epistemic_status") or "").casefold()
             if epistemic in {"inferred", "interpretation", "assumed"}:
                 continue
 
@@ -177,11 +181,13 @@ def extract_explicit_person_voice_records(
             record = dict(item)
             record["person_voice_attribution"] = "explicit_person_speaker_field:" + str(speaker_field)
             record["person_voice_expression"] = expression.strip()[:700]
-            record["person_voice_status"] = (
-                "historical_or_currentness_unknown"
-                if status not in {"accepted", "active", "current", "supported"}
-                else "recorded_person_expression"
-            )
+            if status_values and status_values.issubset({"accepted", "active", "current", "supported", "verified", "reviewed", "approved"}):
+                voice_status = "caregiver_recorded_person_expression" if item.get("created_by_caregiver_id") else "person_attributed_expression"
+            elif status_values and status_values.issubset({"recorded", "reported"}):
+                voice_status = "caregiver_reported_person_expression"
+            else:
+                voice_status = "historical_or_currentness_unknown"
+            record["person_voice_status"] = voice_status
             record["recorded_at"] = _iso(
                 item.get("recorded_at") or item.get("created_at") or item.get("recorded_time")
             )
@@ -380,8 +386,8 @@ def build_companion_phase4_context_lines(
         else "no_explicit_person_attributed_preference_or_wish_found_in_retrieved_context"
     )
     voice_limit = (
-        "Only explicit speaker/source attribution is treated as the person's own expression. "
-        "Caregiver opinion, observed behaviour and AI inference are not the person's voice. "
+        "Only explicit speaker/source attribution is treated as an expression attributed to the person. "
+        "Caregiver opinion, observed behaviour and AI inference are not the person's voice. If a caregiver entered the record, describe the expression as caregiver-reported, not direct capture. "
         "No matching record in this retrieval does not prove the person has no preference or wish."
     )
     lines = [
@@ -422,15 +428,13 @@ def extract_companion_response_sections(reply: str) -> dict[str, str]:
     sections: dict[str, list[str]] = {key: [] for key in _PHASE4_RESPONSE_SECTION_ALIASES}
     current: str | None = None
     for line in str(reply or "").splitlines():
-        heading = re.sub(r"^\\s*(?:\\d+[.)]\\s*)?", "", line.strip())
-        heading = re.sub(r"\\s+", " ", heading.strip(" \\t#>*_:-").casefold())
+        heading = re.sub(r"^\s*(?:\d+[.)]\s*)?", "", line.strip())
+        heading = re.sub(r"\s+", " ", heading.strip(" \t#>*_:-").casefold())
         if heading in aliases:
             current = aliases[heading]
         elif current is not None:
             sections[current].append(line.rstrip())
-    return {key: "\\n".join(lines).strip()[:1500] for key, lines in sections.items()}
-
-
+    return {key: "\n".join(lines).strip()[:1500] for key, lines in sections.items()}
 def build_companion_phase4_response_metadata(question: str, reply: str) -> dict[str, Any] | None:
     """Expose answer organization; section presence is not evidence of correctness."""
     intent = classify_companion_question_intent(question)
