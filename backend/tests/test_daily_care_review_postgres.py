@@ -314,7 +314,11 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
             assert corrected["candidate"]["review_status"] == "corrected_pending_approval"
             assert corrected["candidate"]["observation"] == original_observation
             assert corrected["candidate"]["corrected_observation"] == corrected_observation
-            assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 0
+            # The pre-existing caregiver assertion is historical source
+            # material for the longitudinal comparison. Correcting an unreviewed
+            # extraction candidate must not delete or rewrite that assertion.
+            assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 1
+            assert db.query(CareAssertion).filter_by(id=f"daily-prior-assertion-{suffix}").one()
 
             stale_pre_correction_accept_rejected = False
             try:
@@ -416,7 +420,10 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
             assertion_items = projection["sources"]["assertions"]["items"]
             assert sum(item["id"] == assertion_id for item in assertion_items) == 1
             assert not any(item.get("asserted_value") == "Unconfirmed generated suggestion" for item in assertion_items)
-            assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 1
+            # The accepted correction creates a new assertion while the
+            # earlier caregiver assertion remains in append-only history.
+            assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 2
+            assert db.query(CareAssertion).filter_by(id=f"daily-prior-assertion-{suffix}").one()
 
             # Retrieve through the authenticated HTTP projection using a newly
             # issued bearer session, not the session that performed the review.
