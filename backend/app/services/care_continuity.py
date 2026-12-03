@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.models.care_continuity import CareActionOutcome, CareAssertion, CareStateRevision, EvidenceObservation
 from app.models.care import CareEvent, Evidence
+from app.models.collaboration import ConversationMessage, ConversationSession
+from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.action import Action
 from app.models.open_loop import OpenLoopRecord
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
@@ -491,6 +493,51 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         ).first()
         if source_event is None:
             raise HTTPException(status_code=422, detail="source_event_id must belong to the same care record")
+    # Source identifiers are not provenance merely because a caller supplied
+    # them. Resolve Companion message/session/proposal references centrally so
+    # every writer gets the same person-boundary enforcement, not only the
+    # current HTTP route that happens to call this service.
+    if bool(payload.source_message_id) != bool(payload.source_conversation_id):
+        raise HTTPException(
+            status_code=422,
+            detail="source_message_id and source_conversation_id must be supplied together",
+        )
+    if payload.source_message_id:
+        source_conversation = db.query(ConversationSession).filter(
+            ConversationSession.id == payload.source_conversation_id,
+            ConversationSession.person_id == payload.person_id,
+        ).first()
+        source_message = db.query(ConversationMessage).filter(
+            ConversationMessage.id == payload.source_message_id,
+            ConversationMessage.session_id == payload.source_conversation_id,
+            ConversationMessage.role == "user",
+        ).first()
+        if source_conversation is None or source_message is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Companion source message and conversation must belong to the same care record",
+            )
+    if payload.source_proposal_id:
+        source_proposal = db.query(AIOutputLCRProposal).filter(
+            AIOutputLCRProposal.id == payload.source_proposal_id,
+            AIOutputLCRProposal.person_id == payload.person_id,
+        ).first()
+        if source_proposal is None:
+            raise HTTPException(
+                status_code=422,
+                detail="source_proposal_id must belong to the same care record",
+            )
+        if (
+            payload.source_message_id
+            and (
+                str(source_proposal.source_message_id or "") != str(payload.source_message_id)
+                or str(source_proposal.source_conversation_id or "") != str(payload.source_conversation_id)
+            )
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Companion proposal lineage does not match its original message and conversation",
+            )
     if effective_payload.evidence_ids:
         evidence_rows = db.query(Evidence.id).filter(
             Evidence.person_id == payload.person_id,
