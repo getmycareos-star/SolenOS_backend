@@ -1382,3 +1382,47 @@ def test_member_management_flag_does_not_grant_non_primary_permission_wildcard()
     )
     assert caregiver_has_permission(primary, "view_lcr") is True
     assert caregiver_has_permission(primary, "correct_records") is True
+
+
+def test_non_primary_grant_cannot_manage_members_even_if_admin_flag_is_set():
+    client = TestClient(app)
+    primary = create_primary(client)
+    primary_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+    invitation = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=primary_headers,
+        json={"email": "legacy-admin-flag@example.test", "expires_in_days": 7},
+    )
+    assert invitation.status_code == 201, invitation.text
+    accepted = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invitation.json()["invitation_token"],
+            "email": "legacy-admin-flag@example.test",
+            "password": "legacy-admin-flag-test-password",
+            "name": "Family caregiver",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=primary["person"]["id"],
+            caregiver_id=accepted.json()["caregiver_id"],
+        ).one()
+        assert grant.role == "family"
+        grant.can_manage_members = True
+        db.commit()
+    finally:
+        db.close()
+
+    member_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
+    members = client.get("/api/v1/caregiver-access/members", headers=member_headers)
+    assert members.status_code == 403, members.text
+    attempted_invitation = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=member_headers,
+        json={"email": "unauthorized-third-party@example.test"},
+    )
+    assert attempted_invitation.status_code == 403, attempted_invitation.text
