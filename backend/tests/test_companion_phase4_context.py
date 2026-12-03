@@ -1,10 +1,14 @@
 """Phase 4 Companion context tests: attribution, intent and derived assessment boundaries."""
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
     extract_explicit_person_voice_records,
     phase4_intent_requires_historical_scan,
     _source_is_currently_usable,
+    load_relevant_significance_assessments,
 )
+from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 
 
 def test_question_intents_cover_phase_four_questions():
@@ -117,3 +121,87 @@ def test_significance_lineage_fails_closed_when_live_source_status_is_unknown():
     assert _source_is_currently_usable("accepted", "") is False
     assert _source_is_currently_usable("accepted", "withdrawn") is False
     assert _source_is_currently_usable("pending_review", "accepted") is False
+
+
+
+class _QueryResult:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def order_by(self, *args, **kwargs):
+        return self
+
+    def limit(self, *args, **kwargs):
+        return self
+
+    def all(self):
+        return self.rows
+
+
+class _SignificanceDB:
+    def __init__(self, assessment, evidence_link):
+        self.assessment = assessment
+        self.evidence_link = evidence_link
+
+    def query(self, model):
+        if model is SignificanceAssessment:
+            return _QueryResult([self.assessment])
+        if model is SignificanceAssessmentEvidence:
+            return _QueryResult([self.evidence_link])
+        raise AssertionError(f"Unexpected query model: {model!r}")
+
+
+def test_companion_does_not_load_assessment_when_live_evidence_status_is_missing():
+    assessment = SimpleNamespace(
+        id="assessment-1", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-1", target_type="change",
+        target_id="change-1", verdict="significant", evidence_status="supported",
+        explanation="A relevant change was recorded", dimensions=[],
+        algorithm_version="v1", version=1, reassessment_reason="source_review",
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-1", person_id="person-1",
+        source_type="assertion", source_id="assertion-1",
+        evidence_role="supporting", source_status="accepted",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-1", "record_status": "accepted",
+        "evidence_ids": ["evidence-1"],
+    }]}}}
+    # The linked assertion itself is accepted, but the assessment's source ID
+    # is not in the retrieved current source set. An evidence ID alone is not
+    # interchangeable with the assertion source ID.
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, link), "person-1", context,
+        "What has changed recently?",
+    )
+    assert result == []
+
+
+def test_companion_loads_assessment_only_when_live_and_historical_statuses_are_current():
+    assessment = SimpleNamespace(
+        id="assessment-2", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-2", target_type="change",
+        target_id="change-2", verdict="significant", evidence_status="supported",
+        explanation="A relevant care change", dimensions=[],
+        algorithm_version="v1", version=1, reassessment_reason="source_review",
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-2", person_id="person-1",
+        source_type="assertion", source_id="assertion-2",
+        evidence_role="supporting", source_status="accepted",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-2", "record_status": "accepted",
+    }]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, link), "person-1", context,
+        "What has changed recently?",
+    )
+    assert len(result) == 1
+    assert result[0]["source_id"] == "assessment-2"
