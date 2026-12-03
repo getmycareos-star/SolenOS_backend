@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.models.care import CareEvent, Correction, Evidence, Person
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
+from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services.change_intelligence_reconciliation import (
@@ -79,6 +80,7 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "source_message_id": refs.get("source_message_id"),
         "source_conversation_id": refs.get("source_conversation_id"),
         "correction_id": refs.get("correction_id"),
+        "source_contradiction_id": refs.get("source_contradiction_id"),
         "source_assertion_id": refs.get("source_assertion_id"),
         "source_assertion_ids": refs.get("source_assertion_ids") or ([refs["source_assertion_id"]] if refs.get("source_assertion_id") else []),
         "source_appointment_workspace_id": refs.get("source_appointment_workspace_id"),
@@ -107,6 +109,7 @@ def execute_care_continuity_reconciliation(
     source_message_id: str | None = None,
     source_conversation_id: str | None = None,
     correction_id: str | None = None,
+    source_contradiction_id: str | None = None,
     source_assertion_id: str | None = None,
     source_assertion_ids: list[str] | None = None,
     source_appointment_workspace_id: str | None = None,
@@ -139,7 +142,7 @@ def execute_care_continuity_reconciliation(
         [value for value in (source_assertion_ids or []) if isinstance(value, str) and value.strip()]
         + ([source_assertion_id] if source_assertion_id else [])
     ))
-    if not event_ids and not evidence_ids and not source_message_id and not correction_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
+    if not event_ids and not evidence_ids and not source_message_id and not correction_id and not source_contradiction_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
         raise CareContinuityExecutionError("At least one persisted source reference is required")
     if source_message_id and (not source_conversation_id or not source_caregiver_id):
         raise CareContinuityExecutionError(
@@ -214,6 +217,42 @@ def execute_care_continuity_reconciliation(
             raise CareContinuityExecutionError(
                 "The source evidence is not linked to the supplied source events"
             )
+
+    contradiction = None
+    if source_contradiction_id:
+        contradiction = db.query(Contradiction).filter(
+            Contradiction.id == source_contradiction_id,
+            Contradiction.person_id == person_id,
+        ).first()
+        if contradiction is None:
+            raise CareContinuityExecutionError(
+                "The source conflict is missing or belongs to another care record"
+            )
+        persisted_assertion_ids = list(dict.fromkeys(
+            str(value) for value in (contradiction.source_assertion_ids or []) if value
+        ))
+        if sorted(persisted_assertion_ids) != sorted(assertion_ids):
+            raise CareContinuityExecutionError(
+                "The supplied source assertions do not match the conflict's persisted lineage"
+            )
+        if contradiction.event_id:
+            conflict_event = db.query(CareEvent).filter(
+                CareEvent.id == contradiction.event_id,
+                CareEvent.person_id == person_id,
+            ).first()
+            if conflict_event is None:
+                raise CareContinuityExecutionError(
+                    "The source conflict references an event missing from or outside this care record"
+                )
+        for conflict_evidence_id in (contradiction.evidence_ids or []):
+            conflict_evidence = db.query(Evidence).filter(
+                Evidence.id == str(conflict_evidence_id),
+                Evidence.person_id == person_id,
+            ).first()
+            if conflict_evidence is None:
+                raise CareContinuityExecutionError(
+                    "The source conflict references evidence missing from or outside this care record"
+                )
 
     assertion_rows = []
     for assertion_id in assertion_ids:
@@ -462,6 +501,7 @@ def execute_care_continuity_reconciliation(
         "source_message_id": source_message_id,
         "source_conversation_id": source_conversation_id,
         "correction_id": correction_id,
+        "source_contradiction_id": source_contradiction_id,
         "source_assertion_id": source_assertion_id,
         "source_assertion_ids": sorted(assertion_ids),
         "source_appointment_workspace_id": source_appointment_workspace_id,
@@ -484,6 +524,7 @@ def execute_care_continuity_reconciliation(
             for row in assertion_rows
         ], key=lambda item: str(item.get("id") or "")),
         "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
+        "contradiction": _row_state(contradiction, ("id", "subject_type", "subject_id", "field", "description", "event_id", "effective_from", "effective_to", "evidence_ids", "source_assertion_ids", "resolution_status", "resolution_notes", "resolution_scope", "unresolved_remainder", "resolved_at", "resolved_by_caregiver_id", "updated_at")) if contradiction is not None else None,
         "message": (
             {
                 "id": message.id,
