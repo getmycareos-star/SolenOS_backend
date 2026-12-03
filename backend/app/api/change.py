@@ -10,7 +10,7 @@ from app.models.care import CareEvent, Evidence, Correction
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.anonymous_session import AnonymousSession
 from app.models.change import Baseline, Change, ChangeConfirmationEvent, Pattern, Situation
-from app.models.significance import SignificanceAssessment
+from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.core.change_enums import ChangeType, SituationState, EvidenceStatus
 from app.schemas.change import (
     BaselineCreate,
@@ -644,6 +644,88 @@ def get_change_detail(
             .first()
         )
         if assessment is not None:
+            dependency_rows = (
+                db.query(SignificanceAssessmentEvidence)
+                .filter(
+                    SignificanceAssessmentEvidence.assessment_id == assessment.id,
+                    SignificanceAssessmentEvidence.person_id == person_id,
+                )
+                .order_by(
+                    SignificanceAssessmentEvidence.source_type.asc(),
+                    SignificanceAssessmentEvidence.recorded_at.asc(),
+                    SignificanceAssessmentEvidence.source_id.asc(),
+                )
+                .all()
+            )
+            source_type_labels = {
+                "care_event": "Care record",
+                "evidence": "Original note or document",
+                "evidence_observation": "Structured observation",
+                "care_assertion": "Caregiver-approved record",
+                "document_review_event": "Document review decision",
+                "evidence_review": "Evidence review",
+                "evidence_source_relationship": "Source relationship",
+                "contradiction": "Conflicting reports",
+                "baseline": "Earlier comparison period",
+            }
+            role_labels = {
+                "contributing_event": "Used to describe what was recorded",
+                "supporting_evidence": "Supports the recorded information",
+                "structured_observation": "Structured detail from a source",
+                "source_attributed_assertion": "Caregiver-approved account",
+                "document_review_decision": "Decision made while reviewing a document",
+                "comparison_baseline": "Used for comparison with earlier records",
+                "contextual_association": "Recorded near the same time; this does not prove a cause",
+                "unresolved_conflict": "A disagreement that remains unresolved",
+            }
+            supporting_information = [
+                {
+                    "source_name": source_type_labels.get(row.source_type, "Related care information"),
+                    "why_it_is_included": role_labels.get(row.evidence_role, "Related information used in this assessment"),
+                    "status": row.source_status,
+                    "recorded_on": row.recorded_at,
+                    "happened_on": row.occurred_at,
+                }
+                for row in dependency_rows
+            ]
+            related_change_ids = [
+                row[0] for row in db.query(Change.id).filter(
+                    Change.person_id == person_id,
+                    Change.subject_type == change.subject_type,
+                    Change.subject_id == change.subject_id,
+                    Change.change_type == change.change_type,
+                ).all()
+            ]
+            reassessment_rows = (
+                db.query(SignificanceAssessment)
+                .filter(
+                    SignificanceAssessment.person_id == person_id,
+                    SignificanceAssessment.target_type == "change",
+                    SignificanceAssessment.target_id.in_(related_change_ids),
+                )
+                .order_by(SignificanceAssessment.created_at.asc(), SignificanceAssessment.id.asc())
+                .all()
+                if related_change_ids else [assessment]
+            )
+            reassessment_history = [
+                {
+                    "assessed_on": item.created_at,
+                    "summary": item.explanation,
+                    "status": "Current assessment" if item.is_active else "Earlier assessment",
+                    "why_it_was_revisited": {
+                        "initial_assessment": "First assessment",
+                        "source_evidence_changed": "New or changed information was recorded",
+                        "superseded_by_source_evidence_change": "Replaced after information changed",
+                        "source_evidence_no_longer_eligible": "Earlier information was withdrawn or no longer eligible",
+                    }.get(item.reassessment_reason, "The record was reviewed again"),
+                    "result": {
+                        "meaningful_candidate": "Some changes may be worth reviewing",
+                        "not_meaningful": "No clear change was found in the available records",
+                        "insufficient_evidence": "There was not enough information to draw a conclusion",
+                    }.get(item.verdict.value if item.verdict else "", "The result is unclear"),
+                }
+                for item in reassessment_rows
+            ]
             dimension_source_ids = [
                 str(source_id)
                 for dimension in (assessment.dimensions or [])
@@ -729,6 +811,8 @@ def get_change_detail(
                     "current_coverage_status": change.current_coverage_status,
                 },
                 "what_remains_unknown": list(assessment.possible_context or []),
+                "supporting_information": supporting_information,
+                "reassessment_history": reassessment_history,
                 "why_it_may_deserve_attention": why_attention,
                 "what_the_caregiver_could_clarify": _significance_clarification_questions(
                     assessment, change, eligible_source_rows,
