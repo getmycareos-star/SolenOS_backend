@@ -131,6 +131,7 @@ from app.services.companion_phase4 import (
     build_companion_phase4_response_metadata,
     companion_phase4_response_is_incomplete,
     annotate_phase4_claim_provenance,
+    build_companion_phase4_context_manifest,
 )
 from app.services.evidence_lineage import build_evidence_lineage, load_evidence_lineage_scope
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
@@ -13178,6 +13179,7 @@ async def companion_message(
         ),
         "claim_provenance": claim_provenance,
         "phase4_response": build_companion_phase4_response_metadata(user_text, reply),
+        "phase4_context_manifest": build_companion_phase4_context_manifest(user_text, shared_lcr_lines),
         "dementia_knowledge": build_companion_knowledge_provenance(
             dementia_knowledge_items if ai_generated else [],
             status=dementia_knowledge_status if ai_generated else "not_included",

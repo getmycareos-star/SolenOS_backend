@@ -665,3 +665,86 @@ def annotate_phase4_claim_provenance(
         ),
     }
     return result
+
+
+def build_companion_phase4_context_manifest(
+    question: str,
+    context_lines: list[str] | None,
+) -> dict[str, Any] | None:
+    """Persist the bounded source manifest actually supplied to the Companion model."""
+    intent = classify_companion_question_intent(question)
+    if intent == "general_care_context":
+        return None
+    voice_status = "not_retrieved"
+    voice_source_ids: list[str] = []
+    assessment_ids: list[str] = []
+    lineage: list[dict[str, Any]] = []
+    coverage: dict[str, Any] | None = None
+    for line in context_lines or []:
+        text = str(line or "").strip()
+        if not text:
+            continue
+        try:
+            payload = json.loads(text[text.index("{"):])
+        except (ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        source_type = str(payload.get("source_type") or "")
+        record = payload.get("record") if isinstance(payload.get("record"), dict) else {}
+        if source_type == "person_voice_context":
+            voice_status = str(record.get("status") or "unknown")
+            for item in record.get("records", []) or []:
+                if isinstance(item, dict) and item.get("source_id"):
+                    value = str(item["source_id"])
+                    if value not in voice_source_ids:
+                        voice_source_ids.append(value)
+        elif source_type == "significance_assessment_coverage":
+            coverage = {
+                key: record.get(key)
+                for key in (
+                    "status", "active_assessments_considered", "relevant_assessments_considered",
+                    "included_assessments", "excluded_incomplete_lineage_assessments",
+                    "lineage_query_truncated", "interpretation_limit",
+                ) if key in record
+            }
+        elif source_type == "significance_assessments":
+            assessment_id = str(payload.get("source_id") or record.get("id") or "").strip()
+            if not assessment_id:
+                continue
+            if assessment_id not in assessment_ids:
+                assessment_ids.append(assessment_id)
+            for item in record.get("evidence_lineage", []) or []:
+                if isinstance(item, dict):
+                    lineage.append({
+                        "assessment_id": assessment_id,
+                        "source_type": item.get("source_type"),
+                        "source_id": str(item.get("source_id") or ""),
+                        "evidence_role": item.get("evidence_role"),
+                        "assessment_source_status": item.get("assessment_source_status"),
+                        "current_source_status": item.get("current_source_status"),
+                        "occurred_at": item.get("occurred_at"),
+                        "recorded_at": item.get("recorded_at"),
+                        "temporal_precision": item.get("temporal_precision"),
+                    })
+    return {
+        "manifest_version": "phase4-context-manifest-v1",
+        "question_intent": intent,
+        "person_voice": {
+            "status": voice_status,
+            "source_ids": voice_source_ids[:12],
+            "interpretation_limit": (
+                "Only explicit person-speaker attribution is eligible. Caregiver-reported expressions remain "
+                "caregiver-reported; missing records do not prove absence of a preference or wish."
+            ),
+        },
+        "care_significance": {
+            "assessment_ids": assessment_ids[:12],
+            "evidence_lineage": lineage[:60],
+            "retrieval_coverage": coverage,
+            "interpretation_limit": (
+                "Assessments are derived analysis, not direct observations or diagnoses. Incomplete or stale "
+                "lineage is not promoted as current."
+            ),
+        },
+    }

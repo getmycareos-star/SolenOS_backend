@@ -530,3 +530,48 @@ def test_phase4_claim_provenance_does_not_invent_section_for_unheaded_text():
     )
     assert result["claims"][0]["response_section"] == "unclassified"
     assert result["phase4_section_coverage"]["unclassified_statement_count"] == 1
+
+
+def test_phase4_context_manifest_records_only_supplied_source_ids_and_lineage():
+    from app.services.companion_phase4 import build_companion_phase4_context_manifest
+    import json
+
+    lines = [
+        "Person's Voice boundary: " + json.dumps({
+            "source_type": "person_voice_context",
+            "record": {"status": "explicit_person_attributed_records_found", "records": [
+                {"source_type": "assertions", "source_id": "assertion-voice-1"},
+            ]},
+        }),
+        "Care Significance coverage: " + json.dumps({
+            "source_type": "significance_assessment_coverage",
+            "record": {"status": "complete", "included_assessments": 1},
+        }),
+        "Persisted assessment: " + json.dumps({
+            "source_type": "significance_assessments",
+            "source_id": "assessment-1",
+            "record": {"id": "assessment-1", "evidence_lineage": [{
+                "source_type": "care_event", "source_id": "event-1",
+                "evidence_role": "supporting", "assessment_source_status": "recorded",
+                "current_source_status": "recorded", "occurred_at": "2026-12-01T00:00:00+00:00",
+                "recorded_at": "2026-12-02T00:00:00+00:00", "temporal_precision": "exact",
+            }]},
+        }),
+    ]
+    manifest = build_companion_phase4_context_manifest("What has changed recently?", lines)
+    assert manifest["person_voice"]["source_ids"] == ["assertion-voice-1"]
+    assert manifest["care_significance"]["assessment_ids"] == ["assessment-1"]
+    assert manifest["care_significance"]["evidence_lineage"][0]["source_id"] == "event-1"
+    assert manifest["care_significance"]["retrieval_coverage"]["status"] == "complete"
+    assert "explanation" not in manifest["care_significance"]
+
+
+def test_phase4_context_manifest_does_not_create_sources_from_unstructured_text():
+    from app.services.companion_phase4 import build_companion_phase4_context_manifest
+
+    manifest = build_companion_phase4_context_manifest(
+        "What does the person prefer?", ["No structured Phase 4 source envelope here."]
+    )
+    assert manifest["person_voice"]["source_ids"] == []
+    assert manifest["care_significance"]["assessment_ids"] == []
+    assert manifest["care_significance"]["evidence_lineage"] == []
