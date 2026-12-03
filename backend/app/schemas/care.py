@@ -113,7 +113,7 @@ class CareEventBase(BaseModel):
             if (
                 value.get("occurred_at_precision") is None
                 and isinstance(raw_time, str)
-                and re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", raw_time.strip())
+                and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_time.strip())
             ):
                 value = dict(value)
                 value["occurred_at_precision"] = "date"
