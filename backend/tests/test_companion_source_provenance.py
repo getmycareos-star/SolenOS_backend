@@ -89,3 +89,33 @@ def test_companion_prompt_metadata_preserves_assertion_conflicts():
     assert '"value":"10 mg"' in prompt
     assert '"evidence-1"' in prompt
     assert '"event_time_text":"Tuesday"' in prompt
+
+
+def test_companion_prompt_preserves_historical_projection_incompleteness():
+    prompt = format_lcr_context_for_prompt({
+        "schema_status": "available",
+        "sources": {},
+        "historical_understanding": {
+            "retrieval_status": "insufficient",
+            "event_range": {"from": "2026-11-01", "to": "2026-12-03", "precision": "date_bounds_only_or_mixed"},
+            "coverage": {
+                "history_coverage": "partial_source_history",
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": False,
+                "truncated_sections": ["evidence", "conflicts"],
+                "projection_counts": {"evidence": 51, "conflicts": 24},
+                "projection_limits": {"evidence": 40, "conflicts": 20},
+                "missing_required_sources": ["events"],
+                "missing_optional_sources": ["documents"],
+            },
+            "limitations": ["Additional historical evidence was not included in the context."],
+            "interpretation_boundary": "Missing documentation is not evidence that an event did not occur.",
+        },
+    })
+    assert '"retrieval_status":"insufficient"' in prompt
+    assert '"historical_projection_complete":false' in prompt
+    assert '"truncated_sections":["evidence","conflicts"]' in prompt
+    assert '"projection_counts":{"evidence":51,"conflicts":24}' in prompt
+    assert '"missing_required_sources":["events"]' in prompt
+    assert "Missing documentation is not evidence" in prompt
