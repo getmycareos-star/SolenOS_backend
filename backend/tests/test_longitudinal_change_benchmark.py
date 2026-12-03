@@ -36,6 +36,7 @@ def _record_event(db, person, caregiver, event_id, days_ago, evidence_ids=None):
         event_type="fall",
         status="recorded",
         occurred_at=REFERENCE_TIME - timedelta(days=days_ago),
+        occurred_at_precision="exact",
         title=f"Fixture event {event_id}",
         evidence_ids=evidence_ids or [],
         created_by_caregiver_id=caregiver.id,
