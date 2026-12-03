@@ -766,11 +766,17 @@ def _generation_omitted_source_refs(content: dict) -> list[str]:
         return []
     refs = generation.get("sources_omitted_from_context_refs")
     if not isinstance(refs, list):
-        return []
-    return list(dict.fromkeys(
+        refs = []
+    normalized = list(dict.fromkeys(
         value.strip() for value in refs
         if isinstance(value, str) and value.strip()
     ))
+    # The detailed reference list is intentionally capped for response size.
+    # A positive count remains authoritative even when that list is truncated.
+    omitted_count = generation.get("sources_omitted_from_context_count")
+    if isinstance(omitted_count, int) and omitted_count > 0 and not normalized:
+        return ["omitted_source_references_not_fully_listed"]
+    return normalized
 
 
 def _attach_event_correction_lineage(source_records: list[dict], lcr_context: dict) -> list[dict]:
