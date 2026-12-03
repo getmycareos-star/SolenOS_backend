@@ -123,7 +123,10 @@ from app.services.lcr_context import _expanded_search_terms, _information_status
 from app.services.response_length_policy import count_response_words, is_critical_safety_message, is_self_harm_safety_message, is_greeting_message, is_low_capacity_caregiver_message, resolve_response_length_policy, resolve_workflow_response_length_policy
 from app.services.companion_care_updates import proposal_payload
 from app.services.claim_provenance import build_claim_provenance, build_distinct_event_aggregate, context_lines_to_source_records, unmatched_material_claims
-from app.services.companion_phase4 import build_companion_phase4_context_lines
+from app.services.companion_phase4 import (
+    build_companion_phase4_context_lines,
+    phase4_intent_requires_historical_scan,
+)
 from app.services.evidence_lineage import build_evidence_lineage, load_evidence_lineage_scope
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
 from app.schemas.care_continuity import CareAssertionCreate
@@ -10627,6 +10630,7 @@ async def companion_message(
             trend_request = bool(_TREND_INTENT_RE.search(user_text))
             care_journey_request = (
                 trend_request
+                or phase4_intent_requires_historical_scan(user_text)
                 or _is_broad_temporal_history_request(user_text)
                 or bool(re.search(
                     r"\b(?:care journey|(?:full|complete|whole|entire) (?:care )?history|history of (?:her|his|their|the person's|this person's)? ?"
@@ -10732,15 +10736,14 @@ async def companion_message(
 
             # Phase 4 read-only integration: include person-attributed expressions
             # and active Care Significance assessments only for Companion turns.
-            if payload.workflow == "companion" and not _is_casual_greeting(user_text):
-                shared_lcr_lines.extend(
-                    build_companion_phase4_context_lines(
-                        db=db,
-                        person_id=str(person_id),
-                        shared_lcr_context=shared_lcr_context,
-                        question=user_text,
-                    )
+            shared_lcr_lines.extend(
+                build_companion_phase4_context_lines(
+                    db=db,
+                    person_id=str(person_id),
+                    shared_lcr_context=shared_lcr_context,
+                    question=user_text,
                 )
+            )
 
             document_question_for_fallback = bool(re.search(
                 r"\b(?:uploaded document|document|file|attachment|letter|pdf|discharge summary|medical record)\b",
@@ -11218,6 +11221,16 @@ async def companion_message(
             "Do not collect a second structured care entry in chat: new care updates remain unsaved and belong in Daily Care; new document content belongs in Documents. "
             "Ask at most one question, only from caregiver_question_queue, and respect intended_answerer_role. "
             "Return only caregiver-facing text. "
+        )
+        system_prompt += (
+            "PHASE 4 EVIDENCE AND PERSON'S VOICE RULES: Keep recorded evidence, derived interpretation, "
+            "uncertainty, and suggested follow-up distinct. A Care Significance assessment is derived analysis, "
+            "not a direct observation or diagnosis; inspect its linked evidence and limitations. One observation "
+            "does not establish a recurring pattern. Label information as the person's own expression only when "
+            "the supplied source explicitly identifies the person as the speaker. Never convert caregiver opinion, "
+            "observed behaviour, or AI inference into the person's expressed preference or wish. A missing record "
+            "does not prove that an event did not happen or that the person has no preference. State when retrieved "
+            "history is incomplete. Professional discussion points are not diagnoses or treatment instructions. "
         )
         caregiver_prompt_context = build_companion_prompt_identity_context(
             caregiver_context,

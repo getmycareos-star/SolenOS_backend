@@ -2,6 +2,7 @@
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
     extract_explicit_person_voice_records,
+    phase4_intent_requires_historical_scan,
 )
 
 
@@ -18,6 +19,8 @@ def test_question_intents_cover_phase_four_questions():
     }
     for question, expected in cases.items():
         assert classify_companion_question_intent(question) == expected
+        assert phase4_intent_requires_historical_scan(question) is True
+    assert phase4_intent_requires_historical_scan("Hello there") is False
 
 
 def test_person_voice_requires_explicit_person_speaker_not_caregiver_creator():

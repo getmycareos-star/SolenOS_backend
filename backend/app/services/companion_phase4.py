@@ -6,6 +6,7 @@ and persisted Care Significance assessments with person-scoped source lineage.
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime
 from typing import Any
@@ -32,6 +33,18 @@ def classify_companion_question_intent(question: str) -> str:
         if pattern.search(text):
             return intent
     return "general_care_context"
+
+
+_PHASE4_HISTORICAL_INTENTS = frozenset({
+    "recent_changes", "recorded_patterns", "uncertainty", "missing_information",
+    "person_preferences", "person_wishes", "caregiver_clarification",
+    "professional_discussion",
+})
+
+
+def phase4_intent_requires_historical_scan(question: str) -> bool:
+    """Phase 4 questions require a history scan, not a recency-only projection."""
+    return classify_companion_question_intent(question) in _PHASE4_HISTORICAL_INTENTS
 
 
 _PERSON_SPEAKER_VALUES = {
@@ -336,7 +349,7 @@ def build_companion_phase4_context_lines(
         "No matching record in this retrieval does not prove the person has no preference or wish."
     )
     lines = [
-        "Companion question intent and Person's Voice retrieval boundary: " + __import__("json").dumps({
+        "Companion question intent and Person's Voice retrieval boundary: " + json.dumps({
             "source_type": "person_voice_context",
             "record": {
                 "question_intent": intent,
