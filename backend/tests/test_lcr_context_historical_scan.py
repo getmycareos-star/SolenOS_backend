@@ -1740,3 +1740,51 @@ def test_companion_prompt_declares_blocked_and_unknown_claim_currentness_rules()
     assert "Historical only" in prompt
     assert "Unverified lineage" in prompt
     assert "source-withdrawn" in prompt
+
+
+
+def test_companion_assertion_source_requires_same_person_user_message_and_caregiver():
+    claim = {
+        "id": "companion-assertion",
+        "source_event_id": None,
+        "evidence_ids": [],
+        "source_message_id": "message-1",
+        "source_conversation_id": "conversation-1",
+        "created_by_caregiver_id": "caregiver-1",
+    }
+    valid_message = {
+        "id": "message-1",
+        "session_id": "conversation-1",
+        "role": "user",
+        "caregiver_id": "caregiver-1",
+    }
+    states, blockers = _claim_source_lifecycle(
+        [claim], [], [],
+        evidence_schema_ready=True,
+        event_schema_ready=True,
+        message_rows=[valid_message],
+        message_schema_ready=True,
+    )
+    assert states == {"companion-assertion": "current"}
+    assert blockers == {}
+
+    missing_states, missing_blockers = _claim_source_lifecycle(
+        [claim], [], [],
+        evidence_schema_ready=True,
+        event_schema_ready=True,
+        message_rows=[],
+        message_schema_ready=True,
+    )
+    assert missing_states == {"companion-assertion": "unknown"}
+    assert missing_blockers == {"companion-assertion": ["message-1"]}
+
+    misattributed = {**valid_message, "caregiver_id": "caregiver-2"}
+    blocked_states, blocked_blockers = _claim_source_lifecycle(
+        [claim], [], [],
+        evidence_schema_ready=True,
+        event_schema_ready=True,
+        message_rows=[misattributed],
+        message_schema_ready=True,
+    )
+    assert blocked_states == {"companion-assertion": "blocked"}
+    assert blocked_blockers == {"companion-assertion": ["message-1"]}
