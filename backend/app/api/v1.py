@@ -966,8 +966,6 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                             occurred_at=existing_event.occurred_at,
                             occurred_at_precision=existing_event.occurred_at_precision or occurred_at_precision,
                             occurred_at_timezone=existing_event.occurred_at_timezone or event_timezone,
-                            occurred_at_precision=existing_event.occurred_at_precision,
-                            occurred_at_timezone=existing_event.occurred_at_timezone,
                             ingestion_key=ingestion_key,
                         )
                         db.add(evidence)
