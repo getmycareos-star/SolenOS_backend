@@ -2905,6 +2905,26 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
             "text": "Son reported that breakfast was mostly untouched.",
         },
         {
+            "source_table": "care_assertions",
+            "source_id": "person-voice-assertion",
+            "source_type": "care_assertion",
+            "epistemic_status": "reported",
+            "record_status": "accepted",
+            "event_at": "2026-12-02T10:10:00+00:00",
+            "recorded_at": "2026-12-02T10:11:00+00:00",
+            "details": {
+                "source_label": "Person's own words, recorded in a caregiver-reviewed document",
+                "epistemic_state": "reported",
+                "assertion_status": "accepted",
+                "source_context": {
+                    "kind": "caregiver_reviewed_document_candidate",
+                    "authority": "caregiver_reviewed_report_not_independently_verified",
+                    "document_candidate": {"source_attribution": "patient_reported"},
+                },
+            },
+            "text": "The person said they prefer a quiet evening routine.",
+        },
+        {
             "source_table": "care_events",
             "source_id": "newer-unrelated-event",
             "source_type": "care_event",
@@ -2931,6 +2951,12 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
                 "summary": "The son reported that one-person support was used.",
                 "supporting_quote": "Son reported that Mum transferred with one-person support during the same morning period.",
             },
+            {
+                "section": "Care preferences",
+                "source_ref": "care_assertions:person-voice-assertion",
+                "summary": "The person said they prefer a quiet evening routine.",
+                "supporting_quote": "The person said they prefer a quiet evening routine.",
+            },
         ]})
 
     monkeypatch.setattr(handoff_drafts, "qwen_chat", capture)
@@ -2948,9 +2974,18 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
         "contradictions:nutrition-conflict",
         "care_assertions:daughter-food-assertion",
         "care_assertions:son-food-assertion",
+        "care_assertions:person-voice-assertion",
     }
     assert "newer-unrelated-event" not in json.dumps(model_payload)
     assert model_sources["contradictions:nutrition-conflict"]["conflict_context"]["source_assertion_ids"] == ["daughter-food-assertion", "son-food-assertion"]
+    assert model_sources["care_assertions:person-voice-assertion"]["source_attribution"] == {
+        "source_label": "Person's own words, recorded in a caregiver-reviewed document",
+        "source_attribution": "patient_reported",
+        "epistemic_state": "reported",
+        "assertion_status": "accepted",
+        "event_time_text": None,
+        "source_context_kind": "caregiver_reviewed_document_candidate",
+    }
     conflict = model_sources["contradictions:mobility-conflict"]["conflict_context"]
     assert conflict["resolution_status"] == "unresolved"
     assert conflict["source_assertion_ids"] == ["daughter-assertion", "son-assertion"]
@@ -2958,7 +2993,10 @@ def test_qwen_handoff_prioritizes_unresolved_conflict_and_both_linked_caregiver_
     assert {item["source_ref"] for item in result["sections"]} == {
         "care_assertions:daughter-assertion",
         "care_assertions:son-assertion",
+        "care_assertions:person-voice-assertion",
     }
+    person_voice = next(item for item in result["sections"] if item["source_ref"] == "care_assertions:person-voice-assertion")
+    assert person_voice["source_attribution"]["source_attribution"] == "patient_reported"
 
 
 def test_source_only_handoff_fallback_keeps_unresolved_conflict_and_linked_accounts():

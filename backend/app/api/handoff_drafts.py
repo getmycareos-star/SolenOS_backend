@@ -2368,6 +2368,28 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
                 for correction in (item.get("pending_corrections") or [])
                 if isinstance(correction, dict)
             ],
+            # Preserve explicit speaker/source attribution as structured metadata.
+            # Do not infer that a caregiver observation is the person's own view.
+            "source_attribution": ({
+                "source_label": str(item.get("details", {}).get("source_label") or "")[:160] or None,
+                "source_attribution": (
+                    str(
+                        (
+                            item.get("details", {}).get("source_context", {}).get("document_candidate", {})
+                            if isinstance(item.get("details", {}).get("source_context"), dict)
+                            and isinstance(item.get("details", {}).get("source_context", {}).get("document_candidate"), dict)
+                            else {}
+                        ).get("source_attribution")
+                        or item.get("details", {}).get("source_context", {}).get("source_attribution")
+                        or ""
+                    )[:80] or None
+                ),
+                "epistemic_state": str(item.get("details", {}).get("epistemic_state") or item.get("epistemic_status") or "")[:40] or None,
+                "assertion_status": str(item.get("details", {}).get("assertion_status") or item.get("record_status") or "")[:40] or None,
+                "event_time_text": str(item.get("details", {}).get("event_time_text") or "")[:160] or None,
+                "source_context_kind": str(item.get("details", {}).get("source_context", {}).get("kind") or "")[:80] or None
+                    if isinstance(item.get("details", {}).get("source_context"), dict) else None,
+            } if item.get("source_type") == "care_assertion" and isinstance(item.get("details"), dict) else None),
             "conflict_context": ({
                 "resolution_status": item.get("details", {}).get("resolution_status"),
                 "source_assertion_ids": [
@@ -2629,6 +2651,7 @@ def _generate_grounded_handoff(
             "recorded_at": item["recorded_at"],
             "stale_warning": str(item.get("stale_warning") or "")[:120],
             "correction_lineage_status": item.get("correction_lineage_status"),
+            "source_attribution": item.get("source_attribution"),
             "conflict_context": item.get("conflict_context"),
             "source_text": item["text"][:180],
         }
@@ -2664,6 +2687,9 @@ def _generate_grounded_handoff(
             "When an unresolved conflict and linked caregiver assertions are supplied, preserve the disagreement "
             "explicitly, keep each account attributed to its own source, and never choose a winner, merge the "
             "accounts, or imply the conflict was resolved. "
+            "Preserve explicit source labels and source_attribution metadata. patient_reported means the source attributes the report to the person; it does not make the report independently verified. " 
+            "Never attribute a caregiver observation or interpretation to the person. If speaker attribution is absent, do not invent one. " 
+            "Do not convert observed behaviour into an expressed preference or wish. "
             "Each summary must cautiously paraphrase only its own source. Copy supporting_quote exactly "
             "from that source's source_text. Never combine sources, diagnose, recommend treatment, infer "
             "causation or medication status, or upgrade reported/uncertain information. Preserve attribution, "
@@ -2776,6 +2802,7 @@ def _generate_grounded_handoff(
                 "event_at": source["event_at"],
                 "recorded_at": source["recorded_at"],
                 "stale_warning": bool(source.get("stale_warning")),
+                "source_attribution": source.get("source_attribution"),
                 "semantic_entailment_status": "caregiver_review_required",
             })
         if not validated:
