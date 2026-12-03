@@ -867,6 +867,7 @@ def detect_assertion_changes(
         grouped.setdefault(key, []).append(assertion)
 
     results: List[Change] = []
+    retained_change_ids: set[str] = set()
     for (subject_type, subject_id, field), items in grouped.items():
         # Multiple incompatible values at the same observed instant are not ordered
         # evidence of change. Leave that case to the contradiction workflow.
@@ -912,11 +913,42 @@ def detect_assertion_changes(
             .order_by(Change.created_at.desc())
             .all()
         )
+        source_snapshot_fingerprint = _canonical_digest([
+            {
+                "id": str(item.id),
+                "subject_type": item.subject_type,
+                "subject_id": item.subject_id,
+                "field": item.field,
+                "assertion_kind": item.assertion_kind,
+                "asserted_value": item.asserted_value,
+                "assertion_status": item.assertion_status,
+                "epistemic_state": item.epistemic_state,
+                "source_event_id": item.source_event_id,
+                "evidence_ids": sorted(str(value) for value in (item.evidence_ids or [])),
+                "source_label": item.source_label,
+                "source_text_sha256": _canonical_digest(item.source_text or ""),
+                "source_context_sha256": _canonical_digest(item.source_context or {}),
+                "observed_at": _ensure_utc(item.observed_at).isoformat() if item.observed_at else None,
+                "recorded_at": _ensure_utc(item.recorded_at).isoformat() if item.recorded_at else None,
+                "created_by_caregiver_id": item.created_by_caregiver_id,
+                "updated_by_caregiver_id": item.updated_by_caregiver_id,
+            }
+            for item in [prior] + current_run
+        ])
         matching = next(
-            (candidate for candidate in existing if set(candidate.evidence_ids or []) == set(evidence_ids)),
+            (
+                candidate for candidate in existing
+                if set(candidate.evidence_ids or []) == set(evidence_ids)
+                and candidate.source_snapshot_fingerprint == source_snapshot_fingerprint
+            ),
             None,
         )
         if matching is not None:
+            retained_change_ids.add(str(matching.id))
+            for candidate in existing:
+                if candidate.id != matching.id:
+                    candidate.is_active = False
+                    candidate.superseded_by_change_id = matching.id
             results.append(matching)
             continue
 
@@ -944,6 +976,7 @@ def detect_assertion_changes(
             is_persistent=None,
             confidence=None,
             evidence_ids=evidence_ids,
+            source_snapshot_fingerprint=source_snapshot_fingerprint,
             explanation=(
                 f"Structured field '{field}' for {subject_type} was reported as "
                 f"'{prior.asserted_value}' at {prior_at.isoformat()} and later as "
@@ -963,12 +996,40 @@ def detect_assertion_changes(
         )
         db.add(change)
         db.flush()
+        retained_change_ids.add(str(change.id))
         for candidate in existing:
             candidate.is_active = False
             candidate.superseded_by_change_id = change.id
         if existing:
             db.flush()
         results.append(change)
+
+    # A prior transition is not current merely because its assertion rows still
+    # exist. If a source was withdrawn, superseded, corrected, or became
+    # contradictory, the current eligible assertion sequence may no longer
+    # reproduce that transition. Retain the history but retire unsupported rows.
+    stale_transitions = (
+        db.query(Change)
+        .filter(
+            Change.person_id == person_id,
+            Change.subject_type.like("assertion:%"),
+            Change.change_type == ChangeType.TRANSITION,
+            Change.is_active.is_(True),
+        )
+        .with_for_update()
+        .all()
+    )
+    for stale in stale_transitions:
+        if str(stale.id) in retained_change_ids:
+            continue
+        stale.is_active = False
+        stale.superseded_by_change_id = None
+        stale.explanation = (
+            (stale.explanation or "Structured assertion transition.")
+            + " This transition is no longer active because the current eligible, time-bound assertion sequence does not reproduce it. The original reports remain historical; retirement does not establish that the real-world state reversed."
+        )
+    if stale_transitions:
+        db.flush()
     return results
 
 
