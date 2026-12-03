@@ -774,3 +774,40 @@ def test_document_review_event_lineage_is_loaded_from_person_scoped_append_only_
     review_lineage = next(item for item in lineage if item["source_type"] == "document_review_event")
     assert review_lineage["current_source_status"] == "append_only_review_decision:accepted"
     assert review_lineage["lineage_validation"] == "person_scoped_append_only_document_review_event"
+
+
+def test_person_voice_rejects_conflicting_explicit_speaker_attribution():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "conflicting-speaker",
+        "field": "personal_preference",
+        "asserted_value": "Prefers a quiet room",
+        "source_speaker": "caregiver",
+        "source_label": "person",
+        "assertion_status": "accepted",
+    }]}}}
+    assert extract_explicit_person_voice_records(context) == []
+
+
+def test_person_voice_does_not_call_an_unbounded_assertion_current():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "historical-validity-unknown",
+        "field": "personal_preference",
+        "asserted_value": "Prefers familiar music",
+        "source_speaker": "person",
+        "assertion_status": "accepted",
+    }]}}}
+    result = extract_explicit_person_voice_records(context)
+    assert len(result) == 1
+    assert result[0]["record"]["preference_currentness"] == "currentness_not_established"
+
+
+def test_person_voice_rejects_conflicting_lifecycle_fields():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "conflicting-lifecycle",
+        "field": "personal_preference",
+        "asserted_value": "Prefers familiar music",
+        "source_speaker": "person",
+        "assertion_status": "accepted",
+        "record_status": "superseded",
+    }]}}}
+    assert extract_explicit_person_voice_records(context) == []

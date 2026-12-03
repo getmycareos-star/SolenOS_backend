@@ -131,12 +131,24 @@ def _explicit_person_speaker(record: dict[str, Any]) -> tuple[bool, str | None]:
                 ("source_context.document_candidate.speaker_role", document_candidate.get("speaker_role")),
                 ("source_context.document_candidate.reported_by_role", document_candidate.get("reported_by_role")),
             ))
+    explicit_values = []
     for key, value in candidates:
         if value is None:
             continue
         normalized = re.sub(r"[^a-z0-9_]+", "_", str(value).casefold()).strip("_")
-        if normalized in _PERSON_SPEAKER_VALUES:
-            return True, key
+        if normalized:
+            explicit_values.append((key, normalized))
+
+    # A single person-attributed field must not override another explicit field
+    # that identifies a caregiver, relative, clinician or other speaker.
+    person_values = [(key, value) for key, value in explicit_values if value in _PERSON_SPEAKER_VALUES]
+    non_person_values = [(key, value) for key, value in explicit_values if value not in _PERSON_SPEAKER_VALUES]
+    if person_values and non_person_values:
+        return False, None
+    if len({value for _, value in person_values}) > 1:
+        return False, None
+    if person_values:
+        return True, person_values[0][0]
     return False, None
 
 def extract_explicit_person_voice_records(
@@ -177,6 +189,10 @@ def extract_explicit_person_voice_records(
                 for key in ("source_lifecycle_status", "record_status", "assertion_status", "status")
                 if item.get(key) is not None and str(item.get(key)).strip()
             }
+            if len(status_values) > 1:
+                # Conflicting lifecycle fields cannot be resolved by choosing
+                # whichever value happens to be permissive.
+                continue
             if status_values.intersection(_RETIRED_STATUSES | _NON_CURRENT_STATUSES):
                 continue
             if status_values and not status_values.issubset(_CURRENT_SOURCE_STATUSES | {"recorded", "reported"}):
@@ -239,6 +255,17 @@ def extract_explicit_person_voice_records(
             else:
                 voice_status = "historical_or_currentness_unknown"
             record["person_voice_status"] = voice_status
+            # CareAssertion has no canonical effective-until/currentness field.
+            # Preserve the expression without claiming it is still the person's
+            # current preference or wish.
+            explicit_currentness = item.get("is_current") is True or (
+                isinstance(source_context.get("validity"), dict)
+                and source_context["validity"].get("status") == "current"
+            )
+            record["preference_currentness"] = (
+                "explicitly_current_in_source"
+                if explicit_currentness else "currentness_not_established"
+            )
             record["recorded_at"] = _iso(
                 item.get("recorded_at") or item.get("created_at") or item.get("recorded_time")
             )
@@ -626,7 +653,8 @@ def build_companion_phase4_context_lines(
     )
     voice_limit = (
         "Only explicit speaker/source attribution is treated as an expression attributed to the person. "
-        "Caregiver opinion, observed behaviour and AI inference are not the person's voice. If a caregiver entered the record, describe the expression as caregiver-reported, not direct capture. "
+        "Caregiver opinion, observed behaviour and AI inference are not the person's voice. If a caregiver entered the record, describe the expression as caregiver-recorded or caregiver-reported, not direct capture. "
+        "Unless the source explicitly establishes current validity, describe an expression as recorded or historical; do not call it the person's current preference. "
         "No matching record in this retrieval does not prove the person has no preference or wish."
     )
     lines = [
