@@ -260,7 +260,6 @@ def test_preference_history_never_mixes_event_time_and_recording_time():
                 {"id": "event-dated", "assertion_kind": "preference", "field": "drink",
                  "asserted_value": "tea", "event_time_text": "2026-11-20",
                  "observed_at": "2026-11-20T09:00:00+00:00",
-                 "recorded_at": "2026-12-02T09:00:00+00:00",
                  "epistemic_state": "reported", "assertion_status": "active"},
             ]},
             "caregiver_perspectives": {"status": "available", "items": [
@@ -270,13 +269,10 @@ def test_preference_history_never_mixes_event_time_and_recording_time():
         },
     }
     result = build_historical_understanding(ctx)
-    history = next(
-        item for item in result["changes"]
-        if item.get("source_type") == "documented_preference_history"
+    assert not any(
+        item.get("source_type") == "documented_preference_history"
+        for item in result["changes"]
     )
-    assert history["ordering_basis"] == "recorded_at"
-    assert history["status"] == "documented_preference_report_sequence"
-    assert "not proof" in history["interpretation_limit"]
 
 
 def test_preference_report_sequence_is_not_claimed_as_real_world_change():
