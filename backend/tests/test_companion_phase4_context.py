@@ -319,3 +319,30 @@ Confirm the preference with the person when appropriate."""
     assert "may reflect" in sections["interpretation"]
     assert "does not establish" in sections["uncertainty"]
     assert "Confirm the preference" in sections["suggested_follow_up"]
+
+
+
+def test_person_voice_labels_caregiver_entered_expression_as_reported_not_direct():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-caregiver-recorded",
+        "field": "personal_preference",
+        "asserted_value": "Prefers familiar music",
+        "source_speaker": "person",
+        "assertion_status": "accepted",
+        "created_by_caregiver_id": "caregiver-1",
+    }]}}}
+    result = extract_explicit_person_voice_records(context)
+    assert len(result) == 1
+    assert result[0]["record"]["person_voice_status"] == "caregiver_recorded_person_expression"
+
+
+def test_person_voice_rejects_conflicting_or_withdrawn_lifecycle_status():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-conflicting-status",
+        "field": "personal_wish",
+        "asserted_value": "Wants to remain at home",
+        "source_speaker": "person",
+        "assertion_status": "accepted",
+        "record_status": "withdrawn",
+    }]}}}
+    assert extract_explicit_person_voice_records(context) == []

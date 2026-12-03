@@ -181,10 +181,15 @@ def extract_explicit_person_voice_records(
             record = dict(item)
             record["person_voice_attribution"] = "explicit_person_speaker_field:" + str(speaker_field)
             record["person_voice_expression"] = expression.strip()[:700]
-            if status_values and status_values.issubset({"accepted", "active", "current", "supported", "verified", "reviewed", "approved"}):
-                voice_status = "caregiver_recorded_person_expression" if item.get("created_by_caregiver_id") else "person_attributed_expression"
-            elif status_values and status_values.issubset({"recorded", "reported"}):
-                voice_status = "caregiver_reported_person_expression"
+            voice_current_statuses = {"accepted", "active", "current", "supported", "verified", "reviewed", "approved"}
+            voice_reported_statuses = {"recorded", "reported"}
+            if status_values and status_values.issubset(voice_current_statuses | voice_reported_statuses):
+                if item.get("created_by_caregiver_id"):
+                    voice_status = "caregiver_recorded_person_expression"
+                elif status_values.intersection(voice_reported_statuses):
+                    voice_status = "caregiver_reported_person_expression"
+                else:
+                    voice_status = "person_attributed_expression"
             else:
                 voice_status = "historical_or_currentness_unknown"
             record["person_voice_status"] = voice_status
