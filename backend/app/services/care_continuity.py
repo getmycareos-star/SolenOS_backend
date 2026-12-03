@@ -494,6 +494,13 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         ).first()
         if source_event is None:
             raise HTTPException(status_code=422, detail="source_event_id must belong to the same care record")
+        if str(source_event.status or "").strip().casefold() in {
+            "invalidated", "deleted", "withdrawn", "retracted",
+        }:
+            raise HTTPException(
+                status_code=422,
+                detail="A withdrawn or invalidated event cannot support a new LCR assertion",
+            )
         event_evidence_ids = {
             str(value) for value in (source_event.evidence_ids or []) if value
         }
