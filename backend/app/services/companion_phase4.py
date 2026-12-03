@@ -60,6 +60,23 @@ _NON_CURRENT_STATUSES = {
     "draft", "queued", "processing", "failed", "unverified", "unreviewed",
     "proposed", "candidate",
 }
+_CURRENT_SOURCE_STATUSES = {
+    "accepted", "active", "current", "supported", "verified", "reviewed", "approved",
+}
+
+
+def _source_is_currently_usable(current_status: str, assessment_status: str) -> bool:
+    """Fail closed unless the live LCR projection explicitly marks the source current.
+
+    The assessment-time status is historical metadata; it cannot establish that
+    the source remains usable after a later correction, withdrawal or review.
+    """
+    current = str(current_status or "").strip().casefold()
+    recorded = str(assessment_status or "").strip().casefold()
+    return (
+        current in _CURRENT_SOURCE_STATUSES
+        and recorded in _CURRENT_SOURCE_STATUSES
+    )
 _VOICE_TOPIC = re.compile(
     r"\b(prefer(?:ence|ences)?|wish(?:es)?|value(?:s)?|comfort|communication|"
     r"routine choice|personal goal|what matters|dislike(?:s)?)\b",
@@ -259,9 +276,10 @@ def load_relevant_significance_assessments(
         source_id = str(link.source_id)
         if source_id not in retrieved_statuses:
             continue
-        if str(link.source_status or "").casefold() in _RETIRED_STATUSES:
-            continue
-        if retrieved_statuses[source_id] in _RETIRED_STATUSES:
+        if not _source_is_currently_usable(
+            retrieved_statuses[source_id],
+            str(link.source_status or ""),
+        ):
             continue
         links_by_assessment.setdefault(str(link.assessment_id), []).append({
             "source_type": str(link.source_type),
