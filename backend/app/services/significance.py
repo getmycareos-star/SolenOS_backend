@@ -598,7 +598,13 @@ def assess_change(
          "label": "Several reports were recorded close together." if clustering else "The available reports do not show a close grouping.",
          "evidence_ids": [e.id for e in events]},
         {"name": "functional_consequence", "score": round(functional_score, 3),
-         "label": "A change in an everyday activity was recorded; whether this is an improvement or difficulty needs review." if functional else "No change in everyday activities was linked to these reports.",
+         "label": (
+             "A specific structured functional event was recorded; direction and degree need review."
+             if functional else
+             "A caregiver selected one or more care areas in a check-in; this is a reported signal, not a verified functional change."
+             if functional_details else
+             "No structured functional event or selected care area was linked to these reports."
+         ),
          "domains": functional_details,
          "evidence_ids": [item["event_id"] for item in functional_details]},
         {"name": "corroboration", "score": round(corroboration_score, 3),
