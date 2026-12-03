@@ -1541,6 +1541,14 @@ def test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible():
                     source_text="Clinic letter awaiting extraction.",
                     uploaded_by_caregiver_id=caregiver.id,
                 ),
+                Evidence(
+                    id="deleted-document-evidence",
+                    person_id=person.id,
+                    type="document",
+                    source_text="",
+                    uploaded_by_caregiver_id=caregiver.id,
+                    evidence_status="deleted_by_caregiver",
+                ),
             ])
             db.flush()
             db.add_all([
@@ -1570,6 +1578,19 @@ def test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible():
                     },
                     review_history=[],
                 ),
+                CaptureAnalysis(
+                    id="deleted-document-status",
+                    person_id=person.id,
+                    caregiver_id=caregiver.id,
+                    source_evidence_id="deleted-document-evidence",
+                    source_text="Medication changed to 20 mg.",
+                    extraction_status="completed",
+                    candidates={
+                        "kind": "document_extraction_v1",
+                        "filename": "deleted-clinic-scan.pdf",
+                    },
+                    review_history=[],
+                ),
             ])
             db.flush()
             context = build_lcr_context(
@@ -1587,6 +1608,8 @@ def test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible():
         assert extractions["pending-document-status"]["information_status"] == "document_extraction_pending"
         assert "failed-document-status" in str(context["sources"]["document_extractions"])
         assert "pending-document-status" in str(context["sources"]["document_extractions"])
+        assert "deleted-document-status" not in extractions
+        assert "Medication changed to 20 mg." not in str(context["sources"]["document_extractions"])
     finally:
         connection.close()
         engine.dispose()
