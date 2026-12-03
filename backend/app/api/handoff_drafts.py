@@ -754,30 +754,27 @@ def _draft_content_hash(content: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _generation_omitted_source_refs(content: dict) -> list[str]:
-    """Return the exact evidence references omitted from bounded model context.
+def _snapshot_omitted_model_source_refs(snapshot: dict) -> list[str]:
+    """Read immutable evidence-selection metadata bound to the source snapshot.
 
-    These sources remain in the immutable LCR snapshot, but were not available
-    to Qwen when it drafted the narrative. Sharing therefore requires a
-    separate, explicit acknowledgement from the reviewing caregiver.
+    The editable draft body is not authoritative for what Qwen actually saw:
+    a caregiver may revise its presentation. The acknowledgement requirement
+    must therefore be derived from integrity-protected snapshot metadata.
     """
-    generation = content.get("generation") if isinstance(content, dict) else None
-    if not isinstance(generation, dict):
+    scope = snapshot.get("generation_evidence_scope") if isinstance(snapshot, dict) else None
+    if not isinstance(scope, dict):
         return []
-    refs = generation.get("sources_omitted_from_context_refs")
+    refs = scope.get("model_sources_omitted_refs")
     if not isinstance(refs, list):
         refs = []
     normalized = list(dict.fromkeys(
         value.strip() for value in refs
         if isinstance(value, str) and value.strip()
     ))
-    # The detailed reference list is intentionally capped for response size.
-    # A positive count remains authoritative even when that list is truncated.
-    omitted_count = generation.get("sources_omitted_from_context_count")
+    omitted_count = scope.get("model_sources_omitted_count")
     if isinstance(omitted_count, int) and omitted_count > 0 and not normalized:
         return ["omitted_source_references_not_fully_listed"]
     return normalized
-
 
 def _attach_event_correction_lineage(source_records: list[dict], lcr_context: dict) -> list[dict]:
     """Attach canonical event correction state to handoff source snapshots."""
@@ -1016,8 +1013,15 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
             "snapshot_at": snapshot.get("snapshot_at"),
             "caregiver_scope": snapshot.get("caregiver_scope"),
         })
+    if integrity_version == 3:
+        snapshot_hash_payload.update({
+            "snapshot_id": snapshot.get("snapshot_id"),
+            "snapshot_at": snapshot.get("snapshot_at"),
+            "caregiver_scope": snapshot.get("caregiver_scope"),
+            "generation_evidence_scope": snapshot.get("generation_evidence_scope"),
+        })
     if (
-        integrity_version not in {1, 2}
+        integrity_version not in {1, 2, 3}
         or not isinstance(expected_snapshot_hash, str)
         or len(expected_snapshot_hash) != 64
         or _fingerprint(snapshot_hash_payload) != expected_snapshot_hash
@@ -1501,7 +1505,7 @@ def approve_handoff_draft(
             status_code=422,
             detail="This handoff has missing, partial, or unavailable care information. Review the listed limitations and explicitly acknowledge them before approval.",
         )
-    omitted_model_sources = _generation_omitted_source_refs(draft.structured_content or {})
+    omitted_model_sources = _snapshot_omitted_model_source_refs(source_snapshot)
     if omitted_model_sources and payload.model_context_omissions_acknowledged is not True:
         raise HTTPException(
             status_code=422,
@@ -3630,6 +3634,40 @@ def prepare_handoff_draft(
         generated_document["sections"] = generated_sections
         generated_document["sources_considered"] = len(included_refs)
     structured_content["generation"] = generated_document
+
+    # Bind the model's actual evidence-selection boundary into the immutable,
+    # integrity-protected snapshot. Editable presentation revisions cannot
+    # erase evidence the model did not inspect.
+    source_snapshot["generation_evidence_scope"] = {
+        "model_sources_available": int(generated_document.get("sources_available") or 0),
+        "model_sources_considered": int(generated_document.get("sources_considered") or 0),
+        "model_sources_omitted_count": int(generated_document.get("sources_omitted_from_context_count") or 0),
+        "model_sources_omitted_refs": list(generated_document.get("sources_omitted_from_context_refs") or []),
+        "selection_policy": generated_document.get("source_selection_policy"),
+        "final_generated_source_refs": list(dict.fromkeys(
+            str(item.get("source_ref")).strip()
+            for item in generated_sections
+            if isinstance(item, dict) and isinstance(item.get("source_ref"), str) and item.get("source_ref").strip()
+        )),
+    }
+    source_snapshot["integrity_version"] = 3
+    source_snapshot["snapshot_sha256"] = _fingerprint({
+        "authority": source_snapshot["authority"],
+        "person_scope": source_snapshot["person_scope"],
+        "source_statuses": source_snapshot["source_statuses"],
+        "source_records": source_snapshot["source_records"],
+        "evidence_lineage": source_snapshot["evidence_lineage"],
+        "limitations": source_snapshot["limitations"],
+        "retrieval_complete": source_snapshot["retrieval_complete"],
+        "partial_sources": source_snapshot["partial_sources"],
+        "window": source_snapshot["window"],
+        "appointment_id": source_snapshot["appointment_id"],
+        "selected_appointment": source_snapshot["selected_appointment"],
+        "snapshot_id": source_snapshot["snapshot_id"],
+        "snapshot_at": source_snapshot["snapshot_at"],
+        "caregiver_scope": source_snapshot["caregiver_scope"],
+        "generation_evidence_scope": source_snapshot["generation_evidence_scope"],
+    })
 
     # One durable identity binds the response, persisted draft, revision, and audit event.
     draft_id = str(uuid.uuid4())
