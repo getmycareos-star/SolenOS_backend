@@ -1479,3 +1479,31 @@ def test_lcr_context_marks_dependent_assertions_non_current_after_source_withdra
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
+
+
+
+def test_claim_dependency_blocking_distinguishes_required_support_and_qualification_edges():
+    blockers = _claim_dependency_blockers(
+        {
+            "withdrawn-a": "withdrawn",
+            "withdrawn-b": "rejected",
+            "active-support": "accepted",
+            "derived": "accepted",
+            "qualified-answer": "accepted",
+            "multi-supported": "accepted",
+            "unsupported": "accepted",
+        },
+        [
+            {"claim_id": "derived", "depends_on_claim_id": "withdrawn-a", "dependency_type": "derived_from"},
+            {"claim_id": "qualified-answer", "depends_on_claim_id": "withdrawn-a", "dependency_type": "qualifies"},
+            {"claim_id": "multi-supported", "depends_on_claim_id": "withdrawn-a", "dependency_type": "supports"},
+            {"claim_id": "multi-supported", "depends_on_claim_id": "active-support", "dependency_type": "supports"},
+            {"claim_id": "unsupported", "depends_on_claim_id": "withdrawn-a", "dependency_type": "supports"},
+            {"claim_id": "unsupported", "depends_on_claim_id": "withdrawn-b", "dependency_type": "supports"},
+        ],
+    )
+
+    assert blockers == {
+        "derived": ["withdrawn-a"],
+        "unsupported": ["withdrawn-a", "withdrawn-b"],
+    }
