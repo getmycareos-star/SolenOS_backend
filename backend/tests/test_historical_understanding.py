@@ -320,3 +320,99 @@ def test_historical_projection_limit_is_disclosed_and_not_reported_complete():
     assert result["coverage"]["historical_projection_complete"] is False
     assert "evidence" in result["coverage"]["truncated_sections"]
     assert any("presentation limit" in item for item in result["limitations"])
+
+
+def test_approximate_same_day_preference_reports_do_not_create_a_change_sequence():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"assertions": {"status": "available", "items": [
+            {
+                "id": "preference-tea", "assertion_kind": "preference",
+                "field": "drink", "asserted_value": "tea",
+                "observed_at": "2026-12-01T08:00:00+00:00",
+                "occurred_at_precision": "approximate",
+                "epistemic_state": "reported", "assertion_status": "accepted",
+            },
+            {
+                "id": "preference-coffee", "assertion_kind": "preference",
+                "field": "drink", "asserted_value": "coffee",
+                "observed_at": "2026-12-01T18:00:00+00:00",
+                "occurred_at_precision": "approximate",
+                "epistemic_state": "reported", "assertion_status": "accepted",
+            },
+        ]}},
+    })
+    assert not any(
+        item.get("source_type") == "documented_preference_history"
+        for item in result["changes"]
+    )
+
+
+def test_date_level_preference_history_orders_days_without_claiming_within_day_order():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"assertions": {"status": "available", "items": [
+            {
+                "id": "preference-tea", "assertion_kind": "preference",
+                "field": "drink", "asserted_value": "tea",
+                "observed_at": "2026-12-01T00:00:00+00:00",
+                "occurred_at_precision": "date",
+                "epistemic_state": "reported", "assertion_status": "accepted",
+            },
+            {
+                "id": "preference-coffee", "assertion_kind": "preference",
+                "field": "drink", "asserted_value": "coffee",
+                "observed_at": "2026-12-03T00:00:00+00:00",
+                "occurred_at_precision": "date",
+                "epistemic_state": "reported", "assertion_status": "accepted",
+            },
+        ]}},
+    })
+    history = next(
+        item for item in result["changes"]
+        if item.get("source_type") == "documented_preference_history"
+    )
+    assert history["ordering_basis"] == "event_day"
+    assert history["earlier"]["record_id"] == "preference-tea"
+    assert history["later"]["record_id"] == "preference-coffee"
+    assert "exact within-day order is unknown" in history["interpretation_limit"]
+
+
+def test_approximate_observation_comparison_uses_day_groups_not_clock_order():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"evidence_observations": {"status": "available", "items": [
+            {
+                "id": "sleep-old-a", "observation_kind": "direct_observation",
+                "subject_label": "Person", "attribute": "sleep",
+                "value_text": "woke once", "source_passage": "Woke once",
+                "occurred_at": "2026-12-01T03:00:00+00:00",
+                "occurred_at_precision": "approximate",
+            },
+            {
+                "id": "sleep-old-b", "observation_kind": "direct_observation",
+                "subject_label": "Person", "attribute": "sleep",
+                "value_text": "woke once", "source_passage": "Woke once",
+                "occurred_at": "2026-12-01T22:00:00+00:00",
+                "occurred_at_precision": "approximate",
+            },
+            {
+                "id": "sleep-new", "observation_kind": "direct_observation",
+                "subject_label": "Person", "attribute": "sleep",
+                "value_text": "woke repeatedly", "source_passage": "Woke repeatedly",
+                "occurred_at": "2026-12-03T12:00:00+00:00",
+                "occurred_at_precision": "approximate",
+            },
+        ]}},
+    })
+    comparison = next(
+        item for item in result["changes"]
+        if item.get("source_type") == "observed_value_comparison"
+    )
+    assert comparison["ordering_basis"] == "event_day"
+    assert set(comparison["earlier_record_ids"]) == {"sleep-old-a", "sleep-old-b"}
+    assert comparison["later_record_ids"] == ["sleep-new"]
+    assert comparison["event_dates"] == ["2026-12-01", "2026-12-03"]
