@@ -36,7 +36,15 @@ def _stable_value(value: Any) -> Any:
         return value
     if isinstance(value, dict):
         return {str(key): _stable_value(value[key]) for key in sorted(value)}
-    if isinstance(value, (list, tuple, set)):
+    if isinstance(value, set):
+        normalized = [_stable_value(item) for item in value]
+        return sorted(
+            normalized,
+            key=lambda item: json.dumps(
+                item, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            ),
+        )
+    if isinstance(value, (list, tuple)):
         return [_stable_value(item) for item in value]
     enum_value = getattr(value, "value", None)
     return enum_value if enum_value is not None else str(value)
