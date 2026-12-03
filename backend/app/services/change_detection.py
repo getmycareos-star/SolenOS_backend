@@ -1247,6 +1247,10 @@ def detect_numeric_observation_changes(
         for old in existing:
             old.is_active = False
             old.superseded_by_change_id = change.id
+        if existing:
+            db.flush()
+        results.append(change)
+
     # Retire assessments whose source family no longer has eligible observations.
     # When the global scan hit its cap, absence from the returned subset is not
     # evidence of deletion, so only a complete scan can retire unseen subjects.
@@ -1268,13 +1272,8 @@ def detect_numeric_observation_changes(
             old.explanation = (old.explanation or "") + " This assessment is no longer active because its source observations are no longer eligible in the current person-scoped source set. The historical assessment is retained; this does not establish that the measured condition resolved."
         if unseen:
             db.flush()
-    return results
-        if existing:
-            db.flush()
-        results.append(change)
-
-    # If the bounded read is truncated, the most recent pair can still support a
-    # direct adjacent-value comparison, but no longer-term trend is inferred.
+    # A truncated source scan can support the adjacent pair, but not a claim
+    # about a complete longer-term trend.
     if truncated:
         for result in results:
             if "observation history was bounded" not in (result.explanation or "").lower():
