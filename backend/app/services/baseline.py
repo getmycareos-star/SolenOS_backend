@@ -138,19 +138,22 @@ def get_longitudinal_event_counts(
         for value in (event.evidence_ids or [])
         if value
     })
-    valid_evidence_ids = {
-        str(row[0])
-        for row in db.query(Evidence.id).filter(
-            Evidence.person_id == person_id,
-            Evidence.id.in_(linked_evidence_ids),
-            or_(
-                Evidence.evidence_status.is_(None),
-                func.lower(Evidence.evidence_status).notin_(
-                    ("deleted_by_caregiver", "invalidated", "superseded")
+    valid_evidence_ids: set[str] = set()
+    for offset in range(0, len(linked_evidence_ids), LONGITUDINAL_FETCH_BATCH_SIZE):
+        evidence_batch = linked_evidence_ids[offset:offset + LONGITUDINAL_FETCH_BATCH_SIZE]
+        valid_evidence_ids.update(
+            str(row[0])
+            for row in db.query(Evidence.id).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(evidence_batch),
+                or_(
+                    Evidence.evidence_status.is_(None),
+                    func.lower(Evidence.evidence_status).notin_(
+                        ("deleted_by_caregiver", "invalidated", "superseded")
+                    ),
                 ),
-            ),
-        ).all()
-    } if linked_evidence_ids else set()
+            ).all()
+        )
     queried_events = [
         event for event in queried_events
         if not event.evidence_ids
