@@ -4921,3 +4921,85 @@ def test_unresolved_conflict_suppresses_assertion_transition_until_explicit_reso
         db.close()
     finally:
         teardown_db()
+
+def test_event_assessment_distinguishes_multiweek_persistence_from_short_recurrence():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="person-persistence-boundary", name="Persistence boundary")
+        caregiver = Caregiver(
+            id="caregiver-persistence-boundary",
+            name="Persistence caregiver",
+            email="persistence-boundary@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        baseline_event = CareEvent(
+            id="persistence-baseline-event",
+            person_id=person.id,
+            event_type="night_waking",
+            status="recorded",
+            occurred_at=now - timedelta(days=80),
+            occurred_at_precision="exact",
+            title="Earlier night waking report",
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        first_current = CareEvent(
+            id="persistence-current-one",
+            person_id=person.id,
+            event_type="night_waking",
+            status="recorded",
+            occurred_at=now - timedelta(days=30),
+            occurred_at_precision="exact",
+            title="Night waking reported",
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        second_current = CareEvent(
+            id="persistence-current-two",
+            person_id=person.id,
+            event_type="night_waking",
+            status="recorded",
+            occurred_at=now - timedelta(days=5),
+            occurred_at_precision="exact",
+            title="Night waking reported again",
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        db.add_all([baseline_event, first_current, second_current])
+        db.commit()
+
+        from app.services.change_detection import detect_event_changes
+        initial = detect_event_changes(db, person.id, "night_waking", None, now)
+        persistence = next(item for item in initial if item.change_type == ChangeType.PERSISTENCE)
+        assert persistence.change_direction == ChangeDirection.UNKNOWN
+        assert "across at least 14 days" in persistence.explanation
+        assert "does not prove the issue was continuously present" in persistence.explanation
+        assert set(persistence.evidence_ids) == {
+            first_current.id, second_current.id,
+        }
+
+        # When the same source reports are corrected to a shorter interval,
+        # the old persistence classification must retire and be replaced by
+        # recurrence; it must not remain active under stale temporal semantics.
+        first_current.occurred_at = now - timedelta(days=10)
+        second_current.occurred_at = now - timedelta(days=2)
+        db.flush()
+        revised = detect_event_changes(db, person.id, "night_waking", None, now)
+        recurrence = next(item for item in revised if item.change_type == ChangeType.RECURRENCE)
+        db.refresh(persistence)
+        assert persistence.is_active is False
+        assert recurrence.is_active is True
+        assert not any(
+            item.is_active and item.change_type == ChangeType.PERSISTENCE
+            for item in db.query(Change).filter(Change.person_id == person.id).all()
+        )
+        db.commit()
+    finally:
+        db.close()
+        teardown_db()
+
