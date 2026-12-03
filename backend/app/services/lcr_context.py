@@ -3099,6 +3099,12 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
         "LCR context metadata: "
         + json.dumps({
             "schema_status": context.get("schema_status"),
+            "claim_currentness_contract": {
+                "current": "May be considered alongside its epistemic state and provenance; currentness is not clinical verification.",
+                "blocked": "Historical only. Never use as a current-care fact, recommendation basis, appointment instruction, or handoff action.",
+                "unknown": "Unverified lineage. Do not rely on it as current. State that the source relationship could not be checked and ask the caregiver only when the missing detail is necessary.",
+                "dependency_blocking_claim_ids": "Retain exact source-claim lineage when explaining why a dependent claim is blocked.",
+            },
             # Keep the metadata envelope bounded so it cannot crowd out the
             # source records it is supposed to qualify.
             "source_limits": [
