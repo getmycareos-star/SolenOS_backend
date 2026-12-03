@@ -1265,6 +1265,11 @@ class UncertaintyEngine:
         db_contradiction = ContradictionModel(**payload)
         try:
             self.db.add(db_contradiction)
+            # Conflict creation changes whether linked assertions can support
+            # an active transition. Reconcile in the same transaction so the
+            # conflict and dependent significance state cannot diverge.
+            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+            reconcile_person_change_intelligence(self.db, scoped_person_id)
             self.db.commit()
             self.db.refresh(db_contradiction)
             return db_contradiction
@@ -1362,6 +1367,12 @@ class UncertaintyEngine:
                 db_contradiction.resolved_at = None
                 db_contradiction.resolved_by_caregiver_id = None
 
+            # Resolution/reopening changes the evidence state of every
+            # linked assertion in this subject/field scope. Reassess before
+            # commit so the immutable resolution event, conflict row, and
+            # dependent significance transitions move atomically.
+            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+            reconcile_person_change_intelligence(self.db, db_contradiction.person_id)
             self.db.commit()
             self.db.refresh(db_contradiction)
             return db_contradiction
