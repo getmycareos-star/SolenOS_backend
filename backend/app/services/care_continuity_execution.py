@@ -80,6 +80,7 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "source_conversation_id": refs.get("source_conversation_id"),
         "correction_id": refs.get("correction_id"),
         "source_assertion_id": refs.get("source_assertion_id"),
+        "source_assertion_ids": refs.get("source_assertion_ids") or ([refs["source_assertion_id"]] if refs.get("source_assertion_id") else []),
         "source_appointment_workspace_id": refs.get("source_appointment_workspace_id"),
         "source_appointment_workspace_revision_id": refs.get("source_appointment_workspace_revision_id"),
         "source_handoff_draft_id": refs.get("source_handoff_draft_id"),
@@ -242,10 +243,6 @@ def execute_care_continuity_reconciliation(
                     "A source assertion references evidence missing from or outside this care record"
                 )
 
-        if evidence_ids and not set(evidence_ids).issubset(set(assertion_evidence_ids)):
-            # Multiple assertions may each cover a subset of the supplied
-            # evidence set. Validate the union after all assertions are loaded.
-            pass
         if assertion.source_event_id:
             assertion_event = db.query(CareEvent).filter(
                 CareEvent.id == assertion.source_event_id,
@@ -554,7 +551,7 @@ def execute_care_continuity_reconciliation(
     if should_reconcile:
         reconcile_person_change_intelligence(
             db, person_id, reference_time,
-            protected_assertion_ids=[source_assertion_id] if source_assertion_id else None,
+            protected_assertion_ids=assertion_ids or None,
         )
         db.flush()
 
