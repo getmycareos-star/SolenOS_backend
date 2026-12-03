@@ -2427,13 +2427,27 @@ def build_lcr_context(
                     )
                 for item in assessment_items:
                     claim_id = str(item.get("claim_id") or "")
-                    blocked_by = blockers.get(claim_id, [])
-                    item["dependency_currentness"] = "blocked" if blocked_by else "current"
+                    blocked_by = sorted(set(blockers.get(claim_id, [])) | set(source_blockers.get(claim_id, [])))
+                    unknown_by = unknowns.get(claim_id, [])
+                    item["dependency_currentness"] = "blocked" if blocked_by else ("unknown" if unknown_by else source_states.get(claim_id, "unknown"))
                     if blocked_by:
                         item["dependency_blocking_claim_ids"] = blocked_by
+                    if unknown_by:
+                        item["dependency_unchecked_claim_ids"] = unknown_by
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "claim_assessments", item
                     )
+                if any(state == "unknown" for state in source_states.values()):
+                    for source in (assertion_source, assessment_source):
+                        if source is not None and source.get("status") not in {"failed", "unavailable_schema", "unavailable_scope"}:
+                            source.update({
+                                "status": "partial",
+                                "enrichment_status": "incomplete",
+                                "error_code": "claim_source_currentness_unknown",
+                                "candidate_scan_complete": False,
+                                "returned_history_complete": False,
+                                "interpretation_limit": "At least one claim has missing or uncheckable source lineage. Claims with unknown currentness must not be used as current-care facts.",
+                            })
             except SQLAlchemyError:
                 for item in assertion_items:
                     item["dependency_currentness"] = "unknown"
