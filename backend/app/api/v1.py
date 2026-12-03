@@ -807,6 +807,8 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                             detail=clean_detail,
                             reported_at=getattr(existing_event, "reported_at", None) or existing_event.recorded_at,
                             recorded_at=existing_source_evidence.ingested_at or existing_event.recorded_at,
+                            occurred_at=existing_event.occurred_at,
+                            occurred_at_precision=existing_event.occurred_at_precision,
                         )
                         db.commit()
                         structured_details_status = "verified" if structured_detail_count else "not_applicable"
@@ -1183,6 +1185,8 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 detail=detail,
                 reported_at=getattr(event, "reported_at", None) or event.recorded_at,
                 recorded_at=evidence.ingested_at or event.recorded_at,
+                occurred_at=event.occurred_at,
+                occurred_at_precision=event.occurred_at_precision,
             )
             db.commit()
             structured_details_status = "verified" if structured_detail_count else "not_applicable"
@@ -1365,6 +1369,8 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 source_text=source_text,
                 candidates=qwen_candidates,
                 reported_at=event.recorded_at,
+                occurred_at=event.occurred_at,
+                occurred_at_precision=event.occurred_at_precision,
             )
             db.commit()
             for candidate in observations:

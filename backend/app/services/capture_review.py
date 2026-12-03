@@ -292,6 +292,8 @@ def persist_source_grounded_daily_observations(
     source_text: str,
     candidates: dict[str, Any] | None,
     reported_at,
+    occurred_at=None,
+    occurred_at_precision: str | None = None,
 ) -> int:
     """Project exact-quote extraction into LCR observations, never clinical assertions.
 
@@ -391,6 +393,8 @@ def persist_source_grounded_daily_observations(
             hedge_marker=normalized_detail["hedge_marker"] if normalized_detail else (hedge.group(0) if hedge else None),
             negated=normalized_detail["negated"] if normalized_detail else None,
             reported_at=reported_at,
+            occurred_at=occurred_at,
+            occurred_at_precision=occurred_at_precision or ("exact" if occurred_at is not None else "unknown"),
             observer_label="Caregiver",
             observer_caregiver_id=caregiver_id,
             observation_method="natural-language caregiver report",
@@ -527,6 +531,8 @@ def persist_structured_daily_capture_observations(
     detail: dict[str, Any] | None,
     reported_at,
     recorded_at=None,
+    occurred_at=None,
+    occurred_at_precision: str | None = None,
 ) -> int:
     """Persist deterministic, source-span-bound details already supplied in Daily Care.
 
@@ -701,7 +707,8 @@ def persist_structured_daily_capture_observations(
             ambiguity_note=candidate.get("ambiguity_note"),
             hedge_marker=candidate.get("hedge_marker"),
             negated=candidate.get("negated"),
-            occurred_at=candidate["observed_at"],
+            occurred_at=(occurred_at if occurred_at_precision is not None else candidate["observed_at"]),
+            occurred_at_precision=(occurred_at_precision or ("exact" if candidate["observed_at"] is not None else "unknown")),
             observed_at=candidate["observed_at"],
             reported_at=reported_at,
             recorded_at=recorded_at or reported_at,
@@ -823,6 +830,8 @@ def backfill_structured_daily_capture_observations(
                 detail=detail,
                 reported_at=getattr(event, "reported_at", None) or event.recorded_at,
                 recorded_at=evidence.ingested_at or event.recorded_at,
+                occurred_at=event.occurred_at,
+                occurred_at_precision=event.occurred_at_precision,
             )
 
     return {
