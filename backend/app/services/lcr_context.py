@@ -2416,10 +2416,14 @@ def build_lcr_context(
                         assertion_table.c.assertion_status,
                         *([assertion_table.c.source_event_id] if "source_event_id" in assertion_table.c else []),
                         *([assertion_table.c.evidence_ids] if "evidence_ids" in assertion_table.c else []),
+                        *([assertion_table.c.source_message_id] if "source_message_id" in assertion_table.c else []),
+                        *([assertion_table.c.source_conversation_id] if "source_conversation_id" in assertion_table.c else []),
+                        *([assertion_table.c.created_by_caregiver_id] if "created_by_caregiver_id" in assertion_table.c else []),
                     ).where(assertion_table.c.person_id == str(person_id))
                 ).mappings().all()
                 source_evidence_ids = set()
                 source_event_ids = set()
+                source_message_ids = set()
                 for row in all_assertions:
                     raw_ids = row.get("evidence_ids")
                     if isinstance(raw_ids, str):
@@ -2431,8 +2435,11 @@ def build_lcr_context(
                         source_evidence_ids.update(str(value) for value in raw_ids if value)
                     if row.get("source_event_id"):
                         source_event_ids.add(str(row["source_event_id"]))
+                    if row.get("source_message_id"):
+                        source_message_ids.add(str(row["source_message_id"]))
                 evidence_rows = []
                 event_rows = []
+                message_rows = []
                 if source_evidence_ids and evidence_schema_ready:
                     evidence_rows = [dict(row) for row in db.execute(
                         select(evidence_table.c.id, evidence_table.c.evidence_status, evidence_table.c.epistemic_status).where(
@@ -2447,12 +2454,39 @@ def build_lcr_context(
                             event_table.c.id.in_(sorted(source_event_ids)),
                         )
                     ).mappings().all()]
+                message_table = metadata.tables.get("conversation_messages")
+                conversation_table = metadata.tables.get("conversation_sessions")
+                message_schema_ready = (
+                    message_table is not None
+                    and conversation_table is not None
+                    and {"id", "session_id", "role"}.issubset(message_table.c.keys())
+                    and {"id", "person_id", "caregiver_id"}.issubset(conversation_table.c.keys())
+                )
+                if source_message_ids and message_schema_ready:
+                    message_rows = [dict(row) for row in db.execute(
+                        select(
+                            message_table.c.id,
+                            message_table.c.session_id,
+                            message_table.c.role,
+                            conversation_table.c.caregiver_id,
+                        ).select_from(
+                            message_table.join(
+                                conversation_table,
+                                conversation_table.c.id == message_table.c.session_id,
+                            )
+                        ).where(
+                            conversation_table.c.person_id == str(person_id),
+                            message_table.c.id.in_(sorted(source_message_ids)),
+                        )
+                    ).mappings().all()]
                 source_states, source_blockers = _claim_source_lifecycle(
                     [dict(row) for row in all_assertions],
                     evidence_rows,
                     event_rows,
                     evidence_schema_ready=evidence_schema_ready,
                     event_schema_ready=event_schema_ready,
+                    message_rows=message_rows,
+                    message_schema_ready=message_schema_ready,
                 )
                 terminal_source_claims = {
                     claim_id for claim_id, state in source_states.items() if state == "blocked"
