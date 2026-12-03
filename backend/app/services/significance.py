@@ -65,19 +65,23 @@ def _eligible_source_evidence_ids(
     })
     if not evidence_ids:
         return set()
-    return {
-        str(row[0])
-        for row in db.query(Evidence.id).filter(
-            Evidence.person_id == person_id,
-            Evidence.id.in_(evidence_ids),
-            or_(
-                Evidence.evidence_status.is_(None),
-                ~func.lower(Evidence.evidence_status).in_(
-                    ("deleted_by_caregiver", "invalidated", "superseded")
+    eligible: set[str] = set()
+    for offset in range(0, len(evidence_ids), 500):
+        evidence_batch = evidence_ids[offset:offset + 500]
+        eligible.update(
+            str(row[0])
+            for row in db.query(Evidence.id).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(evidence_batch),
+                or_(
+                    Evidence.evidence_status.is_(None),
+                    func.lower(Evidence.evidence_status).notin_(
+                        ("deleted_by_caregiver", "invalidated", "superseded")
+                    ),
                 ),
-            ),
-        ).all()
-    }
+            ).all()
+        )
+    return eligible
 
 
 def _eligible_assessment_events(
