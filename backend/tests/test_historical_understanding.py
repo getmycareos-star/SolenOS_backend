@@ -71,3 +71,38 @@ def test_caregiver_preference_claim_is_retrieved_as_preference():
            }]}}}
     result = build_historical_understanding(ctx)
     assert result["preferences"][0]["value"] == "Prefers tea with breakfast"
+
+
+
+def test_daily_care_events_participate_in_recurrence_candidates():
+    rows = [
+        {"id": f"event-{i}", "event_type": "daily_observation", "status": "recorded",
+         "title": "Refused breakfast", "description": "Declined breakfast",
+         "occurred_at": f"2026-12-0{i}T08:00:00+00:00", "occurred_at_precision": "exact",
+         "recorded_at": f"2026-12-0{i}T09:00:00+00:00"}
+        for i in (1, 2, 3)
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True, "retrieval_projection_complete": True,
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert result["patterns"]
+    assert result["patterns"][0]["occurrence_count"] == 3
+    assert set(result["patterns"][0]["supporting_record_ids"]) == {"event-1", "event-2", "event-3"}
+
+
+def test_uncertain_same_day_times_are_not_sorted_as_exact_chronology():
+    ctx = {
+        "retrieval_scan_complete": True, "retrieval_projection_complete": True,
+        "sources": {"events": {"status": "available", "items": [
+            {"id": "later-exact", "status": "recorded", "title": "Exact event",
+             "occurred_at": "2026-12-01T18:00:00+00:00", "occurred_at_precision": "exact",
+             "recorded_at": "2026-12-01T20:00:00+00:00"},
+            {"id": "earlier-approx", "status": "recorded", "title": "Approximate event",
+             "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "approximate",
+             "recorded_at": "2026-12-01T21:00:00+00:00"},
+        ]}},
+    }
+    evidence = build_historical_understanding(ctx)["evidence"]
+    assert [item["record_id"] for item in evidence] == ["later-exact", "earlier-approx"]
+    assert all(item["chronology_order"] == "date_group_only" for item in evidence)
