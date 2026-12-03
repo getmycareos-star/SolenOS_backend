@@ -1052,6 +1052,41 @@ def _assertion_dependency_snapshots(
                     decision_time, str(latest.decision)
                 )
 
+    def conflict_matches_assertion(
+        conflict: Contradiction,
+        assertion: CareAssertion,
+        source_event: Optional[CareEvent],
+    ) -> bool:
+        explicit_links = {str(value) for value in (conflict.source_assertion_ids or [])}
+        if str(assertion.id) in explicit_links:
+            return True
+        if (
+            str(conflict.subject_type) != str(assertion.subject_type)
+            or str(conflict.subject_id) != str(assertion.subject_id)
+            or str(conflict.field) != str(assertion.field)
+        ):
+            return False
+        if conflict.event_id:
+            return bool(source_event and str(source_event.id) == str(conflict.event_id))
+        conflict_context = str(conflict.context_key or "").strip().casefold()
+        assertion_context = assertion.source_context if isinstance(assertion.source_context, dict) else {}
+        assertion_context_key = str(assertion_context.get("context_key") or "").strip().casefold()
+        if conflict_context and assertion_context_key and conflict_context != assertion_context_key:
+            return False
+        assertion_time = _ensure_utc(assertion.observed_at) or _ensure_utc(
+            source_event.occurred_at if source_event is not None else None
+        )
+        conflict_start = _ensure_utc(conflict.effective_from)
+        conflict_end = _ensure_utc(conflict.effective_to)
+        if assertion_time is not None:
+            if conflict_start is not None and assertion_time < conflict_start:
+                return False
+            if conflict_end is not None and assertion_time > conflict_end:
+                return False
+        # Missing/ambiguous time or context cannot prove the records are
+        # disjoint, so retain the conservative same-field conflict gate.
+        return True
+
     snapshots: Dict[str, Dict[str, Any]] = {}
     eligible: set[str] = set()
     for assertion in assertions:
@@ -1108,14 +1143,7 @@ def _assertion_dependency_snapshots(
             lineage_valid = False
         linked_conflicts = [
             row for row in contradictions
-            if (
-                assertion_id in {str(value) for value in (row.source_assertion_ids or [])}
-                or (
-                    str(row.subject_type) == str(assertion.subject_type)
-                    and str(row.subject_id) == str(assertion.subject_id)
-                    and str(row.field) == str(assertion.field)
-                )
-            )
+            if conflict_matches_assertion(row, assertion, source_event)
         ]
         if any(
             str(row.resolution_status or "").lower()
