@@ -53,17 +53,50 @@ def _baseline_confidence_score(conf: BaselineConfidence) -> float:
     }.get(conf, 0.2)
 
 
+def _eligible_source_evidence_ids(
+    db: Session, events: List[CareEvent], person_id: str
+) -> set[str]:
+    """Return linked evidence IDs that still exist and remain eligible for this person."""
+    evidence_ids = sorted({
+        str(value)
+        for event in events or []
+        for value in (event.evidence_ids or [])
+        if value
+    })
+    if not evidence_ids:
+        return set()
+    return {
+        str(row[0])
+        for row in db.query(Evidence.id).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(evidence_ids),
+            or_(
+                Evidence.evidence_status.is_(None),
+                ~func.lower(Evidence.evidence_status).in_(
+                    ("deleted_by_caregiver", "invalidated", "superseded")
+                ),
+            ),
+        ).all()
+    }
+
+
 def _eligible_assessment_events(
-    events: List[CareEvent], person_id: str, now: datetime
+    events: List[CareEvent], person_id: str, now: datetime, db: Optional[Session] = None
 ) -> List[CareEvent]:
-    """Return distinct, same-person, non-retired events known by reference time."""
+    """Return distinct, same-person events with at least one eligible linked source."""
     eligible = []
     seen_ids = set()
     seen_occurrences = set()
+    valid_evidence_ids = (
+        _eligible_source_evidence_ids(db, events, person_id) if db is not None else None
+    )
     for event in events or []:
         if not event or str(event.person_id) != str(person_id):
             continue
-        if event.status in ("invalidated", "superseded", "unparsed_raw", "rejected", "withdrawn"):
+        if event.status in (
+            "invalidated", "superseded", "unparsed_raw", "rejected",
+            "withdrawn", "deleted_by_caregiver",
+        ):
             continue
         if event.occurred_at and _ensure_utc(event.occurred_at) > now:
             continue
@@ -71,13 +104,15 @@ def _eligible_assessment_events(
         if event_id in seen_ids:
             continue
         seen_ids.add(event_id)
+        source_ids = tuple(sorted(str(value) for value in (event.evidence_ids or []) if value))
+        if valid_evidence_ids is not None and source_ids and not (set(source_ids) & valid_evidence_ids):
+            continue
 
         # Prefer the server-issued idempotency key. Where older records have
         # no key, collapse only exact same-type/same-time/same-source repeats.
         # A shared source alone is not enough to merge events at different
         # times or in different care domains.
         ingestion_key = str(getattr(event, "ingestion_key", None) or "").strip()
-        source_ids = tuple(sorted(str(value) for value in (event.evidence_ids or []) if value))
         if ingestion_key:
             occurrence_identity = ("ingestion", ingestion_key)
         elif source_ids:
@@ -99,11 +134,23 @@ def _eligible_assessment_events(
 
 
 def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id: str,
-                                 subject_type: str, subject_id: str) -> EvidenceStatus:
+                                 subject_type: str, subject_id: str,
+                                 valid_evidence_ids: Optional[set[str]] = None) -> EvidenceStatus:
     if not events:
         return EvidenceStatus.UNKNOWN
 
-    evidence_ids = [eid for e in events for eid in (e.evidence_ids or [])]
+    if valid_evidence_ids is None:
+        valid_evidence_ids = _eligible_source_evidence_ids(db, events, person_id)
+    evidence_ids = [
+        str(eid) for event in events for eid in (event.evidence_ids or [])
+        if str(eid) in valid_evidence_ids
+    ]
+    if (
+        any(event.evidence_ids for event in events)
+        and not evidence_ids
+        and not any(not event.evidence_ids for event in events)
+    ):
+        return EvidenceStatus.UNKNOWN
 
     contradictions = []
     # Conflicts may be linked by evidence IDs or by the same care subject.
