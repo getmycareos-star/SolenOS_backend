@@ -446,6 +446,28 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 })
     er = context.get("entity_resolution")
     if isinstance(er, dict): conflicts.extend({"source_type": "assertion_conflict", **x} for x in er.get("assertion_conflicts", [])[:8] if isinstance(x, dict))
+    # Never attach a resolution event to a guessed or text-similar parent. If
+    # its contradiction was not retrieved, expose the missing dependency
+    # without presenting the orphan event's rationale as a care conclusion.
+    retrieved_conflict_ids = {
+        str(item.get("record_id") or "")
+        for item in conflicts
+        if isinstance(item, dict) and item.get("record_id")
+    }
+    for event in resolution_source.get("items", []) if isinstance(resolution_source.get("items"), list) else []:
+        if not isinstance(event, dict) or not event.get("contradiction_id"):
+            continue
+        if str(event.get("contradiction_id")) not in retrieved_conflict_ids:
+            missing.append({
+                "record_id": str(event.get("id") or ""),
+                "source_type": "contradiction_resolution_events",
+                "status": "parent_contradiction_not_retrieved",
+                "description": (
+                    "A conflict-resolution history entry exists, but its parent contradiction "
+                    "was not present in this retrieved history. The decision cannot be safely "
+                    "attached to a care issue until that parent is retrieved."
+                ),
+            })
     # Put unresolved or partially resolved conflicts ahead of closed items.
     # Unknown states remain review-relevant; a status label alone is never
     # treated as evidence that the underlying care assertion is true.
