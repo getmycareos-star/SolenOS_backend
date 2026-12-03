@@ -2577,11 +2577,13 @@ def _generate_grounded_handoff(
     ]
     appointment_mode = purpose == "professional_appointment"
     response_length_policy = resolve_response_length_policy("", intent_hint="appointment_preparation" if appointment_mode else "care_handoff")
-    # Exact source quotes are returned alongside short summaries. A 160-token
-    # ceiling repeatedly cut valid JSON before the final quote/closing braces,
-    # forcing a source-only fallback even when Qwen was available. Keep the
-    # bounded response policy, but reserve enough output for three cited items.
-    handoff_token_budget = min(int(response_length_policy.token_budget), 320)
+    # Exact source quotes are returned alongside short summaries. The
+    # appointment and handoff policies already define a bounded 768-token
+    # response budget. A lower 320-token cap was observed truncating valid
+    # JSON (Ollama done_reason="length") and forcing a source-only fallback
+    # despite a healthy live model. Preserve the policy budget; qwen_gateway
+    # enforces the deployment-wide 1,024-token ceiling.
+    handoff_token_budget = min(int(response_length_policy.token_budget), 768)
     audience_guidance = (
         "For a healthcare professional: concise, dated, neutral, attributed, and explicit about uncertainty."
         if audience == "professional" else
