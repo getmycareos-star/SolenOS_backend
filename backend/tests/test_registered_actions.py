@@ -875,3 +875,48 @@ def test_registered_action_cannot_be_assigned_to_foreign_caregiver():
         ),
     )
     assert rejected.status_code == 403, rejected.text
+
+def test_registered_action_status_reconciliation_uses_persisted_action_source(monkeypatch):
+    from app.api import registered_actions as registered_actions_module
+
+    calls = []
+    monkeypatch.setattr(
+        registered_actions_module,
+        "execute_care_continuity_reconciliation",
+        lambda db, person_id, **kwargs: calls.append({
+            "person_id": person_id,
+            **kwargs,
+        }) or {"workflow": kwargs["workflow"], "stages": {"reconciliation": "staged_in_caller_transaction"}},
+    )
+
+    client = TestClient(app)
+    session = create_session(client, "Action reconciliation recipient")
+    evidence = create_evidence(client, session)
+    approved = client.post(
+        f"/api/v1/registered-actions/{session['person']['id']}/approve",
+        headers=headers(session),
+        json=approval_payload(
+            evidence["id"],
+            idempotency_key="action-reconciliation-source-key",
+            suggestion_id="action-reconciliation-source-suggestion",
+        ),
+    )
+    assert approved.status_code == 201, approved.text
+    assert calls == []
+
+    updated = client.patch(
+        f"/api/v1/registered-actions/{approved.json()['id']}/status",
+        headers=headers(session),
+        json={
+            "status": "in_progress",
+            "expected_version": approved.json()["version"],
+            "reason": "Caregiver started the follow-up.",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert calls == [{
+        "person_id": session["person"]["id"],
+        "workflow": "registered_action_status_changed",
+        "source_action_id": approved.json()["id"],
+    }]
+
