@@ -252,7 +252,49 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     for (subject, attribute, value), rows in groups.items():
         days = sorted({r["event_day"] for r in rows if r.get("event_day")})
         if len(days) >= 3:
-            patterns.append({"subject": subject, "attribute": attribute, "value": value, "occurrence_count": len(days), "event_dates": days[:12], "supporting_record_ids": [r["record_id"] for r in rows[:12]], "status": "documented_recurrence_candidate", "interpretation_limit": "Repeated documentation does not establish cause, severity, or a clinical pattern."})
+            ordered_support = sorted(
+                rows,
+                key=lambda record: (
+                    record.get("event_day") or "",
+                    record.get("recorded_at") or "",
+                    record.get("record_id") or "",
+                ),
+            )
+            support = ordered_support[:12]
+            epistemic_statuses = sorted({
+                str(record.get("epistemic_status") or "unspecified").casefold()
+                for record in ordered_support
+            })
+            precision_values = sorted({
+                str(record.get("event_time_precision") or "unknown")
+                for record in ordered_support
+            })
+            patterns.append({
+                "subject": subject,
+                "attribute": attribute,
+                "value": value,
+                "occurrence_count": len(days),
+                "event_dates": days[:12],
+                "supporting_record_ids": [record["record_id"] for record in support],
+                "supporting_record_count": len(ordered_support),
+                "supporting_records_truncated": len(ordered_support) > len(support),
+                "supporting_records": [{
+                    "record_id": record["record_id"],
+                    "source_type": record.get("source_type"),
+                    "event_day": record.get("event_day"),
+                    "event_time_precision": record.get("event_time_precision"),
+                    "epistemic_status": record.get("epistemic_status"),
+                    "reported_by": record.get("reported_by"),
+                } for record in support],
+                "epistemic_statuses": epistemic_statuses,
+                "event_time_precisions": precision_values,
+                "status": "documented_recurrence_candidate",
+                "interpretation_limit": (
+                    "Repeated documentation across distinct event days supports a recurrence candidate only. "
+                    "Review the linked reports and their epistemic status; repetition does not establish "
+                    "cause, severity, diagnosis, or a clinical pattern."
+                ),
+            })
     # Different values on different event dates are documentation-change
     # candidates. Same-day disagreements are excluded from this comparison so a
     # conflict cannot be mislabelled as a temporal change.
