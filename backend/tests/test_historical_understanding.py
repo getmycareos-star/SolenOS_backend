@@ -152,3 +152,15 @@ def test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence():
     ]}}}
     result = build_historical_understanding(ctx)
     assert {x["record_id"] for x in result["evidence"]} == {"accepted"}
+
+
+def test_no_relevant_evidence_is_explicitly_not_documented():
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "empty", "items": []}},
+    }, "Has appetite changed?")
+    assert result["retrieval_status"] == "insufficient"
+    assert any(item["status"] == "not_documented" for item in result["missing_information"])
+    assert any("does not establish" in item["description"] for item in result["missing_information"])

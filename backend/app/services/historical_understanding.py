@@ -80,7 +80,9 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "recorded_at": _iso(row.get("recorded_at") or row.get("report_time") or row.get("created_at") or row.get("uploaded_at") or row.get("ingested_at") or row.get("timestamp")),
                 "recorded_by": row.get("created_by_caregiver_id") or row.get("reported_by_caregiver_id") or row.get("uploaded_by_caregiver_id") or row.get("observer_caregiver_id") or row.get("caregiver_id"),
                 "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
-                "information_status": row.get("information_status") or "source_record", "content": body,
+                "information_status": row.get("information_status") or "source_record",
+                "interpretation_limit": str(row.get("interpretation_limit") or "")[:1000] or None,
+                "content": body,
                 "evidence_ids": row.get("evidence_ids") if isinstance(row.get("evidence_ids"), list) else ([str(row.get("evidence_id"))] if row.get("evidence_id") else []),
             }
             evidence.append(record)
@@ -220,7 +222,13 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     range_precisions = {x.get("event_time_precision") for x in evidence if x.get("event_time")}
     scan, complete = context.get("retrieval_scan_complete") is True, context.get("retrieval_projection_complete") is True
     limits = []
-    if not evidence: limits.append("No relevant historical evidence was returned.")
+    if not evidence:
+        limits.append("No relevant historical evidence was returned.")
+        missing.append({
+            "source_type": "historical_retrieval",
+            "status": "not_documented",
+            "description": "No relevant accepted historical evidence was found in the retrieved records. This does not establish that the event or condition did not occur.",
+        })
     if not scan or not complete: limits.append("The available history was not completely retrieved; absence conclusions are not supported.")
     if len(dates) < 2: limits.append("There is insufficient dated history to establish a change over time.")
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
