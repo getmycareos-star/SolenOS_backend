@@ -1131,6 +1131,14 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 evidence_ids=[linked_event_evidence_id],
             ))
             db.flush()
+            invalidated_event_id = f"assertion-lineage-invalidated-event-{suffix}"
+            db.add(CareEvent(
+                id=invalidated_event_id, person_id=person_a, event_type="care_observation",
+                status="invalidated", title="Invalidated source event",
+                description="This event was invalidated.",
+                evidence_ids=[linked_event_evidence_id],
+            ))
+            db.flush()
             db.add_all([
                 AIOutputLCRProposal(
                     id=proposal_misbound, person_id=person_a, caregiver_id=caregiver_a,
@@ -1256,6 +1264,18 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
             linked_assertion = create_assertion(db, linked_event_evidence, commit=False)
             assert linked_assertion.source_event_id == source_event_id
             assert linked_assertion.evidence_ids == [linked_event_evidence_id]
+
+            invalidated_event_assertion = CareAssertionCreate(
+                person_id=person_a, subject_type="person", subject_id=person_a,
+                field="care_record_note", asserted_value="Invalidated event source",
+                source_event_id=invalidated_event_id, source_label="Daily Care event",
+                source_text="This event was invalidated.",
+                evidence_ids=[linked_event_evidence_id],
+            )
+            with pytest.raises(HTTPException) as invalidated_error:
+                create_assertion(db, invalidated_event_assertion, commit=False)
+            assert invalidated_error.value.status_code == 422
+            assert "invalidated event" in invalidated_error.value.detail
 
             appointment_assertion_payload = CareAssertionCreate(
                 person_id=person_a, subject_type="person", subject_id=person_a,
