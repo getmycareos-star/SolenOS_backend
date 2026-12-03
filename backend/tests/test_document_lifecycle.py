@@ -103,16 +103,40 @@ def test_extract_is_idempotent_for_same_saved_document(client):
     assert first.json()["analysis_id"] == second.json()["analysis_id"]
 
 
-def test_extract_denies_cross_person_document_access(client):
+def test_extract_and_analysis_retrieval_deny_cross_person_document_access(client):
     test_client, first = client
     second_response = test_client.post("/api/v1/sessions/anonymous", json={
         "name": "Different recipient", "caregiver_name": "Different caregiver"
     })
     assert second_response.status_code == 201, second_response.text
-    evidence_id = persist_document(first, b"Private care note")
+
+    owner_auth = {"Authorization": f"Bearer {first['access_token']}"}
     foreign_auth = {"Authorization": f"Bearer {second_response.json()['access_token']}"}
-    response = test_client.post(f"/api/v1/documents/{evidence_id}/extract", headers=foreign_auth)
-    assert response.status_code == 404, response.text
+    evidence_id = persist_document(first, b"Private care note")
+    owner_extract = test_client.post(
+        f"/api/v1/documents/{evidence_id}/extract", headers=owner_auth
+    )
+    assert owner_extract.status_code == 201, owner_extract.text
+    analysis_id = owner_extract.json()["analysis_id"]
+
+    # A different care recipient cannot extract the source by evidence ID.
+    foreign_extract = test_client.post(
+        f"/api/v1/documents/{evidence_id}/extract", headers=foreign_auth
+    )
+    assert foreign_extract.status_code == 404, foreign_extract.text
+
+    # Nor can the same caregiver bypass source isolation by using the analysis ID.
+    foreign_analysis = test_client.get(
+        f"/api/v1/documents/analyses/{analysis_id}", headers=foreign_auth
+    )
+    assert foreign_analysis.status_code == 404, foreign_analysis.text
+
+    # The owner retains both operations; negative tests must not hide a broken route.
+    owner_analysis = test_client.get(
+        f"/api/v1/documents/analyses/{analysis_id}", headers=owner_auth
+    )
+    assert owner_analysis.status_code == 200, owner_analysis.text
+    assert owner_analysis.json()["source_evidence_id"] == evidence_id
 
 
 def _scanned_text_image():
