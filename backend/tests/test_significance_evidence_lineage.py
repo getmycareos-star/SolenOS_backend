@@ -51,7 +51,7 @@ def test_shared_document_is_not_counted_as_independent_corroboration():
     assert _independent_reporter_count(events) == 1
 
 
-def test_distinct_sources_and_distinct_reporters_can_corroborate():
+def test_distinct_sources_and_reporters_are_only_candidate_pairs_without_review():
     events = [
         _event("event-1", "caregiver-a", ["source-a"]),
         _event("event-2", "caregiver-b", ["source-b"]),

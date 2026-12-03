@@ -1,5 +1,6 @@
-from sqlalchemy import Column, String, DateTime, Text, Boolean, Float, ForeignKey, Enum as SQLEnum, Integer, Index, UniqueConstraint
+from sqlalchemy import Column, String, DateTime, Text, Boolean, Float, ForeignKey, Enum as SQLEnum, Integer, Index, UniqueConstraint, event, inspect as sa_inspect
 from sqlalchemy.sql import func
+from sqlalchemy.orm import Session
 import uuid
 from app.core.database import Base
 from app.core.types import JSONList
@@ -87,3 +88,36 @@ class SignificanceAssessmentEvidence(Base):
     source_status = Column(String(32), nullable=False)
     source_caregiver_id = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+@event.listens_for(SignificanceAssessment, "before_update")
+def _protect_significance_assessment_payload(mapper, connection, target):
+    """Assessment conclusions are immutable; only lifecycle metadata may change."""
+    state = sa_inspect(target)
+    immutable_fields = (
+        "person_id", "subject_type", "subject_id", "target_type", "target_id",
+        "baseline_id", "verdict", "evidence_status", "significance_confidence",
+        "evidence_confidence", "dimensions", "possible_context", "reporters",
+        "attention_candidate", "follow_up_candidate", "explanation", "evidence_ids",
+        "created_at", "version", "algorithm_version", "evidence_fingerprint",
+    )
+    changed = [
+        name for name in immutable_fields
+        if state.attrs[name].history.has_changes()
+    ]
+    if changed:
+        raise ValueError(
+            "Significance assessment conclusions are immutable; create a replacement assessment. "
+            "Changed fields: " + ", ".join(changed)
+        )
+
+
+@event.listens_for(Session, "before_flush")
+def _enforce_significance_history_append_only(session, flush_context, instances):
+    if any(isinstance(item, SignificanceAssessment) for item in session.deleted):
+        raise ValueError("Significance assessments are historical records and cannot be deleted")
+    dependency_model = SignificanceAssessmentEvidence
+    if any(isinstance(item, dependency_model) for item in session.dirty):
+        raise ValueError("Significance assessment evidence links are append-only")
+    if any(isinstance(item, dependency_model) for item in session.deleted):
+        raise ValueError("Significance assessment evidence links cannot be deleted")

@@ -80,14 +80,27 @@ def downgrade() -> None:
     if bind.dialect.name != "postgresql":
         raise RuntimeError("Care significance lineage requires PostgreSQL.")
     inspector = sa.inspect(bind)
+    has_rows = False
     if inspector.has_table("significance_assessment_evidence"):
         has_rows = bind.execute(
             sa.text("SELECT 1 FROM significance_assessment_evidence LIMIT 1")
         ).first()
-        if has_rows:
+    if inspector.has_table("significance_assessments"):
+        has_versioned_assessments = bind.execute(sa.text(
+            "SELECT 1 FROM significance_assessments "
+            "WHERE algorithm_version <> 'legacy-unversioned' "
+            "OR evidence_fingerprint IS NOT NULL "
+            "OR reassessment_reason IS NOT NULL LIMIT 1"
+        )).first()
+        if has_versioned_assessments:
             raise RuntimeError(
-                "Cannot discard significance evidence lineage; export/reconcile it first."
+                "Cannot discard reproducibility metadata; export/reconcile it before downgrade."
             )
+    if has_rows:
+        raise RuntimeError(
+            "Cannot discard significance evidence lineage; export/reconcile it first."
+        )
+    if inspector.has_table("significance_assessment_evidence"):
         op.drop_index(
             "ix_sig_assessment_evidence_assessment",
             table_name="significance_assessment_evidence",

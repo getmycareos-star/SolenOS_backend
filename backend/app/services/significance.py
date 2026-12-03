@@ -8,8 +8,9 @@ from typing import List, Optional, Dict, Any
 
 from sqlalchemy.orm import Session
 
-from app.models.care import CareEvent, Caregiver
+from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.change import Baseline, Change
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceSourceRelationship
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
@@ -211,6 +212,64 @@ def _functional_impact(events: List[CareEvent]) -> bool:
     return bool(_functional_impact_details(events))
 
 
+def _reviewed_independent_corroborated_events(
+    db: Session, person_id: str, events: List[CareEvent]
+) -> List[Dict[str, Any]]:
+    """Require reviewed independent sources scoped to the specific care event.
+
+    Different caregiver IDs alone are not corroboration. A pair must be
+    explicitly reviewed as independent and linked to the event it supports.
+    """
+    corroborated = []
+    independent_statuses = ("independent", "independent_source", "independently_observed")
+    corroboration_types = ("corroborates", "independently_corroborates")
+    for event in events:
+        source_ids = sorted({str(value) for value in (event.evidence_ids or []) if value})
+        if len(source_ids) < 2:
+            continue
+        relationships = db.query(EvidenceSourceRelationship).filter(
+            EvidenceSourceRelationship.person_id == person_id,
+            EvidenceSourceRelationship.scope_type == "event",
+            EvidenceSourceRelationship.scope_id == str(event.id),
+            EvidenceSourceRelationship.source_independence_status.in_(independent_statuses),
+            EvidenceSourceRelationship.relationship_type.in_(corroboration_types),
+            EvidenceSourceRelationship.origin_group_key.is_(None),
+            EvidenceSourceRelationship.source_evidence_id.in_(source_ids),
+            EvidenceSourceRelationship.related_evidence_id.in_(source_ids),
+        ).all()
+        if not relationships:
+            continue
+        evidence_rows = db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(source_ids),
+        ).all()
+        reporter_by_id = {
+            str(row.id): str(row.reported_by_caregiver_id or row.uploaded_by_caregiver_id)
+            for row in evidence_rows
+            if row.reported_by_caregiver_id or row.uploaded_by_caregiver_id
+        }
+        valid_pairs = []
+        for relationship in relationships:
+            left = str(relationship.source_evidence_id)
+            right = str(relationship.related_evidence_id)
+            if left == right or left not in reporter_by_id or right not in reporter_by_id:
+                continue
+            if reporter_by_id[left] == reporter_by_id[right]:
+                continue
+            valid_pairs.append({
+                "source_evidence_ids": sorted([left, right]),
+                "reporter_ids": sorted([reporter_by_id[left], reporter_by_id[right]]),
+                "relationship_id": str(relationship.id),
+            })
+        if valid_pairs:
+            corroborated.append({
+                "event_id": str(event.id),
+                "pairs": valid_pairs,
+                "status": "reviewed_independent_sources_scoped_to_event",
+            })
+    return corroborated
+
+
 def _independent_reporter_count(events: List[CareEvent]) -> int:
     """Maximum distinct reporter/source matches after collapsing shared sources."""
     rows = [event for event in events if event.created_by_caregiver_id]
@@ -334,8 +393,13 @@ def assess_change(
     functional = bool(functional_details)
     functional_score = 1.0 if functional else 0.0
 
-    independent_reporter_count = _independent_reporter_count(events)
-    corroboration_score = min(max(independent_reporter_count - 1, 0) / 2.0, 1.0)
+    # Reporter diversity is descriptive only. Corroboration requires an
+    # explicit, person-scoped, source-independence review linked to this event.
+    reporter_source_pair_candidates = _independent_reporter_count(events)
+    reviewed_corroboration = _reviewed_independent_corroborated_events(
+        db, person_id, events
+    )
+    corroboration_score = min(len(reviewed_corroboration), 1.0)
 
     associations = _contextual_associations(db, person_id, events, now)
     contextual_score = 1.0 if associations else 0.0
@@ -375,7 +439,7 @@ def assess_change(
          "domains": functional_details,
          "evidence_ids": [item["event_id"] for item in functional_details]},
         {"name": "corroboration", "score": round(corroboration_score, 3),
-         "label": f"{independent_reporter_count} independent reporter/source pair(s); shared sources collapsed", "evidence_ids": [e.id for e in events]},
+         "label": (f"{len(reviewed_corroboration)} event(s) have reviewed independent-source support" if reviewed_corroboration else "not established: distinct caregiver identities or unreviewed source pairs are insufficient"), "measurement_status": "assessed" if reviewed_corroboration else "not_established", "reporter_source_pair_candidates": reporter_source_pair_candidates, "reviewed_corroboration": reviewed_corroboration, "evidence_ids": [item["event_id"] for item in reviewed_corroboration]},
         {"name": "contextual_relevance", "score": round(contextual_score, 3),
          "label": f"{len(associations)} associated event(s) within 14 days" if associations
          else "no associated events within 14 days",
@@ -461,10 +525,33 @@ def assess_change(
     ]
     fingerprint_payload = {
         "algorithm_version": "care-significance-evidence-v1",
-        "person_id": str(person_id), "change_id": str(change.id),
-        "baseline_id": str(baseline.id) if baseline else None,
+        "person_id": str(person_id),
+        "change": {
+            "id": str(change.id),
+            "subject_type": change.subject_type,
+            "subject_id": change.subject_id,
+            "change_type": change.change_type.value,
+            "previous_state": change.previous_state,
+            "current_state": change.current_state,
+            "previous_count": change.previous_count,
+            "current_count": current_count,
+            "baseline_coverage_status": change.baseline_coverage_status,
+            "current_coverage_status": change.current_coverage_status,
+            "time_provenance": change.time_provenance,
+        },
+        "baseline": ({
+            "id": str(baseline.id),
+            "window_start": _ensure_utc(baseline.window_start).isoformat() if baseline.window_start else None,
+            "window_end": _ensure_utc(baseline.window_end).isoformat() if baseline.window_end else None,
+            "event_count": baseline.event_count,
+            "coverage_status": baseline.coverage_status,
+            "history_completeness": baseline.history_completeness,
+            "analysis_version": baseline.analysis_version,
+            "evidence_ids": sorted(str(value) for value in (baseline.evidence_ids or [])),
+        } if baseline else None),
         "change_evidence_ids": sorted(str(value) for value in (change.evidence_ids or [])),
         "events": source_snapshot,
+        "contextual_association_ids": sorted(str(item["id"]) for item in associations),
     }
     evidence_fingerprint = hashlib.sha256(
         json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -496,22 +583,108 @@ def assess_change(
     db.flush()
 
     dependency_rows = {}
-    for event in events:
-        dependency_rows[("care_event", str(event.id), "contributing_event")] = {
-            "occurred_at": event.occurred_at, "recorded_at": event.recorded_at,
-            "temporal_precision": getattr(event, "occurred_at_precision", None) or "unknown",
-            "source_status": event.status, "source_caregiver_id": event.created_by_caregiver_id,
-        }
-        for source_id in event.evidence_ids or []:
-            dependency_rows[("evidence_reference", str(source_id), "supporting_evidence")] = {
-                "occurred_at": None, "recorded_at": None, "temporal_precision": "unknown",
-                "source_status": "referenced", "source_caregiver_id": None,
+
+    def add_dependency(source_type, source_id, evidence_role, *, occurred_at=None,
+                       recorded_at=None, temporal_precision="unknown",
+                       source_status="referenced", source_caregiver_id=None):
+        if source_id:
+            dependency_rows[(source_type, str(source_id), evidence_role)] = {
+                "occurred_at": occurred_at, "recorded_at": recorded_at,
+                "temporal_precision": temporal_precision or "unknown",
+                "source_status": source_status or "unknown",
+                "source_caregiver_id": source_caregiver_id,
             }
-    for source_id in change.evidence_ids or []:
-        dependency_rows.setdefault(("change_evidence_reference", str(source_id), "change_input"), {
-            "occurred_at": None, "recorded_at": None, "temporal_precision": "unknown",
-            "source_status": "referenced", "source_caregiver_id": None,
-        })
+
+    for event in events:
+        add_dependency(
+            "care_event", event.id, "contributing_event",
+            occurred_at=event.occurred_at, recorded_at=event.recorded_at,
+            temporal_precision=getattr(event, "occurred_at_precision", None),
+            source_status=event.status,
+            source_caregiver_id=event.created_by_caregiver_id,
+        )
+
+    referenced_ids = {
+        str(source_id)
+        for event in events for source_id in (event.evidence_ids or [])
+        if source_id
+    }
+    referenced_ids.update(
+        str(source_id) for source_id in (change.evidence_ids or []) if source_id
+    )
+    if referenced_ids:
+        for row in db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(sorted(referenced_ids)),
+        ).all():
+            add_dependency(
+                "evidence", row.id, "supporting_evidence",
+                occurred_at=row.occurred_at, recorded_at=row.ingested_at,
+                temporal_precision=row.occurred_at_precision,
+                source_status=row.evidence_status or row.epistemic_status or "recorded",
+                source_caregiver_id=row.reported_by_caregiver_id or row.uploaded_by_caregiver_id,
+            )
+        for row in db.query(EvidenceObservation).filter(
+            EvidenceObservation.person_id == person_id,
+            EvidenceObservation.id.in_(sorted(referenced_ids)),
+        ).all():
+            add_dependency(
+                "evidence_observation", row.id, "structured_observation",
+                occurred_at=row.occurred_at or row.observed_at,
+                recorded_at=row.recorded_at,
+                temporal_precision=row.occurred_at_precision,
+                source_status=row.epistemic_status,
+                source_caregiver_id=row.observer_caregiver_id or row.created_by_caregiver_id,
+            )
+            add_dependency(
+                "evidence", row.evidence_id, "observation_source_document",
+                source_status="source_document",
+            )
+        for row in db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(sorted(referenced_ids)),
+        ).all():
+            add_dependency(
+                "care_assertion", row.id, "source_attributed_assertion",
+                occurred_at=row.observed_at, recorded_at=row.recorded_at,
+                temporal_precision="unknown", source_status=row.assertion_status,
+                source_caregiver_id=row.created_by_caregiver_id,
+            )
+
+    if baseline:
+        add_dependency(
+            "baseline", baseline.id, "comparison_baseline",
+            occurred_at=baseline.window_end, recorded_at=baseline.created_at,
+            temporal_precision="date", source_status=baseline.coverage_status,
+        )
+
+    for association in associations:
+        add_dependency(
+            "care_event", association.get("id"), "contextual_association",
+            occurred_at=None, recorded_at=None,
+            temporal_precision="unknown", source_status="associated_not_causal",
+        )
+
+    contradiction_rows = db.query(Contradiction).filter(
+        Contradiction.person_id == person_id,
+        Contradiction.resolution_status.in_(
+            ("unresolved", "reopened", "qualified", "partially_resolved")
+        ),
+    ).all()
+    event_evidence_ids = {
+        str(source_id) for event in events for source_id in (event.evidence_ids or [])
+    }
+    for contradiction in contradiction_rows:
+        contradiction_evidence_ids = {str(value) for value in (contradiction.evidence_ids or [])}
+        if (
+            (contradiction_evidence_ids and event_evidence_ids.intersection(contradiction_evidence_ids))
+            or (contradiction.subject_type == subject_type and contradiction.subject_id == subject_id)
+        ):
+            add_dependency(
+                "contradiction", contradiction.id, "unresolved_conflict",
+                source_status=contradiction.resolution_status,
+            )
+
     for (source_type, source_id, evidence_role), metadata in dependency_rows.items():
         db.add(SignificanceAssessmentEvidence(
             assessment_id=assessment.id, person_id=person_id,

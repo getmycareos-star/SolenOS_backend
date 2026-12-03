@@ -1175,3 +1175,93 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
             persisted_db.close()
     finally:
         teardown_db()
+
+
+
+def test_corroboration_requires_reviewed_independent_sources_scoped_to_event():
+    setup_db()
+    try:
+        db, person, caregiver = _seed_person()
+        from app.models.care_continuity import EvidenceSourceRelationship
+        from app.services.significance import _reviewed_independent_corroborated_events
+
+        second_caregiver = Caregiver(
+            id="cg-independent-source-review",
+            name="Second caregiver",
+            email="independent-source-review@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add(second_caregiver)
+        db.flush()
+        event = _add_event(
+            db, person, caregiver, "confusion", "Observed confusion",
+            days_ago=1, evidence_text="First source report.",
+        )
+        first_source_id = event.evidence_ids[0]
+        second_source = Evidence(
+            person_id=person.id,
+            type="note",
+            source_text="Independent second source report.",
+            uploaded_by_caregiver_id=second_caregiver.id,
+            reported_by_caregiver_id=second_caregiver.id,
+            occurred_at=datetime.now(timezone.utc) - timedelta(days=1),
+            occurred_at_precision="exact",
+        )
+        db.add(second_source)
+        db.flush()
+        event.evidence_ids = [first_source_id, second_source.id]
+        db.add(EvidenceSourceRelationship(
+            person_id=person.id,
+            source_evidence_id=first_source_id,
+            related_evidence_id=second_source.id,
+            relationship_type="corroborates",
+            scope_type="event",
+            scope_id=event.id,
+            source_independence_status="independent",
+            origin_group_key=None,
+            rationale="Caregiver reviewed the two source origins as independent for this event.",
+            reviewed_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        reviewed = _reviewed_independent_corroborated_events(
+            db, person.id, [event]
+        )
+        assert len(reviewed) == 1
+        assert reviewed[0]["event_id"] == event.id
+        assert reviewed[0]["status"] == "reviewed_independent_sources_scoped_to_event"
+
+        shared_event = _add_event(
+            db, person, caregiver, "confusion", "Forwarded report",
+            days_ago=2, evidence_text="Forwarded source report.",
+        )
+        shared_source = Evidence(
+            person_id=person.id,
+            type="note",
+            source_text="The same forwarded report.",
+            uploaded_by_caregiver_id=second_caregiver.id,
+            reported_by_caregiver_id=second_caregiver.id,
+        )
+        db.add(shared_source)
+        db.flush()
+        shared_event.evidence_ids = [shared_event.evidence_ids[0], shared_source.id]
+        db.add(EvidenceSourceRelationship(
+            person_id=person.id,
+            source_evidence_id=shared_event.evidence_ids[0],
+            related_evidence_id=shared_source.id,
+            relationship_type="forwarded_from",
+            scope_type="event",
+            scope_id=shared_event.id,
+            source_independence_status="shared_origin",
+            origin_group_key="forwarded-report-1",
+            rationale="Both reports derive from one forwarded source.",
+            reviewed_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        assert _reviewed_independent_corroborated_events(
+            db, person.id, [shared_event]
+        ) == []
+    finally:
+        db.close()
+        teardown_db()
