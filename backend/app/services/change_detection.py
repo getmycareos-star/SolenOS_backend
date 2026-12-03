@@ -4,7 +4,7 @@ import json
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import List, Optional, Dict, Any
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, aliased
 from app.models.care import CareEvent, Evidence, Correction
 from app.models.change import Baseline, Change
@@ -1004,7 +1004,7 @@ def detect_numeric_observation_changes(
             Evidence.person_id == person_id,
             or_(
                 Evidence.evidence_status.is_(None),
-                Evidence.evidence_status != "deleted_by_caregiver",
+                func.lower(Evidence.evidence_status) != "deleted_by_caregiver",
             ),
             has_current_version,
             EvidenceObservation.observed_at.is_not(None),
