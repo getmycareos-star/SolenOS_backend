@@ -2163,7 +2163,13 @@ def build_lcr_context(
     if has_claim_items:
         assertion_items = assertion_source.get("items", []) if assertion_source else []
         assessment_items = assessment_source.get("items", []) if assessment_source else []
-        if dependency_table is not None and assertion_table is not None:
+        dependency_schema_ready = (
+            dependency_table is not None
+            and {"person_id", "claim_id", "depends_on_claim_id", "dependency_type"}.issubset(dependency_table.c.keys())
+            and assertion_table is not None
+            and {"id", "person_id", "assertion_status"}.issubset(assertion_table.c.keys())
+        )
+        if dependency_schema_ready:
             try:
                 assertion_statuses = {
                     str(row.get("id")): str(row.get("assertion_status") or "")
@@ -2231,6 +2237,30 @@ def build_lcr_context(
                         "candidate_scan_complete": False,
                         "returned_history_complete": False,
                         "interpretation_limit": "Claim source relationships could not be checked. Retrieved claim assessments must not be treated as current.",
+                    })
+        else:
+            # A missing dependency table is not proof that no dependencies
+            # exist. Legacy or partially migrated schemas must not silently
+            # upgrade dependent claims and historical assessments to current.
+            for item in assertion_items:
+                item["dependency_currentness"] = "unknown"
+                item["information_status"], item["interpretation_limit"] = _information_status(
+                    "assertions", item
+                )
+            for item in assessment_items:
+                item["dependency_currentness"] = "unknown"
+                item["information_status"], item["interpretation_limit"] = _information_status(
+                    "claim_assessments", item
+                )
+            for source in (assertion_source, assessment_source):
+                if source is not None:
+                    source.update({
+                        "status": "partial",
+                        "enrichment_status": "unavailable",
+                        "error_code": "claim_dependency_schema_unavailable",
+                        "candidate_scan_complete": False,
+                        "returned_history_complete": False,
+                        "interpretation_limit": "Claim dependency history is unavailable in this schema. Retrieved claims and assessments must not be treated as current.",
                     })
 
     # Attach append-only correction lineage to retrieved original events.
