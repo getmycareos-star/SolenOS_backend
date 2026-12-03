@@ -1281,3 +1281,78 @@ def test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidenc
         headers=bob_headers,
     )
     assert owner_binary_read.status_code == 200, owner_binary_read.text
+
+
+
+def test_full_record_caregiver_without_document_permission_cannot_download_document():
+    """Full-record access does not implicitly include document-byte access."""
+    client = TestClient(app)
+    primary = create_primary(client)
+    owner_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+
+    uploaded = client.post(
+        "/api/v1/upload",
+        headers=owner_headers,
+        data={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": primary["caregiver"]["id"],
+            "evidence_type": "document",
+        },
+        files={"file": ("restricted-note.txt", b"Restricted document bytes.", "text/plain")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    evidence_id = uploaded.json()["evidence_id"]
+
+    email = "no-document-access@example.test"
+    invitation = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=owner_headers,
+        json={"email": email, "expires_in_days": 7},
+    )
+    assert invitation.status_code == 201, invitation.text
+    accepted = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invitation.json()["invitation_token"],
+            "email": email,
+            "password": "restricted-document-test-password",
+            "name": "No Document Access",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+    member_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
+
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=primary["person"]["id"],
+            caregiver_id=accepted.json()["caregiver_id"],
+        ).one()
+        permissions = sorted(set(grant.permissions or []) - {"view_documents"})
+    finally:
+        db.close()
+
+    changed = client.patch(
+        f"/api/v1/caregiver-access/members/{accepted.json()['caregiver_id']}/permissions",
+        headers=owner_headers,
+        json={"permissions": permissions},
+    )
+    assert changed.status_code == 200, changed.text
+
+    # The caregiver still has ordinary LCR access but cannot fetch document bytes.
+    lcr_read = client.get(
+        f"/api/v1/evidence/{primary['person']['id']}",
+        headers=member_headers,
+    )
+    assert lcr_read.status_code == 200, lcr_read.text
+    denied_document = client.get(
+        f"/api/v1/upload/{evidence_id}",
+        headers=member_headers,
+    )
+    assert denied_document.status_code == 403, denied_document.text
+
+    owner_document = client.get(
+        f"/api/v1/upload/{evidence_id}",
+        headers=owner_headers,
+    )
+    assert owner_document.status_code == 200, owner_document.text
