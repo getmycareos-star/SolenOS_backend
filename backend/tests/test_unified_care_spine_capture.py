@@ -1129,6 +1129,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 title="Source event for assertion lineage",
                 description="Caregiver-recorded event.",
                 evidence_ids=[linked_event_evidence_id],
+                created_by_caregiver_id=caregiver_a,
             ))
             db.flush()
             invalidated_event_id = f"assertion-lineage-invalidated-event-{suffix}"
@@ -1137,6 +1138,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 status="invalidated", title="Invalidated source event",
                 description="This event was invalidated.",
                 evidence_ids=[linked_event_evidence_id],
+                created_by_caregiver_id=caregiver_a,
             ))
             db.flush()
             db.add_all([
