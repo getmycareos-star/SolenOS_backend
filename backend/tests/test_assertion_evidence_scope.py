@@ -71,6 +71,19 @@ def test_assertion_evidence_links_must_belong_to_active_care_record():
                 reported_by_label="Caregiver",
                 source_type="caregiver_report",
             ),
+            Evidence(
+                id="assertion-evidence-deleted",
+                person_id="assertion-person-a",
+                type="note",
+                evidence_kind="caregiver_report",
+                epistemic_status="caregiver_reported",
+                source_text="Caregiver-deleted source must not support a new accepted assertion.",
+                uploaded_by_caregiver_id="assertion-caregiver-a",
+                reported_by_caregiver_id="assertion-caregiver-a",
+                reported_by_label="Caregiver",
+                source_type="caregiver_report",
+                evidence_status="deleted_by_caregiver",
+            ),
         ])
         db.commit()
 
@@ -91,6 +104,14 @@ def test_assertion_evidence_links_must_belong_to_active_care_record():
             create_assertion(db, foreign)
         assert error.value.status_code == 422
         assert "belong to the same care record" in error.value.detail
+
+        deleted_source = CareAssertionCreate(**{
+            **payload, "evidence_ids": ["assertion-evidence-deleted"],
+        })
+        with pytest.raises(HTTPException) as deleted_error:
+            create_assertion(db, deleted_source)
+        assert deleted_error.value.status_code == 422
+        assert "active" in deleted_error.value.detail
 
         accepted = create_assertion(
             db,
