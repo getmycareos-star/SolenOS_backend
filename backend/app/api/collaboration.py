@@ -12276,6 +12276,7 @@ async def companion_message(
                 or _contains_unsupported_record_reference(reply, validation_source)
                 or contains_internal_caregiver_language(reply)
                 or _caregiver_response_needs_revision(user_text, reply)
+                or companion_phase4_response_is_incomplete(user_text, reply)
                 or (greeting_only and (_greeting_reply_needs_revision(reply, response_length_policy.max_words or 1024) or _greeting_name_missing(reply, caregiver_context.get("display_name")) or (caregiver_context.get("conversation_stage") == "first_time" and _first_time_greeting_missing_introduction(reply))))
                 or (acknowledgement_only and (count_response_words(reply) > (response_length_policy.max_words or 15) or "?" in reply))
             )
@@ -12342,6 +12343,7 @@ async def companion_message(
                     or _contains_unsupported_record_reference(reply, validation_source)
                     or contains_internal_caregiver_language(reply)
                     or _caregiver_response_needs_revision(user_text, reply)
+                or companion_phase4_response_is_incomplete(user_text, reply)
                     or (greeting_only and (_greeting_reply_needs_revision(reply, response_length_policy.max_words or 1024) or _greeting_name_missing(reply, caregiver_context.get("display_name")) or (caregiver_context.get("conversation_stage") == "first_time" and _first_time_greeting_missing_introduction(reply))))
             or (acknowledgement_only and (count_response_words(reply) > (response_length_policy.max_words or 15) or "?" in reply))
                 )
@@ -12394,6 +12396,7 @@ async def companion_message(
                     or _contains_unsupported_record_reference(reply, validation_source)
                     or contains_internal_caregiver_language(reply)
                     or _caregiver_response_needs_revision(user_text, reply)
+                or companion_phase4_response_is_incomplete(user_text, reply)
                 )
                 if not invalid_reply:
                     break
@@ -12664,6 +12667,7 @@ async def companion_message(
                 or _contains_unsupported_record_reference(reply, validation_source)
                     or contains_internal_caregiver_language(reply)
                 or _caregiver_response_needs_revision(user_text, reply)
+                or companion_phase4_response_is_incomplete(user_text, reply)
             ):
                 raise HTTPException(
                     status_code=503,
