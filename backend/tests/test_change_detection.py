@@ -16,6 +16,8 @@ from app.models.care import Person, Caregiver, CareEvent, Evidence
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.care_continuity import EvidenceReviewRecord
+from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
 from app.models.change import Baseline, Change, Pattern, ChangeConfirmationEvent
 from app.models.significance import SignificanceAssessment
 from app.models.observation_coverage import ObservationCoverage
@@ -3817,6 +3819,142 @@ def test_subject_baseline_does_not_use_domain_wide_coverage_as_its_denominator()
         assert baseline.is_stable is False
         assert baseline.frequency_per_period is None
         assert baseline.confidence.value == "low"
+        db.close()
+    finally:
+        teardown_db()
+
+
+
+def test_longitudinal_source_fingerprint_tracks_evidence_linked_assertions_observations_and_reviews():
+    setup_db()
+    try:
+        from app.services.change_detection import _change_source_snapshot_fingerprint
+
+        db = TestingSessionLocal()
+        person = Person(id="fingerprint-person", name="Fingerprint Person")
+        caregiver = Caregiver(
+            id="fingerprint-caregiver",
+            name="Fingerprint Caregiver",
+            email="fingerprint@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        evidence = Evidence(
+            id="fingerprint-evidence",
+            person_id=person.id,
+            type="document",
+            source_text="A caregiver supplied source document.",
+            uploaded_by_caregiver_id=caregiver.id,
+            evidence_status="active",
+        )
+        event = CareEvent(
+            id="fingerprint-event",
+            person_id=person.id,
+            event_type="mobility",
+            status="recorded",
+            title="Needed help standing",
+            evidence_ids=[evidence.id],
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add_all([evidence, event])
+        db.flush()
+
+        fingerprint = _change_source_snapshot_fingerprint(
+            db, person.id, [event], "mobility", None
+        )
+
+        # Document assertions are often evidence-linked without a CareEvent FK.
+        # They must still invalidate a derived assessment when their state changes.
+        assertion = CareAssertion(
+            id="fingerprint-assertion",
+            person_id=person.id,
+            subject_type="person",
+            subject_id=person.id,
+            field="mobility",
+            asserted_value="Needs one-person assistance",
+            source_label="Care document",
+            evidence_ids=[evidence.id],
+            assertion_status="accepted",
+            epistemic_state="reported",
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add(assertion)
+        db.flush()
+        assertion_fingerprint = _change_source_snapshot_fingerprint(
+            db, person.id, [event], "mobility", None
+        )
+        assert assertion_fingerprint != fingerprint
+        fingerprint = assertion_fingerprint
+
+        observation = EvidenceObservation(
+            id="fingerprint-observation",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            observation_kind="mobility",
+            epistemic_status="reported",
+            subject_label="Person",
+            attribute="mobility",
+            value_text="Needs one-person assistance",
+            source_passage="The person needs one-person assistance.",
+            source_span_start=0,
+            source_span_end=45,
+            extraction_method="test",
+            extraction_version="test-v1",
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add(observation)
+        db.flush()
+        observation_fingerprint = _change_source_snapshot_fingerprint(
+            db, person.id, [event], "mobility", None
+        )
+        assert observation_fingerprint != fingerprint
+        fingerprint = observation_fingerprint
+
+        review = EvidenceReviewRecord(
+            id="fingerprint-evidence-review",
+            person_id=person.id,
+            evidence_id=evidence.id,
+            review_type="source_quality",
+            outcome="accepted",
+            rationale="The source is legible.",
+            criteria=["legibility"],
+            policy_version="test-v1",
+            source_attribution_snapshot="Care document supplied by caregiver",
+            reviewed_by_caregiver_id=caregiver.id,
+        )
+        analysis = CaptureAnalysis(
+            id="fingerprint-analysis",
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            source_evidence_id=evidence.id,
+            source_text=evidence.source_text,
+            extraction_status="completed",
+            candidates=[],
+        )
+        db.add_all([review, analysis])
+        db.flush()
+        document_review = DocumentReviewEvent(
+            id="fingerprint-document-review",
+            analysis_id=analysis.id,
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            source_evidence_id=evidence.id,
+            candidate_index=0,
+            decision_version=1,
+            decision="accept",
+            rationale="Caregiver accepted the grounded candidate.",
+            before_state={"status": "pending"},
+            after_state={"status": "accepted"},
+            resulting_assertion_id=assertion.id,
+        )
+        db.add(document_review)
+        db.flush()
+        reviewed_fingerprint = _change_source_snapshot_fingerprint(
+            db, person.id, [event], "mobility", None
+        )
+        assert reviewed_fingerprint != fingerprint
         db.close()
     finally:
         teardown_db()
