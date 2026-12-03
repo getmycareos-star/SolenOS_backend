@@ -62,6 +62,7 @@ def _active(source: str, row: dict[str, Any]) -> bool:
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
+    document_sources: list[dict[str, Any]] = []
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     attribute_records: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     source_names = ("events", "evidence_observations", "assertions", "facts", "evidence", "caregiver_observations", "caregiver_perspectives", "caregiver_contexts", "document_extractions", "decisions", "change_analyses", "care_state_revisions", "timeline", "corrections")
@@ -93,6 +94,32 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     corrections.append({"source_type": name, "record_id": str(row.get("id") or ""), "status": info or "superseded", "correction_refs": row.get("superseded_by_observation_ids", []) or row.get("superseded_by_corrections", []) or row.get("pending_corrections", []), "recorded_at": _iso(row.get("recorded_at") or row.get("created_at")), "interpretation_limit": str(row.get("interpretation_limit") or "This earlier version is retained for audit history and must not be presented as current accepted truth.")[:1000]})
                 continue
             body = _content(name, row)
+            if name == "document_extractions":
+                # Extracted text is useful source material, but it is not an
+                # accepted LCR care fact until the caregiver reviews and accepts
+                # a source-bound assertion. Keep it in a separate, explicitly
+                # unreviewed lane so it cannot create patterns or preferences.
+                document_sources.append({
+                    "record_id": str(row.get("id") or ""),
+                    "source_evidence_id": str(row.get("source_evidence_id") or ""),
+                    "source_type": name,
+                    "extraction_status": str(row.get("extraction_status") or "unknown").casefold(),
+                    "recorded_at": _iso(row.get("created_at")),
+                    "recorded_by": row.get("caregiver_id"),
+                    "content": body,
+                    "information_status": info or "document_extracted_unreviewed",
+                    "interpretation_limit": str(
+                        row.get("interpretation_limit")
+                        or "Extracted document text is unreviewed source material, not an accepted care fact. Do not infer that a suggested detail was accepted."
+                    )[:1000],
+                })
+                missing.append({
+                    "record_id": str(row.get("id") or ""),
+                    "source_type": name,
+                    "status": info or "document_extracted_unreviewed",
+                    "description": "A saved document has extracted text that remains source material until the caregiver reviews and accepts any care assertions.",
+                })
+                continue
             if not body: continue
             precision = str(row.get("occurred_at_precision") or row.get("event_time_precision") or "").casefold()
             event_time = _iso(row.get("occurred_at") or row.get("event_time") or row.get("effective_at") or row.get("observed_at"))
@@ -384,6 +411,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
     projection_limits = {
         "evidence": 40,
+        "document_sources": 20,
         "patterns": 12,
         "preferences": 20,
         "changes": 20,
@@ -393,6 +421,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     }
     projection_counts = {
         "evidence": len(evidence),
+        "document_sources": len(document_sources),
         "patterns": len(patterns),
         "preferences": len(preferences),
         "changes": len(changes),
@@ -425,6 +454,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             "precision": "exact_day_bounds" if range_precisions == {"exact"} else "date_bounds_only_or_mixed" if event_days else "unknown",
         },
         "evidence": evidence[:projection_limits["evidence"]],
+        "document_sources": document_sources[:projection_limits["document_sources"]],
         "patterns": patterns[:projection_limits["patterns"]],
         "preferences": preferences[:projection_limits["preferences"]],
         "changes": changes[:projection_limits["changes"]],
