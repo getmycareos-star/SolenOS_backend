@@ -961,8 +961,11 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "description": item.description,
         "status": item.status,
         "occurred_at": item.occurred_at.isoformat() if item.occurred_at else None,
+        "occurred_at_precision": item.occurred_at_precision or ("unknown" if item.occurred_at is None else "legacy_unverified"),
+        "occurred_at_timezone": item.occurred_at_timezone,
         "recorded_at": item.recorded_at.isoformat() if item.recorded_at else None,
         "recorded_by_role": "caregiver" if item.created_by_caregiver_id else "not_recorded",
+        "recorded_by_caregiver_id": str(item.created_by_caregiver_id) if item.created_by_caregiver_id else None,
         "time_provenance": item.time_provenance,
         "evidence_ids": item.evidence_ids or [],
     } for item in events]
