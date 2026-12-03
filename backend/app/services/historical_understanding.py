@@ -1,7 +1,7 @@
 """Read-only, deterministic historical understanding over canonical LCR projections."""
 from __future__ import annotations
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 
@@ -30,6 +30,29 @@ def _event_day(value: str | None, timezone_name: Any = None) -> str | None:
         return parsed.date().isoformat()
     except (TypeError, ValueError):
         return str(value)[:10] or None
+
+
+def _event_instant(value: str | None, timezone_name: Any = None) -> datetime | None:
+    """Return a comparable UTC instant only when the source supplies a zone.
+
+    ISO strings with offsets are absolute instants. Naive timestamps are only
+    comparable when their source timezone is explicitly recorded; never use the
+    server's local timezone to manufacture an ordering.
+    """
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            if not timezone_name:
+                return None
+            try:
+                parsed = parsed.replace(tzinfo=ZoneInfo(str(timezone_name)))
+            except (ZoneInfoNotFoundError, ValueError, TypeError):
+                return None
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _content(source: str, row: dict[str, Any]) -> str | None:
@@ -217,9 +240,20 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             item.get("event_time_precision") == "exact" for item in rows
         )
         if all_have_event_time and all_have_event_day and all_exact_event_times:
+            instants = {
+                item.get("record_id"): _event_instant(
+                    item.get("event_time"), item.get("event_timezone")
+                )
+                for item in rows
+            }
+            if any(value is None for value in instants.values()):
+                # Exact-looking wall-clock values without an explicit timezone
+                # cannot establish cross-record chronology. Do not silently use
+                # the server timezone or lexicographic offset ordering.
+                continue
             ordering_basis = "event_time"
             ordered = sorted(rows, key=lambda item: (
-                item.get("event_time") or "", item.get("record_id") or ""
+                instants.get(item.get("record_id")), item.get("record_id") or ""
             ))
         elif all_have_event_time and all_have_event_day:
             values_by_day: dict[str, set[str]] = defaultdict(set)
@@ -382,9 +416,21 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         day_records = dated_groups[event_day]
         all_exact = all(item.get("event_time_precision") == "exact" for item in day_records)
         if all_exact:
-            day_records.sort(key=lambda item: (item.get("event_time") or "", item.get("recorded_at") or "", item["record_id"]))
-            for item in day_records:
-                item["chronology_order"] = "exact_timestamp"
+            instants = [
+                _event_instant(item.get("event_time"), item.get("event_timezone"))
+                for item in day_records
+            ]
+            if all(value is not None for value in instants):
+                day_records.sort(key=lambda item: (
+                    _event_instant(item.get("event_time"), item.get("event_timezone")),
+                    item.get("recorded_at") or "", item["record_id"],
+                ))
+                for item in day_records:
+                    item["chronology_order"] = "exact_timestamp"
+            else:
+                day_records.sort(key=lambda item: (item.get("recorded_at") or "", item["record_id"]))
+                for item in day_records:
+                    item["chronology_order"] = "exact_clock_timezone_unknown"
         else:
             day_records.sort(key=lambda item: (item.get("recorded_at") or "", item["record_id"]))
             for item in day_records:
