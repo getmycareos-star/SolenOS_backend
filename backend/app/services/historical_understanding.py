@@ -105,6 +105,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                         "record_id": record["record_id"], "subject": row.get("subject_label"),
                         "attribute": row.get("attribute"), "value": row.get("value_text") or row.get("normalized_value") or row.get("source_passage"),
                         "event_time": event_time, "recorded_at": record["recorded_at"],
+                        "recorded_by": record["recorded_by"], "source_type": name,
                         "epistemic_status": record["epistemic_status"],
                     })
                 key = (
@@ -120,9 +121,9 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     groups[(key[0], key[1], value)].append(record)
                     attribute_records[(key[0], key[1])].append({"record": record, "value": value, "event_day": str(event_time)[:10]})
             if name == "assertions" and ("preference" in str(row.get("assertion_kind") or "").casefold() or "preference" in str(row.get("field") or "").casefold()):
-                preferences.append({"record_id": record["record_id"], "subject": row.get("subject_id"), "attribute": row.get("field"), "value": row.get("asserted_value"), "event_time": event_time, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
+                preferences.append({"record_id": record["record_id"], "subject": row.get("subject_id"), "attribute": row.get("field"), "value": row.get("asserted_value"), "event_time": event_time, "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"], "source_type": name, "epistemic_status": record["epistemic_status"]})
             elif name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold():
-                preferences.append({"record_id": record["record_id"], "subject": "care recipient", "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
+                preferences.append({"record_id": record["record_id"], "subject": "care recipient", "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"], "source_type": name, "epistemic_status": record["epistemic_status"]})
             if name in {"change_analyses", "care_state_revisions"}:
                 changes.append({"record_id": record["record_id"], "source_type": name, "event_time": event_time, "recorded_at": record["recorded_at"], "description": body, "interpretation_limit": "A saved record change is not, by itself, proof of a real-world change."})
     for (subject, attribute), entries in attribute_records.items():
@@ -154,8 +155,8 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         if len(distinct) > 1:
             changes.append({
                 "source_type": "documented_preference_history", "subject": subject, "attribute": attribute,
-                "earlier": {"record_id": distinct[-2]["record_id"], "value": distinct[-2]["value"], "event_time": distinct[-2].get("event_time"), "recorded_at": distinct[-2].get("recorded_at")},
-                "later": {"record_id": distinct[-1]["record_id"], "value": distinct[-1]["value"], "event_time": distinct[-1].get("event_time"), "recorded_at": distinct[-1].get("recorded_at")},
+                "earlier": {"record_id": distinct[-2]["record_id"], "value": distinct[-2]["value"], "event_time": distinct[-2].get("event_time"), "recorded_at": distinct[-2].get("recorded_at"), "recorded_by": distinct[-2].get("recorded_by"), "source_type": distinct[-2].get("source_type"), "epistemic_status": distinct[-2].get("epistemic_status")},
+                "later": {"record_id": distinct[-1]["record_id"], "value": distinct[-1]["value"], "event_time": distinct[-1].get("event_time"), "recorded_at": distinct[-1].get("recorded_at"), "recorded_by": distinct[-1].get("recorded_by"), "source_type": distinct[-1].get("source_type"), "epistemic_status": distinct[-1].get("epistemic_status")},
                 "status": "documented_preference_change_candidate",
                 "interpretation_limit": "The records document different preference statements over time. Confirm with the person or caregiver before treating the newer statement as a settled current preference.",
             })
