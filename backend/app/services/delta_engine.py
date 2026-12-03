@@ -511,9 +511,22 @@ def evaluate_longitudinal_interpretations(
             for ref in verified_references
         )
         change_kind = str(item.get("change_type") or item.get("classification") or "").casefold()
+        conflict_detected = bool(
+            (change_kind == "conflicting" or item.get("classification") == "conflicting")
+            and len(reference_ids) >= 2
+        )
+        # Preserve the fact that sources disagree, but never present an old or
+        # confirmation-required disagreement as a current conflict. Freshness
+        # and provenance are separate dimensions; the former gates current use.
         if invalid_reference_ids:
             status = "unsupported"
             justification = "SolenOS could not confirm that all linked notes belong to this care record."
+        elif explicit_stale:
+            status = "stale_evidence"
+            justification = (
+                "The linked information is marked as older or still needing confirmation. "
+                "Any disagreement between those reports is retained as history, not treated as current."
+            )
         elif change_kind == "conflicting" or item.get("classification") == "conflicting":
             if len(reference_ids) >= 2:
                 status = "conflicting"
@@ -521,9 +534,6 @@ def evaluate_longitudinal_interpretations(
             else:
                 status = "insufficient_evidence"
                 justification = "There are not two separately confirmed sources to help resolve the difference."
-        elif explicit_stale:
-            status = "stale_evidence"
-            justification = "The linked information is marked as older or still needing confirmation."
         elif not reference_ids:
             status = "insufficient_evidence"
             justification = "No supporting note or document is linked to this explanation."
@@ -553,8 +563,9 @@ def evaluate_longitudinal_interpretations(
         item["interpretation_supporting_evidence_ids"] = (
             reference_ids if status not in {"insufficient_evidence", "unsupported"} else []
         )
+        item["interpretation_has_conflicting_sources"] = conflict_detected
         item["interpretation_contradictory_evidence_ids"] = (
-            reference_ids if status == "conflicting" else []
+            reference_ids if conflict_detected else []
         )
         item["interpretation_invalid_source_ids"] = invalid_reference_ids
         item["interpretation_stale_source_ids"] = stale_source_ids
