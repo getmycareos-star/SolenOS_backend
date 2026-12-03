@@ -3753,6 +3753,7 @@ def test_appointment_preparation_brief_surfaces_person_scoped_follow_up_without_
         ("empty", False, True),
         ("partial", False, False),
         ("restricted", False, False),
+        ("unavailable", False, False),
         ("failed", False, False),
         ("available", True, False),
         ("available", None, False),
