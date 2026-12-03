@@ -5389,3 +5389,73 @@ def test_source_clarification_text_normalizes_whitespace_without_inventing_text(
     assert _source_clarification_text("  Patient\\n\\twalked   20 metres.  ") == (
         "Patient walked 20 metres."
     )
+
+def test_contradiction_create_and_resolution_reconcile_significance_in_same_write_path(monkeypatch):
+    setup_db()
+    try:
+        from app.services import change_intelligence_reconciliation
+
+        person = Person(id="conflict-reconcile-person", name="Conflict Reconcile Person")
+        caregiver = Caregiver(
+            id="conflict-reconcile-caregiver",
+            name="Conflict Reconcile Caregiver",
+            email="conflict-reconcile@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db = TestingSessionLocal()
+        db.add_all([
+            person,
+            caregiver,
+            Evidence(
+                id="conflict-reconcile-evidence",
+                person_id=person.id,
+                type="caregiver_report",
+                source_text="Caregiver source supporting the conflict review.",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            ),
+        ])
+        db.commit()
+        db.close()
+
+        calls = []
+        monkeypatch.setattr(
+            change_intelligence_reconciliation,
+            "reconcile_person_change_intelligence",
+            lambda session, scoped_person_id, *args, **kwargs: calls.append(scoped_person_id),
+        )
+        client = authorized_client(person.id)
+        created = client.post("/api/v1/uncertainty/contradictions", json={
+            "person_id": person.id,
+            "subject_type": "person",
+            "subject_id": person.id,
+            "field": "mobility",
+            "description": "Care reports disagree about transfer assistance.",
+            "evidence_ids": ["conflict-reconcile-evidence"],
+        })
+        assert created.status_code == 200, created.text
+        conflict_id = created.json()["id"]
+        assert calls == [person.id]
+
+        resolved = client.patch(
+            f"/api/v1/uncertainty/contradictions/{conflict_id}",
+            json={
+                "resolution_status": "resolved",
+                "resolution_notes": "Caregiver reviewed the linked source and resolved the disagreement.",
+                "evidence_ids": ["conflict-reconcile-evidence"],
+            },
+        )
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["resolution_status"] == "resolved"
+        assert calls == [person.id, person.id]
+
+        history = client.get(
+            f"/api/v1/uncertainty/contradictions/{conflict_id}/history"
+        )
+        assert history.status_code == 200, history.text
+        assert len(history.json()) == 1
+        assert history.json()[0]["new_status"] == "resolved"
+    finally:
+        teardown_db()
+
