@@ -4977,6 +4977,9 @@ def test_event_assessment_distinguishes_multiweek_persistence_from_short_recurre
         initial = detect_event_changes(db, person.id, "night_waking", None, now)
         persistence = next(item for item in initial if item.change_type == ChangeType.PERSISTENCE)
         assert persistence.change_direction == ChangeDirection.UNKNOWN
+        assert persistence.persistence_days == 25
+        assert persistence.is_persistent is True
+        assert "minimum persistence threshold 14 days" in persistence.current_state
         assert "across at least 14 days" in persistence.explanation
         assert "does not prove the issue was continuously present" in persistence.explanation
         assert set(persistence.evidence_ids) == {
@@ -4994,6 +4997,8 @@ def test_event_assessment_distinguishes_multiweek_persistence_from_short_recurre
         db.refresh(persistence)
         assert persistence.is_active is False
         assert recurrence.is_active is True
+        assert recurrence.persistence_days == 8
+        assert recurrence.is_persistent is False
         assert not any(
             item.is_active and item.change_type == ChangeType.PERSISTENCE
             for item in db.query(Change).filter(Change.person_id == person.id).all()
