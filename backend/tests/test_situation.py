@@ -2506,7 +2506,10 @@ def test_situation_capture_reconciles_complete_dependency_graph_after_source_com
     setup_db()
     calls = []
 
-    def reconciliation_spy(db, person_id, reference_time=None, **kwargs):
+    def reconciliation_spy(
+        db, person_id, *, workflow, source_caregiver_id,
+        source_event_id, source_evidence_ids, reference_time=None, **kwargs
+    ):
         evidence = db.query(Evidence).filter(Evidence.person_id == person_id).one()
         event = next(
             row for row in db.query(CareEvent).filter(
@@ -2527,7 +2530,12 @@ def test_situation_capture_reconciles_complete_dependency_graph_after_source_com
             "evidence_id": evidence.id,
             "observation_ids": [row.id for row in observations],
             "reference_time": reference_time,
+            "workflow": workflow,
+            "source_caregiver_id": source_caregiver_id,
+            "source_event_id": source_event_id,
+            "source_evidence_ids": source_evidence_ids,
         })
+        return {"stages": {"reconciliation": "staged_in_caller_transaction"}}
 
     try:
         from app.core.database import get_db
@@ -2535,7 +2543,7 @@ def test_situation_capture_reconciles_complete_dependency_graph_after_source_com
 
         monkeypatch.setattr(
             situation_service,
-            "reconcile_person_change_intelligence",
+            "execute_care_continuity_reconciliation",
             reconciliation_spy,
         )
         app.dependency_overrides[get_db] = override_get_db
@@ -2557,5 +2565,9 @@ def test_situation_capture_reconciles_complete_dependency_graph_after_source_com
         assert calls[0]["event_id"] == response.json()["care_event_id"]
         assert calls[0]["evidence_id"] == response.json()["evidence_id"]
         assert calls[0]["observation_ids"]
+        assert calls[0]["workflow"] == "situation_capture"
+        assert calls[0]["source_caregiver_id"] == created["caregiver"]["id"]
+        assert calls[0]["source_event_id"] == response.json()["care_event_id"]
+        assert calls[0]["source_evidence_ids"] == [response.json()["evidence_id"]]
     finally:
         teardown_db()
