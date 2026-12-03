@@ -1,12 +1,12 @@
 """Persist fingerprints of every source family used by longitudinal changes.
 
-Revision ID: 20261203_04_change_source_fingerprint
+Revision ID: 20261203_04_change_fp
 Revises: 20261203_03_hist_sig_merge
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "20261203_04_change_source_fingerprint"
+revision = "20261203_04_change_fp"
 down_revision = "20261203_03_hist_sig_merge"
 branch_labels = None
 depends_on = None
