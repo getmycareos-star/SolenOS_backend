@@ -817,6 +817,7 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
             reported_at=event.recorded_at,
             occurred_at=event.occurred_at,
             occurred_at_precision=event.occurred_at_precision,
+            occurred_at_timezone=event.occurred_at_timezone,
         )
         db.flush()
         persisted_observation_count = db.query(EvidenceObservation.id).filter(
