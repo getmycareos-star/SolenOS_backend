@@ -566,9 +566,16 @@ def assess_change(
 
     source_snapshot = [
         {
-            "id": str(event.id), "status": event.status,
+            "id": str(event.id),
+            "event_type": event.event_type,
+            "title": event.title,
+            "description": event.description,
+            "tags": list(event.tags or []),
+            "location": event.location,
+            "status": event.status,
             "occurred_at": _ensure_utc(event.occurred_at).isoformat() if event.occurred_at else None,
             "precision": getattr(event, "occurred_at_precision", None) or "unknown",
+            "timezone": getattr(event, "occurred_at_timezone", None),
             "recorded_at": _ensure_utc(event.recorded_at).isoformat() if event.recorded_at else None,
             "evidence_ids": sorted(str(value) for value in (event.evidence_ids or [])),
             "reporter_id": str(event.created_by_caregiver_id) if event.created_by_caregiver_id else None,
@@ -592,6 +599,9 @@ def assess_change(
             source_reference_snapshot.append({
                 "source_type": "evidence", "id": str(row.id),
                 "status": row.evidence_status, "epistemic_status": row.epistemic_status,
+                "evidence_kind": row.evidence_kind, "source_type": row.source_type,
+                "reported_by_caregiver_id": str(row.reported_by_caregiver_id) if row.reported_by_caregiver_id else None,
+                "uploaded_by_caregiver_id": str(row.uploaded_by_caregiver_id) if row.uploaded_by_caregiver_id else None,
                 "occurred_at": _ensure_utc(row.occurred_at).isoformat() if row.occurred_at else None,
                 "precision": row.occurred_at_precision,
                 "ingested_at": _ensure_utc(row.ingested_at).isoformat() if row.ingested_at else None,
@@ -720,6 +730,51 @@ def assess_change(
         json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest()
 
+    # Persist the complete, versioned inputs, not just their digest. A digest
+    # can detect a changed source set but cannot reconstruct what the assessor
+    # saw after source records are corrected, withdrawn, or superseded.
+    persisted_source_snapshot = json.loads(json.dumps({
+        "snapshot_version": "care-significance-source-snapshot.v1",
+        "algorithm_version": "care-significance-evidence-v1",
+        "captured_at": now.isoformat(),
+        "person_id": str(person_id),
+        "change": {
+            "id": str(change.id),
+            "subject_type": change.subject_type,
+            "subject_id": change.subject_id,
+            "change_type": change.change_type.value,
+            "change_direction": change.change_direction.value if change.change_direction else None,
+            "previous_state": change.previous_state,
+            "current_state": change.current_state,
+            "previous_count": change.previous_count,
+            "current_count": change.current_count,
+            "baseline_coverage_status": change.baseline_coverage_status,
+            "current_coverage_status": change.current_coverage_status,
+            "source_snapshot_fingerprint": change.source_snapshot_fingerprint,
+        },
+        "baseline": fingerprint_payload["baseline"],
+        "comparison": comparison,
+        "events": source_snapshot,
+        "source_records": source_reference_snapshot,
+        "contextual_associations": associations,
+        "reviewed_corroboration": reviewed_corroboration,
+        "reporter_source_pair_candidates": reporter_source_pair_candidates,
+        "unresolved_conflicts": [
+            {
+                "id": str(row.id),
+                "subject_type": row.subject_type,
+                "subject_id": row.subject_id,
+                "resolution_status": row.resolution_status,
+                "evidence_ids": sorted(str(value) for value in (row.evidence_ids or [])),
+            }
+            for row in contradiction_rows
+            if (
+                ({str(value) for value in (row.evidence_ids or [])} & event_evidence_ids)
+                or (row.subject_type == subject_type and row.subject_id == subject_id)
+            )
+        ],
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str))
+
     assessment = SignificanceAssessment(
         person_id=person_id,
         subject_type=subject_type,
@@ -740,6 +795,7 @@ def assess_change(
         evidence_ids=evidence_ids,
         algorithm_version="care-significance-evidence-v1",
         evidence_fingerprint=evidence_fingerprint,
+        source_snapshot=persisted_source_snapshot,
         reassessment_reason="initial_assessment",
     )
     db.add(assessment)
