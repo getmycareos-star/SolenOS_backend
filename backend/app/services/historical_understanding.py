@@ -139,7 +139,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 ).strip().casefold()
                 if all(key) and value and event_time:
                     groups[(key[0], key[1], value)].append(record)
-                    attribute_records[(key[0], key[1])].append({"record": record, "value": value, "event_day": str(event_time)[:10]})
+                    attribute_records[(key[0], key[1])].append({"record": record, "value": value, "event_day": record["event_day"] or str(event_time)[:10]})
             if name == "assertions" and ("preference" in str(row.get("assertion_kind") or "").casefold() or "preference" in str(row.get("field") or "").casefold()):
                 preferences.append({"record_id": record["record_id"], "subject": row.get("subject_id"), "attribute": row.get("field"), "value": row.get("asserted_value"), "event_time": event_time, "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"], "source_type": name, "epistemic_status": record["epistemic_status"]})
             elif name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold():
@@ -241,7 +241,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     for item in evidence:
         event_time = item.get("event_time")
         if event_time:
-            dated_groups[str(event_time)[:10]].append(item)
+            dated_groups[item.get("event_day") or str(event_time)[:10]].append(item)
         else:
             undated_records.append(item)
     ordered_evidence: list[dict[str, Any]] = []
