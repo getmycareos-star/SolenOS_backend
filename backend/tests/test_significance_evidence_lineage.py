@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from app.services.significance import (
     _eligible_assessment_events,
     _functional_impact_details,
+    _FUNCTIONAL_EVENT_DOMAINS,
+    _FUNCTIONAL_IMPACT_EVENT_TYPES,
     _independent_reporter_count,
     _temporally_comparable_events,
 )
@@ -121,3 +123,38 @@ def test_duplicate_same_source_occurrence_is_not_counted_twice():
         datetime(2026, 12, 3, tzinfo=timezone.utc),
     )
     assert [event.id for event in result] == ["event-first"]
+
+
+
+def test_functional_event_taxonomy_has_one_explicit_domain_for_every_registered_type():
+    assert _FUNCTIONAL_IMPACT_EVENT_TYPES == frozenset(_FUNCTIONAL_EVENT_DOMAINS)
+    assert len(_FUNCTIONAL_EVENT_DOMAINS) == 22
+    assert set(_FUNCTIONAL_EVENT_DOMAINS.values()) == {
+        "mobility",
+        "safety",
+        "eating_drinking",
+        "personal_care",
+        "communication",
+        "sleep_daily_routine",
+        "medication",
+        "orientation_daily_activities",
+        "social_engagement",
+    }
+    events = [
+        _event(f"event-{event_type}", "caregiver-a", event_type=event_type)
+        for event_type in sorted(_FUNCTIONAL_IMPACT_EVENT_TYPES)
+    ]
+    details = _functional_impact_details(events)
+    assert {item["event_type"] for item in details} == set(_FUNCTIONAL_IMPACT_EVENT_TYPES)
+    assert {
+        item["event_type"]: item["domain"] for item in details
+    } == _FUNCTIONAL_EVENT_DOMAINS
+
+
+def test_functional_event_taxonomy_does_not_promote_unregistered_narrative_labels():
+    unregistered = [
+        _event("event-1", "caregiver-a", event_type="caregiver_worried_about_walking"),
+        _event("event-2", "caregiver-a", event_type="seems_more_confused"),
+        _event("event-3", "caregiver-a", event_type="possibly_not_eating_enough"),
+    ]
+    assert _functional_impact_details(unregistered) == []
