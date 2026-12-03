@@ -389,12 +389,14 @@ def test_shared_coordinator_validates_appointment_workspace_revision_and_keeps_c
         id="workspace-1",
         person_id="person-1",
         created_by_caregiver_id="caregiver-1",
+        version_number=1,
     )
     revision = SimpleNamespace(
         id="revision-1",
         record_id="workspace-1",
         person_id="person-1",
         changed_by_caregiver_id="caregiver-1",
+        revision_number=1,
     )
     db = _session({
         Person: person,
@@ -419,6 +421,23 @@ def test_shared_coordinator_validates_appointment_workspace_revision_and_keeps_c
     reconciled.assert_called_once_with(db, "person-1", None, protected_assertion_ids=None)
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
+
+
+def test_shared_coordinator_rejects_superseded_appointment_workspace_revision(monkeypatch):
+    person = SimpleNamespace(id="person-1")
+    workspace = SimpleNamespace(id="workspace-1", person_id="person-1", version_number=4)
+    revision = SimpleNamespace(id="revision-3", record_id="workspace-1", person_id="person-1",
+        changed_by_caregiver_id="caregiver-1", revision_number=3)
+    db = _session({Person: person, AppointmentWorkspaceRecord: workspace, AppointmentWorkspaceRevision: revision})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+    with pytest.raises(execution.CareContinuityExecutionError, match="superseded"):
+        execution.execute_care_continuity_reconciliation(db, "person-1",
+            workflow="appointment_outcome_review", source_caregiver_id="caregiver-1",
+            source_appointment_workspace_id="workspace-1",
+            source_appointment_workspace_revision_id="revision-3")
+    reconciled.assert_not_called()
+    db.commit.assert_not_called()
 
 
 def test_shared_coordinator_rejects_appointment_revision_from_another_person(monkeypatch):
@@ -499,6 +518,7 @@ def test_shared_coordinator_validates_read_only_handoff_draft_without_reconcilia
         id="draft-1",
         person_id="person-1",
         caregiver_id="caregiver-1",
+        revision_number=3,
     )
     revision = SimpleNamespace(
         id="draft-revision-1",
@@ -524,6 +544,23 @@ def test_shared_coordinator_validates_read_only_handoff_draft_without_reconcilia
     assert result["stages"]["handoff_draft"] == "verified"
     assert result["stages"]["handoff_draft_revision"] == "verified"
     assert result["stages"]["reconciliation"] == "not_applicable_read_only_output"
+    reconciled.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_shared_coordinator_rejects_superseded_handoff_draft_revision(monkeypatch):
+    person = SimpleNamespace(id="person-1")
+    draft = SimpleNamespace(id="draft-1", person_id="person-1", caregiver_id="caregiver-1", revision_number=4)
+    revision = SimpleNamespace(id="draft-revision-3", draft_id="draft-1", person_id="person-1",
+        caregiver_id="caregiver-1", revision_number=3)
+    db = _session({Person: person, HandoffDraft: draft, HandoffDraftRevision: revision})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+    with pytest.raises(execution.CareContinuityExecutionError, match="superseded"):
+        execution.execute_care_continuity_reconciliation(db, "person-1",
+            workflow="handoff_draft_approval", source_caregiver_id="caregiver-1",
+            source_handoff_draft_id="draft-1", source_handoff_draft_revision_number=3,
+            reconcile_lcr=False)
     reconciled.assert_not_called()
     db.commit.assert_not_called()
 

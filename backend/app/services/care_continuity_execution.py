@@ -301,6 +301,14 @@ def execute_care_continuity_reconciliation(
             raise CareContinuityExecutionError(
                 "The appointment workspace revision was not created by the authenticated caregiver"
             )
+        if (
+            getattr(appointment_workspace, "version_number", None) is None
+            or getattr(appointment_revision, "revision_number", None) is None
+            or int(appointment_revision.revision_number) != int(appointment_workspace.version_number)
+        ):
+            raise CareContinuityExecutionError(
+                "The appointment workspace revision is superseded and cannot be reconciled"
+            )
 
     handoff_draft = None
     handoff_revision = None
@@ -323,6 +331,13 @@ def execute_care_continuity_reconciliation(
         if handoff_draft is None or handoff_revision is None:
             raise CareContinuityExecutionError(
                 "The handoff draft revision is missing or belongs to another care record or caregiver"
+            )
+        if (
+            getattr(handoff_draft, "revision_number", None) is None
+            or int(handoff_draft.revision_number) != int(handoff_revision.revision_number)
+        ):
+            raise CareContinuityExecutionError(
+                "The handoff draft revision is superseded and cannot be used for approval or delivery"
             )
 
     correction = None
