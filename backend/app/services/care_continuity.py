@@ -560,6 +560,55 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
                     status_code=422,
                     detail="Companion proposal original message must belong to its care record and creator",
                 )
+        # A proposal's own source lists are untrusted persisted references until
+        # they are resolved against the same recipient. This prevents a
+        # same-person proposal row with a foreign event/evidence ID from
+        # laundering that reference into an accepted assertion.
+        proposal_event_ids = list(dict.fromkeys(
+            str(value) for value in (source_proposal.source_event_ids_json or []) if value
+        ))
+        proposal_evidence_ids = list(dict.fromkeys(
+            str(value) for value in (source_proposal.source_evidence_ids_json or []) if value
+        ))
+        if proposal_event_ids:
+            resolved_event_ids = {
+                str(row[0]) for row in db.query(CareEvent.id).filter(
+                    CareEvent.person_id == payload.person_id,
+                    CareEvent.id.in_(proposal_event_ids),
+                ).all()
+            }
+            if resolved_event_ids != set(proposal_event_ids):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Companion proposal contains an event source outside its care record",
+                )
+        if proposal_evidence_ids:
+            resolved_evidence_ids = {
+                str(row[0]) for row in db.query(Evidence.id).filter(
+                    Evidence.person_id == payload.person_id,
+                    Evidence.id.in_(proposal_evidence_ids),
+                ).all()
+            }
+            if resolved_evidence_ids != set(proposal_evidence_ids):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Companion proposal contains evidence outside its care record",
+                )
+        if set(str(value) for value in (payload.evidence_ids or [])) != set(proposal_evidence_ids):
+            raise HTTPException(
+                status_code=422,
+                detail="Accepted assertion evidence must exactly preserve its Companion proposal sources",
+            )
+        if payload.source_event_id and payload.source_event_id not in proposal_event_ids:
+            raise HTTPException(
+                status_code=422,
+                detail="Accepted assertion event source must be present in its Companion proposal",
+            )
+        if len(proposal_event_ids) == 1 and payload.source_event_id != proposal_event_ids[0]:
+            raise HTTPException(
+                status_code=422,
+                detail="Accepted assertion must preserve the Companion proposal's single event source",
+            )
         if (
             payload.source_message_id
             and (
