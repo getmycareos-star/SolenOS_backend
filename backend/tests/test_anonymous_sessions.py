@@ -1843,3 +1843,61 @@ def test_direct_event_write_rejects_unknown_precision_with_a_supplied_event_time
         "evidence_ids": [],
     })
     assert response.status_code == 422, response.text
+
+
+def test_direct_event_write_uses_shared_reconciliation_with_persisted_lineage(monkeypatch):
+    from app.models.care import Evidence
+    import app.api.v1 as api_v1
+
+    client = TestClient(app)
+    created = create_session(client, "Coordinated event recipient")
+    db = TestSessionLocal()
+    try:
+        evidence = Evidence(
+            person_id=created["person"]["id"],
+            type="note",
+            source_text="A caregiver-reported source note.",
+            uploaded_by_caregiver_id=created["caregiver"]["id"],
+            evidence_status="active",
+        )
+        db.add(evidence)
+        db.commit()
+        evidence_id = evidence.id
+    finally:
+        db.close()
+
+    calls = []
+
+    def coordinator_spy(db, person_id, **kwargs):
+        persisted = db.query(CareEvent).filter(
+            CareEvent.id == kwargs["source_event_id"],
+            CareEvent.person_id == person_id,
+        ).one()
+        assert evidence_id in (persisted.evidence_ids or [])
+        calls.append({"person_id": person_id, **kwargs})
+        return {"stages": {"reconciliation": "staged_in_caller_transaction"}}
+
+    monkeypatch.setattr(api_v1, "execute_care_continuity_reconciliation", coordinator_spy)
+    response = client.post(
+        "/api/v1/events",
+        headers={"Authorization": f"Bearer {created['access_token']}"},
+        json={
+            "person_id": created["person"]["id"],
+            "event_type": "care_observation",
+            "occurred_at": "2026-11-20T10:15:00Z",
+            "title": "Coordinated source event",
+            "description": "The caregiver recorded a source-backed observation.",
+            "evidence_ids": [evidence_id],
+            "created_by_caregiver_id": created["caregiver"]["id"],
+            "ingestion_key": "event-coordinator-20261120-001",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
+    assert calls[0]["person_id"] == created["person"]["id"]
+    assert calls[0]["workflow"] == "care_event_recorded"
+    assert calls[0]["source_caregiver_id"] == created["caregiver"]["id"]
+    assert calls[0]["source_event_id"] == response.json()["id"]
+    assert calls[0]["source_evidence_ids"] == [evidence_id]
+    assert calls[0]["reference_time"].isoformat() == "2026-11-20T10:15:00+00:00"
