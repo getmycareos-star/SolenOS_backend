@@ -581,6 +581,15 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         proposal_evidence_ids = list(dict.fromkeys(
             str(value) for value in (source_proposal.source_evidence_ids_json or []) if value
         ))
+        if (
+            source_proposal.proposal_type == "qwen_assistance_summary"
+            and not proposal_event_ids
+            and not proposal_evidence_ids
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="A generated Companion summary without persisted care sources cannot be accepted into the LCR",
+            )
         if proposal_event_ids:
             resolved_event_ids = {
                 str(row[0]) for row in db.query(CareEvent.id).filter(
