@@ -1353,7 +1353,8 @@ def test_shared_coordinator_validates_and_protects_multiple_source_assertions(mo
     )
 
     assert result["source_assertion_ids"] == ["assertion-a", "assertion-b"]
-    assert result["source_state_fingerprint"]
+    assert result["execution_receipt_id"]
+    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
     reconciled.assert_called_once_with(
         db, person.id, None,
         protected_assertion_ids=["assertion-b", "assertion-a"],
