@@ -74,15 +74,34 @@ def sync_appointment_followups(
     if not isinstance(raw, list):
         raw = []
     current_source_ids: set[str] = set()
+    seen_client_ids: set[str] = set()
     created = updated = cancelled = 0
     now = datetime.now(timezone.utc)
 
     for item in raw:
         if not isinstance(item, dict):
-            continue
+            raise HTTPException(status_code=422, detail="Each appointment follow-up must be an object")
         action = item.get("action")
         if not isinstance(action, str) or not action.strip():
-            continue
+            raise HTTPException(status_code=422, detail="Each appointment follow-up needs a non-empty action")
+        raw_follow_up_id = item.get("id")
+        if raw_follow_up_id is not None:
+            if (
+                not isinstance(raw_follow_up_id, str)
+                or not raw_follow_up_id.strip()
+                or len(raw_follow_up_id.strip()) > 200
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Appointment follow-up IDs must be non-empty strings of at most 200 characters",
+                )
+            normalized_id = raw_follow_up_id.strip()
+            if normalized_id in seen_client_ids:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Appointment follow-up IDs must be unique within a workspace revision",
+                )
+            seen_client_ids.add(normalized_id)
         title = " ".join(action.split())[:240]
         raw_follow_up_id = item.get("id")
         if raw_follow_up_id is not None:
@@ -179,9 +198,22 @@ def sync_appointment_followups(
             "epistemic_status": "caregiver_reported",
             "interpretation_limit": "A reported follow-up is not proof that the action was completed or that the reported owner accepted responsibility.",
         }]
-        fingerprint = hashlib.sha256(json.dumps({
-            "title": title, "owner": owner_label, "owner_role": owner_role, "due": due_text, "status": source_status,
-        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        # The source fingerprint covers every field that changes the
+        # meaning or evidentiary basis of this commitment. A stable ID alone
+        # must not hide changed clarification requirements or source evidence.
+        fingerprint_payload = {
+            "title": title,
+            "owner": owner_label,
+            "owner_role": owner_role,
+            "due": due_text,
+            "timezone": item.get("timezone"),
+            "status": source_status,
+            "evidence_ids": sorted(clarification_evidence_ids),
+            "clarification_assessment": evidence[0].get("clarification_assessment"),
+        }
+        fingerprint = hashlib.sha256(json.dumps(
+            fingerprint_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")).hexdigest()
 
         loop = db.query(OpenLoopRecord).filter(
             OpenLoopRecord.person_id == person_id,

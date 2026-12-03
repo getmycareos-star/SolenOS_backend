@@ -2928,6 +2928,39 @@ def test_upcoming_appointment_workspace_is_generated_without_a_form_and_is_idemp
         db.close()
 
 
+def test_appointment_follow_up_rejects_duplicate_client_ids_without_partial_workspace_write(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    response = test_client.post(
+        "/api/v1/appointment-workspaces",
+        headers=headers,
+        json={
+            "status": "follow_up_pending",
+            "payload": {
+                "follow_ups": [
+                    {"id": "same-follow-up", "action": "Call the clinic"},
+                    {"id": "same-follow-up", "action": "Collect the test result"},
+                ]
+            },
+            "change_reason": "Reject ambiguous duplicate follow-up identities",
+        },
+    )
+    assert response.status_code == 422, response.text
+    db = TestSessionLocal()
+    try:
+        from app.models.appointment_workspace import AppointmentWorkspaceRecord
+        from app.models.open_loop import OpenLoopRecord
+        assert db.query(AppointmentWorkspaceRecord).filter(
+            AppointmentWorkspaceRecord.person_id == owner["person"]["id"]
+        ).count() == 0
+        assert db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == owner["person"]["id"],
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+        ).count() == 0
+    finally:
+        db.close()
+
+
 def test_appointment_follow_up_is_shared_across_authorised_caregivers_and_keeps_appointment_link(client):
     from app.models.open_loop import OpenLoopRecord
 
