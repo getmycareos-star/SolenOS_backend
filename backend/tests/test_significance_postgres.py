@@ -16,6 +16,10 @@ pytestmark = pytest.mark.skipif(
 from app.models.care import CareEvent, Caregiver, Evidence, Person
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.services.change_detection import detect_event_changes
+from app.models.change import Change
+from app.core.change_enums import ChangeType, ChangeDirection
+from app.services import change_intelligence_reconciliation as reconciliation
+from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 
 
 def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_withdrawal():
@@ -219,5 +223,61 @@ def test_postgres_replacement_source_supersedes_assessment_without_rewriting_his
             assert old_event_id not in source_ids
             assert old_evidence_id not in source_ids
             db.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_postgres_reconciliation_retires_change_when_last_event_row_is_gone(monkeypatch):
+    """A source category must remain discoverable from its assessment history."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"care-significance-orphan-person-{suffix}"
+    caregiver_id = f"care-significance-orphan-caregiver-{suffix}"
+
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Historical assessment recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Historical assessment caregiver",
+                relationship="Family", person_id=person_id,
+            ))
+            db.flush()
+            historical_change = Change(
+                person_id=person_id,
+                subject_type="fatigue",
+                subject_id="",
+                change_type=ChangeType.EMERGENCE,
+                change_direction=ChangeDirection.INCREASING,
+                previous_state="No earlier report available",
+                current_state="One fatigue report recorded",
+                previous_count=None,
+                current_count=1,
+                evidence_ids=[],
+                explanation="Historical fatigue assessment.",
+                confirmation_status="detected",
+                is_active=True,
+            )
+            db.add(historical_change)
+            db.commit()
+
+            # Keep this acceptance test focused on source-category discovery and
+            # retirement. Other derived systems are independently tested.
+            monkeypatch.setattr(reconciliation, "detect_patterns", lambda *args, **kwargs: [])
+            monkeypatch.setattr(reconciliation, "detect_cross_domain_patterns", lambda *args, **kwargs: [])
+            monkeypatch.setattr(reconciliation, "detect_assertion_changes", lambda *args, **kwargs: [])
+            monkeypatch.setattr(reconciliation, "detect_numeric_observation_changes", lambda *args, **kwargs: [])
+            monkeypatch.setattr(reconciliation, "reconcile_information_gaps_from_accepted_assertions", lambda *args, **kwargs: None)
+            monkeypatch.setattr(reconciliation, "next_best_questions", lambda *args, **kwargs: [])
+            monkeypatch.setattr(reconciliation, "reassess_open_question_lifecycle", lambda *args, **kwargs: None)
+            monkeypatch.setattr(reconciliation, "create_proactive_care_notifications", lambda *args, **kwargs: None)
+
+            reconcile_person_change_intelligence(db, person_id)
+            db.flush()
+            db.refresh(historical_change)
+            assert historical_change.is_active is False
+            assert "no eligible source events remain" in historical_change.explanation.lower()
+            db.commit()
     finally:
         engine.dispose()
