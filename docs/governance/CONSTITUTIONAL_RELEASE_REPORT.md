@@ -47,6 +47,12 @@ The critical journey failure occurred in the denied-camera recovery scenario. Th
 - Added `docs/governance/CONSTITUTIONAL_ENFORCEMENT_MATRIX.md`.
 - Added `docs/governance/CONSTITUTIONAL_TEST_COVERAGE.md`.
 - Updated the frontend critical-care E2E camera-denial simulation to reject `getUserMedia` deterministically at the browser API boundary, preserving the expected caregiver-visible error assertion. This is a test correction, not yet a verified pass.
+- Strengthened the shared `create_assertion` domain service to resolve Companion source message/session IDs within the assertion's person scope.
+- Added validation that a Companion proposal, its creator, original message/session, event references and evidence references all belong to the same care record before an assertion is flushed.
+- Required assertions to preserve evidence already linked to a source event and rejected caregiver-deleted evidence as support for a new assertion.
+- Added a proposal-bound evidence check for appointment outcome proposals, preserving their existing workflow where reviewed appointment evidence is created during acceptance.
+- Added SQLite-focused negative tests and a PostgreSQL integration scenario covering cross-person Companion lineage, misbound proposals, valid same-person provenance, event/evidence linkage, deleted evidence and appointment proposal evidence.
+- Updated the enforcement matrix and test inventory to name the actual central enforcement code and its test anchors. These are implementation and coverage changes, not a certification.
 
 ## Remaining certification gates
 
