@@ -3,6 +3,7 @@ from app.services.companion_phase4 import (
     classify_companion_question_intent,
     extract_explicit_person_voice_records,
     phase4_intent_requires_historical_scan,
+    _source_is_currently_usable,
 )
 
 
@@ -103,3 +104,16 @@ def test_person_voice_unknown_status_is_not_promoted_as_current():
     result = extract_explicit_person_voice_records(context)
     assert len(result) == 1
     assert result[0]["record"]["person_voice_status"] == "historical_or_currentness_unknown"
+
+
+
+def test_significance_lineage_fails_closed_when_live_source_status_is_unknown():
+    # The status captured when an assessment was created is not proof that its
+    # source remains current in today's LCR projection.
+    assert _source_is_currently_usable("accepted", "accepted") is True
+    assert _source_is_currently_usable("", "accepted") is False
+    assert _source_is_currently_usable("unknown", "accepted") is False
+    assert _source_is_currently_usable("withdrawn", "accepted") is False
+    assert _source_is_currently_usable("accepted", "") is False
+    assert _source_is_currently_usable("accepted", "withdrawn") is False
+    assert _source_is_currently_usable("pending_review", "accepted") is False
