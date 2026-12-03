@@ -306,6 +306,11 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
                     + (f" {statement['header_context']}" if statement.get("header_context") else "")
                 ),
                 occurred_at=statement.get("occurred_at"),
+                occurred_at_precision="exact" if statement.get("occurred_at") is not None else "unknown",
+                occurred_at_timezone=(
+                    str(statement.get("occurred_at").tzinfo)
+                    if statement.get("occurred_at") is not None else caregiver.timezone
+                ),
                 reported_at=_utc_now(),
                 observer_label=statement["speaker_label"],
                 observer_caregiver_id=None,
