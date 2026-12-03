@@ -5403,10 +5403,33 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
             relationship="Family",
             person_id=person.id,
         )
+        foreign_person = Person(id="conflict-reconcile-foreign-person", name="Foreign Person")
+        foreign_caregiver = Caregiver(
+            id="conflict-reconcile-foreign-caregiver",
+            name="Foreign Caregiver",
+            email="conflict-reconcile-foreign@example.com",
+            relationship="Family",
+            person_id=foreign_person.id,
+        )
         db = TestingSessionLocal()
         db.add_all([
             person,
             caregiver,
+            foreign_person,
+            foreign_caregiver,
+            CareAssertion(
+                id="conflict-reconcile-foreign-assertion",
+                person_id=foreign_person.id,
+                subject_type="person",
+                subject_id=foreign_person.id,
+                field="mobility",
+                asserted_value="Walked independently",
+                source_label="Foreign caregiver report",
+                source_text="Foreign person's source statement.",
+                assertion_status="accepted",
+                epistemic_state="reported",
+                created_by_caregiver_id=foreign_caregiver.id,
+            ),
             Evidence(
                 id="conflict-reconcile-evidence",
                 person_id=person.id,
@@ -5426,6 +5449,18 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
             lambda session, scoped_person_id, *args, **kwargs: calls.append(scoped_person_id),
         )
         client = authorized_client(person.id)
+        foreign_source = client.post("/api/v1/uncertainty/contradictions", json={
+            "person_id": person.id,
+            "subject_type": "person",
+            "subject_id": person.id,
+            "field": "mobility",
+            "description": "Attempted foreign assertion reference.",
+            "source_assertion_ids": ["conflict-reconcile-foreign-assertion"],
+            "evidence_ids": ["conflict-reconcile-evidence"],
+        })
+        assert foreign_source.status_code == 422, foreign_source.text
+        assert calls == []
+
         created = client.post("/api/v1/uncertainty/contradictions", json={
             "person_id": person.id,
             "subject_type": "person",
