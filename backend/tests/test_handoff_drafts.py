@@ -1405,7 +1405,7 @@ def test_qwen_appointment_briefing_uses_only_lcr_snapshot_and_appointment_contex
     assert "appointment briefing" in system_prompt.lower()
     assert "no model memory" in system_prompt.lower()
     assert "target: 150 words; hard maximum: 250" in system_prompt
-    assert observed["options"]["num_predict"] == 160
+    assert observed["options"]["num_predict"] == 768
     assert observed["audit_context"]["person_id"] == "person-1"
     assert observed["audit_context"]["source_refs"] == ["appointments:visit-1"]
     assert result["sections"][0]["supporting_quote"] == "Follow-up visit scheduled."
