@@ -18,6 +18,7 @@ from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
 from app.core.care_taxonomy import (
     FUNCTIONAL_EVENT_DOMAINS,
+    FUNCTIONAL_DOMAINS,
     FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
     QUICK_CHECK_IN_CARE_AREAS,
     QUICK_CHECK_IN_FUNCTIONAL_DOMAINS,
@@ -886,6 +887,7 @@ def assess_change(
         "algorithm_version": "care-significance-evidence-v1",
         "functional_domain_registry": {
             "version": FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
+            "registered_domains": sorted(FUNCTIONAL_DOMAINS),
             "event_domains": FUNCTIONAL_EVENT_DOMAINS,
             "quick_check_in_areas": sorted(QUICK_CHECK_IN_CARE_AREAS),
             "quick_check_in_domains": QUICK_CHECK_IN_FUNCTIONAL_DOMAINS,
