@@ -179,22 +179,36 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         days = sorted({r["event_time"][:10] for r in rows if r.get("event_time")})
         if len(days) >= 3:
             patterns.append({"subject": subject, "attribute": attribute, "value": value, "occurrence_count": len(days), "event_dates": days[:12], "supporting_record_ids": [r["record_id"] for r in rows[:12]], "status": "documented_recurrence_candidate", "interpretation_limit": "Repeated documentation does not establish cause, severity, or a clinical pattern."})
-    # Different values for the same subject/attribute are surfaced as
-    # documentation-change candidates, never as proof of a real-world trend.
-    by_attribute: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    for (subject, attribute, _value), rows in groups.items():
-        by_attribute[(subject, attribute)].extend(rows)
-    for (subject, attribute), rows in by_attribute.items():
-        values = {str(row.get("content") or "").casefold() for row in rows}
-        dates = sorted({row["event_time"][:10] for row in rows if row.get("event_time")})
+    # Different values on different event dates are documentation-change
+    # candidates. Same-day disagreements are excluded from this comparison so a
+    # conflict cannot be mislabelled as a temporal change.
+    for (subject, attribute), entries in attribute_records.items():
+        by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for entry in entries:
+            by_day[entry["event_day"]].append(entry)
+        stable_entries = [
+            entry
+            for day_entries in by_day.values()
+            if len({entry["value"] for entry in day_entries}) == 1
+            for entry in day_entries
+        ]
+        values = {entry["value"] for entry in stable_entries}
+        dates = sorted({entry["event_day"] for entry in stable_entries})
         if len(values) > 1 and len(dates) >= 2:
-            ordered = sorted(rows, key=lambda row: (row.get("event_time") or "", row.get("recorded_at") or ""))
+            ordered = sorted(
+                stable_entries,
+                key=lambda entry: (
+                    entry["record"]["event_time"] or "",
+                    entry["record"].get("recorded_at") or "",
+                    entry["record"]["record_id"],
+                ),
+            )
             changes.append({
                 "source_type": "observed_value_comparison", "subject": subject, "attribute": attribute,
-                "earlier_record_ids": [row["record_id"] for row in ordered[:-1][-5:]],
-                "later_record_ids": [ordered[-1]["record_id"]],
+                "earlier_record_ids": [entry["record"]["record_id"] for entry in ordered[:-1][-5:]],
+                "later_record_ids": [ordered[-1]["record"]["record_id"]],
                 "event_dates": dates[-12:], "status": "documented_value_change_candidate",
-                "interpretation_limit": "Different recorded values may reflect context or reporting differences; they do not establish a real-world trend or cause.",
+                "interpretation_limit": "Different recorded values on different event dates may reflect context or reporting differences; same-day disagreements are kept separate. These records do not establish a real-world trend or cause.",
             })
     patterns.sort(key=lambda x: (-x["occurrence_count"], x["subject"], x["attribute"]))
     # Chronology is ordered at the precision actually supplied. Within a
