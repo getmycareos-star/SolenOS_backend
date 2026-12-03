@@ -15,6 +15,7 @@ from app.services.lcr_context import (
     format_lcr_context_for_prompt,
     _information_status,
     _claim_dependency_blockers,
+    _claim_source_lifecycle,
 )
 
 
@@ -1625,3 +1626,63 @@ def test_contradiction_resolution_history_requires_person_scoped_parent():
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
+
+
+def test_claim_source_lifecycle_blocks_only_when_all_declared_sources_are_terminal():
+    claims = [
+        {"id": "claim-deleted", "source_event_id": None, "evidence_ids": ["ev-deleted"]},
+        {"id": "claim-alternative", "source_event_id": None, "evidence_ids": ["ev-deleted", "ev-live"]},
+        {"id": "claim-missing", "source_event_id": None, "evidence_ids": ["ev-missing"]},
+        {"id": "claim-event-invalid", "source_event_id": "event-invalid", "evidence_ids": []},
+        {"id": "claim-event-live", "source_event_id": "event-live", "evidence_ids": []},
+        {"id": "claim-unanchored", "source_event_id": None, "evidence_ids": []},
+    ]
+    evidence = [
+        {"id": "ev-deleted", "evidence_status": "deleted_by_caregiver", "epistemic_status": "reported"},
+        {"id": "ev-live", "evidence_status": "active", "epistemic_status": "reported"},
+    ]
+    events = [
+        {"id": "event-invalid", "status": "invalidated"},
+        {"id": "event-live", "status": "recorded"},
+    ]
+    states, blockers = _claim_source_lifecycle(
+        claims, evidence, events,
+        evidence_schema_ready=True, event_schema_ready=True,
+    )
+    assert states == {
+        "claim-deleted": "blocked",
+        "claim-alternative": "current",
+        "claim-missing": "unknown",
+        "claim-event-invalid": "blocked",
+        "claim-event-live": "current",
+        "claim-unanchored": "unknown",
+    }
+    assert blockers["claim-deleted"] == ["ev-deleted"]
+    assert blockers["claim-event-invalid"] == ["event-invalid"]
+    assert blockers["claim-missing"] == ["ev-missing"]
+
+
+def test_claim_source_lifecycle_fails_closed_when_source_schema_or_reference_is_missing():
+    claims = [
+        {"id": "claim-evidence", "source_event_id": None, "evidence_ids": ["ev-a"]},
+        {"id": "claim-event", "source_event_id": "event-a", "evidence_ids": []},
+    ]
+    states, blockers = _claim_source_lifecycle(
+        claims, [], [],
+        evidence_schema_ready=False, event_schema_ready=False,
+    )
+    assert states == {"claim-evidence": "unknown", "claim-event": "unknown"}
+    assert blockers == {
+        "claim-evidence": ["ev-a"],
+        "claim-event": ["event-a"],
+    }
+
+
+def test_claim_source_lifecycle_accepts_json_encoded_evidence_id_lists():
+    states, _ = _claim_source_lifecycle(
+        [{"id": "claim-a", "source_event_id": None, "evidence_ids": '["ev-a"]'}],
+        [{"id": "ev-a", "evidence_status": None, "epistemic_status": "reported"}],
+        [],
+        evidence_schema_ready=True, event_schema_ready=True,
+    )
+    assert states == {"claim-a": "current"}
