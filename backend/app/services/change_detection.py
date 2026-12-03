@@ -1000,6 +1000,15 @@ def _assertion_dependency_snapshots(
             "request_fingerprint": row.request_fingerprint,
             "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
         })
+    latest_evidence_reviews: Dict[tuple[str, str], EvidenceReviewRecord] = {}
+    for review in sorted(
+        reviews,
+        key=lambda item: (
+            _ensure_utc(item.created_at) or datetime.min.replace(tzinfo=timezone.utc),
+            str(item.id),
+        ),
+    ):
+        latest_evidence_reviews[(str(review.evidence_id), str(review.review_type))] = review
 
     document_reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
     document_decision_history: Dict[tuple[str, int], list[DocumentReviewEvent]] = {}
@@ -1055,6 +1064,12 @@ def _assertion_dependency_snapshots(
             linked_ids.update(str(value) for value in (source_event.evidence_ids or []) if value)
 
         source_event_status = str(getattr(source_event, "status", "") or "").lower()
+        eligible_linked_ids = {
+            evidence_id for evidence_id in linked_ids
+            if evidence_id in evidence
+            and str(getattr(evidence[evidence_id], "evidence_status", "") or "").lower()
+                not in {"deleted_by_caregiver", "invalidated", "superseded"}
+        }
         lineage_valid = (
             (not assertion.source_event_id or (
                 source_event is not None
@@ -1062,13 +1077,28 @@ def _assertion_dependency_snapshots(
                     "invalidated", "superseded", "unparsed_raw", "deleted_by_caregiver"
                 }
             ))
-            and all(
-                evidence_id in evidence
-                and str(getattr(evidence[evidence_id], "evidence_status", "") or "").lower()
-                    not in {"deleted_by_caregiver", "invalidated", "superseded"}
-                for evidence_id in linked_ids
-            )
+            and (not linked_ids or bool(eligible_linked_ids))
         )
+        latest_reliability_reviews = [
+            latest_evidence_reviews[(evidence_id, "reliability")]
+            for evidence_id in sorted(eligible_linked_ids)
+            if (evidence_id, "reliability") in latest_evidence_reviews
+        ]
+        if any(
+            str(review.outcome or "").strip().casefold() == "contested"
+            for review in latest_reliability_reviews
+        ):
+            lineage_valid = False
+        latest_quality_reviews = {
+            evidence_id: latest_evidence_reviews[(evidence_id, "quality")]
+            for evidence_id in eligible_linked_ids
+            if (evidence_id, "quality") in latest_evidence_reviews
+        }
+        if eligible_linked_ids and set(latest_quality_reviews) == eligible_linked_ids and all(
+            str(review.outcome or "").strip().casefold() == "insufficient"
+            for review in latest_quality_reviews.values()
+        ):
+            lineage_valid = False
         latest_review = latest_document_decisions.get(assertion_id)
         if latest_review and latest_review[1].strip().lower() not in {"accept", "accepted"}:
             # Only an explicit accept leaves a document-derived assertion
