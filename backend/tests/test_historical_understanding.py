@@ -111,3 +111,44 @@ def test_uncertain_same_day_times_are_not_sorted_as_exact_chronology():
     evidence = build_historical_understanding(ctx)["evidence"]
     assert [item["record_id"] for item in evidence] == ["later-exact", "earlier-approx"]
     assert all(item["chronology_order"] == "date_group_only" for item in evidence)
+
+
+def test_same_day_different_caregiver_reports_are_preserved_as_conflict():
+    rows = [
+        {"id": "report-a", "observation_kind": "direct_observation", "epistemic_status": "reported", "subject_label": "Person", "attribute": "breakfast", "value_text": "ate breakfast", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-01T09:00:00+00:00", "observer_caregiver_id": "caregiver-a", "source_passage": "Ate breakfast"},
+        {"id": "report-b", "observation_kind": "direct_observation", "epistemic_status": "reported", "subject_label": "Person", "attribute": "breakfast", "value_text": "refused breakfast", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-01T09:15:00+00:00", "observer_caregiver_id": "caregiver-b", "source_passage": "Refused breakfast"},
+    ]
+    result = build_historical_understanding({"retrieval_scan_complete": True, "retrieval_projection_complete": True, "sources": {"evidence_observations": {"status": "available", "items": rows}}})
+    conflict = next(x for x in result["conflicts"] if x["source_type"] == "same_day_caregiver_report_disagreement")
+    assert {x["record_id"] for x in conflict["reports"]} == {"report-a", "report-b"}
+    assert {x["reported_by"] for x in conflict["reports"]} == {"caregiver-a", "caregiver-b"}
+
+
+def test_different_days_are_change_candidates_not_conflicts():
+    rows = [
+        {"id": "day-one", "observation_kind": "direct_observation", "epistemic_status": "reported", "subject_label": "Person", "attribute": "breakfast", "value_text": "ate breakfast", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-01T09:00:00+00:00", "observer_caregiver_id": "caregiver-a", "source_passage": "Ate breakfast"},
+        {"id": "day-two", "observation_kind": "direct_observation", "epistemic_status": "reported", "subject_label": "Person", "attribute": "breakfast", "value_text": "refused breakfast", "occurred_at": "2026-12-02T08:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-02T09:00:00+00:00", "observer_caregiver_id": "caregiver-b", "source_passage": "Refused breakfast"},
+    ]
+    result = build_historical_understanding({"retrieval_scan_complete": True, "retrieval_projection_complete": True, "sources": {"evidence_observations": {"status": "available", "items": rows}}})
+    assert not any(x["source_type"] == "same_day_caregiver_report_disagreement" for x in result["conflicts"])
+    assert any(x.get("source_type") == "observed_value_comparison" for x in result["changes"])
+
+
+def test_preference_history_keeps_earlier_and_later_statements():
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "sources": {"caregiver_perspectives": {"status": "available", "items": [
+        {"id": "pref-old", "claim_type": "preference", "claim_content": "Prefers tea", "timestamp": "2026-12-01T10:00:00+00:00", "caregiver_id": "caregiver-a"},
+        {"id": "pref-new", "claim_type": "preference", "claim_content": "Prefers coffee", "timestamp": "2026-12-03T10:00:00+00:00", "caregiver_id": "caregiver-a"},
+    ]}}}
+    result = build_historical_understanding(ctx)
+    history = next(x for x in result["changes"] if x["source_type"] == "documented_preference_history")
+    assert history["earlier"]["record_id"] == "pref-old" and history["later"]["record_id"] == "pref-new"
+
+
+def test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence():
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "sources": {"evidence_observations": {"status": "available", "items": [
+        {"id": "accepted", "value_text": "Observed", "source_passage": "Observed", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "epistemic_status": "reported"},
+        {"id": "rejected", "value_text": "AI guess", "source_passage": "AI guess", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "epistemic_status": "reported", "proposal_status": "rejected"},
+        {"id": "pending", "value_text": "Unreviewed AI guess", "source_passage": "Unreviewed AI guess", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "epistemic_status": "reported", "review_status": "pending"},
+    ]}}}
+    result = build_historical_understanding(ctx)
+    assert {x["record_id"] for x in result["evidence"]} == {"accepted"}

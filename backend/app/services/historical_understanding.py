@@ -6,6 +6,7 @@ from typing import Any
 
 RETIRED = {"historical_event", "historical_observation", "historical_evidence", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
+UNACCEPTED_REVIEW_STATES = {"pending", "pending_review", "proposed", "draft", "unreviewed", "awaiting_review", "declined"}
 
 
 def _iso(v: Any) -> str | None:
@@ -33,7 +34,8 @@ def _active(source: str, row: dict[str, Any]) -> bool:
     status = str(row.get("status") or row.get("assertion_status") or row.get("evidence_status") or "").casefold()
     epistemic = str(row.get("epistemic_status") or row.get("epistemic_state") or "").casefold()
     information_status = str(row.get("information_status") or "").casefold()
-    if status in WITHDRAWN or epistemic in WITHDRAWN or information_status in RETIRED:
+    review_states = {str(row.get(field) or "").casefold() for field in ("acceptance_status", "review_status", "proposal_status", "decision_status")}
+    if status in WITHDRAWN or epistemic in WITHDRAWN or information_status in RETIRED or bool(review_states & (WITHDRAWN | UNACCEPTED_REVIEW_STATES)):
         return False
     if row.get("superseded_by_observation_ids") or row.get("superseded_by_corrections") or row.get("pending_corrections"):
         return False
@@ -44,6 +46,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    attribute_records: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     source_names = ("events", "evidence_observations", "assertions", "facts", "evidence", "caregiver_observations", "caregiver_perspectives", "caregiver_contexts", "document_extractions", "decisions", "change_analyses", "care_state_revisions", "timeline", "corrections")
     for name in source_names:
         source = sources.get(name) or {}
@@ -89,7 +92,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 ).casefold():
                     preferences.append({
                         "record_id": record["record_id"], "subject": row.get("subject_label"),
-                        "attribute": row.get("attribute"), "value": row.get("value_text"),
+                        "attribute": row.get("attribute"), "value": row.get("value_text") or row.get("normalized_value") or row.get("source_passage"),
                         "event_time": event_time, "recorded_at": record["recorded_at"],
                         "epistemic_status": record["epistemic_status"],
                     })
@@ -104,12 +107,47 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 ).strip().casefold()
                 if all(key) and value and event_time:
                     groups[(key[0], key[1], value)].append(record)
+                    attribute_records[(key[0], key[1])].append({"record": record, "value": value, "event_day": str(event_time)[:10]})
             if name == "assertions" and ("preference" in str(row.get("assertion_kind") or "").casefold() or "preference" in str(row.get("field") or "").casefold()):
                 preferences.append({"record_id": record["record_id"], "subject": row.get("subject_id"), "attribute": row.get("field"), "value": row.get("asserted_value"), "event_time": event_time, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
             elif name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold():
-                preferences.append({"record_id": record["record_id"], "subject": row.get("caregiver_id"), "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
+                preferences.append({"record_id": record["record_id"], "subject": "care recipient", "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "recorded_at": record["recorded_at"], "epistemic_status": record["epistemic_status"]})
             if name in {"change_analyses", "care_state_revisions"}:
                 changes.append({"record_id": record["record_id"], "source_type": name, "event_time": event_time, "recorded_at": record["recorded_at"], "description": body, "interpretation_limit": "A saved record change is not, by itself, proof of a real-world change."})
+    for (subject, attribute), entries in attribute_records.items():
+        by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for entry in entries:
+            by_day[entry["event_day"]].append(entry)
+        for event_day, day_entries in by_day.items():
+            reporters = {str(entry["record"].get("recorded_by") or "").strip() for entry in day_entries} - {""}
+            values = {entry["value"] for entry in day_entries}
+            if len(reporters) > 1 and len(values) > 1:
+                conflicts.append({
+                    "source_type": "same_day_caregiver_report_disagreement", "subject": subject,
+                    "attribute": attribute, "event_date": event_day, "status": "unresolved_report_disagreement",
+                    "reports": [{"record_id": entry["record"]["record_id"], "reported_by": entry["record"].get("recorded_by"),
+                                 "value": entry["value"], "event_time_precision": entry["record"].get("event_time_precision"),
+                                 "recorded_at": entry["record"].get("recorded_at")} for entry in day_entries],
+                    "interpretation_limit": "Different caregiver reports for the same attribute and event date are preserved as a disagreement. The system does not choose which report is correct.",
+                })
+    preference_groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for item in preferences:
+        if item.get("value") not in (None, ""):
+            preference_groups[(str(item.get("subject") or "care recipient").casefold(), str(item.get("attribute") or "preference").casefold())].append(item)
+    for (subject, attribute), rows in preference_groups.items():
+        ordered = sorted(rows, key=lambda item: (item.get("event_time") or item.get("recorded_at") or "", item.get("record_id") or ""))
+        distinct = []
+        for item in ordered:
+            if not distinct or str(item.get("value")).casefold() != str(distinct[-1].get("value")).casefold():
+                distinct.append(item)
+        if len(distinct) > 1:
+            changes.append({
+                "source_type": "documented_preference_history", "subject": subject, "attribute": attribute,
+                "earlier": {"record_id": distinct[-2]["record_id"], "value": distinct[-2]["value"], "event_time": distinct[-2].get("event_time"), "recorded_at": distinct[-2].get("recorded_at")},
+                "later": {"record_id": distinct[-1]["record_id"], "value": distinct[-1]["value"], "event_time": distinct[-1].get("event_time"), "recorded_at": distinct[-1].get("recorded_at")},
+                "status": "documented_preference_change_candidate",
+                "interpretation_limit": "The records document different preference statements over time. Confirm with the person or caregiver before treating the newer statement as a settled current preference.",
+            })
     for name in ("contradictions", "conflicts", "reconciliations"):
         src = sources.get(name) or {}
         for row in src.get("items", []) if isinstance(src.get("items"), list) else []:
