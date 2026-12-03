@@ -1778,7 +1778,9 @@ def create_event(event: CareEventCreate, request: Request, db: Session = Depends
             db,
             db_event.person_id,
             workflow="care_event_recorded",
-            source_caregiver_id=db_event.created_by_caregiver_id,
+            # The event author and evidence uploader may legitimately differ
+            # across collaborating caregivers. Let the coordinator infer one
+            # author only when all persisted sources agree.
             source_event_id=db_event.id,
             source_evidence_ids=evidence_ids,
             reference_time=normalized_event_time,
