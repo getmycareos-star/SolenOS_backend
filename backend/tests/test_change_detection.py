@@ -4294,9 +4294,53 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
         assert active_change.is_active is False
         active_change = after_document_review[0]
 
-        # A later rejection does not carry a resulting_assertion_id. It must
-        # still invalidate the assertion created by the earlier acceptance
-        # of this same document candidate.
+        # "Correct" leaves a candidate pending approval; it must invalidate
+        # an earlier acceptance until a new explicit acceptance is recorded.
+        db.add(DocumentReviewEvent(
+            id="assertion-dependency-document-correction",
+            analysis_id=analysis.id,
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            source_evidence_id=evidence.id,
+            candidate_index=0,
+            decision_version=2,
+            decision="correct",
+            rationale="The candidate was corrected and awaits approval.",
+            before_state={"status": "accepted"},
+            after_state={"status": "corrected_pending_approval"},
+            resulting_assertion_id=None,
+        ))
+        db.flush()
+        after_document_correction = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert after_document_correction == []
+        db.refresh(active_change)
+        assert active_change.is_active is False
+
+        # A subsequent explicit acceptance reactivates the source lineage.
+        db.add(DocumentReviewEvent(
+            id="assertion-dependency-document-reacceptance",
+            analysis_id=analysis.id,
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            source_evidence_id=evidence.id,
+            candidate_index=0,
+            decision_version=3,
+            decision="accept",
+            rationale="The corrected candidate was explicitly accepted.",
+            before_state={"status": "corrected_pending_approval"},
+            after_state={"status": "accepted"},
+            resulting_assertion_id=assertions[1].id,
+        ))
+        db.flush()
+        after_document_reacceptance = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert len(after_document_reacceptance) == 1
+        assert after_document_reacceptance[0].id != active_change.id
+        active_change = after_document_reacceptance[0]
+
+        # A later rejection has no resulting_assertion_id but must still
+        # invalidate the assertion produced by the earlier acceptance.
         db.add(DocumentReviewEvent(
             id="assertion-dependency-document-rejection",
             analysis_id=analysis.id,
@@ -4304,7 +4348,7 @@ def test_assertion_transition_reassesses_when_any_linked_evidence_observation_or
             caregiver_id=caregiver.id,
             source_evidence_id=evidence.id,
             candidate_index=0,
-            decision_version=2,
+            decision_version=4,
             decision="reject",
             rationale="The previously accepted candidate was rejected on re-review.",
             before_state={"status": "accepted"},
