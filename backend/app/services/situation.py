@@ -10,7 +10,7 @@ from app.models.change import Situation as CareSituationModel
 from app.core.change_enums import SituationState
 from app.schemas.situation import SituationInput, SituationResponse, SituationEvent, SituationDocument
 from app.services.change_detection import detect_event_changes
-from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.situation_formation import detect_situations
 from app.services.temporal import parse_occurred_at
 from zoneinfo import ZoneInfo
@@ -401,13 +401,19 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
     analysis_warning = None
 
     try:
-        # This capture path writes EvidenceObservation rows as well as the
-        # CareEvent. Reconcile the complete person-scoped dependency graph,
-        # rather than refreshing only this event_type and leaving assertion-
-        # or numeric-observation-derived assessments stale until a later read.
-        # The source event/evidence were durably saved above; all derived
-        # updates below remain in the caller-owned follow-up transaction.
-        reconcile_person_change_intelligence(db, payload.person_id, occurred_at)
+        # Route this source write through the same lineage-checked execution
+        # boundary used by Daily Care, document review, corrections, and action
+        # updates. The receipt makes a failed/partial derived pass observable;
+        # the caregiver's event and evidence were already committed above.
+        execute_care_continuity_reconciliation(
+            db,
+            payload.person_id,
+            workflow="situation_capture",
+            source_caregiver_id=payload.caregiver_id,
+            source_event_id=care_event.id,
+            source_evidence_ids=evidence_ids,
+            reference_time=occurred_at,
+        )
         changes = detect_event_changes(db, payload.person_id, care_event.event_type, None, occurred_at)
         if changes:
             sig_changes = [c for c in changes if c.significance_verdict and c.significance_verdict.value != "insufficient_evidence"]
