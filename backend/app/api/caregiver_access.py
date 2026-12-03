@@ -88,8 +88,8 @@ def _actor_scope(request: Request, db: Session) -> tuple[str, str]:
     ).with_for_update().first()
     if grant is None:
         raise HTTPException(status_code=403, detail="This caregiver no longer has access to this care record.")
-    if not grant.can_manage_members:
-        raise HTTPException(status_code=403, detail="Only an authorised care-record administrator can manage access")
+    if grant.role != "primary" or not grant.can_manage_members:
+        raise HTTPException(status_code=403, detail="Only the primary care-record administrator can manage access")
     return str(session.person_id), str(session.caregiver_id)
 
 
