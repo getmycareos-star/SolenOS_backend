@@ -10,6 +10,7 @@ import logging
 import hashlib
 import uuid
 from app.core.database import get_db
+from app.core.care_taxonomy import QUICK_CHECK_IN_CARE_AREAS, QUICK_CHECK_IN_COMPLETED_CARE_AREAS
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.daily_capture_status import daily_capture_extraction_status
 from app.api.registered_actions import router as registered_actions_router
@@ -1559,23 +1560,11 @@ def _validate_quick_check_in(payload: dict) -> None:
     if not isinstance(kind, str) or kind not in {"same_as_usual", "change", "concern", "care_completed", "uncertain"}:
         raise HTTPException(status_code=422, detail="quick_check_in kind is invalid")
 
-    care_areas = {
-        "sleep",
-        "eating_and_drinking",
-        "mobility",
-        "mood_and_behavior",
-        "communication",
-        "daily_routine",
-        "personal_care",
-    }
-    completed_care = {
-        "meal_support",
-        "personal_care",
-        "mobility_support",
-        "appointment_support",
-        "other_care",
-    }
-    allowed_areas = completed_care if kind == "care_completed" else care_areas
+    allowed_areas = (
+        QUICK_CHECK_IN_COMPLETED_CARE_AREAS
+        if kind == "care_completed"
+        else QUICK_CHECK_IN_CARE_AREAS
+    )
     selected_areas = quick.get("selected_areas")
     # A check-in is an overall caregiver impression, not a domain-by-domain
     # assessment. All three supported impressions may be recorded without
