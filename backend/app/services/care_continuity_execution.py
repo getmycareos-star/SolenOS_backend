@@ -107,6 +107,7 @@ def execute_care_continuity_reconciliation(
     source_conversation_id: str | None = None,
     correction_id: str | None = None,
     source_assertion_id: str | None = None,
+    source_assertion_ids: list[str] | None = None,
     source_appointment_workspace_id: str | None = None,
     source_appointment_workspace_revision_id: str | None = None,
     source_handoff_draft_id: str | None = None,
@@ -133,7 +134,11 @@ def execute_care_continuity_reconciliation(
         [value for value in (source_evidence_ids or []) if isinstance(value, str) and value.strip()]
         + ([source_evidence_id] if source_evidence_id else [])
     ))
-    if not event_ids and not evidence_ids and not source_message_id and not correction_id and not source_assertion_id and not source_appointment_workspace_id and not source_handoff_draft_id:
+    assertion_ids = list(dict.fromkeys(
+        [value for value in (source_assertion_ids or []) if isinstance(value, str) and value.strip()]
+        + ([source_assertion_id] if source_assertion_id else [])
+    ))
+    if not event_ids and not evidence_ids and not source_message_id and not correction_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
         raise CareContinuityExecutionError("At least one persisted source reference is required")
     if source_message_id and (not source_conversation_id or not source_caregiver_id):
         raise CareContinuityExecutionError(
@@ -209,20 +214,20 @@ def execute_care_continuity_reconciliation(
                 "The source evidence is not linked to the supplied source events"
             )
 
-    assertion = None
-    if source_assertion_id:
+    assertion_rows = []
+    for assertion_id in assertion_ids:
         assertion = db.query(CareAssertion).filter(
-            CareAssertion.id == source_assertion_id,
+            CareAssertion.id == assertion_id,
             CareAssertion.person_id == person_id,
         ).first()
         if assertion is None:
             raise CareContinuityExecutionError(
-                "The source assertion is missing or belongs to another care record"
+                "A source assertion is missing or belongs to another care record"
             )
 
         # An assertion is only as trustworthy as its own persisted lineage.
-        # Validate every evidence reference carried by the assertion, even
-        # when the caller did not separately supply source_evidence_ids.
+        # Validate every evidence reference carried by each source assertion,
+        # including when the caller did not separately supply evidence IDs.
         assertion_evidence_ids = list(dict.fromkeys(
             value for value in (assertion.evidence_ids or [])
             if isinstance(value, str) and value.strip()
@@ -234,13 +239,13 @@ def execute_care_continuity_reconciliation(
             ).first()
             if linked_evidence is None:
                 raise CareContinuityExecutionError(
-                    "The source assertion references evidence missing from or outside this care record"
+                    "A source assertion references evidence missing from or outside this care record"
                 )
 
         if evidence_ids and not set(evidence_ids).issubset(set(assertion_evidence_ids)):
-            raise CareContinuityExecutionError(
-                "The supplied evidence is not part of the source assertion's persisted lineage"
-            )
+            # Multiple assertions may each cover a subset of the supplied
+            # evidence set. Validate the union after all assertions are loaded.
+            pass
         if assertion.source_event_id:
             assertion_event = db.query(CareEvent).filter(
                 CareEvent.id == assertion.source_event_id,
@@ -248,31 +253,11 @@ def execute_care_continuity_reconciliation(
             ).first()
             if assertion_event is None:
                 raise CareContinuityExecutionError(
-                    "The source assertion references an event missing from or outside this care record"
+                    "A source assertion references an event missing from or outside this care record"
                 )
             if event_ids and assertion.source_event_id not in event_ids:
                 raise CareContinuityExecutionError(
-                    "The source assertion does not belong to the supplied source event"
-                )
-
-        if assertion.source_message_id:
-            assertion_conversation_query = db.query(ConversationSession).filter(
-                ConversationSession.id == assertion.source_conversation_id,
-                ConversationSession.person_id == person_id,
-            )
-            if source_caregiver_id:
-                assertion_conversation_query = assertion_conversation_query.filter(
-                    ConversationSession.caregiver_id == source_caregiver_id
-                )
-            assertion_conversation = assertion_conversation_query.first()
-            assertion_message = db.query(ConversationMessage).filter(
-                ConversationMessage.id == assertion.source_message_id,
-                ConversationMessage.session_id == assertion.source_conversation_id,
-                ConversationMessage.role == "user",
-            ).first()
-            if assertion_conversation is None or assertion_message is None:
-                raise CareContinuityExecutionError(
-                    "The source assertion references a Companion message missing from or outside this care record"
+                    "A source assertion does not belong to the supplied source events"
                 )
 
         if source_message_id and (
@@ -280,8 +265,21 @@ def execute_care_continuity_reconciliation(
             or str(assertion.source_conversation_id or "") != str(source_conversation_id)
         ):
             raise CareContinuityExecutionError(
-                "The source assertion does not belong to the supplied Companion message"
+                "A source assertion does not belong to the supplied Companion message"
             )
+        assertion_rows.append(assertion)
+
+    assertion_evidence_union = {
+        str(value)
+        for row in assertion_rows
+        for value in (row.evidence_ids or [])
+        if isinstance(value, str) and value.strip()
+    }
+    if evidence_ids and assertion_rows and not set(evidence_ids).issubset(assertion_evidence_union):
+        raise CareContinuityExecutionError(
+            "The supplied evidence is not part of the source assertions' persisted lineage"
+        )
+    assertion = assertion_rows[0] if len(assertion_rows) == 1 else None
 
     appointment_workspace = None
     appointment_revision = None
@@ -447,6 +445,7 @@ def execute_care_continuity_reconciliation(
         "source_conversation_id": source_conversation_id,
         "correction_id": correction_id,
         "source_assertion_id": source_assertion_id,
+        "source_assertion_ids": sorted(assertion_ids),
         "source_appointment_workspace_id": source_appointment_workspace_id,
         "source_appointment_workspace_revision_id": source_appointment_workspace_revision_id,
         "source_handoff_draft_id": source_handoff_draft_id,
@@ -462,6 +461,10 @@ def execute_care_continuity_reconciliation(
             for item in evidence_rows
         ], key=lambda item: str(item.get("id") or "")),
         "assertion": _row_state(assertion, ("id", "assertion_status", "epistemic_state", "asserted_value", "is_baseline", "updated_by_caregiver_id", "recorded_at")) if assertion is not None else None,
+        "assertions": sorted([
+            _row_state(row, ("id", "assertion_status", "epistemic_state", "asserted_value", "is_baseline", "updated_by_caregiver_id", "recorded_at"))
+            for row in assertion_rows
+        ], key=lambda item: str(item.get("id") or "")),
         "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
         "message": (
             {
