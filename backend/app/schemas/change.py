@@ -225,7 +225,7 @@ class ChangeEvidenceResponse(BaseModel):
     id: str
     event_type: str
     status: str
-    occurred_at: datetime
+    occurred_at: Optional[datetime] = None
     occurred_at_timezone: Optional[str] = None
     recorded_at: Optional[datetime] = None
     title: str

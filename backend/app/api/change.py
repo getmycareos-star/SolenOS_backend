@@ -644,8 +644,16 @@ def get_change_detail(
             .first()
         )
         if assessment is not None:
+            dimension_source_ids = [
+                str(source_id)
+                for dimension in (assessment.dimensions or [])
+                if isinstance(dimension, dict)
+                for source_id in (dimension.get("evidence_ids") or [])
+                if source_id
+            ]
             assessment_source_ids = list(dict.fromkeys(
-                str(value) for value in (assessment.evidence_ids or []) if value
+                [str(value) for value in (assessment.evidence_ids or []) if value]
+                + dimension_source_ids
             ))
             eligible_source_rows = (
                 db.query(CareEvent)
@@ -659,6 +667,18 @@ def get_change_detail(
                 if assessment_source_ids else []
             )
             eligible_source_ids = [row.id for row in eligible_source_rows]
+            # Include every source named by the assessment dimensions in the
+            # caregiver-visible evidence list, not only the primary change rows.
+            evidence_by_id = {row.id: row for row in evidence}
+            evidence_by_id.update({row.id: row for row in eligible_source_rows})
+            evidence = sorted(
+                evidence_by_id.values(),
+                key=lambda row: (
+                    row.occurred_at is None,
+                    row.occurred_at or row.recorded_at,
+                    row.id,
+                ),
+            )
             traceability_complete = bool(assessment_source_ids) and set(eligible_source_ids) == set(assessment_source_ids)
             if assessment.attention_candidate:
                 why_attention = (

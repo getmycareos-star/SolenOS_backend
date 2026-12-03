@@ -975,6 +975,10 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
             db, person, caregiver, "fall", "Caregiver-reported fall", days_ago=2,
             evidence_text="Caregiver reported a fall yesterday.",
         )
+        context_event = _add_event(
+            db, person, caregiver, "medication_change",
+            "Medication change recorded nearby", days_ago=1,
+        )
         change = Change(
             person_id=person.id,
             subject_type="fall",
@@ -998,7 +1002,7 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
             evidence_status=EvidenceStatus.REPORTED,
             significance_confidence=0.3,
             evidence_confidence=0.3,
-            dimensions=[],
+            dimensions=[{"name": "contextual_relevance", "evidence_ids": [context_event.id]}],
             possible_context=["Historical observation coverage is unknown."],
             reporters=[caregiver.name],
             attention_candidate=False,
@@ -1024,7 +1028,8 @@ def test_significance_assessment_detail_is_source_traceable_and_caregiver_can_co
         projected = detail.json()["significance_assessment"]
         assert projected["id"] == assessment_id
         assert projected["evidence_traceability"] == "complete"
-        assert projected["supporting_lcr_record_ids"] == [event_id]
+        assert projected["supporting_lcr_record_ids"] == [event_id, context_event.id]
+        assert {row["id"] for row in detail.json()["evidence"]} == {event_id, context_event.id}
         assert projected["what_was_identified"]
         assert projected["what_changed"]["current_state"]
         assert projected["what_remains_unknown"]

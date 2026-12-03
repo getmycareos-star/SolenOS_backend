@@ -125,6 +125,7 @@ def _contextual_associations(db: Session, person_id: str, events: List[CareEvent
     )
     return [
         {
+            "id": o.id,
             "event_type": o.event_type,
             "title": o.title,
             "occurred_at": _ensure_utc(o.occurred_at).isoformat() if o.occurred_at else None,
@@ -248,7 +249,7 @@ def assess_change(
         {"name": "contextual_relevance", "score": round(contextual_score, 3),
          "label": f"{len(associations)} associated event(s) within 14 days" if associations
          else "no associated events within 14 days",
-         "evidence_ids": [a["evidence_ids"][0] for a in associations if a.get("evidence_ids")]},
+         "evidence_ids": [a["id"] for a in associations]},
         {"name": "uncertainty", "score": round(1.0 - evidence_confidence, 3),
          "label": _uncertainty_label(baseline_conf_enum, evidence_status, current_count),
          "evidence_ids": list(evidence_ids)},
