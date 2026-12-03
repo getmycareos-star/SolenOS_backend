@@ -1239,7 +1239,7 @@ RESOURCES = {
 WRITABLE = {
     "facts": {"subject_type", "subject_id", "fact_type", "fact_value", "epistemic_status",
               "effective_at", "superseded_by_fact_id", "review_notes"},
-    "assertions": {"subject_type", "subject_id", "field", "assertion_kind", "asserted_value", "source_event_id", "source_label", "source_text", "evidence_ids", "observed_at", "review_after_days", "epistemic_state", "is_baseline", "replace_baseline"},
+    "assertions": {"subject_type", "subject_id", "field", "assertion_kind", "asserted_value", "source_event_id", "source_label", "source_text", "source_context", "event_time_text", "evidence_ids", "observed_at", "review_after_days", "epistemic_state", "is_baseline", "replace_baseline"},
     "fact-evidence": {"fact_id", "evidence_id", "evidence_role", "source_span"},
     "relationships": {"source_type", "source_id", "relationship_type", "target_type", "target_id", "provenance"},
     "delta-items": {"delta_run_id", "item_type", "target_type", "target_id", "before_state",
@@ -4758,8 +4758,10 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
         reason = str(payload.get("reason") or "").strip()
         if expected_status != previous.get("assertion_status"):
             raise HTTPException(status_code=409, detail="This care detail changed after it was displayed. Review the latest version before withdrawing it")
-        if previous.get("assertion_status") not in {"accepted", "caregiver_reviewed"}:
-            raise HTTPException(status_code=409, detail="Only an accepted care detail can be withdrawn")
+        source_context = previous.get("source_context") if isinstance(previous.get("source_context"), dict) else {}
+        is_person_voice = source_context.get("kind") == "persons_voice"
+        if previous.get("assertion_status") not in ({"accepted", "caregiver_reviewed", "reported"} if is_person_voice else {"accepted", "caregiver_reviewed"}):
+            raise HTTPException(status_code=409, detail="Only an eligible care detail can be withdrawn")
         if len(reason) < 8 or len(reason) > 1000:
             raise HTTPException(status_code=422, detail="Add a withdrawal reason between 8 and 1,000 characters")
         try:
@@ -6320,7 +6322,27 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
             if review_days < 1 or review_days > 3650:
                 raise HTTPException(status_code=422, detail="review_after_days must be between 1 and 3650")
             data["review_after_days"] = review_days
-        if assertion_kind == "current_state" and review_days is None:
+        person_voice_context = data.get("source_context") if isinstance(data.get("source_context"), dict) else {}
+        is_person_voice = person_voice_context.get("kind") == "persons_voice"
+        if is_person_voice:
+            allowed_categories = {"personal_preferences", "expressed_wishes", "communication", "decision_participation", "comfort_distress"}
+            allowed_sources = {"direct_expression", "caregiver_observation", "caregiver_interpretation", "third_party_report"}
+            category = person_voice_context.get("category")
+            source_kind = person_voice_context.get("source_kind")
+            if category not in allowed_categories or source_kind not in allowed_sources:
+                raise HTTPException(status_code=422, detail="Person’s Voice category or source type is not supported")
+            event_text = data.get("event_time_text")
+            if event_text is not None and (not isinstance(event_text, str) or len(event_text) > 80):
+                raise HTTPException(status_code=422, detail="Person’s Voice event date must be a short date description")
+            if source_kind == "caregiver_interpretation" and epistemic_state not in {"reported", "uncertain"}:
+                raise HTTPException(status_code=422, detail="A caregiver interpretation must remain reported or uncertain")
+            if source_kind == "direct_expression" and epistemic_state != "reported":
+                raise HTTPException(status_code=422, detail="A direct expression is recorded as reported, not independently verified")
+            data["assertion_kind"] = "current_state"
+            data["review_after_days"] = None
+            data["event_time_text"] = event_text
+            data["observed_at"] = None
+        elif assertion_kind == "current_state" and review_days is None:
             raise HTTPException(status_code=422, detail="Current-state assertions require a caregiver-selected review window")
         if assertion_kind == "time_bound_observation" and not data.get("observed_at"):
             raise HTTPException(status_code=422, detail="Time-bound observations require the actual event time")
@@ -6728,6 +6750,48 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
 
         result = db.execute(insert(table).values(**data).returning(table))
         row = result.mappings().one()
+        if resource == "assertions" and isinstance(data.get("source_context"), dict):
+            person_voice_context = data["source_context"]
+            supersedes_id = person_voice_context.get("supersedes_assertion_id")
+            if person_voice_context.get("kind") == "persons_voice" and supersedes_id:
+                if not isinstance(supersedes_id, str) or supersedes_id == str(row.get("id")):
+                    raise HTTPException(status_code=422, detail="The replacement must reference a different existing Person’s Voice entry")
+                previous_row = db.execute(select(table).where(
+                    table.c.id == supersedes_id,
+                    table.c.person_id == person_id,
+                ).with_for_update()).mappings().first()
+                if previous_row is None:
+                    raise HTTPException(status_code=404, detail="The Person’s Voice entry being corrected was not found in this care record")
+                previous_payload = _jsonable(dict(previous_row))
+                previous_context = previous_payload.get("source_context") if isinstance(previous_payload.get("source_context"), dict) else {}
+                if previous_context.get("kind") != "persons_voice" or previous_payload.get("assertion_status") in {"withdrawn", "superseded", "retracted"}:
+                    raise HTTPException(status_code=409, detail="Only an active Person’s Voice entry can be corrected")
+                if not inspect(db.connection()).has_table("care_assertion_revisions"):
+                    raise HTTPException(status_code=503, detail="Person’s Voice correction history is unavailable")
+                revision_table = _table(db, "care_assertion_revisions")
+                latest_revision = db.execute(select(func.max(revision_table.c.revision_number)).where(
+                    revision_table.c.person_id == person_id,
+                    revision_table.c.assertion_id == supersedes_id,
+                )).scalar()
+                superseded_payload = dict(previous_payload)
+                superseded_payload["assertion_status"] = "superseded"
+                superseded_payload["updated_by_caregiver_id"] = caregiver_id
+                update_values = {"assertion_status": "superseded"}
+                if "updated_by_caregiver_id" in table.c:
+                    update_values["updated_by_caregiver_id"] = caregiver_id
+                if "updated_at" in table.c:
+                    update_values["updated_at"] = datetime.now(timezone.utc)
+                db.execute(update(table).where(
+                    table.c.id == supersedes_id,
+                    table.c.person_id == person_id,
+                ).values(**update_values))
+                db.execute(insert(revision_table).values(
+                    id=str(uuid.uuid4()), person_id=person_id, assertion_id=supersedes_id,
+                    revision_number=int(latest_revision or 0) + 1,
+                    previous_payload=previous_payload, current_payload=superseded_payload,
+                    revision_reason="Superseded by a caregiver correction; the earlier wording remains in history",
+                    changed_by_caregiver_id=caregiver_id, changed_at=datetime.now(timezone.utc),
+                ))
         if resource == "record-change-items":
             _append_revision_for_change_item(db, person_id, caregiver_id, revision_payload)
         # These source records are inserted with SQLAlchemy Core, so the ORM
