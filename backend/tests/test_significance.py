@@ -906,6 +906,44 @@ def test_decrease_magnitude_is_nonnegative_and_coverage_context_is_accurate():
         teardown_db()
 
 
+def test_contextual_associations_exclude_invalidated_and_future_records():
+    setup_db()
+    try:
+        db, person, caregiver = _seed_person()
+        anchor_event = _add_event(
+            db, person, caregiver, "fall", "Reported fall", days_ago=2,
+        )
+        valid_context = _add_event(
+            db, person, caregiver, "medication_change", "Medication changed", days_ago=1,
+        )
+        db.add_all([
+            CareEvent(
+                person_id=person.id, event_type="hospitalization",
+                status="invalidated",
+                occurred_at=datetime.now(timezone.utc) - timedelta(days=1),
+                title="Invalidated admission record",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            CareEvent(
+                person_id=person.id, event_type="appointment",
+                status="recorded",
+                occurred_at=datetime.now(timezone.utc) + timedelta(days=3),
+                title="Upcoming appointment",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ])
+        db.commit()
+        from app.services.significance import _contextual_associations
+        rows = _contextual_associations(
+            db, person.id, [anchor_event], datetime.now(timezone.utc),
+        )
+        assert [row["event_type"] for row in rows] == ["medication_change"]
+        assert rows[0]["title"] == valid_context.title
+        db.close()
+    finally:
+        teardown_db()
+
+
 def test_contextual_associations_ignore_events_without_occurrence_timestamps():
     from types import SimpleNamespace
     from app.services.significance import _contextual_associations
