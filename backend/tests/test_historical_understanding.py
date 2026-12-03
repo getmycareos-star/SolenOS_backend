@@ -142,6 +142,8 @@ def test_preference_history_keeps_earlier_and_later_statements():
     result = build_historical_understanding(ctx)
     history = next(x for x in result["changes"] if x["source_type"] == "documented_preference_history")
     assert history["earlier"]["record_id"] == "pref-old" and history["later"]["record_id"] == "pref-new"
+    assert history["earlier"]["recorded_by"] == history["later"]["recorded_by"] == "caregiver-a"
+    assert history["earlier"]["source_type"] == "caregiver_perspectives"
 
 
 def test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence():
