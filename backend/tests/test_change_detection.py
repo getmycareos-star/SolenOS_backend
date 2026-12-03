@@ -115,7 +115,7 @@ def test_baseline_selection_uses_longest_stable_window():
         assert baseline.observation_density is None
         assert baseline.documentation_bias_flag is True
         assert baseline.coverage_status == "unknown"
-        assert baseline.analysis_version == "longitudinal-baseline-v2"
+        assert baseline.analysis_version == "longitudinal-baseline-v3"
         assert baseline.history_completeness == "complete"
         db.close()
     finally:
