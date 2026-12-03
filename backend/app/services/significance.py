@@ -28,6 +28,8 @@ from app.core.care_taxonomy import (
 # The domain map is the single registry for structured functional event
 # identifiers. Keep the accepted event taxonomy and its domain assignment in
 # one place so scoring and caregiver-facing interpretation cannot drift.
+SIGNIFICANCE_ALGORITHM_VERSION = SIGNIFICANCE_ALGORITHM_VERSION
+SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION = SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION
 
 
 def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
@@ -926,7 +928,7 @@ def assess_change(
             })
 
     fingerprint_payload = {
-        "algorithm_version": "care-significance-evidence-v2",
+        "algorithm_version": SIGNIFICANCE_ALGORITHM_VERSION,
         "functional_domain_registry": {
             "version": FUNCTIONAL_DOMAIN_REGISTRY_VERSION,
             "registered_domains": sorted(FUNCTIONAL_DOMAINS),
@@ -1010,8 +1012,8 @@ def assess_change(
         return value
 
     persisted_source_snapshot = json.loads(json.dumps(snapshot_safe({
-        "snapshot_version": "care-significance-source-snapshot.v3",
-        "algorithm_version": "care-significance-evidence-v2",
+        "snapshot_version": SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION,
+        "algorithm_version": SIGNIFICANCE_ALGORITHM_VERSION,
         "functional_domain_registry": fingerprint_payload["functional_domain_registry"],
         "captured_at": now.isoformat(),
         "person_id": str(person_id),
@@ -1058,7 +1060,7 @@ def assess_change(
         follow_up_candidate=follow_up_candidate,
         explanation=explanation,
         evidence_ids=evidence_ids,
-        algorithm_version="care-significance-evidence-v2",
+        algorithm_version=SIGNIFICANCE_ALGORITHM_VERSION,
         evidence_fingerprint=evidence_fingerprint,
         source_snapshot=persisted_source_snapshot,
         reassessment_reason="initial_assessment",
