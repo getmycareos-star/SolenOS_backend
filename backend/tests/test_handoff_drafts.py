@@ -1182,6 +1182,10 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
                 "event_at": source["event_at"],
                 "recorded_at": source["recorded_at"],
             }],
+            **({
+                "sources_omitted_from_context_count": 1,
+                "sources_omitted_from_context_refs": ["care_events:omitted-event-1"],
+            } if generation_status == "generated" else {}),
         }
 
     monkeypatch.setattr(handoff_drafts, "_generate_grounded_handoff", grounded_generation)
@@ -1259,6 +1263,21 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     )
     assert missing_limitations_ack.status_code == 422, missing_limitations_ack.text
 
+    if generation_status == "generated":
+        missing_model_context_ack = test_client.post(
+            f"/api/v1/handoff-drafts/{draft_id}/approve",
+            headers={"Authorization": f"Bearer {session['access_token']}"},
+            json={
+                "recipient_caregiver_ids": [recipient_id],
+                "scope": ["lcr_summary"],
+                "expires_at": expiry,
+                "reviewed_source_refs": [item["source_ref"] for item in prepared.json()["generation"]["sections"]],
+                "semantic_review_acknowledged": True,
+                "incomplete_sources_acknowledged": True,
+            },
+        )
+        assert missing_model_context_ack.status_code == 422, missing_model_context_ack.text
+
     approved = test_client.post(
         f"/api/v1/handoff-drafts/{draft_id}/approve",
         headers={"Authorization": f"Bearer {session['access_token']}"},
@@ -1269,6 +1288,7 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
             "reviewed_source_refs": [item["source_ref"] for item in prepared.json()["generation"]["sections"]],
             "semantic_review_acknowledged": True,
             "incomplete_sources_acknowledged": True,
+            "model_context_omissions_acknowledged": True,
         },
     )
     assert approved.status_code == 200, approved.text
@@ -1278,6 +1298,7 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     assert approved.json()["approval"]["approval_parameters"]["reviewed_source_refs"]
     assert approved.json()["approval"]["approval_parameters"]["semantic_review_acknowledged"] is True
     assert approved.json()["approval"]["approval_parameters"]["incomplete_sources_acknowledged"] is True
+    assert approved.json()["approval"]["approval_parameters"]["model_context_omissions_acknowledged"] is True
 
     db = TestSessionLocal()
     try:
