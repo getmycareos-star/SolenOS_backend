@@ -131,6 +131,50 @@ def test_current_care_projection_is_read_only_and_person_scoped(client):
     assert "decisions" in retry_body["failed_sources"]
 
 
+def test_current_care_withholds_claims_with_deleted_or_unverifiable_sources(client):
+    test_client, owner, _ = client
+    person_id = owner["person"]["id"]
+    caregiver_id = owner["caregiver"]["id"]
+    with TestSessionLocal() as db:
+        deleted = Evidence(
+            person_id=person_id, type="text", source_text="Old report that was deleted",
+            uploaded_by_caregiver_id=caregiver_id, evidence_status="deleted_by_caregiver",
+            epistemic_status="reported",
+        )
+        live = Evidence(
+            person_id=person_id, type="text", source_text="Current caregiver report",
+            uploaded_by_caregiver_id=caregiver_id, evidence_status=None,
+            epistemic_status="reported",
+        )
+        db.add_all([deleted, live])
+        db.flush()
+        db.add_all([
+            CareAssertion(
+                person_id=person_id, subject_type="person", subject_id=person_id,
+                field="mobility", asserted_value="Old claim", source_label="Caregiver report",
+                evidence_ids=[deleted.id], assertion_status="accepted", epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareAssertion(
+                person_id=person_id, subject_type="person", subject_id=person_id,
+                field="sleep", asserted_value="Current claim", source_label="Caregiver report",
+                evidence_ids=[live.id], assertion_status="accepted", epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+            ),
+        ])
+        db.commit()
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    response = test_client.get("/api/v1/care-continuity/current-care", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assertion_items = [item for item in body["items"] if item["source_collection"] == "assertions"]
+    assert any(item["description"] == "Current claim" for item in assertion_items)
+    assert all(item["description"] != "Old claim" for item in assertion_items)
+    assert body["non_current_claims"]["blocked"] >= 1
+    assert body["claim_currentness_status"] == "blocked_or_unknown_claims_withheld"
+    assert body["retrieval_status"] == "partial"
+
+
 def test_saved_daily_care_entry_appears_in_longitudinal_projection(client, monkeypatch):
     import app.api.v1 as api_v1
 
