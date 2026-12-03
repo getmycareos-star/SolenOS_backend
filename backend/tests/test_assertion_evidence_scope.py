@@ -203,6 +203,32 @@ def test_companion_proposal_provenance_must_resolve_inside_assertion_person_scop
             uncertainty_json={},
             status="pending_authorization",
         ))
+        db.add(ConversationSession(
+            id="proposal-scope-session-b",
+            person_id="proposal-scope-person-b",
+            caregiver_id="proposal-scope-caregiver-b",
+            status="active",
+        ))
+        db.flush()
+        db.add(ConversationMessage(
+            id="proposal-scope-message-b",
+            session_id="proposal-scope-session-b",
+            role="user",
+            content="Private report from Person B.",
+        ))
+        db.add(AIOutputLCRProposal(
+            id="proposal-scope-misbound-proposal-a",
+            person_id="proposal-scope-person-a",
+            caregiver_id="proposal-scope-caregiver-a",
+            proposal_type="companion_care_observation",
+            proposed_change_json={"asserted_value": "Cross-person source"},
+            source_event_ids_json=[],
+            source_evidence_ids_json=[],
+            uncertainty_json={},
+            source_conversation_id="proposal-scope-session-b",
+            source_message_id="proposal-scope-message-b",
+            status="pending_authorization",
+        ))
         db.commit()
 
         foreign_proposal = CareAssertionCreate(
@@ -216,5 +242,17 @@ def test_companion_proposal_provenance_must_resolve_inside_assertion_person_scop
             create_assertion(db, foreign_proposal)
         assert error.value.status_code == 422
         assert "source_proposal_id" in error.value.detail
+
+        misbound_proposal = CareAssertionCreate(
+            person_id="proposal-scope-person-a",
+            subject_type="person", subject_id="proposal-scope-person-a",
+            field="care_record_note", asserted_value="Cross-person source",
+            source_label="Companion proposal", source_text="Cross-person source.",
+            source_proposal_id="proposal-scope-misbound-proposal-a",
+        )
+        with pytest.raises(HTTPException) as lineage_error:
+            create_assertion(db, misbound_proposal)
+        assert lineage_error.value.status_code == 422
+        assert "original message" in lineage_error.value.detail
     finally:
         db.close()
