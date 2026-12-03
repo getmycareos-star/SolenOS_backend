@@ -351,11 +351,50 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     "The records were entered at different times, but their real-world effective dates are not all known. This is a reporting sequence, not proof that the person's preference changed."
                 ),
             })
+    resolution_history_by_conflict: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    resolution_source = sources.get("contradiction_resolution_events") or {}
+    for event in resolution_source.get("items", []) if isinstance(resolution_source.get("items"), list) else []:
+        if not isinstance(event, dict) or not event.get("contradiction_id"):
+            continue
+        resolution_history_by_conflict[str(event["contradiction_id"])].append({
+            "event_id": str(event.get("id") or ""),
+            "previous_status": event.get("previous_status"),
+            "new_status": event.get("new_status"),
+            "rationale": str(event.get("rationale") or "")[:1000] or None,
+            "resolution_scope": str(event.get("resolution_scope") or "")[:1000] or None,
+            "unresolved_remainder": str(event.get("unresolved_remainder") or "")[:1000] or None,
+            "evidence_ids": event.get("evidence_ids") if isinstance(event.get("evidence_ids"), list) else [],
+            "actor_caregiver_id": event.get("actor_caregiver_id"),
+            "recorded_at": _iso(event.get("created_at")),
+        })
+    for history in resolution_history_by_conflict.values():
+        history.sort(key=lambda item: (item.get("recorded_at") or "", item.get("event_id") or ""))
     for name in ("contradictions", "conflicts", "reconciliations"):
         src = sources.get(name) or {}
         for row in src.get("items", []) if isinstance(src.get("items"), list) else []:
             if isinstance(row, dict):
-                conflicts.append({"record_id": str(row.get("id") or ""), "source_type": name, "status": row.get("resolution_status") or row.get("status") or row.get("reconciliation_status"), "description": str(row.get("description") or row.get("decision_notes") or row.get("conflict_type") or "Conflicting reports require review")[:1000], "evidence_ids": row.get("evidence_ids") if isinstance(row.get("evidence_ids"), list) else []})
+                conflict_id = str(row.get("id") or "")
+                conflicts.append({
+                    "record_id": conflict_id,
+                    "source_type": name,
+                    "status": row.get("resolution_status") or row.get("status") or row.get("reconciliation_status"),
+                    "description": str(row.get("description") or row.get("decision_notes") or row.get("conflict_type") or "Conflicting reports require review")[:1000],
+                    "subject_type": row.get("subject_type"),
+                    "subject_id": row.get("subject_id"),
+                    "field": row.get("field"),
+                    "event_id": row.get("event_id"),
+                    "effective_from": _iso(row.get("effective_from")),
+                    "effective_to": _iso(row.get("effective_to")),
+                    "evidence_ids": row.get("evidence_ids") if isinstance(row.get("evidence_ids"), list) else [],
+                    "source_assertion_ids": row.get("source_assertion_ids") if isinstance(row.get("source_assertion_ids"), list) else [],
+                    "resolution_notes": str(row.get("resolution_notes") or row.get("decision_notes") or "")[:1000] or None,
+                    "resolution_scope": str(row.get("resolution_scope") or "")[:1000] or None,
+                    "unresolved_remainder": str(row.get("unresolved_remainder") or "")[:1000] or None,
+                    "resolved_at": _iso(row.get("resolved_at") or row.get("reviewed_at")),
+                    "resolved_by": row.get("resolved_by_caregiver_id") or row.get("reviewed_by_caregiver_id"),
+                    "resolution_history": resolution_history_by_conflict.get(conflict_id, []),
+                    "interpretation_limit": "A recorded resolution describes the review decision and its stated scope. It does not independently verify the underlying care facts; any unresolved remainder stays unresolved.",
+                })
     er = context.get("entity_resolution")
     if isinstance(er, dict): conflicts.extend({"source_type": "assertion_conflict", **x} for x in er.get("assertion_conflicts", [])[:8] if isinstance(x, dict))
     for name in ("information_gaps", "missing_information", "uncertainties", "open_questions"):
