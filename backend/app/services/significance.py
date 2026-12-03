@@ -452,10 +452,10 @@ def assess_change(
          "evidence_ids": [e for e in evidence_ids if e != (baseline.id if baseline else None)]},
         {"name": "persistence", "score": None,
          "label": (
-             f"observations span {event_span_days} days across {len(distinct_observation_dates)} distinct dates; "
-             "continuity between observations is not established"
+             f"Reports were recorded on {len(distinct_observation_dates)} different dates over {event_span_days} days. "
+             "This does not show that the change continued between those dates."
              if len(distinct_observation_dates) >= 2
-             else "insufficient temporally precise observations to assess persistence"
+             else "There are not enough clearly dated reports to tell how long this change lasted."
          ),
          "measurement_status": (
              "observed_across_distinct_dates" if len(distinct_observation_dates) >= 2
@@ -466,29 +466,29 @@ def assess_change(
          "evidence_ids": [event.id for event in temporally_comparable_events]},
         {"name": "novelty", "score": round(novelty, 3),
          "label": (
-             "no prior event recorded in explicitly covered baseline window" if novelty
+             "No earlier report was found during a period when records were being kept; this does not prove it never happened." if novelty
              else (
-                 "prior absence is not established because baseline coverage is incomplete or unknown"
-                 if baseline_event_count == 0 else "events recorded in baseline window"
+                 "There is not enough earlier information to tell whether this is new."
+                 if baseline_event_count == 0 else "Earlier reports of this were also recorded."
              )
          ),
          "evidence_ids": [] if novelty else list(evidence_ids)},
         {"name": "recurrence", "score": round(recurrence, 3),
-         "label": f"{current_count} events in window", "evidence_ids": [e.id for e in events]},
+         "label": f"{current_count} separate report(s) were recorded during this period.", "evidence_ids": [e.id for e in events]},
         {"name": "deviation_from_baseline", "score": round(magnitude_score, 3),
-         "label": "relative to personal baseline" if coverage_comparable else "not comparable: observation coverage is incomplete or unknown", "evidence_ids": list(evidence_ids)},
+         "label": "Compared with the person's earlier records." if coverage_comparable else "A fair comparison is not possible because records may be incomplete.", "evidence_ids": list(evidence_ids)},
         {"name": "clustering", "score": round(clustering, 3),
-         "label": "events clustered" if clustering else "not clustered",
+         "label": "Several reports were recorded close together." if clustering else "The available reports do not show a close grouping.",
          "evidence_ids": [e.id for e in events]},
         {"name": "functional_consequence", "score": round(functional_score, 3),
-         "label": "structured functional events recorded; direction requires review" if functional else "functional impact not documented",
+         "label": "A change in an everyday activity was recorded; whether this is an improvement or difficulty needs review." if functional else "No change in everyday activities was linked to these reports.",
          "domains": functional_details,
          "evidence_ids": [item["event_id"] for item in functional_details]},
         {"name": "corroboration", "score": round(corroboration_score, 3),
-         "label": (f"{len(reviewed_corroboration)} event(s) have reviewed independent-source support" if reviewed_corroboration else "not established: distinct caregiver identities or unreviewed source pairs are insufficient"), "measurement_status": "assessed" if reviewed_corroboration else "not_established", "reporter_source_pair_candidates": reporter_source_pair_candidates, "reviewed_corroboration": reviewed_corroboration, "evidence_ids": [item["event_id"] for item in reviewed_corroboration]},
+         "label": ("Separate, independently recorded sources support this report." if reviewed_corroboration else "Independent confirmation has not been established."), "measurement_status": "assessed" if reviewed_corroboration else "not_established", "reporter_source_pair_candidates": reporter_source_pair_candidates, "reviewed_corroboration": reviewed_corroboration, "evidence_ids": [item["event_id"] for item in reviewed_corroboration]},
         {"name": "contextual_relevance", "score": round(contextual_score, 3),
-         "label": f"{len(associations)} associated event(s) within 14 days" if associations
-         else "no associated events within 14 days",
+         "label": f"{len(associations)} other care event(s) were recorded within two weeks; this does not show they caused the change." if associations
+         else "No other care events were recorded nearby in time.",
          "evidence_ids": [a["id"] for a in associations]},
         {"name": "uncertainty", "score": round(1.0 - evidence_confidence, 3),
          "label": _uncertainty_label(baseline_conf_enum, evidence_status, current_count),
@@ -515,17 +515,17 @@ def assess_change(
             "Observation coverage is incomplete or unknown; recorded event rates may reflect documentation changes."
         )
     if evidence_status == EvidenceStatus.REPORTED:
-        possible_context.append("observations are caregiver-reported; no clinician verification recorded")
+        possible_context.append("These details were reported by caregivers and have not been confirmed by a care professional.")
     if functional_score == 0.0:
-        possible_context.append("functional impact not documented for this observation")
+        possible_context.append("No change in everyday activities was linked to these reports.")
     if not associations:
-        possible_context.append("no associated care events (e.g. medication change, hospitalization) within 14 days")
+        possible_context.append("No other care events were recorded close to these dates.")
     else:
-        possible_context.append("associated events are temporally proximate — association does not establish causation")
+        possible_context.append("Other care events were recorded close to these dates. This does not show that one caused another.")
     if baseline_conf_enum in (BaselineConfidence.LOW, BaselineConfidence.INSUFFICIENT):
-        possible_context.append("baseline is sparse/unstable; deviation should be confirmed with additional observations")
+        possible_context.append("There are too few earlier records to describe a reliable usual pattern.")
     if baseline and baseline.documentation_bias_flag:
-        possible_context.append("documentation pattern changed vs baseline; apparent increase may reflect recording, not reality")
+        possible_context.append("The amount of recording changed, so more entries may reflect more reporting rather than a real change.")
 
     verdict, significance_confidence = _decide_verdict(
         change, baseline_event_count, current_count, magnitude_score, recurrence,
