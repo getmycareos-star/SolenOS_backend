@@ -125,7 +125,9 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     preferences.append({
                         "record_id": record["record_id"], "subject": row.get("subject_label"),
                         "attribute": row.get("attribute"), "value": row.get("value_text") or row.get("normalized_value") or row.get("source_passage"),
-                        "event_time": event_time, "recorded_at": record["recorded_at"],
+                        "event_time": event_time, "event_day": event_day,
+                        "event_time_precision": record["event_time_precision"],
+                        "recorded_at": record["recorded_at"],
                         "recorded_by": record["recorded_by"], "reported_by": record["reported_by"], "source_type": name,
                         "epistemic_status": record["epistemic_status"],
                     })
@@ -142,7 +144,15 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     groups[(key[0], key[1], value)].append(record)
                     attribute_records[(key[0], key[1])].append({"record": record, "value": value, "event_day": record["event_day"] or str(event_time)[:10]})
             if name == "assertions" and ("preference" in str(row.get("assertion_kind") or "").casefold() or "preference" in str(row.get("field") or "").casefold()):
-                preferences.append({"record_id": record["record_id"], "subject": row.get("subject_id"), "attribute": row.get("field"), "value": row.get("asserted_value"), "event_time": event_time, "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"], "source_type": name, "epistemic_status": record["epistemic_status"]})
+                preferences.append({
+                    "record_id": record["record_id"], "subject": row.get("subject_id"),
+                    "attribute": row.get("field"), "value": row.get("asserted_value"),
+                    "event_time": event_time, "event_day": event_day,
+                    "event_time_precision": record["event_time_precision"],
+                    "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"],
+                    "reported_by": record["reported_by"], "source_type": name,
+                    "epistemic_status": record["epistemic_status"],
+                })
             elif name == "caregiver_perspectives" and "preference" in str(row.get("claim_type") or "").casefold():
                 preferences.append({"record_id": record["record_id"], "subject": "care recipient", "attribute": row.get("claim_type"), "value": row.get("claim_content"), "event_time": None, "recorded_at": record["recorded_at"], "recorded_by": record["recorded_by"], "source_type": name, "epistemic_status": record["epistemic_status"]})
             if name in {"change_analyses", "care_state_revisions"}:
@@ -170,16 +180,38 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             preference_groups[(str(item.get("subject") or "care recipient").casefold(), str(item.get("attribute") or "preference").casefold())].append(item)
     for (subject, attribute), rows in preference_groups.items():
         # Never compare event time on one statement with recording time on
-        # another. A mixed-clock sort can manufacture an apparent preference
-        # transition when one source has an unknown event date.
+        # another. Within a day, only exact timestamps can establish sequence.
+        # Approximate/date-only reports with different values on the same day
+        # are unordered and must not manufacture a preference transition.
         all_have_event_time = all(item.get("event_time") for item in rows)
+        all_have_event_day = all(item.get("event_day") for item in rows)
         all_have_recorded_time = all(item.get("recorded_at") for item in rows)
-        if all_have_event_time:
+        all_exact_event_times = all(
+            item.get("event_time_precision") == "exact" for item in rows
+        )
+        if all_have_event_time and all_have_event_day and all_exact_event_times:
             ordering_basis = "event_time"
-            ordered = sorted(rows, key=lambda item: (item.get("event_time") or "", item.get("record_id") or ""))
+            ordered = sorted(rows, key=lambda item: (
+                item.get("event_time") or "", item.get("record_id") or ""
+            ))
+        elif all_have_event_time and all_have_event_day:
+            values_by_day: dict[str, set[str]] = defaultdict(set)
+            for item in rows:
+                values_by_day[str(item["event_day"])].add(str(item.get("value")).casefold())
+            if any(len(day_values) > 1 for day_values in values_by_day.values()):
+                # Multiple values share a day but their approximate/date-only
+                # event times cannot establish which preference came first.
+                continue
+            ordering_basis = "event_day"
+            ordered = sorted(rows, key=lambda item: (
+                item.get("event_day") or "", item.get("recorded_at") or "",
+                item.get("record_id") or "",
+            ))
         elif all_have_recorded_time:
             ordering_basis = "recorded_at"
-            ordered = sorted(rows, key=lambda item: (item.get("recorded_at") or "", item.get("record_id") or ""))
+            ordered = sorted(rows, key=lambda item: (
+                item.get("recorded_at") or "", item.get("record_id") or ""
+            ))
         else:
             # Without one complete, shared clock there is no defensible order.
             continue
@@ -193,10 +225,12 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "ordering_basis": ordering_basis,
                 "earlier": {"record_id": distinct[-2]["record_id"], "value": distinct[-2]["value"], "event_time": distinct[-2].get("event_time"), "recorded_at": distinct[-2].get("recorded_at"), "recorded_by": distinct[-2].get("recorded_by"), "reported_by": distinct[-2].get("reported_by"), "source_type": distinct[-2].get("source_type"), "epistemic_status": distinct[-2].get("epistemic_status")},
                 "later": {"record_id": distinct[-1]["record_id"], "value": distinct[-1]["value"], "event_time": distinct[-1].get("event_time"), "recorded_at": distinct[-1].get("recorded_at"), "recorded_by": distinct[-1].get("recorded_by"), "reported_by": distinct[-1].get("reported_by"), "source_type": distinct[-1].get("source_type"), "epistemic_status": distinct[-1].get("epistemic_status")},
-                "status": "documented_preference_change_candidate" if ordering_basis == "event_time" else "documented_preference_report_sequence",
+                "status": "documented_preference_change_candidate" if ordering_basis in {"event_time", "event_day"} else "documented_preference_report_sequence",
                 "interpretation_limit": (
                     "The records document different preference statements at different event times. Confirm with the person or caregiver before treating the newer statement as a settled current preference."
                     if ordering_basis == "event_time" else
+                    "The records document different preference statements on different event dates, but the exact within-day order is unknown. Confirm with the person or caregiver before treating the newer statement as a settled current preference."
+                    if ordering_basis == "event_day" else
                     "The records were entered at different times, but their real-world effective dates are not all known. This is a reporting sequence, not proof that the person's preference changed."
                 ),
             })
@@ -235,19 +269,29 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         values = {entry["value"] for entry in stable_entries}
         dates = sorted({entry["event_day"] for entry in stable_entries})
         if len(values) > 1 and len(dates) >= 2:
-            ordered = sorted(
-                stable_entries,
-                key=lambda entry: (
-                    entry["record"]["event_time"] or "",
-                    entry["record"].get("recorded_at") or "",
-                    entry["record"]["record_id"],
-                ),
-            )
+            # Compare calendar-day groups, not approximate clock values.
+            # Multiple same-day observations with one consistent value can
+            # support a day-level comparison; their internal order is irrelevant.
+            entries_by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            for entry in stable_entries:
+                entries_by_day[entry["event_day"]].append(entry)
+            ordered_days = sorted(entries_by_day)
+            earlier_day = ordered_days[-2]
+            later_day = ordered_days[-1]
+            earlier_ids = [
+                entry["record"]["record_id"]
+                for entry in entries_by_day[earlier_day]
+            ]
+            later_ids = [
+                entry["record"]["record_id"]
+                for entry in entries_by_day[later_day]
+            ]
             changes.append({
                 "source_type": "observed_value_comparison", "subject": subject, "attribute": attribute,
-                "earlier_record_ids": [entry["record"]["record_id"] for entry in ordered[:-1][-5:]],
-                "later_record_ids": [ordered[-1]["record"]["record_id"]],
-                "event_dates": dates[-12:], "status": "documented_value_change_candidate",
+                "earlier_record_ids": earlier_ids[-5:],
+                "later_record_ids": later_ids[-5:],
+                "ordering_basis": "event_day",
+                "event_dates": [earlier_day, later_day], "status": "documented_value_change_candidate",
                 "interpretation_limit": "Different recorded values on different event dates may reflect context or reporting differences; same-day disagreements are kept separate. These records do not establish a real-world trend or cause.",
             })
     patterns.sort(key=lambda x: (-x["occurrence_count"], x["subject"], x["attribute"]))
