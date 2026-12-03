@@ -1539,9 +1539,12 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         or living_care_record_context.get("retrieval_projection_complete") is not True
         or source_retrieval_partial
     )
-    if context_retrieval_failed:
-        appointment_context_code = "retrieval_failed"
-    elif next_appointment_row is not None and str(next_appointment_row.status).casefold() in {"cancelled", "canceled"}:
+    # Appointment status and LCR retrieval health are separate dimensions.
+    # A failed broad LCR projection must not erase a directly persisted,
+    # person-scoped appointment follow-up already found from the authoritative
+    # Open Loop store. Preserve known appointment facts; report retrieval health
+    # independently in lcr_retrieval_status below.
+    if next_appointment_row is not None and str(next_appointment_row.status).casefold() in {"cancelled", "canceled"}:
         appointment_context_code = "cancelled"
     elif next_appointment_row is not None and str(next_appointment_row.status).casefold() == "overdue":
         appointment_context_code = "overdue"
@@ -1559,6 +1562,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         appointment_context_code = "occurred"
     elif appointment_need_items or appointment_related_open_loops:
         appointment_context_code = "follow_up_needed"
+    elif context_retrieval_failed:
+        appointment_context_code = "retrieval_failed"
     elif appointment_items:
         appointment_context_code = "no_upcoming_appointment"
     elif appointment_recorded_events:
