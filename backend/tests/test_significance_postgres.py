@@ -132,6 +132,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert snapshot["snapshot_version"] == "care-significance-source-snapshot.v2"
             assert snapshot["functional_domain_registry"]["version"] == "functional-care-domains-v1"
             assert len(snapshot["functional_domain_registry"]["event_domains"]) == 24
+            assert len(snapshot["functional_domain_registry"]["registered_domains"]) == 11
             assert set(snapshot["functional_domain_registry"]["quick_check_in_areas"]) == {
                 "sleep", "eating_and_drinking", "mobility", "mood_and_behavior",
                 "communication", "daily_routine", "personal_care",
