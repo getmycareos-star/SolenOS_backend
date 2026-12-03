@@ -1526,6 +1526,12 @@ def test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible():
             )
             db.add(caregiver)
             db.flush()
+            secondary_caregiver = Caregiver(
+                id="document-status-secondary", name="Second Caregiver",
+                relationship="family", person_id=person.id,
+            )
+            db.add(secondary_caregiver)
+            db.flush()
             db.add_all([
                 Evidence(
                     id="failed-document-evidence",
@@ -1581,7 +1587,9 @@ def test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible():
                 CaptureAnalysis(
                     id="deleted-document-status",
                     person_id=person.id,
-                    caregiver_id=caregiver.id,
+                    # Simulate a derived extraction retained under a different
+                    # caregiver identity after the uploader deletes the source.
+                    caregiver_id=secondary_caregiver.id,
                     source_evidence_id="deleted-document-evidence",
                     source_text="Medication changed to 20 mg.",
                     extraction_status="completed",
