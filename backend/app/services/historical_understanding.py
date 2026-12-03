@@ -54,17 +54,26 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             if not isinstance(row, dict): continue
             info = str(row.get("information_status") or "").casefold()
             if name == "corrections":
+                processing_status = str(row.get("processing_status") or "legacy_unverified").casefold()
+                correction_limit = (
+                    "The caregiver correction was processed and linked to its target. It records the caregiver's corrected account; it is not independent verification."
+                    if processing_status == "completed" else
+                    "Correction processing failed. Do not assume the corrected wording replaced the original accepted record."
+                    if processing_status == "failed" else
+                    "The correction is pending or its processing state is unknown. Do not assume the corrected wording is the current accepted account."
+                )
                 corrections.append({
                     "record_id": str(row.get("id") or ""), "source_type": "corrections",
                     "target_type": row.get("target_type"), "target_id": row.get("target_id"),
                     "original_text": row.get("original_text"), "corrected_text": row.get("corrected_text"),
-                    "reason": row.get("reason"), "status": row.get("processing_status"),
-                    "recorded_at": _iso(row.get("created_at")), "recorded_by": row.get("caregiver_id"),
+                    "reason": row.get("reason"), "status": processing_status,
+                    "recorded_at": _iso(row.get("created_at")), "processed_at": _iso(row.get("processed_at")),
+                    "recorded_by": row.get("caregiver_id"), "interpretation_limit": correction_limit,
                 })
                 continue
             if not _active(name, row):
                 if info in RETIRED or row.get("superseded_by_observation_ids") or row.get("superseded_by_corrections") or row.get("pending_corrections"):
-                    corrections.append({"source_type": name, "record_id": str(row.get("id") or ""), "status": info or "superseded", "correction_refs": row.get("superseded_by_observation_ids", []) or row.get("superseded_by_corrections", []) or row.get("pending_corrections", []), "recorded_at": _iso(row.get("recorded_at") or row.get("created_at"))})
+                    corrections.append({"source_type": name, "record_id": str(row.get("id") or ""), "status": info or "superseded", "correction_refs": row.get("superseded_by_observation_ids", []) or row.get("superseded_by_corrections", []) or row.get("pending_corrections", []), "recorded_at": _iso(row.get("recorded_at") or row.get("created_at")), "interpretation_limit": str(row.get("interpretation_limit") or "This earlier version is retained for audit history and must not be presented as current accepted truth.")[:1000]})
                 continue
             body = _content(name, row)
             if not body: continue
