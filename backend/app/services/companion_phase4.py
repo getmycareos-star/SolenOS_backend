@@ -191,6 +191,18 @@ def extract_explicit_person_voice_records(
     return output
 
 
+def _resolve_retrieved_source_status(item: dict[str, Any]) -> str:
+    """Resolve lifecycle status without hiding contradictory status fields."""
+    values = {
+        str(item.get(key)).strip().casefold()
+        for key in ("record_status", "assertion_status", "status")
+        if item.get(key) is not None and str(item.get(key)).strip()
+    }
+    if len(values) != 1:
+        return next(iter(values)) if len(values) == 1 else ""
+    return values.pop()
+
+
 def _retrieved_source_statuses(shared_lcr_context: dict[str, Any] | None) -> dict[str, str]:
     context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
@@ -202,10 +214,7 @@ def _retrieved_source_statuses(shared_lcr_context: dict[str, Any] | None) -> dic
                 continue
             identifier = item.get("id") or item.get("source_id")
             if identifier:
-                statuses[str(identifier)] = str(
-                    item.get("record_status") or item.get("assertion_status")
-                    or item.get("status") or item.get("epistemic_status") or ""
-                ).casefold()
+                statuses[str(identifier)] = _resolve_retrieved_source_status(item)
             for key in ("evidence_ids", "related_evidence_ids"):
                 values = item.get(key)
                 if isinstance(values, (list, tuple, set)):
