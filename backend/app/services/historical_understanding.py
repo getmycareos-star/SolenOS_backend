@@ -144,7 +144,7 @@ def _active(source: str, row: dict[str, Any]) -> bool:
             and bool(correction.get("id"))
             for correction in linked_corrections
         )
-        if has_completed_link:
+        if has_completed_link and row.get("correction_lineage_status") == "checked":
             return False
     if row.get("pending_corrections") and str(row.get("information_status") or "").casefold() != "event_correction_pending":
         return False
