@@ -16,7 +16,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import MetaData, String, Table, and_, case, cast, desc, false, func, inspect, or_, select
+from sqlalchemy import MetaData, String, Table, and_, case, cast, desc, exists, false, func, inspect, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -1541,6 +1541,31 @@ def build_lcr_context(
                     func.lower(table.c.evidence_status) != "deleted_by_caregiver",
                 )
             )
+        if source_name == "document_extractions" and "source_evidence_id" in table.c:
+            # An extraction is derived content, not an independent source. A
+            # deleted upload must make every extraction for that upload
+            # ineligible, including orphaned analyses created by another
+            # caregiver or left behind by an interrupted deletion workflow.
+            evidence_table = metadata.tables.get("evidence")
+            if (
+                evidence_table is not None
+                and {"id", "person_id", "evidence_status"}.issubset(evidence_table.c.keys())
+            ):
+                live_source_exists = exists(
+                    select(1).select_from(evidence_table).where(
+                        evidence_table.c.id == table.c.source_evidence_id,
+                        evidence_table.c.person_id == str(person_id),
+                        or_(
+                            evidence_table.c.evidence_status.is_(None),
+                            func.lower(evidence_table.c.evidence_status) != "deleted_by_caregiver",
+                        ),
+                    )
+                )
+                statement = statement.where(live_source_exists)
+            else:
+                # If the source tombstone cannot be checked, do not expose
+                # derived document text as though its source were still live.
+                statement = statement.where(false())
         if source_name == "uncertainty_assessments" and "is_active" in table.c:
             statement = statement.where(table.c.is_active.is_(True))
         if source_name == "change_analyses" and "source" in table.c:
