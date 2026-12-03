@@ -5008,3 +5008,82 @@ def test_event_assessment_distinguishes_multiweek_persistence_from_short_recurre
         db.close()
         teardown_db()
 
+def test_unchanged_source_is_reassessed_when_significance_algorithm_version_changes():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="person-significance-version", name="Significance version")
+        caregiver = Caregiver(
+            id="caregiver-significance-version",
+            name="Significance version caregiver",
+            email="significance-version@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        db.add_all([
+            CareEvent(
+                id="significance-version-baseline",
+                person_id=person.id,
+                event_type="night_waking",
+                status="recorded",
+                occurred_at=now - timedelta(days=80),
+                occurred_at_precision="exact",
+                title="Earlier night waking report",
+                created_by_caregiver_id=caregiver.id,
+                evidence_ids=[],
+            ),
+            CareEvent(
+                id="significance-version-current-one",
+                person_id=person.id,
+                event_type="night_waking",
+                status="recorded",
+                occurred_at=now - timedelta(days=30),
+                occurred_at_precision="exact",
+                title="Night waking report",
+                created_by_caregiver_id=caregiver.id,
+                evidence_ids=[],
+            ),
+            CareEvent(
+                id="significance-version-current-two",
+                person_id=person.id,
+                event_type="night_waking",
+                status="recorded",
+                occurred_at=now - timedelta(days=5),
+                occurred_at_precision="exact",
+                title="Night waking report again",
+                created_by_caregiver_id=caregiver.id,
+                evidence_ids=[],
+            ),
+        ])
+        db.commit()
+
+        from app.services.change_detection import detect_event_changes
+        first = detect_event_changes(db, person.id, "night_waking", None, now)
+        first_change = next(item for item in first if item.change_type == ChangeType.PERSISTENCE)
+        first_assessment = db.query(SignificanceAssessment).filter(
+            SignificanceAssessment.id == first_change.significance_assessment_id,
+            SignificanceAssessment.person_id == person.id,
+        ).one()
+        assert first_assessment.algorithm_version == "care-significance-evidence-v2"
+
+        first_assessment.algorithm_version = "care-significance-evidence-v1"
+        db.flush()
+        second = detect_event_changes(db, person.id, "night_waking", None, now)
+        second_change = next(item for item in second if item.change_type == ChangeType.PERSISTENCE)
+        second_assessment = db.query(SignificanceAssessment).filter(
+            SignificanceAssessment.id == second_change.significance_assessment_id,
+            SignificanceAssessment.person_id == person.id,
+        ).one()
+
+        assert second_change.id != first_change.id
+        assert second_assessment.algorithm_version == "care-significance-evidence-v2"
+        db.refresh(first_change)
+        assert first_change.is_active is False
+        assert second_change.is_active is True
+    finally:
+        db.close()
+        teardown_db()
+
