@@ -2357,6 +2357,15 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
                 for correction in (item.get("pending_corrections") or [])
                 if isinstance(correction, dict)
             ],
+            "conflict_context": ({
+                "resolution_status": item.get("details", {}).get("resolution_status"),
+                "source_assertion_ids": [
+                    str(value) for value in (item.get("details", {}).get("source_assertion_ids") or [])
+                    if isinstance(value, str) and value.strip()
+                ][:8],
+                "resolution_scope": item.get("details", {}).get("resolution_scope"),
+                "unresolved_remainder": item.get("details", {}).get("unresolved_remainder"),
+            } if item.get("source_type") == "care_conflict" and isinstance(item.get("details"), dict) else None),
             "text": str(item.get("text") or "").strip()[:1200],
         }
     eligible = list(eligible_by_ref.values())
@@ -2364,7 +2373,26 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         key=lambda item: str(item.get("event_at") or item.get("recorded_at") or ""),
         reverse=True,
     )
-    selected = eligible[:20]
+    eligible_by_ref = {item["source_ref"]: item for item in eligible}
+    unresolved_conflicts = [
+        item for item in eligible
+        if item.get("source_type") == "care_conflict"
+        and isinstance(item.get("conflict_context"), dict)
+        and item["conflict_context"].get("resolution_status") == "unresolved"
+    ]
+    selected = []
+    if unresolved_conflicts:
+        conflict = unresolved_conflicts[0]
+        selected.append(conflict)
+        for assertion_id in conflict["conflict_context"].get("source_assertion_ids", []):
+            assertion = eligible_by_ref.get(f"care_assertions:{assertion_id}")
+            if assertion is not None and assertion not in selected and len(selected) < 20:
+                selected.append(assertion)
+    selected_refs = {item["source_ref"] for item in selected}
+    selected.extend(
+        item for item in eligible
+        if item["source_ref"] not in selected_refs and len(selected) < 20
+    )
     sections = []
     for item in selected:
         if item["source_type"] == "medication_assertion":
@@ -2381,6 +2409,8 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
             section = "Care actions and outcomes"
         elif item["source_table"] == "care_events" or item["source_type"] == "daily_care_observation":
             section = "Recent observations"
+        elif item["source_type"] == "care_conflict":
+            section = "Conflicting care information"
         else:
             section = "Relevant care history"
         text = item["text"]
@@ -2400,6 +2430,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
             "interpretation_limit": item.get("interpretation_limit"),
             "corrections": item.get("corrections") or [],
             "pending_corrections": item.get("pending_corrections") or [],
+            "conflict_context": item.get("conflict_context"),
             "semantic_entailment_status": "source_text_only_no_paraphrase",
         })
     if not sections:
