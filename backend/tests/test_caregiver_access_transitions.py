@@ -1221,3 +1221,63 @@ def test_invited_full_record_caregiver_cannot_correct_records_without_explicit_p
         },
     )
     assert denied_correction.status_code == 403, denied_correction.text
+
+
+
+def test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidence():
+    """A valid session is not authority to substitute another care-recipient ID."""
+    client = TestClient(app)
+    alice = create_primary(client)
+    bob = create_primary(client)
+    alice_headers = {"Authorization": f"Bearer {alice['access_token']}"}
+    bob_headers = {"Authorization": f"Bearer {bob['access_token']}"}
+
+    bob_upload = client.post(
+        "/api/v1/upload",
+        headers=bob_headers,
+        data={
+            "person_id": bob["person"]["id"],
+            "caregiver_id": bob["caregiver"]["id"],
+            "evidence_type": "document",
+        },
+        files={"file": ("bob-private-note.txt", b"Bob's private care record.", "text/plain")},
+    )
+    assert bob_upload.status_code == 201, bob_upload.text
+    foreign_evidence_id = bob_upload.json()["evidence_id"]
+
+    # A's bearer token cannot use B's person identifier on a person-scoped read.
+    foreign_person_read = client.get(
+        f"/api/v1/evidence/{bob['person']['id']}",
+        headers=alice_headers,
+    )
+    assert foreign_person_read.status_code == 403, foreign_person_read.text
+
+    # Nor can A bypass the person path by supplying B's child evidence ID.
+    foreign_binary_read = client.get(
+        f"/api/v1/upload/{foreign_evidence_id}",
+        headers=alice_headers,
+    )
+    assert foreign_binary_read.status_code == 403, foreign_binary_read.text
+
+    # A write body cannot switch the bearer session's care-recipient scope.
+    foreign_correction = client.post(
+        "/api/v1/corrections",
+        headers=alice_headers,
+        json={
+            "person_id": bob["person"]["id"],
+            "caregiver_id": alice["caregiver"]["id"],
+            "target_type": "care_event",
+            "target_id": "foreign-person-event",
+            "original_text": "Original report",
+            "corrected_text": "Corrected report",
+            "reason": "The original report was inaccurate.",
+        },
+    )
+    assert foreign_correction.status_code == 403, foreign_correction.text
+
+    # The legitimate owner can still retrieve the same document.
+    owner_binary_read = client.get(
+        f"/api/v1/upload/{foreign_evidence_id}",
+        headers=bob_headers,
+    )
+    assert owner_binary_read.status_code == 200, owner_binary_read.text
