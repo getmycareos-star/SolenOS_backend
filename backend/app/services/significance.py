@@ -16,6 +16,7 @@ from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
+from app.core.care_taxonomy import FUNCTIONAL_EVENT_DOMAINS
 
 
 # The domain map is the single registry for structured functional event
@@ -189,29 +190,9 @@ def _contextual_associations(db: Session, person_id: str, events: List[CareEvent
     ]
 
 
-# Exact structured identifiers only; no keyword interpretation of narrative text.
-_FUNCTIONAL_EVENT_DOMAINS = {
-    "fall": "mobility", "injury": "safety",
-    "mobility_assistance_required": "mobility",
-    "transfer_assistance_required": "mobility",
-    "eating_assistance_required": "eating_drinking",
-    "drinking_assistance_required": "eating_drinking",
-    "reduced_oral_intake": "eating_drinking",
-    "swallowing_difficulty": "eating_drinking",
-    "personal_care_assistance_required": "personal_care",
-    "bathing_assistance_required": "personal_care",
-    "dressing_assistance_required": "personal_care",
-    "communication_difficulty": "communication", "speech_change": "communication",
-    "sleep_disturbance": "sleep_daily_routine", "routine_disruption": "sleep_daily_routine",
-    "medication_administration_assistance_required": "medication",
-    "medication_refusal": "medication",
-    "disorientation": "orientation_daily_activities",
-    "orientation_assistance_required": "orientation_daily_activities",
-    "safety_incident": "safety", "unsafe_wandering": "safety", "near_miss": "safety",
-    "social_withdrawal": "social_engagement",
-    "reduced_social_engagement": "social_engagement",
-}
-_FUNCTIONAL_IMPACT_EVENT_TYPES = frozenset(_FUNCTIONAL_EVENT_DOMAINS)
+# Backward-compatible internal alias; the canonical registry lives in core.care_taxonomy.
+_FUNCTIONAL_EVENT_DOMAINS = FUNCTIONAL_EVENT_DOMAINS
+_FUNCTIONAL_IMPACT_EVENT_TYPES = frozenset(FUNCTIONAL_EVENT_DOMAINS)
 
 
 def _temporally_comparable_events(events: List[CareEvent]) -> List[CareEvent]:
