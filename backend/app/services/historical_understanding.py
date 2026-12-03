@@ -107,7 +107,8 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "event_timezone": event_timezone,
                 "time_provenance": row.get("time_provenance") or row.get("event_time_provenance"),
                 "recorded_at": _iso(row.get("recorded_at") or row.get("report_time") or row.get("created_at") or row.get("uploaded_at") or row.get("ingested_at") or row.get("timestamp")),
-                "recorded_by": row.get("created_by_caregiver_id") or row.get("reported_by_caregiver_id") or row.get("uploaded_by_caregiver_id") or row.get("observer_caregiver_id") or row.get("caregiver_id"),
+                "recorded_by": row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id") or row.get("caregiver_id"),
+                "reported_by": row.get("reported_by_caregiver_id") or row.get("observer_caregiver_id") or row.get("caregiver_id") or row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id"),
                 "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
                 "information_status": row.get("information_status") or "source_record",
                 "interpretation_limit": str(row.get("interpretation_limit") or "")[:1000] or None,
@@ -125,7 +126,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                         "record_id": record["record_id"], "subject": row.get("subject_label"),
                         "attribute": row.get("attribute"), "value": row.get("value_text") or row.get("normalized_value") or row.get("source_passage"),
                         "event_time": event_time, "recorded_at": record["recorded_at"],
-                        "recorded_by": record["recorded_by"], "source_type": name,
+                        "recorded_by": record["recorded_by"], "reported_by": record["reported_by"], "source_type": name,
                         "epistemic_status": record["epistemic_status"],
                     })
                 key = (
@@ -151,13 +152,14 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         for entry in entries:
             by_day[entry["event_day"]].append(entry)
         for event_day, day_entries in by_day.items():
-            reporters = {str(entry["record"].get("recorded_by") or "").strip() for entry in day_entries} - {""}
+            reporters = {str(entry["record"].get("reported_by") or entry["record"].get("recorded_by") or "").strip() for entry in day_entries} - {""}
             values = {entry["value"] for entry in day_entries}
             if len(reporters) > 1 and len(values) > 1:
                 conflicts.append({
                     "source_type": "same_day_caregiver_report_disagreement", "subject": subject,
                     "attribute": attribute, "event_date": event_day, "status": "unresolved_report_disagreement",
-                    "reports": [{"record_id": entry["record"]["record_id"], "reported_by": entry["record"].get("recorded_by"),
+                    "reports": [{"record_id": entry["record"]["record_id"], "reported_by": entry["record"].get("reported_by") or entry["record"].get("recorded_by"),
+                            "recorded_by": entry["record"].get("recorded_by"),
                                  "value": entry["value"], "event_time_precision": entry["record"].get("event_time_precision"),
                                  "recorded_at": entry["record"].get("recorded_at")} for entry in day_entries],
                     "interpretation_limit": "Different caregiver reports for the same attribute and event date are preserved as a disagreement. The system does not choose which report is correct.",
@@ -175,8 +177,8 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         if len(distinct) > 1:
             changes.append({
                 "source_type": "documented_preference_history", "subject": subject, "attribute": attribute,
-                "earlier": {"record_id": distinct[-2]["record_id"], "value": distinct[-2]["value"], "event_time": distinct[-2].get("event_time"), "recorded_at": distinct[-2].get("recorded_at"), "recorded_by": distinct[-2].get("recorded_by"), "source_type": distinct[-2].get("source_type"), "epistemic_status": distinct[-2].get("epistemic_status")},
-                "later": {"record_id": distinct[-1]["record_id"], "value": distinct[-1]["value"], "event_time": distinct[-1].get("event_time"), "recorded_at": distinct[-1].get("recorded_at"), "recorded_by": distinct[-1].get("recorded_by"), "source_type": distinct[-1].get("source_type"), "epistemic_status": distinct[-1].get("epistemic_status")},
+                "earlier": {"record_id": distinct[-2]["record_id"], "value": distinct[-2]["value"], "event_time": distinct[-2].get("event_time"), "recorded_at": distinct[-2].get("recorded_at"), "recorded_by": distinct[-2].get("recorded_by"), "reported_by": distinct[-2].get("reported_by"), "source_type": distinct[-2].get("source_type"), "epistemic_status": distinct[-2].get("epistemic_status")},
+                "later": {"record_id": distinct[-1]["record_id"], "value": distinct[-1]["value"], "event_time": distinct[-1].get("event_time"), "recorded_at": distinct[-1].get("recorded_at"), "recorded_by": distinct[-1].get("recorded_by"), "reported_by": distinct[-1].get("reported_by"), "source_type": distinct[-1].get("source_type"), "epistemic_status": distinct[-1].get("epistemic_status")},
                 "status": "documented_preference_change_candidate",
                 "interpretation_limit": "The records document different preference statements over time. Confirm with the person or caregiver before treating the newer statement as a settled current preference.",
             })
