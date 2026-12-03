@@ -506,7 +506,7 @@ class EvidenceObservation(Base):
     units = Column(String(80), nullable=True)
     context = Column(Text, nullable=True)
     occurred_at = Column(DateTime(timezone=True), nullable=True)
-    occurred_at_precision = Column(String(24), nullable=False, default="legacy_unverified", server_default="legacy_unverified")
+    occurred_at_precision = Column(String(24), nullable=False, default=None, server_default="legacy_unverified")
     observed_at = Column(DateTime(timezone=True), nullable=True)
     reported_at = Column(DateTime(timezone=True), nullable=True)
     observer_label = Column(Text, nullable=True)
@@ -523,6 +523,12 @@ class EvidenceObservation(Base):
     extraction_run_id = Column(String(128), nullable=True)
     created_by_caregiver_id = Column(String, ForeignKey("caregivers.id"), nullable=False)
     recorded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+@event.listens_for(EvidenceObservation, "before_insert")
+def _set_evidence_observation_time_precision(mapper, connection, target):
+    if target.occurred_at_precision is None:
+        target.occurred_at_precision = "exact" if target.occurred_at is not None else "unknown"
 
 
 @event.listens_for(Session, "before_flush")

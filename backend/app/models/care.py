@@ -60,7 +60,7 @@ class Evidence(Base):
     collected_by_caregiver_id = Column(String, ForeignKey("caregivers.id"), nullable=True)
     collected_at = Column(DateTime(timezone=True), nullable=True)
     occurred_at = Column(DateTime(timezone=True), nullable=True)
-    occurred_at_precision = Column(String(24), nullable=False, default="legacy_unverified", server_default="legacy_unverified")
+    occurred_at_precision = Column(String(24), nullable=False, default=None, server_default="legacy_unverified")
     occurred_at_timezone = Column(String, nullable=True)
     origin_channel = Column(String(80), nullable=True)
     original_source_reference = Column(Text, nullable=True)
@@ -83,6 +83,13 @@ class Evidence(Base):
 def _hash_evidence_source_text(mapper, connection, target):
     # Hash the exact stored text representation; this does not authenticate the
     # upstream author or prove that an uploaded binary matches the text.
+    if target.occurred_at_precision is None:
+        if target.occurred_at is None:
+            target.occurred_at_precision = "unknown"
+        elif target.time_provenance == "server_recorded_at":
+            target.occurred_at_precision = "legacy_unverified"
+        else:
+            target.occurred_at_precision = "exact"
     if target.source_text is not None:
         target.source_text_sha256 = hashlib.sha256(target.source_text.encode("utf-8")).hexdigest()
 
@@ -133,6 +140,17 @@ class CareEvent(Base):
     follow_up_candidate = Column(Boolean, nullable=True, default=False)
     confidence = Column(Float, nullable=True)
     situation_id = Column(String, ForeignKey("situations.id"), nullable=True)
+
+
+@event.listens_for(CareEvent, "before_insert")
+def _set_care_event_time_precision(mapper, connection, target):
+    if target.occurred_at_precision is None:
+        if target.occurred_at is None:
+            target.occurred_at_precision = "unknown"
+        elif target.time_provenance == "server_recorded_at":
+            target.occurred_at_precision = "legacy_unverified"
+        else:
+            target.occurred_at_precision = "exact"
 
 
 class Insight(Base):

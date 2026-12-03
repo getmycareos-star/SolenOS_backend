@@ -27,8 +27,8 @@ def upgrade() -> None:
             op.alter_column("care_events", "occurred_at", existing_type=sa.DateTime(timezone=True), nullable=True)
         elif table == "evidence":
             bind.execute(sa.text("""UPDATE evidence SET occurred_at_precision = CASE WHEN occurred_at IS NULL THEN 'unknown' ELSE 'legacy_unverified' END WHERE occurred_at_precision = 'legacy_unverified'"""))
-        else:
-            bind.execute(sa.text("""UPDATE evidence_observations SET occurred_at_precision = CASE WHEN occurred_at IS NULL THEN 'unknown' ELSE 'legacy_unverified' END WHERE occurred_at_precision = 'legacy_unverified'"""))
+        # Existing evidence_observations are append-only at the database layer.
+        # Keep legacy rows marked legacy_unverified; do not mutate source history.
     idx = {x["name"] for x in sa.inspect(bind).get_indexes("care_events")}
     if "ix_care_events_person_event_recorded" not in idx:
         op.create_index("ix_care_events_person_event_recorded", "care_events", ["person_id", "occurred_at", "recorded_at"])

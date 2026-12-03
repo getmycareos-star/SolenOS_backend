@@ -2658,14 +2658,14 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             "historical_understanding": {
                 "retrieval_status": (context.get("historical_understanding") or {}).get("retrieval_status"),
                 "event_range": (context.get("historical_understanding") or {}).get("event_range"),
-                "evidence": [{key: item.get(key) for key in ("record_id", "source_type", "event_time", "event_time_precision", "recorded_at", "epistemic_status", "information_status", "content")} for item in (context.get("historical_understanding") or {}).get("evidence", [])[:8]],
-                "patterns": (context.get("historical_understanding") or {}).get("patterns", [])[:5],
-                "preferences": (context.get("historical_understanding") or {}).get("preferences", [])[:5],
-                "changes": (context.get("historical_understanding") or {}).get("changes", [])[:5],
-                "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:5],
-                "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:5],
-                "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:8],
-                "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:8],
+                "evidence": [{key: item.get(key) for key in ("record_id", "source_type", "event_time", "event_time_precision", "recorded_at", "epistemic_status", "information_status")} for item in (context.get("historical_understanding") or {}).get("evidence", [])[:5]],
+                "patterns": (context.get("historical_understanding") or {}).get("patterns", [])[:3],
+                "preferences": (context.get("historical_understanding") or {}).get("preferences", [])[:3],
+                "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
+                "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
+                "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
+                "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:4],
+                "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:4],
             },
         }, ensure_ascii=False, separators=(",", ":"))
     )

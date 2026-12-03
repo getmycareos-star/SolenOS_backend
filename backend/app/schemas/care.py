@@ -108,7 +108,7 @@ class CareEventBase(BaseModel):
     event_type: str
     status: str = "recorded"
     occurred_at: Optional[datetime] = None
-    occurred_at_precision: Literal["exact", "approximate", "date", "unknown", "legacy_unverified"] = "unknown"
+    occurred_at_precision: Optional[Literal["exact", "approximate", "date", "unknown", "legacy_unverified"]] = None
     occurred_at_timezone: Optional[str] = None
     title: str
     description: Optional[str] = None
