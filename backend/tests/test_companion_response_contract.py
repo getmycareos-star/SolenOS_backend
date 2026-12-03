@@ -419,7 +419,7 @@ def test_temporal_history_page_collector_merges_pages_and_marks_complete(monkeyp
         "sources": {
             "events": {
                 "status": "available",
-                "items": [{"id": "event-1"}],
+                "items": [{"id": "event-1", "status": "recorded", "title": "Sleep disruption", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact"}],
                 "candidate_count": 3,
                 "returned_count": 1,
                 "candidate_scan_complete": True,
@@ -447,7 +447,7 @@ def test_temporal_history_page_collector_merges_pages_and_marks_complete(monkeyp
                 "sources": {
                     "events": {
                         "status": "available",
-                        "items": [{"id": "event-2"}],
+                        "items": [{"id": "event-2", "status": "recorded", "title": "Woke overnight", "occurred_at": "2026-12-02T08:00:00+00:00", "occurred_at_precision": "exact"}],
                         "candidate_count": 3,
                         "candidate_scan_complete": True,
                         "has_more": True,
@@ -462,7 +462,7 @@ def test_temporal_history_page_collector_merges_pages_and_marks_complete(monkeyp
             "sources": {
                 "events": {
                     "status": "available",
-                    "items": [{"id": "event-3"}],
+                    "items": [{"id": "event-3", "status": "recorded", "title": "Woke overnight", "occurred_at": "2026-12-03T08:00:00+00:00", "occurred_at_precision": "exact"}],
                     "candidate_count": 3,
                     "candidate_scan_complete": True,
                     "has_more": False,
@@ -486,6 +486,9 @@ def test_temporal_history_page_collector_merges_pages_and_marks_complete(monkeyp
     assert merged["retrieval_projection_complete"] is True
     assert merged["retrieval_contract"]["page_limit_reached"] is False
     assert merged["sources"]["companion_conversation"]["items"] == [{"id": "message-1"}]
+    historical = merged["historical_understanding"]
+    assert {item["record_id"] for item in historical["evidence"]} == {"event-1", "event-2", "event-3"}
+    assert historical["patterns"][0]["occurrence_count"] == 2
 
 
 def test_temporal_history_page_collector_fails_closed_at_page_ceiling(monkeypatch):
