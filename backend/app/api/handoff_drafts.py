@@ -2743,8 +2743,8 @@ def _generate_grounded_handoff(
                 "no model memory, general medical knowledge, assumptions, or prior conversation. "
                 + f"Target {response_length_policy.target_words} words; maximum {response_length_policy.max_words}. "
                 + audience_guidance + " " + purpose_guidance + " "
-                "Return JSON only: {\"items\":[{\"section\":string,\"source_ref\":string,"
-                "\"summary\":string,\"supporting_quote\":string}]}. Select at most 8 relevant sources from the supplied evidence set. "
+                'Return JSON only: {"items":[{"section":string,"source_ref":string,'
+                '"summary":string,"supporting_quote":string}]}. Select at most 8 relevant sources from the supplied evidence set. '
                 "When an unresolved conflict and linked caregiver assertions are supplied, preserve the disagreement "
                 "explicitly, keep each account attributed to its own source, and never choose a winner, merge the "
                 "accounts, or imply the conflict was resolved. "
