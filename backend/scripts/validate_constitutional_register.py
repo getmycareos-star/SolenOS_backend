@@ -62,7 +62,7 @@ def main() -> None:
         if not line.startswith("|"):
             continue
         cells = markdown_table_cells(line)
-        if len(cells) < 6 or not re.fullmatch(r"\d{2}[–-]\d{2}", cells[0]):
+        if len(cells) < 6 or not re.fullmatch(r"\d{2}[–-]\d{2,3}", cells[0]):
             continue
         start, end = map(int, re.split("[–-]", cells[0]))
         if start > end or start < 1 or end > 100:
