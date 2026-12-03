@@ -93,7 +93,6 @@ The 100-rule working catalogue is grouped below by the actual enforcement domain
 | 71–80 | Privacy, security and ownership | V13–V15, V19–V21, V30 | Partial / Blocked | Bearer-session scope, access grants, privacy request intake/fulfilment handlers, audit records | Complete endpoint negative authorization matrix; localStorage bearer-token XSS risk; retention schedule and deletion completeness blocked |
 | 81–90 | Reliability and operational integrity | V16–V18, V32–V37 | Implemented / Partial | PostgreSQL transactions, idempotency, migrations, worker lifecycle, failure-state handling | Current exact-main PostgreSQL, backup/restore, concurrency, worker and production parity evidence |
 | 91–100 | Accountability, governance and non-regression | V18, V29, V35–V40 | Partial | Append-only audit records, workflow checks, CI, engineering ledgers | No comprehensive rule-to-test gate yet; exact-SHA report and policy regression gate must be automated |
-| 91–100 | Accountability, governance and non-regression | V18, V29, V35–V40 | Partial | Append-only audit records, workflow checks, CI, engineering ledgers | No comprehensive rule-to-test gate yet; exact-SHA report and policy regression gate must be automated |
 
 ## 5. Confirmed implementation anchors
 
