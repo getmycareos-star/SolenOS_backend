@@ -12,6 +12,7 @@ from sqlalchemy import or_
 from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.change import Baseline, Change
 from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceSourceRelationship, EvidenceReviewRecord
+from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
@@ -574,6 +575,7 @@ def assess_change(
         }
         for event in sorted(events, key=lambda item: str(item.id))
     ]
+    event_ids = sorted({str(event.id) for event in events if event.id})
     source_reference_ids = sorted({
         str(source_id)
         for event in events for source_id in (event.evidence_ids or [])
@@ -616,7 +618,7 @@ def assess_change(
             CareAssertion.person_id == person_id,
             or_(
                 CareAssertion.id.in_(source_reference_ids),
-                CareAssertion.source_event_id.in_(source_reference_ids),
+                CareAssertion.source_event_id.in_(event_ids or ["__no_matching_event__"]),
             ),
         ).order_by(CareAssertion.id.asc()).all():
             source_reference_snapshot.append({
@@ -636,6 +638,34 @@ def assess_change(
                 "evidence_id": str(row.evidence_id), "review_type": row.review_type,
                 "outcome": row.outcome, "policy_version": row.policy_version,
                 "criteria": row.criteria,
+            })
+        for row in db.query(DocumentReviewEvent).filter(
+            DocumentReviewEvent.person_id == person_id,
+            DocumentReviewEvent.source_evidence_id.in_(source_reference_ids),
+        ).order_by(
+            DocumentReviewEvent.source_evidence_id.asc(),
+            DocumentReviewEvent.created_at.asc(),
+            DocumentReviewEvent.id.asc(),
+        ).all():
+            before_digest = hashlib.sha256(
+                json.dumps(row.before_state, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+            ).hexdigest()
+            after_digest = hashlib.sha256(
+                json.dumps(row.after_state, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+            ).hexdigest()
+            source_reference_snapshot.append({
+                "source_type": "document_review_event", "id": str(row.id),
+                "analysis_id": str(row.analysis_id),
+                "source_evidence_id": str(row.source_evidence_id),
+                "candidate_index": row.candidate_index,
+                "decision_version": row.decision_version,
+                "decision": row.decision,
+                "rationale_sha256": hashlib.sha256(str(row.rationale or "").encode("utf-8")).hexdigest(),
+                "before_state_sha256": before_digest,
+                "after_state_sha256": after_digest,
+                "resulting_assertion_id": str(row.resulting_assertion_id) if row.resulting_assertion_id else None,
+                "caregiver_id": str(row.caregiver_id),
+                "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
             })
         relationship_rows = db.query(EvidenceSourceRelationship).filter(
             EvidenceSourceRelationship.person_id == person_id,
@@ -780,7 +810,7 @@ def assess_change(
             CareAssertion.person_id == person_id,
             or_(
                 CareAssertion.id.in_(sorted(referenced_ids)),
-                CareAssertion.source_event_id.in_(sorted(referenced_ids)),
+                CareAssertion.source_event_id.in_(event_ids or ["__no_matching_event__"]),
             ),
         ).all():
             add_dependency(
@@ -788,6 +818,18 @@ def assess_change(
                 occurred_at=row.observed_at, recorded_at=row.recorded_at,
                 temporal_precision="unknown", source_status=row.assertion_status,
                 source_caregiver_id=row.created_by_caregiver_id,
+            )
+
+    if source_reference_ids:
+        for row in db.query(DocumentReviewEvent).filter(
+            DocumentReviewEvent.person_id == person_id,
+            DocumentReviewEvent.source_evidence_id.in_(source_reference_ids),
+        ).order_by(DocumentReviewEvent.created_at.asc(), DocumentReviewEvent.id.asc()).all():
+            add_dependency(
+                "document_review_event", row.id, "document_review_decision",
+                occurred_at=None, recorded_at=row.created_at,
+                temporal_precision="unknown", source_status=row.decision,
+                source_caregiver_id=row.caregiver_id,
             )
 
     if baseline:
