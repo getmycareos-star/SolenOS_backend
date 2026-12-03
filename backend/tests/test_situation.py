@@ -141,7 +141,9 @@ def test_post_situation_creates_evidence_and_event():
         assert data["analysis_warning"] is None
         assert len(data["events"]) == 1
         assert data["events"][0]["title"] == "Patient seemed more confused than usual today."
-        assert data["events"][0]["time_provenance"] == "entry_time_defaulted"
+        assert data["events"][0]["time_provenance"] == "unknown"
+        assert data["events"][0]["occurred_at"] is None
+        assert data["events"][0]["occurred_at_precision"] == "unknown"
         assert data["evidence_id"] is not None
         assert data["care_event_id"] is not None
     finally:

@@ -11,6 +11,8 @@ from app.core.change_enums import SituationState
 from app.schemas.situation import SituationInput, SituationResponse, SituationEvent, SituationDocument
 from app.services.change_detection import detect_event_changes
 from app.services.situation_formation import detect_situations
+from app.services.temporal import parse_occurred_at
+from zoneinfo import ZoneInfo
 
 
 def _utc_now() -> datetime:
@@ -204,19 +206,32 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
             raise ValueError("The selected care situation is not an active thread in this care record")
 
     timestamp = payload.timestamp
-    if timestamp:
-        try:
-            occurred_at = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-            if occurred_at.tzinfo is None:
-                occurred_at = occurred_at.replace(tzinfo=timezone.utc)
-            time_provenance = "caregiver_reported_event_time"
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                "Invalid timestamp; provide a valid ISO-8601 timestamp or omit it."
-            ) from exc
+    if payload.occurred_at_precision:
+        occurred_at_precision = payload.occurred_at_precision
+    elif timestamp and len(timestamp.strip()) == 10:
+        occurred_at_precision = "date"
+    elif timestamp:
+        occurred_at_precision = "exact"
     else:
-        occurred_at = _utc_now()
-        time_provenance = "entry_time_defaulted"
+        occurred_at_precision = "unknown"
+    if timestamp and occurred_at_precision in {"exact", "approximate"}:
+        try:
+            parsed_input = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            if parsed_input.tzinfo is None or parsed_input.utcoffset() is None:
+                parsed_input = parsed_input.replace(tzinfo=ZoneInfo(caregiver.timezone or "UTC"))
+            timestamp = parsed_input.isoformat()
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError("Invalid timestamp; provide a valid ISO-8601 timestamp.") from exc
+    try:
+        occurred_at = parse_occurred_at(timestamp, occurred_at_precision, caregiver.timezone or "UTC")
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+    time_provenance = (
+        "unknown" if occurred_at is None
+        else "caregiver_reported_date" if occurred_at_precision == "date"
+        else "caregiver_reported_approximate" if occurred_at_precision == "approximate"
+        else "caregiver_reported_event_time"
+    )
 
     evidence_ids: List[str] = []
     event_ids: List[str] = []
@@ -242,7 +257,10 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
             source_text=source_text,
             original_file_path=doc.name if doc else None,
             extra_metadata=json.dumps(metadata) if metadata else None,
-            time_provenance=payload.provenance.captured_at if payload.provenance else None,
+            time_provenance=time_provenance,
+            occurred_at=occurred_at,
+            occurred_at_precision=occurred_at_precision,
+            occurred_at_timezone=caregiver.timezone,
             uploaded_by_caregiver_id=payload.caregiver_id,
             confidence=doc.ocr_confidence if doc else None,
             ingestion_key=ingestion_key or None,
@@ -328,6 +346,7 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
         event_type="observation",
         status="recorded",
         occurred_at=occurred_at,
+        occurred_at_precision=occurred_at_precision,
         occurred_at_timezone=caregiver.timezone,
         time_provenance=time_provenance,
         title=payload.raw_input.strip()[:200] if payload.raw_input and payload.raw_input.strip() else "Document observation",
@@ -357,12 +376,10 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
             existing_start = existing_start.replace(tzinfo=timezone.utc)
         if existing_end is not None and existing_end.tzinfo is None:
             existing_end = existing_end.replace(tzinfo=timezone.utc)
-        target_situation.temporal_start = min(
-            value for value in (existing_start, occurred_at) if value is not None
-        )
-        target_situation.temporal_end = max(
-            value for value in (existing_end, occurred_at) if value is not None
-        )
+        if occurred_at is not None:
+            known_event_times = [value for value in (existing_start, existing_end, occurred_at) if value is not None]
+            target_situation.temporal_start = min(known_event_times)
+            target_situation.temporal_end = max(known_event_times)
     db.commit()
 
     changes: List = []

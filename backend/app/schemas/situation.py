@@ -43,6 +43,7 @@ class SituationInput(BaseModel):
     documents: Optional[List[SituationDocument]] = None
     provenance: Optional[SituationProvenance] = None
     timestamp: Optional[str] = None
+    occurred_at_precision: Optional[Literal["exact", "approximate", "date", "unknown"]] = None
     capture_category: Optional[CaptureCategory] = None
     # Client-generated retry key is scoped to this person and fingerprinted by
     # the server. It prevents duplicate evidence/events after uncertain network
@@ -63,8 +64,9 @@ class SituationEvent(BaseModel):
     event_type: str
     title: str
     description: Optional[str] = None
-    occurred_at: datetime
-    time_provenance: Optional[Literal["caregiver_reported_event_time", "entry_time_defaulted"]] = None
+    occurred_at: Optional[datetime] = None
+    occurred_at_precision: Literal["exact", "approximate", "date", "unknown", "legacy_unverified"] = "unknown"
+    time_provenance: Optional[Literal["caregiver_reported_event_time", "caregiver_reported_approximate", "caregiver_reported_date", "unknown", "entry_time_defaulted"]] = None
     evidence_ids: Optional[List[str]] = None
     situation_id: Optional[str] = None
 
