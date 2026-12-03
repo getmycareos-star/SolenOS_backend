@@ -1695,7 +1695,9 @@ def test_claim_source_lifecycle_accepts_json_encoded_evidence_id_lists():
 def test_unknown_source_lineage_propagates_through_required_and_all_support_edges_only():
     statuses = {
         "source-unknown": "accepted",
+        "source-blocked": "withdrawn",
         "required-child": "accepted",
+        "mixed-support": "accepted",
         "support-child": "accepted",
         "one-live-support": "accepted",
         "qualified-only": "accepted",
@@ -1703,6 +1705,8 @@ def test_unknown_source_lineage_propagates_through_required_and_all_support_edge
     }
     edges = [
         {"claim_id": "required-child", "depends_on_claim_id": "source-unknown", "dependency_type": "requires"},
+        {"claim_id": "mixed-support", "depends_on_claim_id": "source-unknown", "dependency_type": "supports"},
+        {"claim_id": "mixed-support", "depends_on_claim_id": "source-blocked", "dependency_type": "supports"},
         {"claim_id": "support-child", "depends_on_claim_id": "source-unknown", "dependency_type": "supports"},
         {"claim_id": "support-child", "depends_on_claim_id": "required-child", "dependency_type": "supports"},
         {"claim_id": "one-live-support", "depends_on_claim_id": "source-unknown", "dependency_type": "supports"},
@@ -1710,5 +1714,7 @@ def test_unknown_source_lineage_propagates_through_required_and_all_support_edge
         {"claim_id": "qualified-only", "depends_on_claim_id": "source-unknown", "dependency_type": "qualifies"},
         {"claim_id": "terminal-child", "depends_on_claim_id": "source-unknown", "dependency_type": "requires"},
     ]
-    unknowns = _claim_dependency_unknowns({"source-unknown"}, edges, statuses)
-    assert set(unknowns) == {"source-unknown", "required-child", "support-child"}
+    unknowns = _claim_dependency_unknowns(
+        {"source-unknown"}, edges, statuses, blocked_source_ids={"source-blocked"},
+    )
+    assert set(unknowns) == {"source-unknown", "required-child", "mixed-support", "support-child"}
