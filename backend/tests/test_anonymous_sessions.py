@@ -1822,7 +1822,10 @@ def test_direct_event_write_normalizes_date_precision_to_caregiver_timezone():
     db = TestSessionLocal()
     try:
         saved = db.query(CareEvent).filter_by(id=response.json()["id"]).one()
-        assert saved.occurred_at == datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
+        saved_time = saved.occurred_at
+        if saved_time.tzinfo is None:
+            saved_time = saved_time.replace(tzinfo=timezone.utc)
+        assert saved_time == datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
         assert saved.occurred_at_precision == "date"
         assert saved.occurred_at_timezone == "Africa/Lagos"
         assert saved.time_provenance == "caregiver_reported_date"
