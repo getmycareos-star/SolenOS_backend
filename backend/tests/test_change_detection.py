@@ -3724,3 +3724,43 @@ def test_numeric_observation_history_bound_applies_after_superseded_versions_are
         db.close()
     finally:
         teardown_db()
+
+def test_subject_change_assessment_does_not_borrow_domain_coverage():
+    from app.services.change_detection import _assess_change_coverage
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="subject-coverage-change-person", name="Subject coverage")
+        caregiver = Caregiver(
+            id="subject-coverage-change-caregiver", name="Coverage caregiver",
+            email="subject-coverage-change@example.com", relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        db.add(ObservationCoverage(
+            id="subject-coverage-change-domain-record",
+            person_id=person.id, subject_type="fall",
+            window_start=now - timedelta(days=180), window_end=now,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="Domain-wide observation coverage only.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        domain_scope = _assess_change_coverage(
+            db, person.id, "fall", None, now - timedelta(days=180), now
+        )
+        subject_scope = _assess_change_coverage(
+            db, person.id, "fall", "specific-fall-concern",
+            now - timedelta(days=180), now,
+        )
+        assert domain_scope["coverage_status"] == "covered"
+        assert subject_scope["coverage_status"] == "unknown"
+        assert subject_scope["coverage_fraction"] is None
+        assert subject_scope["records"] == []
+        assert "Subject-level observation coverage is not recorded" in subject_scope["limitations"][0]
+        db.close()
+    finally:
+        teardown_db()

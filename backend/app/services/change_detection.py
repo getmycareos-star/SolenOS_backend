@@ -18,6 +18,35 @@ from app.services.baseline import (
 from app.core.change_enums import ChangeType, ChangeDirection, BaselineConfidence, SignificanceVerdict
 
 
+
+def _assess_change_coverage(
+    db: Session,
+    person_id: str,
+    subject_type: str,
+    subject_id: Optional[str],
+    window_start: datetime,
+    window_end: datetime,
+) -> dict:
+    """Only use a coverage denominator at the scope it actually records.
+
+    ObservationCoverage has person + domain scope, not care-subject scope.
+    Domain coverage therefore cannot validate a rate or absence claim about a
+    narrower subject. Until subject-level coverage is modeled, keep that
+    comparison unknown rather than silently borrowing the domain denominator.
+    """
+    if subject_id:
+        return {
+            "coverage_status": "unknown",
+            "coverage_fraction": None,
+            "records": [],
+            "limitations": [
+                "Subject-level observation coverage is not recorded. Domain-wide coverage cannot establish observation coverage for this specific subject."
+            ],
+        }
+    return assess_observation_coverage(
+        db, person_id, subject_type, window_start, window_end
+    )
+
 def detect_event_changes(
     db: Session,
     person_id: str,
@@ -74,11 +103,11 @@ def detect_event_changes(
     comparison = compare_to_baseline(baseline, current_count, 42)
     comparison["baseline_history_truncated"] = bool(counts.get("history_truncated"))
     current_window_start = counts["current_window_start"]
-    baseline_coverage = assess_observation_coverage(
-        db, person_id, event_type, baseline.window_start, baseline.window_end
+    baseline_coverage = _assess_change_coverage(
+        db, person_id, event_type, subject_id, baseline.window_start, baseline.window_end
     )
-    current_coverage = assess_observation_coverage(
-        db, person_id, event_type, current_window_start, now
+    current_coverage = _assess_change_coverage(
+        db, person_id, event_type, subject_id, current_window_start, now
     )
     comparison["baseline_coverage_status"] = baseline_coverage["coverage_status"]
     comparison["current_coverage_status"] = current_coverage["coverage_status"]
