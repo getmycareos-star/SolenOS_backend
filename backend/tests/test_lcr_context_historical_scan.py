@@ -1718,3 +1718,25 @@ def test_unknown_source_lineage_propagates_through_required_and_all_support_edge
         {"source-unknown"}, edges, statuses, blocked_source_ids={"source-blocked"},
     )
     assert set(unknowns) == {"source-unknown", "required-child", "mixed-support", "support-child"}
+
+
+def test_companion_prompt_declares_blocked_and_unknown_claim_currentness_rules():
+    prompt = format_lcr_context_for_prompt({
+        "schema_status": "complete",
+        "sources": {
+            "assertions": {
+                "status": "partial",
+                "items": [{
+                    "id": "claim-blocked",
+                    "asserted_value": "Old statement",
+                    "dependency_currentness": "blocked",
+                    "dependency_blocking_claim_ids": ["source-withdrawn"],
+                    "information_status": "dependent_assertion_not_current",
+                }],
+            },
+        },
+    })
+    assert '"claim_currentness_contract"' in prompt
+    assert "Historical only" in prompt
+    assert "Unverified lineage" in prompt
+    assert "source-withdrawn" in prompt
