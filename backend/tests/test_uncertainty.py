@@ -5393,7 +5393,7 @@ def test_source_clarification_text_normalizes_whitespace_without_inventing_text(
 def test_contradiction_create_and_resolution_reconcile_significance_in_same_write_path(monkeypatch):
     setup_db()
     try:
-        from app.services import change_intelligence_reconciliation
+        from app.services import care_continuity_execution
 
         person = Person(id="conflict-reconcile-person", name="Conflict Reconcile Person")
         caregiver = Caregiver(
@@ -5430,6 +5430,20 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
                 epistemic_state="reported",
                 created_by_caregiver_id=foreign_caregiver.id,
             ),
+            CareAssertion(
+                id="conflict-reconcile-local-assertion",
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                asserted_value="Needs assistance with transfers",
+                source_label="Local caregiver report",
+                source_text="Caregiver reported needing transfer assistance.",
+                evidence_ids=["conflict-reconcile-evidence"],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                created_by_caregiver_id=caregiver.id,
+            ),
             Evidence(
                 id="conflict-reconcile-evidence",
                 person_id=person.id,
@@ -5444,9 +5458,12 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
 
         calls = []
         monkeypatch.setattr(
-            change_intelligence_reconciliation,
-            "reconcile_person_change_intelligence",
-            lambda session, scoped_person_id, *args, **kwargs: calls.append(scoped_person_id),
+            care_continuity_execution,
+            "execute_care_continuity_reconciliation",
+            lambda session, scoped_person_id, **kwargs: calls.append({
+                "person_id": scoped_person_id,
+                **kwargs,
+            }) or {"workflow": kwargs["workflow"], "stages": {"reconciliation": "staged_in_caller_transaction"}},
         )
         client = authorized_client(person.id)
         foreign_source = client.post("/api/v1/uncertainty/contradictions", json={
@@ -5467,11 +5484,16 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
             "subject_id": person.id,
             "field": "mobility",
             "description": "Care reports disagree about transfer assistance.",
+            "source_assertion_ids": ["conflict-reconcile-local-assertion"],
             "evidence_ids": ["conflict-reconcile-evidence"],
         })
         assert created.status_code == 200, created.text
         conflict_id = created.json()["id"]
-        assert calls == [person.id]
+        assert calls == [{
+            "person_id": person.id,
+            "workflow": "contradiction_created",
+            "source_assertion_ids": ["conflict-reconcile-local-assertion"],
+        }]
 
         resolved = client.patch(
             f"/api/v1/uncertainty/contradictions/{conflict_id}",
@@ -5483,7 +5505,18 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
         )
         assert resolved.status_code == 200, resolved.text
         assert resolved.json()["resolution_status"] == "resolved"
-        assert calls == [person.id, person.id]
+        assert calls == [
+            {
+                "person_id": person.id,
+                "workflow": "contradiction_created",
+                "source_assertion_ids": ["conflict-reconcile-local-assertion"],
+            },
+            {
+                "person_id": person.id,
+                "workflow": "contradiction_resolution_changed",
+                "source_assertion_ids": ["conflict-reconcile-local-assertion"],
+            },
+        ]
 
         history = client.get(
             f"/api/v1/uncertainty/contradictions/{conflict_id}/history"
