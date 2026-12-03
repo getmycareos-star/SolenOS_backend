@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 from app.models.care import CareEvent, Caregiver, Evidence, Person
+from app.models.care_continuity import EvidenceReviewRecord
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.services.change_detection import detect_event_changes
 from app.models.change import Change
@@ -71,6 +72,19 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                     evidence_ids=[evidence_id],
                     created_by_caregiver_id=caregiver_id,
                 ),
+                EvidenceReviewRecord(
+                    id=f"care-significance-review-{suffix}",
+                    person_id=person_id,
+                    evidence_id=evidence_id,
+                    review_type="source_quality",
+                    outcome="limited",
+                    rationale="The report is attributable but does not independently verify the observation.",
+                    criteria=["attribution", "independent_confirmation"],
+                    policy_version="care-significance-test-v1",
+                    source_attribution_snapshot="Family caregiver report",
+                    reviewed_by_caregiver_id=caregiver_id,
+                    request_fingerprint=f"review-request-{suffix}",
+                ),
                 CareEvent(
                     id=other_event_id, person_id=other_person_id,
                     event_type="fatigue", status="recorded",
@@ -104,6 +118,15 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                 and item["source_text_sha256"]
                 for item in snapshot["source_records"]
             )
+            review_snapshot = next(
+                item for item in snapshot["source_records"]
+                if item["source_type"] == "evidence_review"
+            )
+            assert review_snapshot["outcome"] == "limited"
+            assert review_snapshot["rationale_sha256"]
+            assert review_snapshot["source_attribution_sha256"]
+            assert review_snapshot["reviewed_by_caregiver_id"] == caregiver_id
+            assert review_snapshot["request_fingerprint"] == f"review-request-{suffix}"
 
             dependencies = db.query(SignificanceAssessmentEvidence).filter(
                 SignificanceAssessmentEvidence.assessment_id == assessment.id,
@@ -115,6 +138,11 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             )
             assert any(
                 row.source_type == "evidence" and row.source_id == evidence_id
+                for row in dependencies
+            )
+            assert any(
+                row.source_type == "evidence_review_record"
+                and row.evidence_role == "evidence_quality_review"
                 for row in dependencies
             )
             assert all(row.person_id != other_person_id for row in dependencies)
