@@ -399,7 +399,10 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
             for item in history:
                 item["chronology_order"] = "exact_recorded_instant"
         else:
-            history.sort(key=lambda item: (item.get("recorded_at") or "", item.get("event_id") or ""))
+            # Without an explicit offset, lexical timestamp order can reverse
+            # real instants across time zones. Keep a deterministic identifier
+            # order for display, but do not imply that it is chronological.
+            history.sort(key=lambda item: item.get("event_id") or "")
             for item in history:
                 item["chronology_order"] = "recorded_timestamp_timezone_unknown"
     for name in ("contradictions", "conflicts", "reconciliations"):
