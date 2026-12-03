@@ -923,7 +923,7 @@ def _assertion_dependency_snapshots(
         })
 
     document_reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
-    latest_document_decisions: Dict[str, tuple[datetime, str]] = {}
+    document_decision_history: Dict[tuple[str, int], list[DocumentReviewEvent]] = {}
     for row in document_reviews:
         evidence_key = str(row.source_evidence_id)
         document_reviews_by_evidence.setdefault(evidence_key, []).append({
@@ -938,12 +938,31 @@ def _assertion_dependency_snapshots(
             "resulting_assertion_id": row.resulting_assertion_id,
             "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
         })
-        if row.resulting_assertion_id:
-            key = str(row.resulting_assertion_id)
-            current = latest_document_decisions.get(key)
-            decision_time = _ensure_utc(row.created_at) or datetime.min.replace(tzinfo=timezone.utc)
-            if current is None or decision_time >= current[0]:
-                latest_document_decisions[key] = (decision_time, str(row.decision))
+        document_decision_history.setdefault(
+            (str(row.analysis_id), int(row.candidate_index)), []
+        ).append(row)
+
+    # A later correction/rejection can have no resulting_assertion_id of its
+    # own. Associate the latest decision with every assertion previously
+    # produced by that same candidate, otherwise an earlier accepted claim
+    # could remain eligible after its candidate was subsequently rejected.
+    latest_document_decisions: Dict[str, tuple[datetime, str]] = {}
+    for candidate_events in document_decision_history.values():
+        ordered_events = sorted(
+            candidate_events,
+            key=lambda item: (
+                _ensure_utc(item.created_at) or datetime.min.replace(tzinfo=timezone.utc),
+                int(item.decision_version or 0),
+                str(item.id),
+            ),
+        )
+        latest = ordered_events[-1]
+        decision_time = _ensure_utc(latest.created_at) or datetime.min.replace(tzinfo=timezone.utc)
+        for historical in ordered_events:
+            if historical.resulting_assertion_id:
+                latest_document_decisions[str(historical.resulting_assertion_id)] = (
+                    decision_time, str(latest.decision)
+                )
 
     snapshots: Dict[str, Dict[str, Any]] = {}
     eligible: set[str] = set()
