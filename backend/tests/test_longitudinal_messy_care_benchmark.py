@@ -147,6 +147,7 @@ def add_event(db, person, caregiver, event_type, days_ago, title, evidence_ids=N
         event_type=event_type,
         status="recorded",
         occurred_at=NOW - timedelta(days=days_ago),
+        occurred_at_precision="exact",
         title=title,
         description=title,
         evidence_ids=evidence_ids or [],
