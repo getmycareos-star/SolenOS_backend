@@ -1383,6 +1383,21 @@ def test_lcr_context_marks_dependent_assertions_non_current_after_source_withdra
         Column("depends_on_claim_id", String, nullable=False),
         Column("dependency_type", String, nullable=False),
     )
+    assessments = Table(
+        "evidence_claim_assessments", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("claim_id", String, nullable=False),
+        Column("claim_version", Integer),
+        Column("status", String),
+        Column("rationale", String),
+        Column("policy_version", String),
+        Column("evidence_links", String),
+        Column("reviewed_by_caregiver_id", String),
+        Column("supersedes_assessment_id", String),
+        Column("superseded_by_claim_id", String),
+        Column("created_at", DateTime),
+    )
     metadata.create_all(engine)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     with engine.begin() as connection:
@@ -1425,6 +1440,20 @@ def test_lcr_context_marks_dependent_assertions_non_current_after_source_withdra
             # Cross-person edges must not influence this care record.
             {"id": "edge-4", "person_id": "person-b", "claim_id": "other-person-claim", "depends_on_claim_id": "source", "dependency_type": "requires"},
         ])
+        connection.execute(assessments.insert(), [
+            {
+                "id": "assessment-derived", "person_id": "person-a", "claim_id": "derived",
+                "claim_version": 1, "status": "supported", "rationale": "Prior source review.",
+                "policy_version": "claim-assessment-v1", "evidence_links": "[]",
+                "reviewed_by_caregiver_id": "caregiver-a", "created_at": now,
+            },
+            {
+                "id": "assessment-replacement", "person_id": "person-a", "claim_id": "replacement",
+                "claim_version": 1, "status": "supported", "rationale": "Replacement source review.",
+                "policy_version": "claim-assessment-v1", "evidence_links": "[]",
+                "reviewed_by_caregiver_id": "caregiver-a", "created_at": now,
+            },
+        ])
 
     try:
         with Session(engine) as db:
@@ -1440,6 +1469,13 @@ def test_lcr_context_marks_dependent_assertions_non_current_after_source_withdra
         assert items["summary"]["dependency_currentness"] == "blocked"
         assert items["replacement"]["dependency_currentness"] == "current"
         assert "other-person-claim" not in items
+        assessment_items = {
+            item["id"]: item
+            for item in context["sources"]["claim_assessments"]["items"]
+        }
+        assert assessment_items["assessment-derived"]["dependency_currentness"] == "blocked"
+        assert assessment_items["assessment-derived"]["information_status"] == "claim_assessment_dependency_blocked"
+        assert assessment_items["assessment-replacement"]["dependency_currentness"] == "current"
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
