@@ -1029,7 +1029,11 @@ def _assertion_dependency_snapshots(
             )
         )
         latest_review = latest_document_decisions.get(assertion_id)
-        if latest_review and latest_review[1].lower() in {"reject", "rejected", "withdraw", "withdrawn"}:
+        if latest_review and latest_review[1].strip().lower() not in {"accept", "accepted"}:
+            # Only an explicit accept leaves a document-derived assertion
+            # eligible. "Correct" means the candidate has changed but remains
+            # pending caregiver approval; it must not keep an older acceptance
+            # alive merely because it is not literally named "reject".
             lineage_valid = False
         linked_conflicts = [
             row for row in contradictions
