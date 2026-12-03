@@ -731,6 +731,8 @@ def _claim_source_lifecycle(
     *,
     evidence_schema_ready: bool,
     event_schema_ready: bool,
+    message_rows: list[dict[str, Any]] | None = None,
+    message_schema_ready: bool = False,
 ) -> tuple[dict[str, str], dict[str, list[str]]]:
     """Resolve claim source liveness without confusing missing data with invalid data.
 
@@ -750,6 +752,7 @@ def _claim_source_lifecycle(
 
     evidence_by_id = {str(row["id"]): row for row in (evidence_rows or []) if row.get("id") is not None}
     events_by_id = {str(row["id"]): row for row in (event_rows or []) if row.get("id") is not None}
+    messages_by_id = {str(row["id"]): row for row in (message_rows or []) if row.get("id") is not None}
     terminal_evidence = {"deleted_by_caregiver", "withdrawn", "superseded", "retracted", "archived", "historical", "historical_only"}
     terminal_epistemic = {"withdrawn", "superseded", "retracted"}
     terminal_events = {"invalidated", "superseded", "retracted", "withdrawn", "deleted", "rejected", "unparsed_raw"}
@@ -761,7 +764,10 @@ def _claim_source_lifecycle(
             continue
         evidence_ids = ids(claim.get("evidence_ids"))
         event_id = str(claim.get("source_event_id") or "")
-        declared = bool(evidence_ids or event_id)
+        message_id = str(claim.get("source_message_id") or "")
+        conversation_id = str(claim.get("source_conversation_id") or "")
+        creator_id = str(claim.get("created_by_caregiver_id") or "")
+        declared = bool(evidence_ids or event_id or message_id)
         if not declared:
             states[claim_id] = "unknown"
             continue
@@ -788,6 +794,22 @@ def _claim_source_lifecycle(
                 else:
                     status = str(row.get("status") or "").casefold()
                     source_states.append((event_id, "blocked" if status in terminal_events else "current"))
+        if message_id:
+            if not message_schema_ready:
+                source_states.append((message_id, "unknown"))
+            else:
+                row = messages_by_id.get(message_id)
+                if row is None:
+                    source_states.append((message_id, "unknown"))
+                elif (
+                    not conversation_id
+                    or str(row.get("session_id") or "") != conversation_id
+                    or str(row.get("role") or "").casefold() != "user"
+                    or (creator_id and str(row.get("caregiver_id") or "") != creator_id)
+                ):
+                    source_states.append((message_id, "blocked"))
+                else:
+                    source_states.append((message_id, "current"))
         live = [source_id for source_id, state in source_states if state == "current"]
         unknown = [source_id for source_id, state in source_states if state == "unknown"]
         dead = [source_id for source_id, state in source_states if state == "blocked"]
