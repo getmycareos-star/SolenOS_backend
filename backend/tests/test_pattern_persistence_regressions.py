@@ -120,3 +120,55 @@ def test_empty_subject_id_is_scoped_and_does_not_include_other_subject_patterns(
             ).count() == 0
     finally:
         Base.metadata.drop_all(bind=engine)
+
+def test_subject_pattern_does_not_borrow_domain_wide_observation_coverage():
+    from app.models.observation_coverage import ObservationCoverage
+    Base.metadata.create_all(bind=engine)
+    try:
+        with Session() as db:
+            person_id = seed_person(db, "subject-coverage")
+            caregiver = db.query(Caregiver).filter_by(person_id=person_id).one()
+            events = db.query(CareEvent).filter_by(person_id=person_id, event_type="fall").all()
+            for index, event in enumerate(events):
+                db.add(CareAssertion(
+                    id=f"subject-coverage-assertion-{index}",
+                    person_id=person_id, subject_type="fall",
+                    subject_id="specific-care-subject", field="occurrence",
+                    assertion_kind="event", asserted_value=f"Occurrence {index}",
+                    source_event_id=event.id, source_label="caregiver report",
+                    assertion_status="accepted", epistemic_state="reported",
+                ))
+            db.add_all([
+                ObservationCoverage(
+                    id="subject-coverage-prior", person_id=person_id, subject_type="fall",
+                    window_start=REFERENCE_TIME - timedelta(days=60),
+                    window_end=REFERENCE_TIME - timedelta(days=30),
+                    coverage_status="covered", source_evidence_ids=[],
+                    rationale="Domain-level coverage only.",
+                    recorded_by_caregiver_id=caregiver.id,
+                ),
+                ObservationCoverage(
+                    id="subject-coverage-current", person_id=person_id, subject_type="fall",
+                    window_start=REFERENCE_TIME - timedelta(days=30),
+                    window_end=REFERENCE_TIME,
+                    coverage_status="covered", source_evidence_ids=[],
+                    rationale="Domain-level coverage only.",
+                    recorded_by_caregiver_id=caregiver.id,
+                ),
+            ])
+            db.commit()
+            patterns = detect_patterns(
+                db, person_id, "fall", "specific-care-subject", REFERENCE_TIME
+            )
+            db.commit()
+            assert not any(
+                pattern.pattern_type.value in {"frequency_increase", "frequency_decrease"}
+                for pattern in patterns
+            )
+            recurrence = next(
+                pattern for pattern in patterns if pattern.pattern_type.value == "recurrence"
+            )
+            assert recurrence.pattern_metrics["normalized_rate_available"] is False
+            assert recurrence.pattern_metrics["observation_coverage_status"] == "unknown"
+    finally:
+        Base.metadata.drop_all(bind=engine)

@@ -32,6 +32,36 @@ def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
     return dt
 
 
+
+def _assess_pattern_coverage(
+    db: Session,
+    person_id: str,
+    subject_type: str,
+    subject_id: str,
+    window_start: datetime,
+    window_end: datetime,
+) -> dict:
+    """Never apply domain-wide coverage to a narrower subject's history.
+
+    ObservationCoverage currently has no subject_id. A record that a person
+    was observed for a domain cannot prove that a particular subject within
+    that domain was observed. Until the ledger supports subject-level coverage,
+    subject-specific normalized rates and coverage-dependent patterns are
+    withheld rather than borrowing a broader denominator.
+    """
+    if subject_id:
+        return {
+            "coverage_status": "unknown",
+            "coverage_fraction": None,
+            "records": [],
+            "limitations": [
+                "Subject-level observation coverage is not recorded. Domain-wide coverage cannot establish observation coverage for this specific subject."
+            ],
+        }
+    return assess_observation_coverage(
+        db, person_id, subject_type, window_start, window_end
+    )
+
 def detect_patterns(
     db: Session,
     person_id: str,
@@ -373,11 +403,11 @@ def _build_frequency_pattern(
     """Compare adjacent 30-day event rates only with complete observation coverage."""
     current_start = now - timedelta(days=30)
     prior_start = now - timedelta(days=60)
-    prior_coverage = assess_observation_coverage(
-        db, person_id, subject_type, prior_start, current_start
+    prior_coverage = _assess_pattern_coverage(
+        db, person_id, subject_type, subject_id, prior_start, current_start
     )
-    current_coverage = assess_observation_coverage(
-        db, person_id, subject_type, current_start, now
+    current_coverage = _assess_pattern_coverage(
+        db, person_id, subject_type, subject_id, current_start, now
     )
     if prior_coverage["coverage_status"] != "covered" or current_coverage["coverage_status"] != "covered":
         return None
@@ -484,8 +514,8 @@ def _build_recurrence_pattern(
     # event when the pattern spans further back.
     coverage_window_start = min(now - timedelta(days=90), distinct_times[0])
     coverage_window_days = (now - coverage_window_start).total_seconds() / 86400.0
-    coverage = assess_observation_coverage(
-        db, person_id, subject_type, coverage_window_start, now
+    coverage = _assess_pattern_coverage(
+        db, person_id, subject_type, subject_id, coverage_window_start, now
     )
     coverage_complete = coverage["coverage_status"] == "covered"
     rate_supported = coverage_complete and not history_truncated
@@ -665,8 +695,8 @@ def _build_trend_pattern(
     temporal_end = max(_ensure_utc(change.comparison_window_end) for change in ordered)
     # Persisted status fields are provenance snapshots, not substitutes for the
     # coverage ledger. Re-check the entire trend span before classifying it.
-    coverage = assess_observation_coverage(
-        db, person_id, subject_type, temporal_start, temporal_end
+    coverage = _assess_pattern_coverage(
+        db, person_id, subject_type, subject_id, temporal_start, temporal_end
     )
     if coverage["coverage_status"] != "covered":
         return None
@@ -754,8 +784,8 @@ def _build_acceleration_pattern(
         return None
     temporal_start = min(_ensure_utc(change.comparison_window_start) for change in unique_ordered)
     temporal_end = max(_ensure_utc(change.comparison_window_end) for change in unique_ordered)
-    coverage = assess_observation_coverage(
-        db, person_id, subject_type, temporal_start, temporal_end
+    coverage = _assess_pattern_coverage(
+        db, person_id, subject_type, subject_id, temporal_start, temporal_end
     )
     if coverage["coverage_status"] != "covered":
         return None
@@ -867,8 +897,8 @@ def _build_instability_pattern(
     change_ids = [change.id for change in ordered]
     temporal_start = min(_ensure_utc(change.comparison_window_start) for change in ordered)
     temporal_end = max(_ensure_utc(change.comparison_window_end) for change in ordered)
-    coverage = assess_observation_coverage(
-        db, person_id, subject_type, temporal_start, temporal_end
+    coverage = _assess_pattern_coverage(
+        db, person_id, subject_type, subject_id, temporal_start, temporal_end
     )
     if coverage["coverage_status"] != "covered":
         return None
