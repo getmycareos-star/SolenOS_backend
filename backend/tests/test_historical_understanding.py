@@ -3,10 +3,15 @@ from app.services.temporal import parse_occurred_at
 
 
 def test_delayed_entry_preserves_event_and_recording_times():
-    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "history_coverage": "complete", "sources": {"events": {"status": "available", "items": [{"id": "late", "status": "recorded", "title": "Refused breakfast", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "recorded_at": "2026-12-04T10:00:00+00:00", "created_by_caregiver_id": "caregiver-a"}]}}}
-    item = build_historical_understanding(ctx)["evidence"][0]
+    ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "history_coverage": "complete", "sources": {"events": {"status": "available", "items": [{"id": "late", "status": "recorded", "title": "Refused breakfast", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "occurred_at_timezone": "Africa/Lagos", "time_provenance": "caregiver_reported_event_time", "recorded_at": "2026-12-04T10:00:00+00:00", "created_by_caregiver_id": "caregiver-a"}]}}}
+    result = build_historical_understanding(ctx)
+    item = result["evidence"][0]
     assert item["event_time"].startswith("2026-12-01") and item["recorded_at"].startswith("2026-12-04")
     assert item["recorded_by"] == "caregiver-a"
+    assert item["event_timezone"] == "Africa/Lagos"
+    assert item["time_provenance"] == "caregiver_reported_event_time"
+    assert result["event_range"]["from"] == "2026-12-01"
+    assert result["event_range"]["precision"] == "exact_day_bounds"
 
 
 def test_unknown_time_never_falls_back_to_recording_time():
