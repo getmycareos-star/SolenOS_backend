@@ -69,6 +69,10 @@ jobs:
       - name: Install backend and PostgreSQL driver
         run: python -m pip install --upgrade pip && python -m pip install -e ./backend psycopg2-binary pytest
 
+      - name: Print the exact Alembic migration heads
+        working-directory: backend
+        run: python -m alembic heads
+
       - name: Export every route registered by the running FastAPI application
         working-directory: backend
         run: python scripts/export_registered_routes.py --output ../artifacts/registered-routes.json
