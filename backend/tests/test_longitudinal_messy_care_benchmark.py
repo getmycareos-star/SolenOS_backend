@@ -141,6 +141,27 @@ def make_person(db, suffix="a"):
 
 
 def add_event(db, person, caregiver, event_type, days_ago, title, evidence_ids=None):
+    # Linked source IDs must resolve to real, same-person evidence rows. The
+    # longitudinal service deliberately excludes events whose declared source
+    # is missing or belongs to another person; synthetic dangling IDs would
+    # test rejection rather than occurrence deduplication.
+    for source_id in dict.fromkeys(str(value) for value in (evidence_ids or []) if value):
+        existing_source = db.query(Evidence).filter(Evidence.id == source_id).one_or_none()
+        if existing_source is not None:
+            if existing_source.person_id != person.id:
+                raise AssertionError("Benchmark source evidence cannot cross person scope")
+            continue
+        db.add(Evidence(
+            id=source_id,
+            person_id=person.id,
+            type="note",
+            evidence_kind="caregiver_report",
+            epistemic_status="caregiver_reported",
+            evidence_status="active",
+            source_text=f"Benchmark source for: {title}",
+            uploaded_by_caregiver_id=caregiver.id,
+        ))
+    db.flush()
     event = CareEvent(
         id="ev-" + hashlib.sha256((person.id + "|" + event_type + "|" + str(days_ago) + "|" + title).encode()).hexdigest()[:24],
         person_id=person.id,
