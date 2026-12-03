@@ -1,0 +1,223 @@
+"""PostgreSQL acceptance tests for correction-aware care significance lineage."""
+import os
+from datetime import datetime, timedelta, timezone
+import uuid
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+pytestmark = pytest.mark.skipif(
+    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")),
+    reason="requires migrated PostgreSQL DATABASE_URL",
+)
+
+from app.models.care import CareEvent, Caregiver, Evidence, Person
+from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+from app.services.change_detection import detect_event_changes
+
+
+def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_withdrawal():
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"care-significance-person-{suffix}"
+    caregiver_id = f"care-significance-caregiver-{suffix}"
+    event_id = f"care-significance-event-{suffix}"
+    evidence_id = f"care-significance-evidence-{suffix}"
+    other_person_id = f"care-significance-other-person-{suffix}"
+    other_caregiver_id = f"care-significance-other-caregiver-{suffix}"
+    other_event_id = f"care-significance-other-event-{suffix}"
+    now = datetime.now(timezone.utc)
+
+    try:
+        with Session() as db:
+            db.add_all([
+                Person(id=person_id, name="Significance lineage recipient"),
+                Person(id=other_person_id, name="Other recipient"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(
+                    id=caregiver_id, name="Significance caregiver",
+                    relationship="Family", person_id=person_id,
+                ),
+                Caregiver(
+                    id=other_caregiver_id, name="Other caregiver",
+                    relationship="Family", person_id=other_person_id,
+                ),
+            ])
+            db.flush()
+            db.add_all([
+                Evidence(
+                    id=evidence_id, person_id=person_id, type="caregiver_note",
+                    source_text="The caregiver recorded one fatigue observation.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id,
+                    occurred_at=now - timedelta(days=1),
+                    occurred_at_precision="exact",
+                    evidence_status="accepted",
+                ),
+                CareEvent(
+                    id=event_id, person_id=person_id, event_type="fatigue",
+                    status="recorded", occurred_at=now - timedelta(days=1),
+                    occurred_at_precision="exact", title="Fatigue observation",
+                    description="One caregiver-reported fatigue observation.",
+                    evidence_ids=[evidence_id],
+                    created_by_caregiver_id=caregiver_id,
+                ),
+                CareEvent(
+                    id=other_event_id, person_id=other_person_id,
+                    event_type="fatigue", status="recorded",
+                    occurred_at=now - timedelta(days=1),
+                    occurred_at_precision="exact", title="Other person's fatigue",
+                    evidence_ids=[], created_by_caregiver_id=other_caregiver_id,
+                ),
+            ])
+            db.flush()
+
+            changes = detect_event_changes(db, person_id, "fatigue", None, now)
+            assert changes
+            assessment = db.query(SignificanceAssessment).filter(
+                SignificanceAssessment.id == changes[0].significance_assessment_id,
+                SignificanceAssessment.person_id == person_id,
+            ).one()
+            assert assessment.algorithm_version == "care-significance-evidence-v1"
+            assert len(assessment.evidence_fingerprint or "") == 64
+
+            dependencies = db.query(SignificanceAssessmentEvidence).filter(
+                SignificanceAssessmentEvidence.assessment_id == assessment.id,
+                SignificanceAssessmentEvidence.person_id == person_id,
+            ).all()
+            assert any(
+                row.source_type == "care_event" and row.source_id == event_id
+                for row in dependencies
+            )
+            assert any(
+                row.source_type == "evidence" and row.source_id == evidence_id
+                for row in dependencies
+            )
+            assert all(row.person_id != other_person_id for row in dependencies)
+            prior_explanation = assessment.explanation
+
+            # Withdrawal is a new source-state transition. It retires the active
+            # assessment but leaves its original conclusion and dependency graph
+            # intact for audit.
+            event = db.query(CareEvent).filter(
+                CareEvent.id == event_id, CareEvent.person_id == person_id
+            ).one()
+            event.status = "invalidated"
+            db.flush()
+            assert detect_event_changes(db, person_id, "fatigue", None, now) == []
+            db.flush()
+            db.refresh(assessment)
+            assert assessment.is_active is False
+            assert assessment.reassessment_reason == "source_evidence_no_longer_eligible"
+            assert assessment.explanation == prior_explanation
+            assert db.query(SignificanceAssessmentEvidence).filter(
+                SignificanceAssessmentEvidence.assessment_id == assessment.id,
+                SignificanceAssessmentEvidence.person_id == person_id,
+            ).count() == len(dependencies)
+            db.rollback()
+    finally:
+        engine.dispose()
+
+
+
+def test_postgres_replacement_source_supersedes_assessment_without_rewriting_history():
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"care-significance-replacement-person-{suffix}"
+    caregiver_id = f"care-significance-replacement-caregiver-{suffix}"
+    old_event_id = f"care-significance-old-event-{suffix}"
+    new_event_id = f"care-significance-new-event-{suffix}"
+    old_evidence_id = f"care-significance-old-evidence-{suffix}"
+    new_evidence_id = f"care-significance-new-evidence-{suffix}"
+    now = datetime.now(timezone.utc)
+
+    try:
+        with Session() as db:
+            person = Person(id=person_id, name="Replacement lineage recipient")
+            caregiver = Caregiver(
+                id=caregiver_id, name="Replacement caregiver",
+                relationship="Family", person_id=person_id,
+            )
+            db.add_all([person, caregiver])
+            db.flush()
+            db.add_all([
+                Evidence(
+                    id=old_evidence_id, person_id=person_id, type="caregiver_note",
+                    source_text="Earlier fatigue report.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id,
+                    occurred_at=now - timedelta(days=3),
+                    occurred_at_precision="exact",
+                    evidence_status="accepted",
+                ),
+                CareEvent(
+                    id=old_event_id, person_id=person_id, event_type="fatigue",
+                    status="recorded", occurred_at=now - timedelta(days=3),
+                    occurred_at_precision="exact", title="Earlier fatigue report",
+                    evidence_ids=[old_evidence_id],
+                    created_by_caregiver_id=caregiver_id,
+                ),
+            ])
+            db.flush()
+            first_changes = detect_event_changes(db, person_id, "fatigue", None, now)
+            assert first_changes
+            first_assessment = db.query(SignificanceAssessment).filter(
+                SignificanceAssessment.id == first_changes[0].significance_assessment_id
+            ).one()
+            original_explanation = first_assessment.explanation
+            first_assessment_id = first_assessment.id
+
+            old_event = db.query(CareEvent).filter(
+                CareEvent.id == old_event_id, CareEvent.person_id == person_id
+            ).one()
+            old_event.status = "superseded"
+            db.add_all([
+                Evidence(
+                    id=new_evidence_id, person_id=person_id, type="caregiver_note",
+                    source_text="Corrected fatigue report.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id,
+                    occurred_at=now - timedelta(days=2),
+                    occurred_at_precision="exact",
+                    evidence_status="accepted",
+                ),
+                CareEvent(
+                    id=new_event_id, person_id=person_id, event_type="fatigue",
+                    status="recorded", occurred_at=now - timedelta(days=2),
+                    occurred_at_precision="exact", title="Corrected fatigue report",
+                    evidence_ids=[new_evidence_id],
+                    created_by_caregiver_id=caregiver_id,
+                ),
+            ])
+            db.flush()
+            replacement_changes = detect_event_changes(db, person_id, "fatigue", None, now)
+            assert replacement_changes
+            replacement = db.query(SignificanceAssessment).filter(
+                SignificanceAssessment.id == replacement_changes[0].significance_assessment_id
+            ).one()
+            db.refresh(first_assessment)
+
+            assert replacement.id != first_assessment_id
+            assert first_assessment.is_active is False
+            assert first_assessment.superseded_by_assessment_id == replacement.id
+            assert first_assessment.explanation == original_explanation
+            assert replacement.reassessment_reason == "source_evidence_changed"
+
+            replacement_sources = db.query(SignificanceAssessmentEvidence).filter(
+                SignificanceAssessmentEvidence.assessment_id == replacement.id,
+                SignificanceAssessmentEvidence.person_id == person_id,
+            ).all()
+            source_ids = {row.source_id for row in replacement_sources}
+            assert new_event_id in source_ids
+            assert new_evidence_id in source_ids
+            assert old_event_id not in source_ids
+            assert old_evidence_id not in source_ids
+            db.rollback()
+    finally:
+        engine.dispose()
