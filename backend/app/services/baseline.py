@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 from app.models.care import CareEvent
+from app.models.care_continuity import CareAssertion
 from app.models.change import Baseline, Change
 from app.core.change_enums import BaselineType, BaselineConfidence
 from app.services.temporal_intelligence import utc_now
@@ -69,7 +70,24 @@ def get_longitudinal_event_counts(
         # primary key. Scope the event population through same-person, same-domain
         # assessments' explicit source links instead of accidentally treating the
         # subject identifier as an event identifier.
-        linked_event_ids = sorted({
+        # A first assessment has no prior Change row to provide source links.
+        # Resolve the subject through caregiver-accepted LCR assertions as well,
+        # using their canonical source CareEvent IDs. Reported/review-required
+        # assertions are deliberately excluded from the longitudinal source set.
+        assertion_event_ids = {
+            row[0]
+            for row in db.query(CareAssertion.source_event_id)
+            .filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type == event_type,
+                CareAssertion.subject_id == subject_id,
+                CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.source_event_id.is_not(None),
+            )
+            .all()
+            if row[0]
+        }
+        previously_linked_event_ids = {
             event_id
             for row in db.query(Change.evidence_ids)
             .filter(
@@ -80,7 +98,8 @@ def get_longitudinal_event_counts(
             .all()
             for event_id in (row[0] or [])
             if event_id
-        })
+        }
+        linked_event_ids = sorted(assertion_event_ids | previously_linked_event_ids)
         if not linked_event_ids:
             return {
                 "total_events": 0,

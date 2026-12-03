@@ -96,6 +96,60 @@ def _add_event(db, person, caregiver, event_type, title, days_ago, evidence_text
     return event
 
 
+def test_subject_scoped_first_assessment_uses_only_accepted_assertion_source_events():
+    setup_db()
+    try:
+        db, person, caregiver = _seed_person()
+        from app.models.care_continuity import CareAssertion
+        from app.services.baseline import get_longitudinal_event_counts
+
+        target = _add_event(
+            db, person, caregiver, "medication",
+            "Caregiver-reviewed medication observation", days_ago=4,
+        )
+        unrelated = _add_event(
+            db, person, caregiver, "medication",
+            "Different medication observation", days_ago=3,
+        )
+        unreviewed = _add_event(
+            db, person, caregiver, "medication",
+            "Unreviewed medication observation", days_ago=2,
+        )
+        db.add_all([
+            CareAssertion(
+                person_id=person.id, subject_type="medication",
+                subject_id="medication-a", field="status",
+                asserted_value="active", source_event_id=target.id,
+                source_label="Caregiver review", assertion_status="accepted",
+                epistemic_state="reported",
+            ),
+            CareAssertion(
+                person_id=person.id, subject_type="medication",
+                subject_id="medication-b", field="status",
+                asserted_value="active", source_event_id=unrelated.id,
+                source_label="Caregiver review", assertion_status="accepted",
+                epistemic_state="reported",
+            ),
+            CareAssertion(
+                person_id=person.id, subject_type="medication",
+                subject_id="medication-a", field="dose",
+                asserted_value="unknown", source_event_id=unreviewed.id,
+                source_label="Unreviewed capture", assertion_status="review_required",
+                epistemic_state="reported",
+            ),
+        ])
+        db.commit()
+
+        counts = get_longitudinal_event_counts(
+            db, person.id, "medication", "medication-a",
+            datetime.now(timezone.utc),
+        )
+        assert [row.id for row in counts["all_events"]] == [target.id]
+        db.close()
+    finally:
+        teardown_db()
+
+
 def test_three_falls_is_meaningful_attention_candidate():
     setup_db()
     try:
