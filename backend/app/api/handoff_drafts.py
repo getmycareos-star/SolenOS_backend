@@ -522,6 +522,7 @@ class DraftApprovalRequest(BaseModel):
     reviewed_source_refs: list[str] = Field(default_factory=list, max_length=100)
     semantic_review_acknowledged: bool = False
     incomplete_sources_acknowledged: bool = False
+    model_context_omissions_acknowledged: bool = False
 
 
 class DraftRequest(BaseModel):
@@ -751,6 +752,25 @@ def _draft_response(draft: HandoffDraft) -> dict:
 def _draft_content_hash(content: dict) -> str:
     canonical = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _generation_omitted_source_refs(content: dict) -> list[str]:
+    """Return the exact evidence references omitted from bounded model context.
+
+    These sources remain in the immutable LCR snapshot, but were not available
+    to Qwen when it drafted the narrative. Sharing therefore requires a
+    separate, explicit acknowledgement from the reviewing caregiver.
+    """
+    generation = content.get("generation") if isinstance(content, dict) else None
+    if not isinstance(generation, dict):
+        return []
+    refs = generation.get("sources_omitted_from_context_refs")
+    if not isinstance(refs, list):
+        return []
+    return list(dict.fromkeys(
+        value.strip() for value in refs
+        if isinstance(value, str) and value.strip()
+    ))
 
 
 def _attach_event_correction_lineage(source_records: list[dict], lcr_context: dict) -> list[dict]:
@@ -1475,6 +1495,15 @@ def approve_handoff_draft(
             status_code=422,
             detail="This handoff has missing, partial, or unavailable care information. Review the listed limitations and explicitly acknowledge them before approval.",
         )
+    omitted_model_sources = _generation_omitted_source_refs(draft.structured_content or {})
+    if omitted_model_sources and payload.model_context_omissions_acknowledged is not True:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "The bounded AI drafting context did not include every retrieved source. "
+                "Review the omitted source references and explicitly acknowledge this limitation before approval."
+            ),
+        )
     if draft.generation_status not in {"generated", "source_only_fallback"} or draft.validation_status != "exact_quote_reference_validation_passed":
         raise HTTPException(status_code=409, detail="A source-linked briefing draft is required before approval")
     if not _validate_draft_quotes(draft.structured_content or {}, draft.source_snapshot or {}):
@@ -1526,6 +1555,7 @@ def approve_handoff_draft(
         "reviewed_source_refs": sorted(reviewed_source_refs),
         "semantic_review_acknowledged": True,
         "incomplete_sources_acknowledged": payload.incomplete_sources_acknowledged is True,
+        "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
     }
     if draft.review_status in {"approved_for_sharing", "shared"}:
         same_approval = (
@@ -1567,6 +1597,8 @@ def approve_handoff_draft(
             "expires_at": expires_at.isoformat() if expires_at else None,
             "reviewed_source_count": len(reviewed_source_refs),
             "semantic_review_acknowledged": True,
+            "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
+            "model_context_omitted_source_count": len(omitted_model_sources),
         },
     ))
     try:
