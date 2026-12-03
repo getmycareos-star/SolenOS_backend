@@ -131,7 +131,22 @@ def _active(source: str, row: dict[str, Any]) -> bool:
     review_states = {str(row.get(field) or "").casefold() for field in ("acceptance_status", "review_status", "proposal_status", "decision_status")}
     if status in WITHDRAWN or epistemic in WITHDRAWN or information_status in RETIRED or bool(review_states & (WITHDRAWN | UNACCEPTED_REVIEW_STATES)):
         return False
-    if row.get("superseded_by_observation_ids") or row.get("superseded_by_corrections") or row.get("pending_corrections"):
+    if row.get("superseded_by_observation_ids"):
+        return False
+    linked_corrections = row.get("superseded_by_corrections")
+    if isinstance(linked_corrections, list):
+        # A relationship to a correction is not itself proof that the
+        # correction replaced the accepted event. Pending/failed corrections
+        # must leave the original report available as the current account.
+        has_completed_link = any(
+            isinstance(correction, dict)
+            and str(correction.get("processing_status") or "").casefold() == "completed"
+            and bool(correction.get("id"))
+            for correction in linked_corrections
+        )
+        if has_completed_link:
+            return False
+    if row.get("pending_corrections") and str(row.get("information_status") or "").casefold() != "event_correction_pending":
         return False
     return not (source == "events" and status in {"invalidated", "superseded", "retracted", "withdrawn", "deleted", "unparsed_raw"})
 
