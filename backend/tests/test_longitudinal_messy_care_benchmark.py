@@ -1201,8 +1201,8 @@ def test_curated_100_scenarios_execute_through_delta_persistence(scenario, monke
 
         # Delta-created assertions must be fed into the same persisted change
         # reconciler that projects the authoritative Living Care Record.
-        from app.services import change_intelligence_reconciliation
-        original_reconcile = change_intelligence_reconciliation.reconcile_person_change_intelligence
+        from app.services import care_continuity_execution
+        original_reconcile = care_continuity_execution.reconcile_person_change_intelligence
         reconciliation_calls = []
 
         def track_canonical_reconciliation(
@@ -1218,7 +1218,7 @@ def test_curated_100_scenarios_execute_through_delta_persistence(scenario, monke
             )
 
         monkeypatch.setattr(
-            change_intelligence_reconciliation,
+            care_continuity_execution,
             "reconcile_person_change_intelligence",
             track_canonical_reconciliation,
         )
