@@ -552,6 +552,22 @@ def _safe_value(value: Any, key: str | None = None) -> Any:
 
 
 _CURATED_TERM_EXPANSIONS: dict[str, tuple[str, ...]] = {
+    # Preference and wishes are often phrased differently in the question and
+    # in the saved assertion. Expand intent terms without dropping topic words.
+    "want": ("wants", "wish", "wishes", "preference", "preferences", "prefer", "likes", "values", "goals"),
+    "wants": ("want", "wish", "wishes", "preference", "preferences", "prefer", "likes", "values", "goals"),
+    "wish": ("wishes", "want", "wants", "preference", "values", "goals"),
+    "wishes": ("wish", "want", "wants", "preference", "values", "goals"),
+    "prefer": ("preference", "preferences", "like", "likes", "comfort", "routine", "communication"),
+    "preference": ("prefer", "likes", "enjoys", "comfort", "routine", "communication"),
+    "like": ("likes", "enjoy", "enjoys", "prefer", "preference", "dislike"),
+    "likes": ("like", "enjoy", "enjoys", "prefer", "preference", "dislike"),
+    "comfortable": ("comfort", "preference", "calm", "routine"),
+    "comfort": ("comfortable", "calm", "routine", "preference"),
+    "matters": ("value", "values", "important", "wish", "goal", "preference"),
+    "important": ("matters", "value", "values", "wish", "goal"),
+    "values": ("value", "important", "matters", "wish", "goal"),
+    "communicate": ("communication", "communication_preference", "preferences", "routine"),
     "uncertain": ("uncertainty", "unknown", "partial", "unreadable", "missing"),
     "unreadable": ("partial", "ocr", "not_readable"),
     "incomplete": ("partial", "unreadable", "not_processed"),
@@ -611,6 +627,13 @@ _SEARCH_STOPWORDS = {
     # suppress historical records whose source text uses different wording.
     "understand", "understanding", "information", "saved", "save", "record", "recorded",
     "records", "reported", "reporting", "help", "me", "you",
+    # Phase 4 intent words should not become false lexical requirements.
+    "recent", "recently", "often", "frequency", "pattern", "patterns",
+    "recurring", "repeated", "repeatedly", "trend", "trends", "different",
+    "new", "unclear", "uncertainty", "sure", "remains", "else", "need", "know",
+    "ask", "check", "clarify", "clarification", "family", "caregiver", "carer",
+    "carers", "doctor", "nurse", "clinician", "professional", "appointment",
+    "visit", "discuss", "make",
 }
 
 

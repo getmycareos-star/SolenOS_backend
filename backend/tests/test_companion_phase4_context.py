@@ -1161,3 +1161,56 @@ def test_significance_evidence_snapshot_match_allows_assessment_lineage():
         "person-1", context, "What has changed recently?",
     )
     assert len(result) == 1
+
+
+def test_phase4_lcr_query_terms_treat_intent_words_as_broad_retrieval():
+    from app.services.lcr_context import _expanded_search_terms, _query_search_terms
+
+    assert _query_search_terms("What has changed recently?") == []
+    assert _query_search_terms("How often does this keep happening?") == []
+    assert _query_search_terms("What remains unclear?") == []
+    assert _query_search_terms("What should I ask the doctor?") == []
+    assert _query_search_terms("What should we check with the family?") == []
+    assert _query_search_terms("What has changed in sleep recently?") == ["sleep"]
+    expanded = _expanded_search_terms(_query_search_terms("What does she want about meals?"))
+    assert "preference" in expanded
+    assert "wish" in expanded
+    assert "meals" in expanded
+
+
+def test_phase4_significance_lineage_respects_noncurrent_information_status():
+    from app.services.companion_phase4 import _retrieved_source_statuses
+
+    context = {"sources": {
+        "events": {"items": [{
+            "id": "event-correction-pending",
+            "status": "recorded",
+            "information_status": "event_correction_pending",
+        }]},
+        "evidence": {"items": [{
+            "id": "evidence-superseded",
+            "evidence_status": "accepted",
+            "information_status": "superseded",
+        }]},
+        "assertions": {"items": [{
+            "id": "assertion-withdrawn",
+            "assertion_status": "accepted",
+            "information_status": "withdrawn",
+        }]},
+    }}
+    statuses = _retrieved_source_statuses(context)
+    assert statuses[("care_event", "event-correction-pending")] == "event_correction_pending"
+    assert statuses[("evidence", "evidence-superseded")] == "superseded"
+    assert statuses[("care_assertion", "assertion-withdrawn")] == "withdrawn"
+
+
+def test_person_voice_excludes_superseded_information_status_even_if_assertion_status_is_accepted():
+    context = {"sources": {"assertions": {"items": [{
+        "id": "voice-superseded",
+        "field": "personal_preference",
+        "asserted_value": "Prefers quiet meals",
+        "source_speaker": "person",
+        "assertion_status": "accepted",
+        "information_status": "superseded",
+    }]}}}
+    assert extract_explicit_person_voice_records(context) == []

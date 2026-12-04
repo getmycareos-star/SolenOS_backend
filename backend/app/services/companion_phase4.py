@@ -91,6 +91,7 @@ _NON_CURRENT_STATUSES = {
     "draft", "queued", "processing", "failed", "unverified", "unreviewed",
     "proposed", "candidate",
 }
+_NON_CURRENT_INFORMATION_STATUSES = {"unprocessed_capture", "event_correction_pending"}
 _SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT = (
     "No complete assessment in this retrieval does not prove that no care change or pattern exists. "
     "Only fully retrieved, current source lineage is presented as a Care Significance assessment."
@@ -218,6 +219,11 @@ def extract_explicit_person_voice_records(
                 for key in ("source_lifecycle_status", "record_status", "assertion_status", "status")
                 if item.get(key) is not None and str(item.get(key)).strip()
             }
+            information_status = str(item.get("information_status") or "").strip().casefold()
+            if information_status in (
+                _RETIRED_STATUSES | _NON_CURRENT_STATUSES | _NON_CURRENT_INFORMATION_STATUSES
+            ):
+                continue
             if len(status_values) > 1:
                 # Conflicting lifecycle fields cannot be resolved by choosing
                 # whichever value happens to be permissive.
@@ -337,6 +343,11 @@ def _resolve_retrieved_source_status(
             if item.get(key) is not None and str(item.get(key)).strip()
         }
         return next(iter(values)) if len(values) == 1 else ""
+    information_status = str(item.get("information_status") or "").strip().casefold()
+    if information_status in (
+        _RETIRED_STATUSES | _NON_CURRENT_STATUSES | _NON_CURRENT_INFORMATION_STATUSES
+    ):
+        return information_status
     status_fields = {
         "events": ("status",),
         "evidence": ("evidence_status", "epistemic_status"),
@@ -514,6 +525,8 @@ def _snapshot_matches_live_significance_source(
             same(snapshot.get("event_type"), current.get("event_type")),
             same(snapshot.get("title"), current.get("title")),
             same(snapshot.get("description"), current.get("description")),
+            same_ids(snapshot.get("tags"), current.get("tags")),
+            same(snapshot.get("location"), current.get("location")),
             same(snapshot.get("status"), current.get("status")),
             same(snapshot.get("occurred_at"), current.get("occurred_at")),
             same(snapshot.get("precision") or "unknown", current.get("occurred_at_precision") or "unknown"),
@@ -817,6 +830,11 @@ def load_relevant_significance_assessments_with_coverage(
             "evidence_role": str(link.evidence_role),
             "assessment_source_status": str(link.source_status),
             "current_source_status": current_status,
+            "information_status": (
+                live_source_records.get((source_type, source_id), {}).get("information_status")
+                if isinstance(live_source_records.get((source_type, source_id)), dict)
+                else None
+            ),
             "lineage_validation": lineage_validation,
             "occurred_at": _iso(link.occurred_at),
             "recorded_at": _iso(link.recorded_at),
