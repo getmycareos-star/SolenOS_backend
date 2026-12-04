@@ -1673,9 +1673,6 @@ def update_situations_endpoint(
             person_id,
             workflow="on_demand_situation_update",
             source_event_id=str(event.id),
-            source_evidence_ids=[
-                str(value) for value in (event.evidence_ids or []) if value
-            ],
             reference_time=ref_time,
         )
         updated = update_situations(db, person_id, event, ref_time)
