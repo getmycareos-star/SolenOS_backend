@@ -404,3 +404,15 @@ def test_acute_change_detector_requires_recent_baseline_and_concrete_change_sign
     assert not is_acute_change_safety_message(
         "Mum was not herself last year and had trouble walking then."
     )
+
+
+
+def test_new_confusion_routes_to_prompt_assessment_but_sudden_confusion_remains_emergency():
+    assert is_acute_change_safety_message("There is new confusion and she is asking where she is.")
+    assert not is_critical_safety_message("There is new confusion and she is asking where she is.")
+    policy = resolve_response_length_policy("There is new confusion and she is asking where she is.")
+    assert policy.intent == "critical_safety"
+    assert policy.max_words is None
+
+    assert is_critical_safety_message("She became suddenly confused.")
+    assert not is_acute_change_safety_message("She became suddenly confused.")
