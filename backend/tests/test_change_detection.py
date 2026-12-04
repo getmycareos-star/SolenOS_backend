@@ -5763,3 +5763,63 @@ def test_recurrence_pattern_retires_when_all_linked_evidence_is_withdrawn():
     finally:
         teardown_db()
 
+def test_on_demand_pattern_detection_runs_shared_reconciliation(monkeypatch):
+    setup_db()
+    try:
+        from app.core.database import get_db
+        from app.services import care_continuity_execution, pattern_detection
+        app.dependency_overrides[get_db] = override_get_db
+        db = TestingSessionLocal()
+        person = Person(id="person-pattern-detect-reconcile", name="Pattern detect")
+        caregiver = Caregiver(
+            id="caregiver-pattern-detect-reconcile",
+            name="Pattern detect caregiver",
+            email="pattern-detect@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        event = CareEvent(
+            id="event-pattern-detect-reconcile",
+            person_id=person.id,
+            event_type="fall",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc),
+            title="Recorded fall",
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        db.add_all([person, caregiver, event])
+        db.commit()
+        token = issue_scoped_session(db, person, caregiver)
+        db.close()
+
+        calls = []
+        monkeypatch.setattr(
+            care_continuity_execution,
+            "execute_care_continuity_reconciliation",
+            lambda session, person_id, **kwargs: calls.append((person_id, kwargs)),
+        )
+        detector_calls = []
+        monkeypatch.setattr(
+            pattern_detection,
+            "detect_patterns",
+            lambda session, person_id, event_type, subject_id, ref_time: detector_calls.append(
+                (person_id, event_type, subject_id, ref_time)
+            ) or [],
+        )
+        response = TestClient(app).get(
+            "/api/v1/change/patterns/detect",
+            params={"person_id": person.id, "event_type": "fall"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == []
+        assert len(calls) == 1
+        assert calls[0][0] == person.id
+        assert calls[0][1]["workflow"] == "on_demand_pattern_detection"
+        assert calls[0][1]["source_event_id"] == event.id
+        assert len(detector_calls) == 1
+        assert detector_calls[0][0:3] == (person.id, "fall", None)
+    finally:
+        teardown_db()
+
