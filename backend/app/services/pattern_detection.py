@@ -222,6 +222,11 @@ def detect_patterns(
     changes_query = db.query(Change).filter(
         Change.person_id == person_id,
         Change.subject_type == subject_type,
+        # Retain superseded historical transitions only when they point to an
+        # explicit successor. An inactive row with no successor is a retired
+        # assessment (for example, withdrawn source evidence), not a valid
+        # historical signal for a current recurrence or trend.
+        (Change.is_active.is_(True) | Change.superseded_by_change_id.is_not(None)),
         (Change.confirmation_status.is_(None))
         | (Change.confirmation_status.notin_(("rejected", "inconclusive"))),
     )
