@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 from app.models.change import Change, Pattern
-from app.models.care import CareEvent
+from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion
 from app.core.change_enums import PatternType, PatternStrength, ChangeDirection, ChangeType
 from app.services.observation_coverage import assess_observation_coverage
@@ -16,6 +16,13 @@ MAX_PATTERN_CHANGE_ASSESSMENTS = 500  # retained for legacy diagnostics
 # same-domain longitudinal comparisons.
 PATTERN_SOURCE_FETCH_BATCH_SIZE = 500
 PATTERN_CHANGE_FETCH_BATCH_SIZE = 500
+RETIRED_PATTERN_EVENT_STATUSES = (
+    "invalidated", "superseded", "unparsed_raw", "rejected",
+    "withdrawn", "deleted_by_caregiver",
+)
+RETIRED_PATTERN_EVIDENCE_STATUSES = (
+    "deleted_by_caregiver", "invalidated", "superseded", "withdrawn", "rejected",
+)
 # A recurrence is longitudinal only when source events span at least a full day.
 MIN_LONGITUDINAL_PATTERN_SPAN = timedelta(days=1)
 
@@ -62,6 +69,41 @@ def _assess_pattern_coverage(
         db, person_id, subject_type, window_start, window_end
     )
 
+
+def _eligible_pattern_event_ids(
+    db: Session, person_id: str, events: List[CareEvent]
+) -> set[str]:
+    """Exclude events whose linked evidence is missing or no longer eligible.
+
+    Legacy event-only records remain available, but an event that claims source
+    evidence cannot keep contributing after every linked source is withdrawn.
+    """
+    linked_ids = sorted({
+        str(evidence_id)
+        for event in events
+        for evidence_id in (event.evidence_ids or [])
+        if evidence_id
+    })
+    valid_ids: set[str] = set()
+    for offset in range(0, len(linked_ids), 500):
+        batch = linked_ids[offset:offset + 500]
+        valid_ids.update(
+            str(row[0])
+            for row in db.query(Evidence.id).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(batch),
+                Evidence.evidence_status.is_(None)
+                | (~Evidence.evidence_status.in_(RETIRED_PATTERN_EVIDENCE_STATUSES)),
+            ).all()
+        )
+    return {
+        str(event.id)
+        for event in events
+        if not event.evidence_ids
+        or any(str(value) in valid_ids for value in (event.evidence_ids or []) if value)
+    }
+
+
 def detect_patterns(
     db: Session,
     person_id: str,
@@ -99,7 +141,7 @@ def detect_patterns(
             row[0] for row in db.query(CareEvent.id).filter(
                 CareEvent.person_id == person_id,
                 CareEvent.event_type == subject_type,
-                CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
+                CareEvent.status.notin_(RETIRED_PATTERN_EVENT_STATUSES),
                 CareEvent.occurred_at <= now,
             ).all()
         }
@@ -211,6 +253,11 @@ def detect_patterns(
         .yield_per(PATTERN_SOURCE_FETCH_BATCH_SIZE)
     )
     events_truncated = False
+    eligible_event_ids = _eligible_pattern_event_ids(db, person_id, source_events)
+    source_events = [
+        event for event in source_events
+        if str(event.id) in eligible_event_ids
+    ]
     source_events.sort(key=lambda event: (_ensure_utc(event.occurred_at), event.id))
 
     canonical_events = []
@@ -1074,7 +1121,7 @@ def detect_cross_domain_patterns(
         db.query(CareEvent)
         .filter(
             CareEvent.person_id == person_id,
-            CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
+            CareEvent.status.notin_(RETIRED_PATTERN_EVENT_STATUSES),
             CareEvent.occurred_at <= now,
         )
         .order_by(CareEvent.occurred_at.desc(), CareEvent.id.asc())
@@ -1083,6 +1130,8 @@ def detect_cross_domain_patterns(
     )
     truncated = len(queried) > MAX_PATTERN_SOURCE_EVENTS
     events = queried[:MAX_PATTERN_SOURCE_EVENTS]
+    eligible_event_ids = _eligible_pattern_event_ids(db, person_id, events)
+    events = [event for event in events if str(event.id) in eligible_event_ids]
     events.sort(key=lambda event: (_ensure_utc(event.occurred_at), event.id))
 
     # Deduplicate only records tied to the same source evidence and occurrence
