@@ -94,8 +94,8 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "stages": receipt.stage_statuses or {},
         "lifecycle_status": receipt.status,
         "completed_in_caller_transaction_at": (
-            _stable_value(receipt.completed_in_caller_transaction_at)
-            if receipt.completed_in_caller_transaction_at else None
+            _stable_value(getattr(receipt, "completed_in_caller_transaction_at", None))
+            if getattr(receipt, "completed_in_caller_transaction_at", None) else None
         ),
         "execution_receipt_id": receipt.id,
         "idempotency_key": receipt.idempotency_key,
