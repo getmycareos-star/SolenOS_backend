@@ -58,7 +58,7 @@ def test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped(
             return {"workflow": "care_record_correction", "stages": {}}
         return {
             "workflow": "care_record_correction",
-            "stages": {"reconciliation": "staged_in_caller_transaction"},
+            "stages": {"reconciliation": "completed_in_caller_transaction"},
             "transaction_owner": "caller",
         }
 
@@ -372,7 +372,7 @@ def test_postgres_correction_recovery_loop_reclaims_pending_and_expired_processi
         "execute_care_continuity_reconciliation",
         lambda *args, **kwargs: {
             "workflow": "care_record_correction",
-            "stages": {"reconciliation": "staged_in_caller_transaction"},
+            "stages": {"reconciliation": "completed_in_caller_transaction"},
             "transaction_owner": "caller",
         },
     )
