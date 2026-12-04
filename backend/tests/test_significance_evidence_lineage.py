@@ -268,6 +268,27 @@ def test_persistence_requires_two_exact_or_date_reports_at_least_fourteen_days_a
     assert same_day["score"] == 0.0
     assert same_day["status"] == "unknown"
 
+    # These two UTC instants fall on different UTC dates but the same local
+    # calendar date for their recorded event timezones. They are not evidence
+    # of persistence across distinct days.
+    same_local_date = _persistence_measurement([
+        _event(
+            "kiritimati-local-midnight", "caregiver-a",
+            occurred_at=datetime(2026, 11, 30, 10, 30, tzinfo=timezone.utc),
+            occurred_at_precision="exact",
+            occurred_at_timezone="Pacific/Kiritimati",
+        ),
+        _event(
+            "los-angeles-local-evening", "caregiver-b",
+            occurred_at=datetime(2026, 12, 2, 7, 30, tzinfo=timezone.utc),
+            occurred_at_precision="exact",
+            occurred_at_timezone="America/Los_Angeles",
+        ),
+    ])
+    assert same_local_date["distinct_dates"] == ["2026-12-01"]
+    assert same_local_date["score"] == 0.0
+    assert same_local_date["status"] == "unknown"
+
 
 def test_persistence_change_type_is_evaluated_by_significance_verdict_logic():
     change = SimpleNamespace(change_type=SimpleNamespace(value="persistence"))
