@@ -5360,10 +5360,18 @@ def test_companion_acute_change_uses_deterministic_assessment_without_model_infe
         assert body["response_mode"] == "deterministic_urgent_care_change"
         assert body["ai_generated"] is False
         assert body["written_to_lcr"] is False
-        assert "contact their doctor" in response.text
-        assert "cannot determine the cause" in response.text
-        assert "seek emergency help now" in response.text
-        assert '"ai_generated":false' in response.text
-        assert '"written_to_lcr":false' in response.text
+        reply = body["reply"]
+        assert "contact their doctor" in reply
+        assert "cannot determine the cause" in reply
+        assert "seek emergency help now" in reply
+        assert "safe right now" in reply
+        assert "change still happening" in reply
+        assert not any(term in reply.casefold() for term in (
+            "temperature is", "she is dehydrated", "she is in pain",
+            "she took her medication", "she missed her medication",
+            "this is delirium", "this is an infection",
+        ))
+        assert body["ai_generated"] is False
+        assert body["written_to_lcr"] is False
     finally:
         teardown()
