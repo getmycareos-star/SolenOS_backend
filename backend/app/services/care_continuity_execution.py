@@ -78,6 +78,7 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "source_event_ids": event_ids,
         "source_evidence_id": evidence_ids[0] if len(evidence_ids) == 1 else None,
         "source_evidence_ids": evidence_ids,
+        "source_related_evidence_ids": refs.get("source_related_evidence_ids") or [],
         "source_message_id": refs.get("source_message_id"),
         "source_conversation_id": refs.get("source_conversation_id"),
         "correction_id": refs.get("correction_id"),
@@ -109,6 +110,7 @@ def execute_care_continuity_reconciliation(
     source_event_ids: list[str] | None = None,
     source_evidence_id: str | None = None,
     source_evidence_ids: list[str] | None = None,
+    source_related_evidence_ids: list[str] | None = None,
     source_message_id: str | None = None,
     source_conversation_id: str | None = None,
     correction_id: str | None = None,
@@ -142,11 +144,15 @@ def execute_care_continuity_reconciliation(
         [value for value in (source_evidence_ids or []) if isinstance(value, str) and value.strip()]
         + ([source_evidence_id] if source_evidence_id else [])
     ))
+    related_evidence_ids = list(dict.fromkeys(
+        value for value in (source_related_evidence_ids or [])
+        if isinstance(value, str) and value.strip()
+    ))
     assertion_ids = list(dict.fromkeys(
         [value for value in (source_assertion_ids or []) if isinstance(value, str) and value.strip()]
         + ([source_assertion_id] if source_assertion_id else [])
     ))
-    if not event_ids and not evidence_ids and not source_message_id and not correction_id and not source_contradiction_id and not source_action_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
+    if not event_ids and not evidence_ids and not related_evidence_ids and not source_message_id and not correction_id and not source_contradiction_id and not source_action_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
         raise CareContinuityExecutionError("At least one persisted source reference is required")
     if source_message_id and (not source_conversation_id or not source_caregiver_id):
         raise CareContinuityExecutionError(
@@ -181,6 +187,17 @@ def execute_care_continuity_reconciliation(
                 "The source evidence is missing or belongs to another care record"
             )
         evidence_rows.append(evidence)
+
+    related_evidence_rows = []
+    if related_evidence_ids:
+        related_evidence_rows = db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(related_evidence_ids),
+        ).all()
+        if {str(row.id) for row in related_evidence_rows} != set(related_evidence_ids):
+            raise CareContinuityExecutionError(
+                "Related source evidence is missing or belongs to another care record"
+            )
 
     # Infer source attribution only when all supplied persisted records resolve
     # to one caregiver. Mixed-author records must remain unattributed.
@@ -564,6 +581,7 @@ def execute_care_continuity_reconciliation(
         "source_caregiver_id": resolved_source_caregiver_id,
         "source_event_ids": sorted(event_ids),
         "source_evidence_ids": sorted(evidence_ids),
+        "source_related_evidence_ids": sorted(related_evidence_ids),
         "source_message_id": source_message_id,
         "source_conversation_id": source_conversation_id,
         "correction_id": correction_id,
@@ -585,6 +603,10 @@ def execute_care_continuity_reconciliation(
         "evidence": sorted([
             _row_state(item, ("id", "evidence_status", "uploaded_at", "recorded_at", "original_filename", "source_type", "reported_at", "source_text_sha256", "origin_channel", "original_source_reference", "ingestion_request_sha256"))
             for item in evidence_rows
+        ], key=lambda item: str(item.get("id") or "")),
+        "related_evidence": sorted([
+            _row_state(item, ("id", "evidence_status", "uploaded_at", "recorded_at", "original_filename", "source_type", "reported_at", "source_text_sha256", "origin_channel", "original_source_reference", "ingestion_request_sha256"))
+            for item in related_evidence_rows
         ], key=lambda item: str(item.get("id") or "")),
         "assertion": _row_state(assertion, ("id", "assertion_status", "epistemic_state", "asserted_value", "is_baseline", "updated_by_caregiver_id", "recorded_at")) if assertion is not None else None,
         "assertions": sorted([
