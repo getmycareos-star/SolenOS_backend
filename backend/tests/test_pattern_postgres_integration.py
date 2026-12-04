@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from app.models.care import Caregiver, CareEvent, Person
+from app.models.care import Caregiver, CareEvent, Evidence, Person
 from app.models.change import Baseline, Change, Pattern
 from app.models.significance import AssessmentDimension, SignificanceAssessment
 from app.models.care_continuity import CareStateRevision
@@ -53,6 +53,20 @@ def test_postgres_pattern_persistence_late_evidence_correction_and_person_isolat
         db.flush()
 
         def add_event(person_id, caregiver_id, event_id, days_ago, evidence_id):
+            source_exists = db.query(Evidence.id).filter(
+                Evidence.id == evidence_id,
+                Evidence.person_id == person_id,
+            ).first()
+            if source_exists is None:
+                db.add(Evidence(
+                    id=evidence_id,
+                    person_id=person_id,
+                    type="caregiver_report",
+                    source_text=f"Persisted source evidence for {event_id}.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    evidence_status="active",
+                ))
+                db.flush()
             event = CareEvent(
                 id=event_id,
                 person_id=person_id,
