@@ -801,7 +801,18 @@ def _claim_source_lifecycle(
         creator_id = str(claim.get("created_by_caregiver_id") or "")
         declared = bool(evidence_ids or event_id or message_id)
         if not declared:
-            states[claim_id] = "unknown"
+            # A caregiver-authored, accepted report is itself a source record.
+            # It can remain a reported claim without a second linked event or
+            # document. AI/inferred claims and unattributed claims still need
+            # checkable dependencies before they can be considered current.
+            self_contained_caregiver_report = (
+                str(claim.get("assertion_status") or "").casefold() in {"accepted", "caregiver_reviewed"}
+                and str(claim.get("epistemic_state") or "reported").casefold() == "reported"
+                and bool(creator_id)
+                and bool(str(claim.get("source_label") or "").strip())
+                and bool(str(claim.get("source_text") or "").strip())
+            )
+            states[claim_id] = "current" if self_contained_caregiver_report else "unknown"
             continue
         source_states: list[tuple[str, str]] = []
         if evidence_ids:
@@ -2602,7 +2613,15 @@ def build_lcr_context(
                                 "interpretation_limit": "At least one claim has missing or uncheckable source lineage. Claims with unknown currentness must not be used as current-care facts.",
                             })
             except SQLAlchemyError:
+                terminal_assertion_statuses = {"rejected", "superseded", "retracted", "withdrawn"}
                 for item in assertion_items:
+                    if str(item.get("assertion_status") or "").casefold() in terminal_assertion_statuses:
+                        for key in ("dependency_currentness", "dependency_blocking_claim_ids", "dependency_unchecked_claim_ids"):
+                            item.pop(key, None)
+                        item["information_status"], item["interpretation_limit"] = _information_status(
+                            "assertions", item
+                        )
+                        continue
                     item["dependency_currentness"] = "unknown"
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "assertions", item
@@ -3524,18 +3543,24 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
     other_sources = [source for source in prepared_sources if source["priority"] == 2]
     remaining_budget = item_budget
     first_record_shares: dict[int, int] = {}
-    if document_sources:
-        pool = int(item_budget * 0.55)
-        share = max(1, pool // len(document_sources))
-        for source in document_sources:
-            first_record_shares[id(source)] = share
-        remaining_budget = max(0, remaining_budget - share * len(document_sources))
-    if assertion_sources:
-        pool = min(remaining_budget, int(item_budget * (0.25 if document_sources else 0.60)))
-        share = max(1, pool // len(assertion_sources))
-        for source in assertion_sources:
-            first_record_shares[id(source)] = share
-        remaining_budget = max(0, remaining_budget - share * len(assertion_sources))
+    if len(prepared_sources) == 1:
+        # A single source section has no fairness conflict. Preserve its exact
+        # text instead of truncating it to an arbitrary fraction of the budget.
+        first_record_shares[id(prepared_sources[0])] = item_budget
+        remaining_budget = 0
+    else:
+        if document_sources:
+            pool = int(item_budget * 0.50)
+            share = max(1, pool // len(document_sources))
+            for source in document_sources:
+                first_record_shares[id(source)] = share
+            remaining_budget = max(0, remaining_budget - share * len(document_sources))
+        if assertion_sources:
+            pool = min(remaining_budget, int(item_budget * (0.25 if document_sources else 0.55)))
+            share = max(1, pool // len(assertion_sources))
+            for source in assertion_sources:
+                first_record_shares[id(source)] = share
+            remaining_budget = max(0, remaining_budget - share * len(assertion_sources))
     if other_sources:
         share = max(1, remaining_budget // len(other_sources))
         for source in other_sources:

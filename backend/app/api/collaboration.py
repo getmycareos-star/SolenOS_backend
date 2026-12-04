@@ -9838,7 +9838,16 @@ def _lcr_missing_context_instruction(coverage: dict, context_truncated: bool) ->
                 continue
             source_name = str(item.get("source_type") or "care information")[:48]
             status = str(item.get("status") or "unknown")[:24]
-            limits.append(f"{source_name}:{status}")
+            if status == "unsearchable":
+                # This is a hard boundary on the answer, not just a status label.
+                # Preserve the explicit reason in the system message so it cannot
+                # be lost when the user-context payload is compacted.
+                detail = str(item.get("interpretation_limit") or "cannot be searched for this topic")[:180]
+                if "cannot be searched for this topic" not in detail.casefold():
+                    detail = "cannot be searched for this topic: " + detail
+                limits.append(f"{source_name}:{detail}")
+            else:
+                limits.append(f"{source_name}:{status}")
         if len(source_limits) > 12:
             limits.append(f"{len(source_limits) - 12} additional limited sources")
         if limits:
