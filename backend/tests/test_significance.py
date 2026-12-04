@@ -18,6 +18,7 @@ from app.models.significance import SignificanceAssessment, SignificanceAssessme
 
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus
 from app.services.significance import _eligible_assessment_events
+from app.services.significance import verify_significance_source_snapshot
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
@@ -1360,6 +1361,49 @@ def test_corroboration_requires_reviewed_independent_sources_scoped_to_event():
     finally:
         db.close()
         teardown_db()
+
+
+def test_significance_snapshot_integrity_verification_detects_tampering():
+    import json
+
+    payload = {
+        "algorithm_version": "care-significance-evidence-v2",
+        "person_id": "person-1",
+        "events": [{"id": "event-1", "status": "recorded"}],
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                   ensure_ascii=False, allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    snapshot = {
+        "snapshot_version": "care-significance-source-snapshot.v3",
+        "algorithm_version": "care-significance-evidence-v2",
+        "fingerprint_payload": payload,
+        "fingerprint_sha256": digest,
+    }
+
+    verified = verify_significance_source_snapshot(snapshot, digest)
+    assert verified["status"] == "integrity_verified"
+    assert verified["integrity_verified"] is True
+    assert verified["algorithm_replay_performed"] is False
+
+    tampered = {
+        **snapshot,
+        "fingerprint_payload": {
+            **payload,
+            "events": [{"id": "event-1", "status": "deleted_by_caregiver"}],
+        },
+    }
+    rejected = verify_significance_source_snapshot(tampered, digest)
+    assert rejected["status"] == "integrity_mismatch"
+    assert rejected["integrity_verified"] is False
+
+    legacy = verify_significance_source_snapshot({
+        "snapshot_version": "care-significance-source-snapshot.v2",
+        "algorithm_version": "legacy-unversioned",
+    })
+    assert legacy["status"] == "legacy_unverifiable"
+    assert legacy["algorithm_replay_performed"] is False
 
 
 def test_significance_snapshot_preserves_resolved_conflict_remainder_and_resolution_history():

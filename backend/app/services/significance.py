@@ -34,6 +34,48 @@ SIGNIFICANCE_ALGORITHM_VERSION = "care-significance-evidence-v2"
 SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION = "care-significance-source-snapshot.v3"
 
 
+def verify_significance_source_snapshot(snapshot, expected_fingerprint=None):
+    """Verify the preserved input digest; this does not rerun the assessor."""
+    if not isinstance(snapshot, dict):
+        return {"status": "unavailable", "integrity_verified": False,
+                "algorithm_replay_performed": False,
+                "reason": "source_snapshot_missing_or_invalid"}
+    payload = snapshot.get("fingerprint_payload")
+    stored = str(snapshot.get("fingerprint_sha256") or "").strip().lower()
+    if not isinstance(payload, dict) or not stored:
+        return {"status": "legacy_unverifiable", "integrity_verified": False,
+                "algorithm_replay_performed": False,
+                "algorithm_version": snapshot.get("algorithm_version"),
+                "reason": "canonical_fingerprint_payload_not_preserved"}
+    try:
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return {"status": "invalid", "integrity_verified": False,
+                "algorithm_replay_performed": False,
+                "reason": "fingerprint_payload_is_not_canonical_json"}
+    computed = hashlib.sha256(raw).hexdigest()
+    expected = str(expected_fingerprint or "").strip().lower()
+    snapshot_match = computed == stored
+    assessment_match = not expected or computed == expected
+    version_match = str(payload.get("algorithm_version") or "") == str(
+        snapshot.get("algorithm_version") or ""
+    )
+    valid = snapshot_match and assessment_match and version_match
+    return {
+        "status": "integrity_verified" if valid else "integrity_mismatch",
+        "integrity_verified": valid,
+        "algorithm_replay_performed": False,
+        "algorithm_version": snapshot.get("algorithm_version"),
+        "computed_fingerprint": computed,
+        "snapshot_fingerprint_matches": snapshot_match,
+        "assessment_fingerprint_matches": assessment_match,
+        "algorithm_version_matches": version_match,
+        "reason": None if valid else "snapshot_digest_or_algorithm_metadata_mismatch",
+    }
+
+
+
 def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
     if dt is None:
         return None
@@ -1057,6 +1099,8 @@ def assess_change(
         "comparison": comparison,
         "events": source_snapshot,
         "source_records": source_reference_snapshot,
+        "fingerprint_payload": fingerprint_payload,
+        "fingerprint_sha256": evidence_fingerprint,
         "contextual_associations": associations,
         "reviewed_corroboration": reviewed_corroboration,
         "reporter_source_pair_candidates": reporter_source_pair_candidates,
