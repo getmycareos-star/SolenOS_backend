@@ -183,8 +183,14 @@ def test_postgres_pattern_persistence_late_evidence_correction_and_person_isolat
         db.query(SignificanceAssessment).filter(
             SignificanceAssessment.person_id.in_([person_a_id, person_b_id])
         ).delete(synchronize_session=False)
-        for model in (Baseline, CareEvent, Caregiver):
+        for model in (Baseline, CareEvent):
             db.query(model).filter(model.person_id.in_([person_a_id, person_b_id])).delete(synchronize_session=False)
+        db.query(Evidence).filter(
+            Evidence.person_id.in_([person_a_id, person_b_id])
+        ).delete(synchronize_session=False)
+        db.query(Caregiver).filter(
+            Caregiver.person_id.in_([person_a_id, person_b_id])
+        ).delete(synchronize_session=False)
         # The audit listener records revisions for ORM writes, while this
         # fixture cleanup intentionally uses SQL bulk deletes. Explicitly delete
         # the fixture's revision rows and assert the FK dependency is gone before
