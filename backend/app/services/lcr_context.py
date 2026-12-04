@@ -1971,7 +1971,7 @@ def build_lcr_context(
                             document_source_evidence.c.id == table.c.source_evidence_id,
                             document_source_evidence.c.person_id == str(person_id),
                             func.lower(cast(document_source_evidence.c.type, String)) == "document",
-                        )
+                        ).correlate_except(document_source_evidence)
                     )
                     statement = statement.where(is_document_upload)
                 else:
