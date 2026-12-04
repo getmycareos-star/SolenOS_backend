@@ -9300,13 +9300,13 @@ def _emergency_response_for_message(user_text: str) -> tuple[str, str]:
 def _acute_change_response_for_message(user_text: str) -> tuple[str, str]:
     """Give conservative prompt-assessment guidance without diagnosing the cause."""
     return (
-        "This sounds like a recent change from her usual pattern. New confusion or unusual behaviour together "
-        "with a change in walking should not automatically be attributed to dementia. Please contact her doctor "
-        "or an urgent medical service promptly today for assessment. I cannot determine the cause from this message. "
-        "Keep her somewhere safe and supervised if she may try to leave, and do not change or skip medication based "
-        "on this chat. If she becomes suddenly much worse, is hard to wake, develops new one-sided weakness or "
-        "slurred speech, has trouble breathing or chest pain, or cannot be kept safe, seek emergency help now. "
-        "Is she safe right now, and is the change still happening?",
+        "This sounds like a recent change from the person's usual pattern. A new change in thinking, behaviour, "
+        "walking, or basic functioning should not be dismissed as part of an existing condition. Please contact "
+        "their doctor or an urgent medical service promptly today for assessment. I cannot determine the cause "
+        "from this message. Keep them somewhere safe and supervised if they may be at risk of leaving or falling, "
+        "and do not change or skip medication based on this chat. If they become suddenly much worse, are hard to "
+        "wake, develop new one-sided weakness or slurred speech, have trouble breathing or chest pain, or cannot "
+        "be kept safe, seek emergency help now. Are they safe right now, and is the change still happening?",
         "A recent departure from the reported baseline with cognitive, behavioural, or mobility change triggered "
         "prompt human medical-assessment guidance; no diagnosis was made.",
     )
