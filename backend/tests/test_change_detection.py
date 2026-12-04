@@ -115,7 +115,7 @@ def test_baseline_selection_uses_longest_stable_window():
         assert baseline.observation_density is None
         assert baseline.documentation_bias_flag is True
         assert baseline.coverage_status == "unknown"
-        assert baseline.analysis_version == "longitudinal-baseline-v3"
+        assert baseline.analysis_version == "longitudinal-baseline-v4"
         assert baseline.history_completeness == "complete"
         db.close()
     finally:
@@ -5111,7 +5111,7 @@ def test_unchanged_source_is_reassessed_when_significance_algorithm_version_chan
             SignificanceAssessment.id == first_change.significance_assessment_id,
             SignificanceAssessment.person_id == person.id,
         ).one()
-        assert first_assessment.algorithm_version == "care-significance-evidence-v3"
+        assert first_assessment.algorithm_version == "care-significance-evidence-v4"
 
         first_assessment.algorithm_version = "care-significance-evidence-v1"
         db.flush()
@@ -5123,7 +5123,7 @@ def test_unchanged_source_is_reassessed_when_significance_algorithm_version_chan
         ).one()
 
         assert second_change.id != first_change.id
-        assert second_assessment.algorithm_version == "care-significance-evidence-v3"
+        assert second_assessment.algorithm_version == "care-significance-evidence-v4"
         db.refresh(first_change)
         assert first_change.is_active is False
         assert second_change.is_active is True
