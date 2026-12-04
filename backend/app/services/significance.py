@@ -107,10 +107,11 @@ def _eligible_assessment_events(
     for event in events or []:
         if not event or str(event.person_id) != str(person_id):
             continue
-        if event.status in (
+        event_status = str(getattr(event, "status", "") or "").strip().casefold()
+        if event_status in {
             "invalidated", "superseded", "unparsed_raw", "rejected",
             "withdrawn", "deleted_by_caregiver",
-        ):
+        }:
             continue
         if event.occurred_at and _ensure_utc(event.occurred_at) > now:
             continue

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 import hashlib
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -16,6 +17,7 @@ from app.models.observation_coverage import ObservationCoverage
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus
+from app.services.significance import _eligible_assessment_events
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
@@ -94,6 +96,35 @@ def _add_event(db, person, caregiver, event_type, title, days_ago, evidence_text
     db.add(event)
     db.commit()
     return event
+
+
+def test_assessment_event_eligibility_rejects_case_variant_retired_statuses():
+    now = datetime.now(timezone.utc)
+    statuses = (
+        "INVALIDATED",
+        " Superseded ",
+        "UNPARSED_RAW",
+        "Rejected",
+        "WITHDRAWN",
+        "DELETED_BY_CAREGIVER",
+    )
+    retired_events = [
+        SimpleNamespace(
+            id=f"retired-{index}", person_id="person-1", status=status,
+            occurred_at=now - timedelta(days=1), event_type="memory_change",
+            evidence_ids=[], ingestion_key=None,
+        )
+        for index, status in enumerate(statuses)
+    ]
+    active_event = SimpleNamespace(
+        id="active-event", person_id="person-1", status="Recorded",
+        occurred_at=now - timedelta(days=1), event_type="memory_change",
+        evidence_ids=[], ingestion_key=None,
+    )
+    eligible = _eligible_assessment_events(
+        [*retired_events, active_event], person_id="person-1", now=now,
+    )
+    assert [event.id for event in eligible] == ["active-event"]
 
 
 def test_subject_scoped_first_assessment_uses_only_accepted_assertion_source_events():
