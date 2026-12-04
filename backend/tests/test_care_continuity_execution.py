@@ -32,6 +32,13 @@ class _Query:
     def first(self):
         return self.row
 
+    def all(self):
+        if self.row is None:
+            return []
+        if isinstance(self.row, (list, tuple)):
+            return list(self.row)
+        return [self.row]
+
 
 def _session(rows):
     db = Mock()
@@ -179,8 +186,11 @@ def test_shared_coordinator_validates_correction_and_reassesses_in_caller_transa
         id="correction-1",
         person_id="person-1",
         caregiver_id="caregiver-1",
+        target_type="care_event",
+        target_id="event-1",
     )
-    db = _session({Person: person, Correction: correction})
+    target_event = SimpleNamespace(id="event-1", person_id="person-1")
+    db = _session({Person: person, Correction: correction, CareEvent: target_event})
     reconciled = Mock()
     monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
 
