@@ -1064,12 +1064,16 @@ def _reconcile_from_change_intelligence(
         ]
     reconciliation_receipt = None
     if persist:
-        reconciliation_source = {
-            "source_assertion_ids": [str(item.id) for item in source_assertions],
-            "source_related_evidence_ids": [str(value) for value in evidence_ids],
-        } if source_assertions else (
+        reconciliation_source = (
+            {
+                "source_assertion_ids": [str(item.id) for item in source_assertions],
+                "source_related_evidence_ids": [str(value) for value in evidence_ids],
+            }
+            if source_assertions else
+            {"source_related_evidence_ids": [str(value) for value in evidence_ids]}
+            if source_event_id and evidence_ids else
             {"source_evidence_ids": [str(value) for value in evidence_ids]}
-            if evidence_ids and not source_event_id else {}
+            if evidence_ids else {}
         )
         reconciliation_receipt = execute_care_continuity_reconciliation(
             db,
