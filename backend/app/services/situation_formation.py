@@ -39,6 +39,69 @@ def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
     return dt
 
 
+def _retire_unsupported_situations(
+    db: Session, person_id: str, reference_time: datetime
+) -> int:
+    """Move unsupported active situation projections to history, never to resolved."""
+    active_changes = db.query(Change.id, Change.evidence_ids).filter(
+        Change.person_id == person_id,
+        Change.is_active.is_(True),
+    ).all()
+    active_patterns = db.query(Pattern.id, Pattern.event_ids).filter(
+        Pattern.person_id == person_id,
+        Pattern.is_active.is_(True),
+    ).all()
+    active_change_ids = {str(row[0]) for row in active_changes}
+    active_pattern_ids = {str(row[0]) for row in active_patterns}
+    active_source_ids = {
+        str(value)
+        for row in active_changes
+        for value in (row[1] or [])
+        if value
+    } | {
+        str(value)
+        for row in active_patterns
+        for value in (row[1] or [])
+        if value
+    }
+
+    retired = 0
+    situations = db.query(Situation).filter(
+        Situation.person_id == person_id,
+        Situation.is_active.is_(True),
+    ).all()
+    for situation in situations:
+        if situation.state in {
+            SituationState.RESOLVED,
+            SituationState.EVOLVED,
+            SituationState.HISTORICAL,
+        }:
+            continue
+        signal_ids = {str(value) for value in (situation.signal_ids or []) if value}
+        change_ids = {str(value) for value in (situation.change_ids or []) if value}
+        pattern_ids = {str(value) for value in (situation.pattern_ids or []) if value}
+        still_supported = bool(
+            (signal_ids & active_source_ids)
+            or (change_ids & active_change_ids)
+            or (pattern_ids & active_pattern_ids)
+        )
+        if still_supported:
+            continue
+        situation.is_active = False
+        situation.state = SituationState.HISTORICAL
+        situation.superseded_by_situation_id = None
+        situation.updated_at = reference_time
+        note = (
+            " This situation is no longer supported by current eligible source assessments. "
+            "It is retained as history; this does not establish that the underlying care condition resolved."
+        )
+        situation.explanation = (situation.explanation or "Situation assessment.") + note
+        retired += 1
+    if retired:
+        db.flush()
+    return retired
+
+
 def detect_situations(
     db: Session,
     person_id: str,
@@ -54,6 +117,7 @@ def detect_situations(
         patterns = detect_patterns(db, person_id, event_type, None, now)
         all_patterns.extend(patterns)
     if not all_changes and not all_patterns:
+        _retire_unsupported_situations(db, person_id, now)
         return []
 
     situations = []
@@ -109,6 +173,7 @@ def detect_situations(
             )
             if situation:
                 situations.append(situation)
+    _retire_unsupported_situations(db, person_id, now)
     return situations
 
 
