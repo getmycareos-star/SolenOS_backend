@@ -17,6 +17,7 @@ from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.core.care_taxonomy import (
     FUNCTIONAL_EVENT_DOMAINS,
     FUNCTIONAL_DOMAINS,
@@ -85,7 +86,7 @@ def _eligible_source_evidence_ids(
                 or_(
                     Evidence.evidence_status.is_(None),
                     func.lower(Evidence.evidence_status).notin_(
-                        ("deleted_by_caregiver", "deleted", "invalidated", "superseded", "withdrawn", "rejected", "retracted")
+                        RETIRED_EVIDENCE_STATUSES
                     ),
                 ),
             ).all()
