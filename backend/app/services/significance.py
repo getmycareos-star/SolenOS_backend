@@ -4,6 +4,7 @@ import math
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import List, Optional, Dict, Any
 
 from sqlalchemy.orm import Session
@@ -308,13 +309,29 @@ def _temporally_comparable_events(events: List[CareEvent]) -> List[CareEvent]:
     ]
 
 
+def _event_calendar_date(event: CareEvent):
+    """Return the event's local calendar date when its IANA timezone is known."""
+    occurred_at = _ensure_utc(event.occurred_at)
+    if occurred_at is None:
+        return None
+    timezone_name = str(getattr(event, "occurred_at_timezone", None) or "").strip()
+    if timezone_name:
+        try:
+            return occurred_at.astimezone(ZoneInfo(timezone_name)).date()
+        except (ZoneInfoNotFoundError, ValueError):
+            # Keep the timestamp visible, but do not crash reassessment because
+            # a legacy or malformed timezone label cannot be resolved.
+            pass
+    return occurred_at.date()
+
+
 def _persistence_measurement(events: List[CareEvent]) -> Dict[str, Any]:
     """Measure spread across dated reports, never continuous presence between them."""
     comparable = _temporally_comparable_events(events)
     dates = sorted({
-        _ensure_utc(event.occurred_at).date()
+        _event_calendar_date(event)
         for event in comparable
-        if _ensure_utc(event.occurred_at) is not None
+        if _event_calendar_date(event) is not None
     })
     span_days = (dates[-1] - dates[0]).days if len(dates) >= 2 else 0
     established = len(dates) >= 2 and span_days >= MIN_PERSISTENCE_DAYS
@@ -326,6 +343,7 @@ def _persistence_measurement(events: List[CareEvent]) -> Dict[str, Any]:
         "span_days": span_days if len(dates) >= 2 else None,
         "distinct_dates": [value.isoformat() for value in dates],
         "minimum_days": MIN_PERSISTENCE_DAYS,
+        "calendar_date_basis": "event_timezone_when_available_else_utc",
         "event_ids": [str(event.id) for event in comparable],
     }
 
