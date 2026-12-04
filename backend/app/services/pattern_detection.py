@@ -179,7 +179,7 @@ def detect_patterns(
             row[0] for row in db.query(CareEvent.id).filter(
                 CareEvent.person_id == person_id,
                 CareEvent.event_type == subject_type,
-                CareEvent.status.notin_(RETIRED_PATTERN_EVENT_STATUSES),
+                func.lower(CareEvent.status).notin_(RETIRED_PATTERN_EVENT_STATUSES),
                 CareEvent.occurred_at <= now,
             ).all()
         }
@@ -238,7 +238,7 @@ def detect_patterns(
     event_query = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.event_type == subject_type,
-        CareEvent.status.notin_(RETIRED_PATTERN_EVENT_STATUSES),
+        func.lower(CareEvent.status).notin_(RETIRED_PATTERN_EVENT_STATUSES),
         CareEvent.occurred_at <= now,
     )
     if subject_id is not None:
@@ -496,7 +496,7 @@ def _validated_source_event_ids(
             CareEvent.id.in_(unique_ids),
             CareEvent.person_id == person_id,
             CareEvent.event_type == subject_type,
-            CareEvent.status.notin_(RETIRED_PATTERN_EVENT_STATUSES),
+            func.lower(CareEvent.status).notin_(RETIRED_PATTERN_EVENT_STATUSES),
             CareEvent.occurred_at <= reference_time,
         )
         .all()
@@ -1160,7 +1160,7 @@ def detect_cross_domain_patterns(
         db.query(CareEvent)
         .filter(
             CareEvent.person_id == person_id,
-            CareEvent.status.notin_(RETIRED_PATTERN_EVENT_STATUSES),
+            func.lower(CareEvent.status).notin_(RETIRED_PATTERN_EVENT_STATUSES),
             CareEvent.occurred_at <= now,
         )
         .order_by(CareEvent.occurred_at.desc(), CareEvent.id.asc())
