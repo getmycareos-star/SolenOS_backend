@@ -12209,7 +12209,7 @@ async def companion_message(
             reply = _trend_uncertainty_response(trend_assessment)
         medication_dose_recall_fallback_used = _should_use_medication_dose_recall_fallback(
             user_text,
-            emergency=emergency,
+            emergency=emergency or urgent_change,
             unsupported_trend=unsupported_trend,
             conflict_response=conflict_response,
             missing_measurement_reply=missing_measurement_reply,
