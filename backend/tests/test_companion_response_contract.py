@@ -5375,3 +5375,33 @@ def test_companion_acute_change_uses_deterministic_assessment_without_model_infe
         assert body["written_to_lcr"] is False
     finally:
         teardown()
+
+
+
+def test_companion_emergency_response_uses_distinct_deterministic_mode_without_inference(monkeypatch):
+    client = setup_client(monkeypatch)
+    inference_calls = 0
+
+    def forbidden_inference(*args, **kwargs):
+        nonlocal inference_calls
+        inference_calls += 1
+        raise AssertionError("Emergency guidance must not depend on model inference")
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://ollama.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_run_companion_inference_with_metrics", forbidden_inference)
+    try:
+        token, person_id, _caregiver_id = create_session(client)
+        response = client.post(
+            "/api/v1/conversation/message",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"person_id": person_id, "text": "Mum's speech suddenly became slurred."},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert inference_calls == 0
+        assert body["response_mode"] == "deterministic_emergency_safety"
+        assert body["ai_generated"] is False
+        assert body["written_to_lcr"] is False
+        assert body["reply"].startswith("This may be an emergency.")
+    finally:
+        teardown()
