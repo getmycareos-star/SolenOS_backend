@@ -101,8 +101,14 @@ class LearningEngine:
             # dependent findings in the same caller-owned transaction.
             original.status = "superseded"
             self.db.flush()
-            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
-            reconcile_person_change_intelligence(self.db, person_id)
+            from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+            execute_care_continuity_reconciliation(
+                self.db,
+                person_id,
+                workflow="caregiver_correction_applied",
+                correction_id=str(correction.id),
+                source_event_id=str(target_id),
+            )
             if commit:
                 self.db.commit()
             return
@@ -127,9 +133,13 @@ class LearningEngine:
                 # A retry must also recover any incomplete downstream work.
                 original.assertion_status = "superseded"
                 self.db.flush()
-                from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
-                reconcile_person_change_intelligence(
-                    self.db, person_id, protected_assertion_ids=[existing_link.target_id]
+                from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+                execute_care_continuity_reconciliation(
+                    self.db,
+                    person_id,
+                    workflow="caregiver_correction_applied",
+                    correction_id=str(correction.id),
+                    source_assertion_id=str(existing_link.target_id),
                 )
                 if commit:
                     self.db.commit()
@@ -182,9 +192,13 @@ class LearningEngine:
                 ),
             ])
             self.db.flush()
-            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
-            reconcile_person_change_intelligence(
-                self.db, person_id, protected_assertion_ids=[replacement.id]
+            from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+            execute_care_continuity_reconciliation(
+                self.db,
+                person_id,
+                workflow="caregiver_correction_applied",
+                correction_id=str(correction.id),
+                source_assertion_id=str(replacement.id),
             )
             if commit:
                 self.db.commit()
