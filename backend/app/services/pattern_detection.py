@@ -3,12 +3,14 @@ from statistics import mean, median, pstdev
 from collections import Counter
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Dict, List, Optional
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.change import Change, Pattern
 from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.core.change_enums import PatternType, PatternStrength, ChangeDirection, ChangeType
 from app.services.observation_coverage import assess_observation_coverage
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 
 MAX_PATTERN_SOURCE_EVENTS = 1000  # bounded cross-domain scan
 MAX_PATTERN_CHANGE_ASSESSMENTS = 500  # retained for legacy diagnostics
@@ -16,13 +18,6 @@ MAX_PATTERN_CHANGE_ASSESSMENTS = 500  # retained for legacy diagnostics
 # same-domain longitudinal comparisons.
 PATTERN_SOURCE_FETCH_BATCH_SIZE = 500
 PATTERN_CHANGE_FETCH_BATCH_SIZE = 500
-RETIRED_PATTERN_EVENT_STATUSES = (
-    "invalidated", "superseded", "unparsed_raw", "rejected",
-    "withdrawn", "deleted_by_caregiver",
-)
-RETIRED_PATTERN_EVIDENCE_STATUSES = (
-    "deleted_by_caregiver", "invalidated", "superseded", "withdrawn", "rejected",
-)
 # A recurrence is longitudinal only when source events span at least a full day.
 MIN_LONGITUDINAL_PATTERN_SPAN = timedelta(days=1)
 
@@ -95,41 +90,33 @@ def _eligible_pattern_evidence_by_event(
                 Evidence.person_id == person_id,
                 Evidence.id.in_(batch),
                 Evidence.evidence_status.is_(None)
-                | (~Evidence.evidence_status.in_(RETIRED_PATTERN_EVIDENCE_STATUSES)),
+                | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
             ).all()
         )
 
-    latest_reviews: dict[tuple[str, str], list[EvidenceReviewRecord]] = {}
+    latest_reviews = {}
+    ambiguous_review_scopes = set()
     if valid_ids:
         review_rows = db.query(EvidenceReviewRecord).filter(
             EvidenceReviewRecord.person_id == person_id,
             EvidenceReviewRecord.evidence_id.in_(sorted(valid_ids)),
             EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
-        ).order_by(
-            EvidenceReviewRecord.created_at.asc(),
-            EvidenceReviewRecord.id.asc(),
-        ).all()
-        for review in review_rows:
-            key = (str(review.evidence_id), str(review.review_type))
-            latest_reviews.setdefault(key, []).append(review)
+        ).order_by(EvidenceReviewRecord.created_at.asc()).all()
+        latest_reviews, ambiguous_review_scopes = latest_unique_rows_by_scope(
+            review_rows, ("evidence_id", "review_type"), "created_at"
+        )
 
     blocked_ids: set[str] = set()
     for evidence_id in valid_ids:
         for review_type in ("quality", "reliability"):
-            rows = latest_reviews.get((evidence_id, review_type), [])
-            if not rows:
-                continue
-            latest_time = max(
-                _ensure_utc(row.created_at) for row in rows if row.created_at is not None
-            ) if any(row.created_at is not None for row in rows) else None
-            latest_rows = [
-                row for row in rows
-                if _ensure_utc(row.created_at) == latest_time
-            ]
-            if latest_time is None or len(latest_rows) != 1:
+            key = (evidence_id, review_type)
+            if key in ambiguous_review_scopes:
                 blocked_ids.add(evidence_id)
                 continue
-            outcome = str(latest_rows[0].outcome or "").strip().casefold()
+            review = latest_reviews.get(key)
+            if review is None:
+                continue
+            outcome = str(review.outcome or "").strip().casefold()
             if (
                 (review_type == "quality" and outcome == "insufficient")
                 or (review_type == "reliability" and outcome == "contested")
