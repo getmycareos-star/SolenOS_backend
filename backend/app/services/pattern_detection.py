@@ -13,6 +13,10 @@ from app.services.observation_coverage import assess_observation_coverage
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 
 MAX_PATTERN_SOURCE_EVENTS = 1000  # bounded cross-domain scan
+RETIRED_PATTERN_EVENT_STATUSES = (
+    "invalidated", "superseded", "unparsed_raw", "rejected",
+    "withdrawn", "deleted_by_caregiver",
+)
 MAX_PATTERN_CHANGE_ASSESSMENTS = 500  # retained for legacy diagnostics
 # These values bound cursor fetch batches, not the history included in
 # same-domain longitudinal comparisons.
