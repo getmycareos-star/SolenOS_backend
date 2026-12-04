@@ -12649,11 +12649,12 @@ async def companion_message(
             or (lcr_context_coverage.get("temporal_window") is not None)
             or trend_assessment is not None
         )
-        reply = _qualify_reply_for_incomplete_retrieval(
-            reply,
-            retrieval_receipt,
-            historical_question=historical_question,
-        )
+        if not urgent_change:
+            reply = _qualify_reply_for_incomplete_retrieval(
+                reply,
+                retrieval_receipt,
+                historical_question=historical_question,
+            )
         if contains_internal_caregiver_language(reply):
             logger.warning("Companion final response rejected by caregiver-language boundary")
             raise HTTPException(
@@ -12664,9 +12665,10 @@ async def companion_message(
         # Validate the final composed response, not only the model's pre-qualifier
         # draft. If the qualifier pushes a model answer over its ceiling, repair
         # once against the same authorized context; never truncate the qualifier.
-        if _companion_message_needs_revision(reply, response_length_policy.max_words):
+        if not urgent_change and _companion_message_needs_revision(reply, response_length_policy.max_words):
             deterministic_source_answer = bool(
-                identity_direct_answer_used
+                urgent_change
+                or identity_direct_answer_used
                 or care_history_direct_answer_used
                 or caregiver_question_direct_answer_used
                 or medication_dose_recall_fallback_used
