@@ -1072,10 +1072,59 @@ def detect_patterns_endpoint(
 ):
     _require_person_scope(request, db, person_id)
     from app.services.pattern_detection import detect_patterns as _detect_patterns
-    ref_time = _parse_reference_time(reference_time)
-    patterns = _detect_patterns(db, person_id, event_type, subject_id, ref_time)
-    db.commit()
-    return patterns
+    ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
+    # Pattern detection persists lifecycle changes. Reconcile all dependent
+    # source families first so this legacy endpoint cannot create a recurrence
+    # or trend from stale event/assertion assessments.
+    source_event_query = db.query(CareEvent.id).filter(
+        CareEvent.person_id == person_id,
+        CareEvent.event_type == event_type,
+    )
+    if subject_id is not None:
+        source_event_query = source_event_query.filter(CareEvent.subject_id == subject_id)
+    source_event = source_event_query.order_by(
+        CareEvent.recorded_at.desc(), CareEvent.id.asc()
+    ).first()
+    source_assertion_query = None
+    if source_event is None:
+        source_assertion_query = db.query(CareAssertion.id).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.assertion_status.in_(("reported", "review_required", "accepted", "caregiver_reviewed")),
+        )
+        if subject_id is not None:
+            source_assertion_query = source_assertion_query.filter(
+                CareAssertion.subject_id == subject_id
+            )
+        source_assertion = source_assertion_query.order_by(
+            CareAssertion.recorded_at.desc(), CareAssertion.id.asc()
+        ).first()
+    else:
+        source_assertion = None
+    if source_event is None and source_assertion is None:
+        return []
+    try:
+        from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+        execution_source = (
+            {"source_event_id": str(source_event[0])}
+            if source_event is not None
+            else {"source_assertion_id": str(source_assertion[0])}
+        )
+        execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="on_demand_pattern_detection",
+            reference_time=ref_time,
+            **execution_source,
+        )
+        patterns = _detect_patterns(db, person_id, event_type, subject_id, ref_time)
+        db.commit()
+        return patterns
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Care patterns could not be reconciled with the current care record",
+        ) from exc
 
 
 @router.get("/patterns/{person_id}", response_model=List[PatternSchema])
