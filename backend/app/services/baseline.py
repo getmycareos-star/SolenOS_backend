@@ -150,7 +150,7 @@ def get_longitudinal_event_counts(
                 or_(
                     Evidence.evidence_status.is_(None),
                     func.lower(Evidence.evidence_status).notin_(
-                        ("deleted_by_caregiver", "invalidated", "superseded")
+                        ("deleted_by_caregiver", "deleted", "invalidated", "superseded", "withdrawn", "rejected", "retracted")
                     ),
                 ),
             ).all()
