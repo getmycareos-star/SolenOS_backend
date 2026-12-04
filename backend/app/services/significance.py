@@ -17,7 +17,11 @@ from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
+from app.core.evidence_status import (
+    RETIRED_EVIDENCE_STATUSES,
+    latest_unique_rows_by_scope,
+    blocked_by_latest_source_reviews,
+)
 from app.core.care_taxonomy import (
     FUNCTIONAL_EVENT_DOMAINS,
     FUNCTIONAL_DOMAINS,
@@ -133,6 +137,16 @@ def _eligible_source_evidence_ids(
                 ),
             ).all()
         )
+    blocked: set[str] = set()
+    for offset in range(0, len(eligible), 500):
+        evidence_batch = sorted(eligible)[offset:offset + 500]
+        review_rows = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(evidence_batch),
+            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+        ).order_by(EvidenceReviewRecord.created_at.asc()).all()
+        blocked.update(blocked_by_latest_source_reviews(review_rows, evidence_batch))
+    eligible.difference_update(blocked)
     return eligible
 
 
