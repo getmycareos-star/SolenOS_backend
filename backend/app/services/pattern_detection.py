@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 from app.models.change import Change, Pattern
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.core.change_enums import PatternType, PatternStrength, ChangeDirection, ChangeType
 from app.services.observation_coverage import assess_observation_coverage
 
@@ -70,13 +70,15 @@ def _assess_pattern_coverage(
     )
 
 
-def _eligible_pattern_event_ids(
+def _eligible_pattern_evidence_by_event(
     db: Session, person_id: str, events: List[CareEvent]
-) -> set[str]:
-    """Exclude events whose linked evidence is missing or no longer eligible.
+) -> dict[str, tuple[str, ...]]:
+    """Return eligible source IDs per event, honoring lifecycle and review decisions.
 
-    Legacy event-only records remain available, but an event that claims source
-    evidence cannot keep contributing after every linked source is withdrawn.
+    Legacy event-only records remain available. Evidence-backed events are
+    excluded only when every linked source is missing, retired, contested, or
+    explicitly judged insufficient. "Limited" quality remains eligible but is
+    not treated as verification.
     """
     linked_ids = sorted({
         str(evidence_id)
@@ -96,12 +98,57 @@ def _eligible_pattern_event_ids(
                 | (~Evidence.evidence_status.in_(RETIRED_PATTERN_EVIDENCE_STATUSES)),
             ).all()
         )
-    return {
-        str(event.id)
-        for event in events
-        if not event.evidence_ids
-        or any(str(value) in valid_ids for value in (event.evidence_ids or []) if value)
-    }
+
+    latest_reviews: dict[tuple[str, str], list[EvidenceReviewRecord]] = {}
+    if valid_ids:
+        review_rows = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(sorted(valid_ids)),
+            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+        ).order_by(
+            EvidenceReviewRecord.created_at.asc(),
+            EvidenceReviewRecord.id.asc(),
+        ).all()
+        for review in review_rows:
+            key = (str(review.evidence_id), str(review.review_type))
+            latest_reviews.setdefault(key, []).append(review)
+
+    blocked_ids: set[str] = set()
+    for evidence_id in valid_ids:
+        for review_type in ("quality", "reliability"):
+            rows = latest_reviews.get((evidence_id, review_type), [])
+            if not rows:
+                continue
+            latest_time = max(
+                _ensure_utc(row.created_at) for row in rows if row.created_at is not None
+            ) if any(row.created_at is not None for row in rows) else None
+            latest_rows = [
+                row for row in rows
+                if _ensure_utc(row.created_at) == latest_time
+            ]
+            if latest_time is None or len(latest_rows) != 1:
+                blocked_ids.add(evidence_id)
+                continue
+            outcome = str(latest_rows[0].outcome or "").strip().casefold()
+            if (
+                (review_type == "quality" and outcome == "insufficient")
+                or (review_type == "reliability" and outcome == "contested")
+            ):
+                blocked_ids.add(evidence_id)
+
+    eligible = {}
+    for event in events:
+        event_id = str(event.id)
+        if not event.evidence_ids:
+            eligible[event_id] = ()
+            continue
+        eligible_sources = tuple(sorted({
+            str(value) for value in (event.evidence_ids or [])
+            if value and str(value) in valid_ids and str(value) not in blocked_ids
+        }))
+        if eligible_sources:
+            eligible[event_id] = eligible_sources
+    return eligible
 
 
 def detect_patterns(
@@ -253,17 +300,17 @@ def detect_patterns(
         .yield_per(PATTERN_SOURCE_FETCH_BATCH_SIZE)
     )
     events_truncated = False
-    eligible_event_ids = _eligible_pattern_event_ids(db, person_id, source_events)
+    eligible_evidence_by_event = _eligible_pattern_evidence_by_event(db, person_id, source_events)
     source_events = [
         event for event in source_events
-        if str(event.id) in eligible_event_ids
+        if str(event.id) in eligible_evidence_by_event
     ]
     source_events.sort(key=lambda event: (_ensure_utc(event.occurred_at), event.id))
 
     canonical_events = []
     seen_identities = set()
     for event in source_events:
-        evidence_signature = tuple(sorted(set(event.evidence_ids or [])))
+        evidence_signature = eligible_evidence_by_event.get(str(event.id), ())
         if evidence_signature:
             # The same source may document several occurrences. Collapse only
             # copies anchored to the same evidence set and occurrence timestamp;
@@ -1130,8 +1177,8 @@ def detect_cross_domain_patterns(
     )
     truncated = len(queried) > MAX_PATTERN_SOURCE_EVENTS
     events = queried[:MAX_PATTERN_SOURCE_EVENTS]
-    eligible_event_ids = _eligible_pattern_event_ids(db, person_id, events)
-    events = [event for event in events if str(event.id) in eligible_event_ids]
+    eligible_evidence_by_event = _eligible_pattern_evidence_by_event(db, person_id, events)
+    events = [event for event in events if str(event.id) in eligible_evidence_by_event]
     events.sort(key=lambda event: (_ensure_utc(event.occurred_at), event.id))
 
     # Deduplicate only records tied to the same source evidence and occurrence
@@ -1139,7 +1186,7 @@ def detect_cross_domain_patterns(
     canonical = []
     seen = set()
     for event in events:
-        signature = tuple(sorted(set(event.evidence_ids or [])))
+        signature = eligible_evidence_by_event.get(str(event.id), ())
         identity = (
             ("source", signature, _ensure_utc(event.occurred_at))
             if signature else ("event", event.id)
