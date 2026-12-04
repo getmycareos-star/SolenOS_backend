@@ -1665,10 +1665,28 @@ def update_situations_endpoint(
     event = db.query(CareEvent).filter(CareEvent.id == event_id, CareEvent.person_id == person_id).first()
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
-    ref_time = _parse_reference_time(reference_time)
-    updated = update_situations(db, person_id, event, ref_time)
-    db.commit()
-    return updated
+    ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
+    try:
+        from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+        execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="on_demand_situation_update",
+            source_event_id=str(event.id),
+            source_evidence_ids=[
+                str(value) for value in (event.evidence_ids or []) if value
+            ],
+            reference_time=ref_time,
+        )
+        updated = update_situations(db, person_id, event, ref_time)
+        db.commit()
+        return updated
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="The care situation could not be updated with the current care record",
+        ) from exc
 
 
 # Coverage is recorded independently of event occurrence. It describes observation,
