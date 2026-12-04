@@ -549,11 +549,13 @@ def assess_change(
         if change.change_type.value == "cessation"
         else len({str(event.id) for event in events})
     )
+    # Event IDs are the assessment's derived occurrence records. Evidence
+    # IDs are eligible only while the underlying person-scoped source remains
+    # live; retain withdrawn links in the immutable source snapshot below for
+    # audit, but never let them support a score or dimension.
     eligible_source_ids = {
         str(event.id) for event in events
-    } | {
-        str(source_id) for event in events for source_id in (event.evidence_ids or [])
-    }
+    } | set(valid_evidence_ids)
     evidence_ids = [
         str(source_id) for source_id in (change.evidence_ids or [])
         if str(source_id) in eligible_source_ids
