@@ -3236,16 +3236,23 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             },
             # Keep the metadata envelope bounded so it cannot crowd out the
             # source records it is supposed to qualify.
-            "source_limits": [
-                {
-                    "source_type": name,
-                    "status": source.get("status"),
-                    "interpretation_limit": str(source.get("interpretation_limit") or "")[:180],
-                }
-                for name, source in context.get("sources", {}).items()
-                if source.get("status") in {"failed", "partial", "unsearchable"}
-                and source.get("interpretation_limit")
-            ][:8],
+            "source_limits": sorted(
+                [
+                    {
+                        "source_type": name,
+                        "status": source.get("status"),
+                        "interpretation_limit": str(source.get("interpretation_limit") or "")[:180],
+                    }
+                    for name, source in context.get("sources", {}).items()
+                    if source.get("status") in {"failed", "partial", "unsearchable"}
+                    and source.get("interpretation_limit")
+                ],
+                # An unsearchable source is a hard limit on what the Companion
+                # can conclude. Put these caveats ahead of partial-source
+                # warnings so a long source registry cannot truncate away the
+                # fact that a topic was never searched in that source.
+                key=lambda item: item["status"] != "unsearchable",
+            )[:16],
             "source_caveats": source_caveats[:20],
             "history_coverage": context.get("history_coverage"),
             "retrieval_scan_complete": context.get("retrieval_scan_complete", False),
