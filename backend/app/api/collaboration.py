@@ -12728,7 +12728,14 @@ async def companion_message(
                     status_code=503,
                     detail="Companion could not preserve all required care-history qualifications within its response contract. No reply was saved; please retry.",
                 )
-        if identity_direct_answer_used:
+        if urgent_change:
+            verdict = "blocked"
+            safety_note = (
+                "A recent change from the reported baseline was routed to prompt medical assessment guidance. "
+                "No diagnosis was made and no care fact was written by the model."
+            )
+            ai_generated = False
+        elif identity_direct_answer_used:
             verdict = "passed"
             safety_note = "This answer is about SolenOS, not the person's care record."
             ai_generated = False
