@@ -2834,6 +2834,20 @@ def test_companion_emergency_language_remains_direct_not_reassuring():
     )
 
 
+def test_acute_change_response_recommends_prompt_assessment_without_diagnosis():
+    message = (
+        "Mum was not herself yesterday, kept asking where Dad was, and was walking more slowly. "
+        "She was fine last week."
+    )
+    reply, note = collaboration._acute_change_response_for_message(message)
+    assert "contact their doctor" in reply
+    assert "promptly today" in reply
+    assert "cannot determine the cause" in reply
+    assert "seek emergency help now" in reply
+    assert "no diagnosis was made" in note
+    assert not collaboration._caregiver_response_needs_revision(message, reply)
+
+
 def test_self_harm_emergency_response_directs_to_immediate_human_support():
     reply, note = collaboration._emergency_response_for_message(
         "I don't want to live anymore."
