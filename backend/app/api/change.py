@@ -1166,9 +1166,47 @@ def detect_situations_endpoint(
     db: Session = Depends(get_db),
 ):
     _require_person_scope(request, db, person_id)
-    ref_time = _parse_reference_time(reference_time)
-    situations = detect_situations(db, person_id, ref_time)
-    db.commit()
+    ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
+    # Situation detection is a write operation. Run the same full reconciliation
+    # used by accepted care writes first, rather than deriving situations from
+    # potentially stale event-only changes and patterns.
+    source_event = db.query(CareEvent.id).filter(
+        CareEvent.person_id == person_id
+    ).order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc()).first()
+    source_assertion = None
+    if source_event is None:
+        source_assertion = db.query(CareAssertion.id).filter(
+            CareAssertion.person_id == person_id
+        ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc()).first()
+    source_observation = None
+    if source_event is None and source_assertion is None:
+        source_observation = db.query(EvidenceObservation.id).filter(
+            EvidenceObservation.person_id == person_id
+        ).order_by(EvidenceObservation.recorded_at.desc(), EvidenceObservation.id.asc()).first()
+    if source_event is None and source_assertion is None and source_observation is None:
+        return []
+    try:
+        from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+        execution_source = (
+            {"source_event_id": str(source_event[0])} if source_event is not None
+            else {"source_assertion_id": str(source_assertion[0])} if source_assertion is not None
+            else {"source_evidence_ids": [str(source_observation[0])]}
+        )
+        execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="on_demand_situation_detection",
+            reference_time=ref_time,
+            **execution_source,
+        )
+        situations = detect_situations(db, person_id, ref_time)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Care situations could not be reconciled with the current care record",
+        ) from exc
     result = []
     for s in situations:
         changes = db.query(Change).filter(Change.id.in_(s.change_ids or [])).all() if s.change_ids else []
