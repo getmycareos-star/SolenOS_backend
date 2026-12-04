@@ -1043,7 +1043,7 @@ def _reconcile_from_change_intelligence(
     from app.models.significance import SignificanceAssessment
     from app.models.care_continuity import CareStateRevision
     from sqlalchemy import func
-    from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+    from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 
     event_time = _event_time_for_reconciliation(event_date, source_event_row)
     reference_time = _reconciliation_reference_time(event_time, source_event_row)
@@ -1064,11 +1064,19 @@ def _reconcile_from_change_intelligence(
         ]
     reconciliation_receipt = None
     if persist:
-        reconciliation_receipt = reconcile_person_change_intelligence(
+        reconciliation_source = {
+            "source_assertion_ids": [str(item.id) for item in source_assertions],
+        } if source_assertions else (
+            {"source_evidence_ids": [str(value) for value in evidence_ids]}
+            if evidence_ids and not source_event_id else {}
+        )
+        reconciliation_receipt = execute_care_continuity_reconciliation(
             db,
             person_id,
+            workflow="delta_engine_persisted_analysis",
+            source_event_id=str(source_event_id) if source_event_id else None,
             reference_time=reference_time,
-            protected_assertion_ids=[str(item.id) for item in source_assertions],
+            **reconciliation_source,
         )
         db.flush()
 
@@ -2654,14 +2662,13 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
                 })
             db.flush()
             if created_assertion_ids:
-                from app.services.change_intelligence_reconciliation import (
-                    reconcile_person_change_intelligence,
-                )
-                reconcile_person_change_intelligence(
+                from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+                execute_care_continuity_reconciliation(
                     db,
                     person_id,
+                    workflow="delta_engine_assertions_persisted",
                     reference_time=event_date,
-                    protected_assertion_ids=created_assertion_ids,
+                    source_assertion_ids=[str(value) for value in created_assertion_ids],
                 )
                 db.flush()
                 canonical_change_reconciliation = {
