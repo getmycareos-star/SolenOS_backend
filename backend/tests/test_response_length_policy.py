@@ -1,6 +1,7 @@
 from app.services.response_length_policy import (
     count_response_words,
     is_critical_safety_message,
+    is_acute_change_safety_message,
     is_self_harm_safety_message,
     is_greeting_message,
     resolve_response_length_policy,
@@ -373,3 +374,33 @@ def test_single_word_caregiver_emotions_use_low_capacity_support():
     for message in ("Sad", "Angry.", "Frustrated", "Overwhelmed", "Furious!", "Tired", "Drained"):
         policy = resolve_response_length_policy(message)
         assert policy.intent == "low_capacity_support", message
+
+
+
+def test_recent_baseline_departure_with_cognitive_and_mobility_changes_is_urgent_not_emergency():
+    message = (
+        "Mum was not herself again yesterday. I think it was Tuesday, but my brother says it started Monday night. "
+        "She barely slept and kept asking where Dad was, even though he died years ago. Around 2 or 3 in the morning "
+        "she got out of bed and was trying to go outside. I found her near the front door. She said she needed to "
+        "catch the bus to work. She hasn't worked in over 20 years. This morning she seemed better and recognised me, "
+        "but she was still asking about going to work. She was walking more slowly too. I don't know if that's because "
+        "she was tired or something else. My brother says this is just her dementia getting worse, but this seems "
+        "different to me. She was fine last week, apart from forgetting things like usual."
+    )
+    assert is_acute_change_safety_message(message)
+    assert not is_critical_safety_message(message)
+    policy = resolve_response_length_policy(message)
+    assert policy.intent == "critical_safety"
+    assert policy.max_words is None
+
+
+def test_acute_change_detector_requires_recent_baseline_and_concrete_change_signals():
+    assert not is_acute_change_safety_message(
+        "Mum has asked where Dad is for years and sometimes walks slowly."
+    )
+    assert not is_acute_change_safety_message(
+        "Mum was tired yesterday after a long walk, but this is normal for her."
+    )
+    assert not is_acute_change_safety_message(
+        "Mum was not herself last year and had trouble walking then."
+    )
