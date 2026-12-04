@@ -5561,3 +5561,57 @@ def test_explicit_change_reassessment_pages_through_entire_daily_capture_backfil
     finally:
         teardown_db()
 
+def test_on_demand_situation_update_runs_shared_reconciliation(monkeypatch):
+    setup_db()
+    try:
+        from app.core.database import get_db
+        from app.services import care_continuity_execution
+        app.dependency_overrides[get_db] = override_get_db
+        db = TestingSessionLocal()
+        person = Person(id="person-situation-update-reconcile", name="Situation update")
+        caregiver = Caregiver(
+            id="caregiver-situation-update-reconcile",
+            name="Situation update caregiver",
+            email="situation-update@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        event = CareEvent(
+            id="event-situation-update-reconcile",
+            person_id=person.id,
+            event_type="mobility_observation",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc),
+            title="Mobility update",
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add_all([person, caregiver, event])
+        db.commit()
+        token = issue_scoped_session(db, person, caregiver)
+        db.close()
+
+        calls = []
+        monkeypatch.setattr(
+            care_continuity_execution,
+            "execute_care_continuity_reconciliation",
+            lambda session, person_id, **kwargs: calls.append((person_id, kwargs)),
+        )
+        client = TestClient(app)
+        response = client.post(
+            "/api/v1/change/situations/update",
+            params={"person_id": person.id, "event_id": event.id},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200, response.text
+        assert calls == [(
+            person.id,
+            {
+                "workflow": "on_demand_situation_update",
+                "source_event_id": event.id,
+                "reference_time": calls[0][1]["reference_time"],
+            },
+        )]
+        assert isinstance(calls[0][1]["reference_time"], datetime)
+    finally:
+        teardown_db()
+
