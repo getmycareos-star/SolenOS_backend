@@ -5233,3 +5233,93 @@ def test_assertion_transition_retires_when_latest_linked_evidence_is_withdrawn()
     finally:
         teardown_db()
 
+def test_assertion_transition_retires_when_linked_source_event_is_withdrawn():
+    setup_db()
+    db = TestingSessionLocal()
+    try:
+        from app.services.change_detection import detect_assertion_changes
+
+        person = Person(id="assertion-withdrawn-event-person", name="Withdrawn event lineage")
+        caregiver = Caregiver(
+            id="assertion-withdrawn-event-caregiver",
+            name="Withdrawn event caregiver",
+            email="assertion-withdrawn-event@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        earlier_event = CareEvent(
+            id="assertion-withdrawn-event-earlier",
+            person_id=person.id,
+            event_type="mobility_observation",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc) - timedelta(days=14),
+            title="Earlier mobility report",
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        later_event = CareEvent(
+            id="assertion-withdrawn-event-later",
+            person_id=person.id,
+            event_type="mobility_observation",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc) - timedelta(days=7),
+            title="Later mobility report",
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        )
+        db.add_all([person, caregiver, earlier_event, later_event])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        db.add_all([
+            CareAssertion(
+                id="assertion-withdrawn-event-earlier-claim",
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value="Walked independently",
+                source_label="Caregiver report",
+                source_event_id=earlier_event.id,
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=now - timedelta(days=14),
+                created_by_caregiver_id=caregiver.id,
+                evidence_ids=[],
+            ),
+            CareAssertion(
+                id="assertion-withdrawn-event-later-claim",
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value="Needs one-person assistance",
+                source_label="Caregiver report",
+                source_event_id=later_event.id,
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=now - timedelta(days=7),
+                created_by_caregiver_id=caregiver.id,
+                evidence_ids=[],
+            ),
+        ])
+        db.commit()
+
+        detected = detect_assertion_changes(db, person.id, now)
+        assert len(detected) == 1
+        transition = detected[0]
+        db.commit()
+        assert transition.is_active is True
+
+        later_event.status = "withdrawn"
+        db.commit()
+        assert detect_assertion_changes(db, person.id, now) == []
+        db.commit()
+        db.refresh(transition)
+        assert transition.is_active is False
+        assert "does not reproduce it" in transition.explanation
+    finally:
+        db.close()
+        teardown_db()
+
