@@ -6109,3 +6109,60 @@ def test_unsupported_active_situation_is_retired_as_history_not_resolved():
     finally:
         teardown_db()
 
+def test_shared_reconciliation_never_runs_event_detector_for_assertion_or_numeric_namespaces(monkeypatch):
+    setup_db()
+    try:
+        from app.services import change_intelligence_reconciliation as reconciliation
+        db = TestingSessionLocal()
+        person = Person(id="person-reconcile-namespaces", name="Reconciliation namespaces")
+        db.add(person)
+        db.flush()
+        for subject_type in ("fall", "assertion:person.mobility", "numeric_measurement"):
+            db.add(Change(
+                id=f"namespace-change-{subject_type}",
+                person_id=person.id,
+                subject_type=subject_type,
+                subject_id="person-subject",
+                change_type=ChangeType.TRANSITION,
+                change_direction=ChangeDirection.UNKNOWN,
+                previous_state="Earlier recorded state",
+                current_state="Later recorded state",
+                evidence_ids=[],
+                confirmation_status="detected",
+                is_active=True,
+            ))
+        db.flush()
+
+        event_types = []
+        monkeypatch.setattr(
+            reconciliation,
+            "detect_event_changes",
+            lambda session, person_id, event_type, subject_id, reference_time: event_types.append(event_type) or [],
+        )
+        monkeypatch.setattr(reconciliation, "detect_patterns", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "detect_cross_domain_patterns", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "detect_assertion_changes", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "detect_numeric_observation_changes", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "reconcile_information_gaps_from_accepted_assertions", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "next_best_questions", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "reassess_open_question_lifecycle", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "create_proactive_care_notifications", lambda *args, **kwargs: [])
+
+        reconciliation.reconcile_person_change_intelligence(
+            db, person.id, datetime.now(timezone.utc)
+        )
+        assert event_types == ["fall"]
+        assert db.query(Change).filter(
+            Change.person_id == person.id,
+            Change.subject_type == "assertion:person.mobility",
+            Change.is_active.is_(True),
+        ).count() == 1
+        assert db.query(Change).filter(
+            Change.person_id == person.id,
+            Change.subject_type == "numeric_measurement",
+            Change.is_active.is_(True),
+        ).count() == 1
+        db.close()
+    finally:
+        teardown_db()
+
