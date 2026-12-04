@@ -5358,6 +5358,7 @@ def test_companion_acute_change_uses_deterministic_assessment_without_model_infe
         body = response.json()
         assert inference_calls == 0
         assert body["response_mode"] == "deterministic_urgent_care_change"
+        assert body["messages"][-1]["response_mode"] == "deterministic_urgent_care_change"
         assert body["ai_generated"] is False
         assert body["written_to_lcr"] is False
         reply = body["reply"]
@@ -5400,6 +5401,7 @@ def test_companion_emergency_response_uses_distinct_deterministic_mode_without_i
         body = response.json()
         assert inference_calls == 0
         assert body["response_mode"] == "deterministic_emergency_safety"
+        assert body["messages"][-1]["response_mode"] == "deterministic_emergency_safety"
         assert body["ai_generated"] is False
         assert body["written_to_lcr"] is False
         assert body["reply"].startswith("This may be an emergency.")
