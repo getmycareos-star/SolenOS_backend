@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from app.core.change_enums import ChangeType, ChangeDirection
+from app.core.change_enums import ChangeType, ChangeDirection, SituationType, SituationState
 
 from app.core.database import Base, SessionLocal as DefaultSessionLocal
 import app.main as main_module
@@ -18,7 +18,7 @@ from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
-from app.models.change import Baseline, Change, Pattern, ChangeConfirmationEvent
+from app.models.change import Baseline, Change, Pattern, Situation, ChangeConfirmationEvent
 from app.models.significance import SignificanceAssessment
 from app.models.observation_coverage import ObservationCoverage
 
@@ -6004,6 +6004,67 @@ def test_situation_reassessment_discovers_event_domains_with_only_late_arriving_
         db.commit()
         domains = _get_recent_event_types(db, person.id, datetime.now(timezone.utc))
         assert domains == ["mobility_observation"]
+        db.close()
+    finally:
+        teardown_db()
+
+def test_situation_reassessment_upserts_same_source_thread_without_resetting_caregiver_state():
+    setup_db()
+    try:
+        from app.services.situation_formation import _upsert_situation
+        db = TestingSessionLocal()
+        person = Person(id="person-situation-upsert", name="Situation upsert")
+        db.add(person)
+        db.flush()
+        now = datetime.now(timezone.utc)
+        existing = Situation(
+            id="situation-upsert-existing",
+            person_id=person.id,
+            situation_type=SituationType.FUNCTIONAL_INSTABILITY,
+            state=SituationState.WORSENING,
+            title="Existing mobility situation",
+            description="Earlier evidence-derived description.",
+            signal_ids=["source-evidence-1", "source-evidence-2"],
+            signal_types=["fall"],
+            temporal_start=now - timedelta(days=10),
+            temporal_end=now - timedelta(days=1),
+            pattern_ids=["pattern-1"],
+            change_ids=["change-1"],
+            context={"type": "situation_understanding"},
+            attention_candidate=True,
+            follow_up_candidate=False,
+            explanation="Earlier explanation.",
+            is_active=True,
+        )
+        db.add(existing)
+        db.flush()
+
+        candidate = Situation(
+            person_id=person.id,
+            situation_type=SituationType.FUNCTIONAL_INSTABILITY,
+            state=SituationState.ACTIVE,
+            title="Updated mobility situation",
+            description="Reassessed evidence-derived description.",
+            signal_ids=["source-evidence-2", "source-evidence-1"],
+            signal_types=["fall"],
+            temporal_start=now - timedelta(days=12),
+            temporal_end=now,
+            pattern_ids=["pattern-2"],
+            change_ids=["change-2"],
+            context={"type": "situation_understanding", "source_reviewed": True},
+            attention_candidate=False,
+            follow_up_candidate=True,
+            explanation="Reassessed explanation.",
+            is_active=True,
+        )
+        result = _upsert_situation(db, candidate)
+        assert result.id == existing.id
+        assert result.description == "Reassessed evidence-derived description."
+        assert result.pattern_ids == ["pattern-2"]
+        assert result.change_ids == ["change-2"]
+        assert result.state == SituationState.WORSENING
+        assert result.is_active is True
+        assert db.query(Situation).filter(Situation.person_id == person.id).count() == 1
         db.close()
     finally:
         teardown_db()
