@@ -32,6 +32,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
     event_id = f"care-significance-event-{suffix}"
     evidence_id = f"care-significance-evidence-{suffix}"
     withdrawn_evidence_id = f"care-significance-withdrawn-evidence-{suffix}"
+    retired_evidence_id = f"care-significance-retired-evidence-{suffix}"
     other_person_id = f"care-significance-other-person-{suffix}"
     other_caregiver_id = f"care-significance-other-caregiver-{suffix}"
     other_event_id = f"care-significance-other-event-{suffix}"
@@ -74,12 +75,21 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
                     occurred_at_precision="exact",
                     evidence_status="deleted_by_caregiver",
                 ),
+                Evidence(
+                    id=retired_evidence_id, person_id=person_id, type="caregiver_note",
+                    source_text="A source explicitly withdrawn from current use.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id,
+                    occurred_at=now - timedelta(days=1),
+                    occurred_at_precision="exact",
+                    evidence_status="withdrawn",
+                ),
                 CareEvent(
                     id=event_id, person_id=person_id, event_type="fatigue",
                     status="recorded", occurred_at=now - timedelta(days=1),
                     occurred_at_precision="exact", title="Fatigue observation",
                     description="One caregiver-reported fatigue observation.",
-                    evidence_ids=[evidence_id, withdrawn_evidence_id],
+                    evidence_ids=[evidence_id, withdrawn_evidence_id, retired_evidence_id],
                     created_by_caregiver_id=caregiver_id,
                 ),
                 EvidenceReviewRecord(
@@ -145,6 +155,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             # but it must not be attached to the assessment's supporting IDs
             # or any scored dimension.
             assert withdrawn_evidence_id not in set(assessment.evidence_ids or [])
+            assert retired_evidence_id not in set(assessment.evidence_ids or [])
             assert all(
                 withdrawn_evidence_id not in set(dimension.get("evidence_ids") or [])
                 for dimension in (assessment.dimensions or [])
@@ -152,6 +163,12 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert any(
                 item["id"] == withdrawn_evidence_id
                 and item["status"] == "deleted_by_caregiver"
+                for item in snapshot["source_records"]
+                if item.get("record_type") == "evidence"
+            )
+            assert any(
+                item["id"] == retired_evidence_id
+                and item["status"] == "withdrawn"
                 for item in snapshot["source_records"]
                 if item.get("record_type") == "evidence"
             )
