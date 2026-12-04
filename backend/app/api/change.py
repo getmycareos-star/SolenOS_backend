@@ -1180,8 +1180,9 @@ def detect_situations_endpoint(
         ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc()).first()
     source_observation = None
     if source_event is None and source_assertion is None:
-        source_observation = db.query(EvidenceObservation.id).filter(
-            EvidenceObservation.person_id == person_id
+        source_observation = db.query(EvidenceObservation.evidence_id).filter(
+            EvidenceObservation.person_id == person_id,
+            EvidenceObservation.evidence_id.is_not(None),
         ).order_by(EvidenceObservation.recorded_at.desc(), EvidenceObservation.id.asc()).first()
     if source_event is None and source_assertion is None and source_observation is None:
         return []
