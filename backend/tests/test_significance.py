@@ -1387,6 +1387,15 @@ def test_contextual_associations_excludes_case_variant_retired_events():
             db, person, caregiver, "sleep_change", "Active contextual event",
             days_ago=1, evidence_text="Active caregiver report.",
         )
+        deleted_source_event = _add_event(
+            db, person, caregiver, "medication_change", "Deleted-source context",
+            days_ago=1, evidence_text="This source was withdrawn.",
+        )
+        deleted_source_id = deleted_source_event.evidence_ids[0]
+        db.query(Evidence).filter(Evidence.id == deleted_source_id).update(
+            {"evidence_status": "DELETED_BY_CAREGIVER"},
+            synchronize_session=False,
+        )
         db.commit()
 
         associations = _contextual_associations(
@@ -1394,7 +1403,9 @@ def test_contextual_associations_excludes_case_variant_retired_events():
         )
         associated_types = {item["event_type"] for item in associations}
         assert "sleep_change" in associated_types
+        assert "medication_change" not in associated_types
         assert not any(value.startswith("other_context_") for value in associated_types)
+        assert all(deleted_source_id not in item["evidence_ids"] for item in associations)
     finally:
         db.close()
         teardown_db()
