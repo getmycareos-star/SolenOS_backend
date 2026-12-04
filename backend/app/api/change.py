@@ -304,18 +304,25 @@ def detect_changes(
 @router.post("/changes/reassess", response_model=List[ChangeSchema])
 def reassess_changes(person_id: str, request: Request, db: Session = Depends(get_db)):
     """Reconcile change assessments from this person's persisted care events only."""
-    _require_person_scope(request, db, person_id)
+    session = _require_person_scope(request, db, person_id)
     try:
         from app.services.capture_review import backfill_structured_daily_capture_observations
-        from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
+        from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 
         # Backfill deterministic details from older structured Daily Care
         # submissions before reassessing the longitudinal record. This is
         # idempotent and runs only on this authenticated, explicit write path.
         backfill_structured_daily_capture_observations(db, person_id=person_id, limit=200)
-        # Shared by this explicit endpoint and source-write paths so the same
-        # reconciliation semantics apply to new/late evidence and corrections.
-        reconcile_person_change_intelligence(db, person_id)
+        # A fresh reference time gives each explicit reassessment a distinct,
+        # replay-safe receipt while keeping every detector on one time boundary.
+        reference_time = datetime.now(timezone.utc)
+        execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="explicit_change_reassessment",
+            source_caregiver_id=getattr(session, "caregiver_id", None),
+            reference_time=reference_time,
+        )
         db.commit()
     except Exception as exc:
         db.rollback()
