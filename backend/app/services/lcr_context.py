@@ -633,7 +633,7 @@ _SEARCH_STOPWORDS = {
     "new", "unclear", "uncertainty", "sure", "remains", "else", "need", "know",
     "ask", "check", "clarify", "clarification", "family", "caregiver", "carer",
     "carers", "doctor", "nurse", "clinician", "professional", "appointment",
-    "visit", "discuss", "make",
+    "visit", "discuss", "make", "keep", "keeps", "happening",
 }
 
 
