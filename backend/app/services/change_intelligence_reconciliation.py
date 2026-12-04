@@ -119,7 +119,10 @@ def reconcile_person_change_intelligence(
         row[0] for row in db.query(Change.subject_type).filter(
             Change.person_id == person_id,
             Change.subject_type.is_not(None),
-        ).distinct().all() if row[0]
+        ).distinct().all()
+        if row[0]
+        and not str(row[0]).startswith("assertion:")
+        and str(row[0]) != "numeric_measurement"
     )
     event_types.update(
         row[0] for row in db.query(Baseline.subject_type).filter(
