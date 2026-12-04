@@ -1318,24 +1318,42 @@ def detect_assertion_changes(
         db, person_id, assertions
     )
     grouped: Dict[tuple[str, str, str], List[CareAssertion]] = {}
-    seen_source_events: set[tuple[str, str, str, str, str]] = set()
+    source_event_versions: Dict[tuple[str, str, str, str], set[tuple[datetime, str]]] = {}
+    eligible_assertions: List[CareAssertion] = []
     for assertion in assertions:
         if str(assertion.id) not in eligible_assertion_ids:
             continue
         observed_at = _ensure_utc(assertion.observed_at)
         if observed_at is None or observed_at > now:
             continue
+        eligible_assertions.append(assertion)
         if assertion.source_event_id:
-            dedupe_key = (
-                assertion.source_event_id,
-                assertion.subject_type,
-                assertion.subject_id,
-                assertion.field,
-                assertion.asserted_value.strip(),
+            source_event_key = (
+                str(assertion.source_event_id),
+                str(assertion.subject_type),
+                str(assertion.subject_id),
+                str(assertion.field),
             )
-            if dedupe_key in seen_source_events:
+            source_event_versions.setdefault(source_event_key, set()).add(
+                (observed_at, assertion.asserted_value.strip())
+            )
+
+    # One persisted source event cannot support two different observation
+    # times or values for the same subject field. Treat that source lineage as
+    # ambiguous until corrected; do not let query ordering choose a winner.
+    ambiguous_source_event_keys = {
+        key for key, versions in source_event_versions.items() if len(versions) > 1
+    }
+    for assertion in eligible_assertions:
+        if assertion.source_event_id:
+            source_event_key = (
+                str(assertion.source_event_id),
+                str(assertion.subject_type),
+                str(assertion.subject_id),
+                str(assertion.field),
+            )
+            if source_event_key in ambiguous_source_event_keys:
                 continue
-            seen_source_events.add(dedupe_key)
         key = (assertion.subject_type, assertion.subject_id, assertion.field)
         grouped.setdefault(key, []).append(assertion)
 
@@ -1349,29 +1367,38 @@ def detect_assertion_changes(
             observed_at = _ensure_utc(item.observed_at)
             if observed_at is not None:
                 by_time.setdefault(observed_at, []).append(item)
-        ordered: List[CareAssertion] = []
+        ordered: List[tuple[datetime, str, List[CareAssertion]]] = []
         for observed_at in sorted(by_time):
             at_time = by_time[observed_at]
             distinct_values = {item.asserted_value.strip() for item in at_time}
             if len(distinct_values) == 1:
-                ordered.append(at_time[-1])
+                # Same-time reports with the same value are one temporal
+                # observation group, but every caregiver/source assertion is
+                # retained as provenance rather than selecting an arbitrary row.
+                ordered.append((observed_at, next(iter(distinct_values)), at_time))
         if len(ordered) < 2:
             continue
 
-        latest_value = ordered[-1].asserted_value.strip()
+        latest_value = ordered[-1][1]
         run_start = len(ordered) - 1
-        while run_start > 0 and ordered[run_start - 1].asserted_value.strip() == latest_value:
+        while run_start > 0 and ordered[run_start - 1][1] == latest_value:
             run_start -= 1
         if run_start == 0:
             continue
-        prior = ordered[run_start - 1]
-        current_run = ordered[run_start:]
-        if prior.asserted_value.strip() == latest_value:
+        prior_group = ordered[run_start - 1][2]
+        prior = prior_group[-1]
+        current_run_groups = ordered[run_start:]
+        current_run = [
+            assertion for _, _, group in current_run_groups for assertion in group
+        ]
+        if ordered[run_start - 1][1] == latest_value:
             continue
 
-        # Keep the prior state and every distinct persisted observation in the
-        # latest contiguous state run as explicit provenance for this transition.
-        evidence_ids = list(dict.fromkeys([prior.id] + [item.id for item in current_run]))
+        # Keep every source assertion at the prior and current observation
+        # times. Same-time corroborating reports remain distinct provenance,
+        # while recurrence/persistence counts distinct observed times only.
+        source_assertions = [*prior_group, *current_run]
+        evidence_ids = list(dict.fromkeys(str(item.id) for item in source_assertions))
         source_subject_type = f"assertion:{subject_type}.{field}"
         existing = (
             db.query(Change)
@@ -1411,7 +1438,7 @@ def detect_assertion_changes(
                 # must invalidate the dependent transition fingerprint.
                 "dependency_snapshot": dependency_snapshots.get(str(item.id), {}),
             }
-            for item in [prior] + current_run
+            for item in source_assertions
         ])
         matching = next(
             (
@@ -1430,9 +1457,9 @@ def detect_assertion_changes(
             results.append(matching)
             continue
 
-        prior_at = _ensure_utc(prior.observed_at)
-        current_at = _ensure_utc(current_run[0].observed_at)
-        current_last_at = _ensure_utc(current_run[-1].observed_at)
+        prior_at = ordered[run_start - 1][0]
+        current_at = current_run_groups[0][0]
+        current_last_at = current_run_groups[-1][0]
         if prior_at is None or current_at is None or current_last_at is None:
             continue
         # Repeated reports bound the observation span; they do not prove continuous persistence between reports.
@@ -1458,8 +1485,9 @@ def detect_assertion_changes(
             explanation=(
                 f"Structured field '{field}' for {subject_type} was reported as "
                 f"'{prior.asserted_value}' at {prior_at.isoformat()} and later as "
-                f"'{latest_value}' at {current_at.isoformat()}. The latest value appears in "
-                f"{len(current_run)} source observation(s) through {current_last_at.isoformat()}; "
+                f"'{latest_value}' at {current_at.isoformat()}. The latest value appears at "
+                f"{len(current_run_groups)} distinct observation time(s), supported by "
+                f"{len(current_run)} source assertion(s), through {current_last_at.isoformat()}; "
                 "the interval between observations is not treated as continuous persistence. "
                 "This records a "
                 "difference between source-attributed observations; it does not "

@@ -5077,7 +5077,7 @@ def test_unchanged_source_is_reassessed_when_significance_algorithm_version_chan
             SignificanceAssessment.id == first_change.significance_assessment_id,
             SignificanceAssessment.person_id == person.id,
         ).one()
-        assert first_assessment.algorithm_version == "care-significance-evidence-v2"
+        assert first_assessment.algorithm_version == "care-significance-evidence-v3"
 
         first_assessment.algorithm_version = "care-significance-evidence-v1"
         db.flush()
@@ -5089,7 +5089,7 @@ def test_unchanged_source_is_reassessed_when_significance_algorithm_version_chan
         ).one()
 
         assert second_change.id != first_change.id
-        assert second_assessment.algorithm_version == "care-significance-evidence-v2"
+        assert second_assessment.algorithm_version == "care-significance-evidence-v3"
         db.refresh(first_change)
         assert first_change.is_active is False
         assert second_change.is_active is True
@@ -5418,3 +5418,88 @@ def test_assertion_transition_fails_closed_when_latest_evidence_review_timestamp
     finally:
         db.close()
         teardown_db()
+
+def test_assertion_transition_preserves_all_same_time_corroborating_assertions():
+    setup_db()
+    db = TestingSessionLocal()
+    try:
+        person = Person(id="assertion-same-time-person", name="Same time assertion reports")
+        caregiver_a = Caregiver(
+            id="assertion-same-time-caregiver-a",
+            name="Caregiver A",
+            email="assertion-same-time-a@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        caregiver_b = Caregiver(
+            id="assertion-same-time-caregiver-b",
+            name="Caregiver B",
+            email="assertion-same-time-b@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        prior_at = datetime(2026, 11, 1, 9, tzinfo=timezone.utc)
+        current_at = datetime(2026, 11, 8, 9, tzinfo=timezone.utc)
+        events = [
+            CareEvent(
+                id=event_id,
+                person_id=person.id,
+                event_type="mobility_observation",
+                status="recorded",
+                occurred_at=observed_at,
+                occurred_at_precision="exact",
+                title=event_id,
+                created_by_caregiver_id=caregiver_id,
+                evidence_ids=[],
+            )
+            for event_id, observed_at, caregiver_id in [
+                ("assertion-same-time-event-prior-a", prior_at, caregiver_a.id),
+                ("assertion-same-time-event-prior-b", prior_at, caregiver_b.id),
+                ("assertion-same-time-event-current-a", current_at, caregiver_a.id),
+                ("assertion-same-time-event-current-b", current_at, caregiver_b.id),
+            ]
+        ]
+        db.add_all([person, caregiver_a, caregiver_b, *events])
+        db.flush()
+        assertions = [
+            CareAssertion(
+                id=assertion_id,
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value=value,
+                source_label="Caregiver report",
+                source_event_id=event_id,
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=observed_at,
+                created_by_caregiver_id=caregiver_id,
+                evidence_ids=[],
+            )
+            for assertion_id, event_id, value, observed_at, caregiver_id in [
+                ("assertion-same-time-prior-a", events[0].id, "Walked independently", prior_at, caregiver_a.id),
+                ("assertion-same-time-prior-b", events[1].id, "Walked independently", prior_at, caregiver_b.id),
+                ("assertion-same-time-current-a", events[2].id, "Needs one-person assistance", current_at, caregiver_a.id),
+                ("assertion-same-time-current-b", events[3].id, "Needs one-person assistance", current_at, caregiver_b.id),
+            ]
+        ]
+        db.add_all(assertions)
+        db.commit()
+
+        changes = detect_assertion_changes(db, person.id, current_at + timedelta(days=1))
+        assert len(changes) == 1
+        change = changes[0]
+        assert set(change.evidence_ids) == {
+            "assertion-same-time-prior-a",
+            "assertion-same-time-prior-b",
+            "assertion-same-time-current-a",
+            "assertion-same-time-current-b",
+        }
+        assert "1 distinct observation time(s)" in change.explanation
+        assert "2 source assertion(s)" in change.explanation
+    finally:
+        db.close()
+        teardown_db()
+
