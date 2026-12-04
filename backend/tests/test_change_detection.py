@@ -6057,7 +6057,7 @@ def test_situation_reassessment_upserts_same_source_thread_without_resetting_car
             state=SituationState.ACTIVE,
             title="Updated mobility situation",
             description="Reassessed evidence-derived description.",
-            signal_ids=["source-evidence-2", "source-evidence-1"],
+            signal_ids=["source-evidence-2", "source-evidence-3"],
             signal_types=["fall"],
             temporal_start=now - timedelta(days=12),
             temporal_end=now,
@@ -6072,6 +6072,7 @@ def test_situation_reassessment_upserts_same_source_thread_without_resetting_car
         result = _upsert_situation(db, candidate)
         assert result.id == existing.id
         assert result.description == "Reassessed evidence-derived description."
+        assert result.signal_ids == ["source-evidence-2", "source-evidence-3"]
         assert result.pattern_ids == ["pattern-2"]
         assert result.change_ids == ["change-2"]
         assert result.state == SituationState.WORSENING
