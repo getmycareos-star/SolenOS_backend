@@ -5917,3 +5917,59 @@ def test_longitudinal_baseline_excludes_latest_insufficient_and_contested_source
     finally:
         teardown_db()
 
+def test_active_baseline_is_retired_when_all_linked_evidence_is_withdrawn():
+    setup_db()
+    try:
+        from app.services.baseline import build_baseline
+        db = TestingSessionLocal()
+        person = Person(id="person-baseline-retired", name="Baseline retirement")
+        caregiver = Caregiver(
+            id="caregiver-baseline-retired",
+            name="Baseline retirement caregiver",
+            email="baseline-retired@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        evidence_ids = []
+        for index, days_ago in enumerate((120, 90, 60, 5), start=1):
+            evidence_id = f"baseline-retired-evidence-{index}"
+            evidence_ids.append(evidence_id)
+            db.add(Evidence(
+                id=evidence_id,
+                person_id=person.id,
+                type="caregiver_report",
+                source_text=f"Persisted source {index}.",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            ))
+            db.add(CareEvent(
+                id=f"baseline-retired-event-{index}",
+                person_id=person.id,
+                event_type="mobility",
+                status="recorded",
+                occurred_at=now - timedelta(days=days_ago),
+                title=f"Mobility report {index}",
+                evidence_ids=[evidence_id],
+                created_by_caregiver_id=caregiver.id,
+            ))
+        db.flush()
+        baseline = build_baseline(db, person.id, "mobility", None, now)
+        assert baseline is not None
+        assert baseline.is_active is True
+
+        db.query(Evidence).filter(
+            Evidence.person_id == person.id,
+            Evidence.id.in_(evidence_ids),
+        ).update({"evidence_status": "deleted_by_caregiver"}, synchronize_session=False)
+        db.flush()
+        assert build_baseline(db, person.id, "mobility", None, now + timedelta(seconds=1)) is None
+        db.refresh(baseline)
+        assert baseline.is_active is False
+        assert baseline.superseded_by_baseline_id is None
+        db.close()
+    finally:
+        teardown_db()
+
