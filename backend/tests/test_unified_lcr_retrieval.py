@@ -1039,7 +1039,7 @@ def test_hybrid_retrieval_four_sources_and_status_gate_on_local_sqlite():
             })
             connection.execute(CareEvent.__table__.insert(), {
                 "id": "daily-event-local", "person_id": "person-local", "event_type": "daily_observation",
-                "status": "recorded", "occurred_at": now - timedelta(days=1), "title": "Sleep disruption",
+                "status": "recorded", "occurred_at": now - timedelta(days=1), "occurred_at_precision": "exact", "title": "Sleep disruption",
                 "description": "Repeated waking overnight", "evidence_ids": [], "created_by_caregiver_id": "caregiver-local",
             })
             connection.execute(CareActionOutcome.__table__.insert(), {

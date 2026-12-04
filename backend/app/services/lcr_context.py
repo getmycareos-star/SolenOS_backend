@@ -783,11 +783,16 @@ def _claim_source_lifecycle(
     terminal_evidence = {"deleted_by_caregiver", "withdrawn", "superseded", "retracted", "archived", "historical", "historical_only"}
     terminal_epistemic = {"withdrawn", "superseded", "retracted"}
     terminal_events = {"invalidated", "superseded", "retracted", "withdrawn", "deleted", "rejected", "unparsed_raw"}
+    terminal_assertion_statuses = {"rejected", "superseded", "retracted", "withdrawn"}
     states: dict[str, str] = {}
     blockers: dict[str, list[str]] = {}
     for claim in assertion_rows:
         claim_id = str(claim.get("id") or "")
         if not claim_id:
+            continue
+        if str(claim.get("assertion_status") or "").casefold() in terminal_assertion_statuses:
+            # The claim is historical by its own lifecycle. Missing dependencies
+            # must not downgrade it to unknown or make the whole scan partial.
             continue
         evidence_ids = ids(claim.get("evidence_ids"))
         event_id = str(claim.get("source_event_id") or "")
@@ -982,6 +987,9 @@ def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, st
             "This is a caregiver-authored review of source quality or context. It does not independently verify a care fact or clinical instruction.",
         )
     if source_name == "assertions":
+        assertion_status = str(item.get("assertion_status") or "").casefold()
+        if assertion_status in {"rejected", "superseded", "retracted", "withdrawn"}:
+            return assertion_information_status(item.get("epistemic_state"), item.get("assertion_status"))
         dependency_state = str(item.get("dependency_currentness") or "").casefold()
         if dependency_state == "blocked":
             return ("dependent_assertion_not_current", "This claim relies on source material that has been withdrawn, superseded, or invalidated. Preserve it as history; do not use it as a current-care statement.")
@@ -2544,8 +2552,16 @@ def build_lcr_context(
                     unknown_source_claims, dependency_rows, assertion_statuses,
                     blocked_source_ids=set(blockers),
                 )
+                terminal_assertion_statuses = {"rejected", "superseded", "retracted", "withdrawn"}
                 for item in assertion_items:
                     claim_id = str(item.get("id") or "")
+                    if str(item.get("assertion_status") or "").casefold() in terminal_assertion_statuses:
+                        for key in ("dependency_currentness", "dependency_blocking_claim_ids", "dependency_unchecked_claim_ids"):
+                            item.pop(key, None)
+                        item["information_status"], item["interpretation_limit"] = _information_status(
+                            "assertions", item
+                        )
+                        continue
                     blocked_by = sorted(set(blockers.get(claim_id, [])) | set(source_blockers.get(claim_id, [])))
                     unknown_by = unknowns.get(claim_id, [])
                     item["dependency_currentness"] = "blocked" if blocked_by else ("unknown" if unknown_by else source_states.get(claim_id, "unknown"))
@@ -2558,6 +2574,12 @@ def build_lcr_context(
                     )
                 for item in assessment_items:
                     claim_id = str(item.get("claim_id") or "")
+                    if str(assertion_statuses.get(claim_id) or "").casefold() in terminal_assertion_statuses:
+                        item["dependency_currentness"] = "blocked"
+                        item["information_status"], item["interpretation_limit"] = _information_status(
+                            "claim_assessments", item
+                        )
+                        continue
                     blocked_by = sorted(set(blockers.get(claim_id, [])) | set(source_blockers.get(claim_id, [])))
                     unknown_by = unknowns.get(claim_id, [])
                     item["dependency_currentness"] = "blocked" if blocked_by else ("unknown" if unknown_by else source_states.get(claim_id, "unknown"))
@@ -3132,16 +3154,11 @@ def _prompt_safe_lcr_record(value: Any) -> Any:
 
 
 def _fit_prompt_record_line(line: str, max_chars: int) -> tuple[str, bool]:
-    """Bound one source's first prompt record without dropping its identity.
-
-    Tight prompts must represent multiple care domains fairly. When a first
-    record is larger than its source's initial share, shorten only allow-listed
-    human-readable text fields and label every shortened field. The canonical
-    LCR record is never modified.
-    """
+    """Bound one source record while preserving identity and ranked passages."""
     prefix = "\n" if line.startswith("\n") else ""
     encoded = line[len(prefix):]
-    if len(encoded) <= max_chars - len(prefix):
+    available = max(1, max_chars - len(prefix))
+    if len(encoded) <= available:
         return line, False
     try:
         payload = json.loads(encoded)
@@ -3154,7 +3171,23 @@ def _fit_prompt_record_line(line: str, max_chars: int) -> tuple[str, bool]:
     marker = "… [truncated]"
     truncated_fields: list[str] = []
     payload["prompt_truncated_fields"] = truncated_fields
-    available = max_chars - len(prefix)
+    passages = record.get("retrieved_source_passages")
+    if isinstance(passages, list) and passages:
+        # The ranked passage is the valuable verbatim source. The full document
+        # preview is redundant when the exact passage is already present.
+        if isinstance(record.get("source_text"), str) and len(record["source_text"]) > 180:
+            record["source_text"] = record["source_text"][:160] + marker
+            truncated_fields.append("source_text")
+        if len(passages) > 1:
+            record["retrieved_source_passages"] = passages[:1]
+            truncated_fields.append("retrieved_source_passages")
+        passages = record.get("retrieved_source_passages")
+        if passages and isinstance(passages[0], dict):
+            passage_text = passages[0].get("text")
+            if isinstance(passage_text, str) and len(passage_text) > 2200:
+                passages[0]["text"] = passage_text[:2200] + marker
+                truncated_fields.append("retrieved_source_passages[0].text")
+
     while True:
         rendered = json.dumps(payload, ensure_ascii=False, default=str, separators=(",", ":"))
         if len(rendered) <= available:
@@ -3164,17 +3197,36 @@ def _fit_prompt_record_line(line: str, max_chars: int) -> tuple[str, bool]:
             if key in TEXT_FIELDS and isinstance(value, str)
             and len(value.removesuffix(marker)) > 48
         ]
-        if not candidates:
-            return line, False
-        key = max(candidates, key=lambda candidate: len(record[candidate]))
-        value = record[key].removesuffix(marker)
-        excess = len(rendered) - available
-        keep = max(48, len(value) - excess - len(marker) - 4)
-        if keep >= len(value):
-            keep = len(value) - 1
-        record[key] = value[:keep] + marker
-        if key not in truncated_fields:
-            truncated_fields.append(key)
+        if candidates:
+            key = max(candidates, key=lambda candidate: len(record[candidate]))
+            value = record[key].removesuffix(marker)
+            excess = len(rendered) - available
+            keep = max(48, len(value) - excess - len(marker) - 4)
+            if keep >= len(value):
+                keep = len(value) - 1
+            record[key] = value[:keep] + marker
+            if key not in truncated_fields:
+                truncated_fields.append(key)
+            continue
+
+        passages = record.get("retrieved_source_passages")
+        if isinstance(passages, list) and passages:
+            if len(passages) > 1:
+                record["retrieved_source_passages"] = passages[:1]
+                if "retrieved_source_passages" not in truncated_fields:
+                    truncated_fields.append("retrieved_source_passages")
+                continue
+            first = passages[0]
+            if isinstance(first, dict) and isinstance(first.get("text"), str):
+                value = first["text"].removesuffix(marker)
+                excess = len(rendered) - available
+                keep = max(96, len(value) - excess - len(marker) - 4)
+                if keep < len(value):
+                    first["text"] = value[:keep] + marker
+                    if "retrieved_source_passages[0].text" not in truncated_fields:
+                        truncated_fields.append("retrieved_source_passages[0].text")
+                    continue
+        return line, False
 
 
 def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 14000) -> str:
@@ -3329,6 +3381,61 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
         }, ensure_ascii=False, separators=(",", ":"))
     )
 
+    # Keep currentness and source-coverage limits, but shrink secondary history
+    # summaries before allocating space to actual source records.
+    header_prefix = "LCR context metadata: "
+    try:
+        header_payload = json.loads(header[len(header_prefix):])
+    except (TypeError, ValueError):
+        header_payload = {}
+    historical_payload = header_payload.get("historical_understanding")
+    if isinstance(historical_payload, dict):
+        historical_payload["evidence"] = historical_payload.get("evidence", [])[:2]
+        historical_payload["document_sources"] = [
+            {
+                **item,
+                "content": str(item.get("content") or "")[:240],
+                "interpretation_limit": str(item.get("interpretation_limit") or "")[:180],
+            }
+            for item in historical_payload.get("document_sources", [])[:1]
+            if isinstance(item, dict)
+        ]
+        for key in ("patterns", "preferences", "changes", "conflicts", "corrections"):
+            historical_payload[key] = historical_payload.get(key, [])[:1]
+        historical_payload["missing_information"] = historical_payload.get("missing_information", [])[:2]
+        historical_payload["limitations"] = historical_payload.get("limitations", [])[:3]
+        coverage_payload = historical_payload.get("coverage")
+        if isinstance(coverage_payload, dict):
+            for key in ("truncated_sections", "missing_required_sources", "missing_optional_sources"):
+                coverage_payload[key] = coverage_payload.get(key, [])[:5]
+            for key in ("projection_counts", "projection_limits"):
+                value = coverage_payload.get(key)
+                if isinstance(value, dict):
+                    coverage_payload[key] = dict(list(value.items())[:6])
+    header_payload["source_caveats"] = header_payload.get("source_caveats", [])[:8]
+    header_payload["assertion_conflicts"] = header_payload.get("assertion_conflicts", [])[:4]
+    lineage_payload = header_payload.get("evidence_lineage")
+    if isinstance(lineage_payload, dict):
+        lineage_payload["groups"] = lineage_payload.get("groups", [])[:5]
+    header_payload["source_limits"] = header_payload.get("source_limits", [])[:16]
+    header = header_prefix + json.dumps(
+        header_payload, ensure_ascii=False, separators=(",", ":")
+    )
+    header_budget = min(5200, max(512, int(max_chars * 0.38)))
+    if len(header) > header_budget:
+        if isinstance(historical_payload, dict):
+            historical_payload["document_sources"] = historical_payload.get("document_sources", [])[:1]
+            historical_payload["evidence"] = historical_payload.get("evidence", [])[:1]
+            for key in ("patterns", "preferences", "changes", "conflicts", "corrections"):
+                historical_payload[key] = []
+            historical_payload["limitations"] = historical_payload.get("limitations", [])[:1]
+        header_payload["source_caveats"] = header_payload.get("source_caveats", [])[:4]
+        if isinstance(lineage_payload, dict):
+            lineage_payload["groups"] = lineage_payload.get("groups", [])[:2]
+        header = header_prefix + json.dumps(
+            header_payload, ensure_ascii=False, separators=(",", ":")
+        )
+
     prepared_sources = []
     for source_name, source in context.get("sources", {}).items():
         # Resolution events are represented in the bounded conflict summary
@@ -3338,6 +3445,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
         if source_name == "contradiction_resolution_events":
             continue
         items = []
+        has_retrieved_document_passage = False
         for item in source.get("items", []):
             # CaptureAnalysis.candidates contains unreviewed model extraction
             # proposals. Keep the separately derived, allow-listed
@@ -3351,6 +3459,8 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 # so the model can distinguish caregiver-authored visit notes
                 # from canonical LCR facts without treating stale notes as current.
                 prompt_record["source_record_kind"] = "appointment_workspace_caregiver_notes"
+            if source_name == "document_extractions" and prompt_record.get("retrieved_source_passages"):
+                has_retrieved_document_passage = True
             items.append(json.dumps(
                 {
                     "source_type": source_name,
@@ -3382,8 +3492,14 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             f"scan_complete={source.get('candidate_scan_complete', False)}; "
             f"has_more={source.get('has_more', False)}]"
         )
-        prepared_sources.append({"section": section, "items": items, "next": 0})
+        priority = (
+            0 if has_retrieved_document_passage
+            else 1 if source_name == "assertions"
+            else 2
+        )
+        prepared_sources.append({"section": section, "items": items, "next": 0, "priority": priority})
 
+    prepared_sources.sort(key=lambda source: source["priority"])
     base = header + "".join("\n" + source["section"] for source in prepared_sources)
     truncation_notice = (
         "\n[Context truncated: some retrieved records or text were omitted. "
@@ -3401,6 +3517,30 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
     item_budget = max_chars - len(base) - len(truncation_notice)
     omitted = False
 
+    # Exact document passages and caregiver-reviewed assertions receive a
+    # larger first-record share. Other source types still get a round-robin slot.
+    document_sources = [source for source in prepared_sources if source["priority"] == 0]
+    assertion_sources = [source for source in prepared_sources if source["priority"] == 1]
+    other_sources = [source for source in prepared_sources if source["priority"] == 2]
+    remaining_budget = item_budget
+    first_record_shares: dict[int, int] = {}
+    if document_sources:
+        pool = int(item_budget * 0.55)
+        share = max(1, pool // len(document_sources))
+        for source in document_sources:
+            first_record_shares[id(source)] = share
+        remaining_budget = max(0, remaining_budget - share * len(document_sources))
+    if assertion_sources:
+        pool = min(remaining_budget, int(item_budget * (0.25 if document_sources else 0.60)))
+        share = max(1, pool // len(assertion_sources))
+        for source in assertion_sources:
+            first_record_shares[id(source)] = share
+        remaining_budget = max(0, remaining_budget - share * len(assertion_sources))
+    if other_sources:
+        share = max(1, remaining_budget // len(other_sources))
+        for source in other_sources:
+            first_record_shares[id(source)] = share
+
     # Give each available source a chance to contribute before taking a second
     # record from any source. Preserve each source's own item order.
     while True:
@@ -3411,9 +3551,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 continue
             line = "\n" + source["items"][index]
             if index == 0 and len(prepared_sources) > 1:
-                # Reserve an equal first-record share for every source before
-                # allowing any one long event or document to consume the budget.
-                first_record_share = max(1, item_budget // len(prepared_sources))
+                first_record_share = first_record_shares.get(id(source), max(1, item_budget // len(prepared_sources)))
                 line, field_truncated = _fit_prompt_record_line(line, first_record_share)
                 omitted = omitted or field_truncated
             if current_length + len(line) > len(base) + item_budget:
