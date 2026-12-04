@@ -5355,7 +5355,11 @@ def test_companion_acute_change_uses_deterministic_assessment_without_model_infe
             json={"person_id": person_id, "text": message},
         )
         assert response.status_code == 200, response.text
+        body = response.json()
         assert inference_calls == 0
+        assert body["response_mode"] == "deterministic_urgent_care_change"
+        assert body["ai_generated"] is False
+        assert body["written_to_lcr"] is False
         assert "contact their doctor" in response.text
         assert "cannot determine the cause" in response.text
         assert "seek emergency help now" in response.text
