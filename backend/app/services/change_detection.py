@@ -1180,7 +1180,8 @@ def _assertion_dependency_snapshots(
             (not assertion.source_event_id or (
                 source_event is not None
                 and source_event_status not in {
-                    "invalidated", "superseded", "unparsed_raw", "deleted_by_caregiver"
+                    "invalidated", "superseded", "unparsed_raw", "rejected",
+                    "withdrawn", "deleted_by_caregiver",
                 }
             ))
             and (not linked_ids or bool(eligible_linked_ids))
