@@ -12,6 +12,9 @@ from app.services.companion_phase4 import (
     load_relevant_significance_assessments_with_coverage,
 )
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+from app.models.capture_analysis import DocumentReviewEvent
+from app.models.care_continuity import EvidenceReviewRecord
+from app.models.uncertainty import ContradictionResolutionEvent
 
 
 def test_question_intents_cover_phase_four_questions():
@@ -149,15 +152,27 @@ class _QueryResult:
 
 
 class _SignificanceDB:
-    def __init__(self, assessment, evidence_link):
+    def __init__(
+        self, assessment, evidence_link, *,
+        document_reviews=None, evidence_reviews=None, resolution_events=None,
+    ):
         self.assessments = assessment if isinstance(assessment, list) else [assessment]
         self.evidence_links = evidence_link if isinstance(evidence_link, list) else [evidence_link]
+        self.document_reviews = list(document_reviews or [])
+        self.evidence_reviews = list(evidence_reviews or [])
+        self.resolution_events = list(resolution_events or [])
 
     def query(self, model):
         if model is SignificanceAssessment:
             return _QueryResult(self.assessments)
         if model is SignificanceAssessmentEvidence:
             return _QueryResult(self.evidence_links)
+        if model is DocumentReviewEvent:
+            return _QueryResult(self.document_reviews)
+        if model is EvidenceReviewRecord:
+            return _QueryResult(self.evidence_reviews)
+        if model is ContradictionResolutionEvent:
+            return _QueryResult(self.resolution_events)
         raise AssertionError(f"Unexpected query model: {model!r}")
 
 
@@ -1214,3 +1229,70 @@ def test_person_voice_excludes_superseded_information_status_even_if_assertion_s
         "information_status": "superseded",
     }]}}}
     assert extract_explicit_person_voice_records(context) == []
+
+
+def test_document_review_dependency_is_rejected_when_a_later_candidate_decision_exists():
+    assessment = SimpleNamespace(
+        id="assessment-document-review", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-document", target_type="change",
+        target_id="change-document", verdict="meaningful_candidate", evidence_status="supported",
+        explanation="Document review dependency", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="document_review",
+        source_snapshot={}, is_active=True, superseded_by_assessment_id=None,
+    )
+    link = SimpleNamespace(
+        assessment_id=assessment.id, person_id="person-review",
+        source_type="document_review_event", source_id="review-event-old",
+        evidence_role="document_review_decision", source_status="accept",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    old = SimpleNamespace(
+        id="review-event-old", person_id="person-review", analysis_id="analysis-1",
+        candidate_index=0, decision_version=1, decision="accept",
+    )
+    latest = SimpleNamespace(
+        id="review-event-new", person_id="person-review", analysis_id="analysis-1",
+        candidate_index=0, decision_version=2, decision="reject",
+    )
+    context = {"sources": {"document_review_events": {"items": [
+        {"id": old.id, "decision": old.decision},
+    ]}}}
+    db = _SignificanceDB(assessment, link, document_reviews=[old, latest])
+
+    result = load_relevant_significance_assessments(
+        db, "person-review", context, "What has changed recently?",
+    )
+    assert result == []
+
+
+def test_document_review_dependency_can_use_latest_candidate_decision():
+    assessment = SimpleNamespace(
+        id="assessment-document-review-latest", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-document", target_type="change",
+        target_id="change-document", verdict="meaningful_candidate", evidence_status="supported",
+        explanation="Document review dependency", dimensions=[], algorithm_version="v1",
+        version=1, reassessment_reason="document_review",
+        source_snapshot={}, is_active=True, superseded_by_assessment_id=None,
+    )
+    link = SimpleNamespace(
+        assessment_id=assessment.id, person_id="person-review",
+        source_type="document_review_event", source_id="review-event-current",
+        evidence_role="document_review_decision", source_status="accept",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    current = SimpleNamespace(
+        id="review-event-current", person_id="person-review", analysis_id="analysis-2",
+        candidate_index=1, decision_version=3, decision="accept",
+    )
+    context = {"sources": {"document_review_events": {"items": [
+        {"id": current.id, "decision": current.decision},
+    ]}}}
+    db = _SignificanceDB(assessment, link, document_reviews=[current])
+
+    result = load_relevant_significance_assessments(
+        db, "person-review", context, "What has changed recently?",
+    )
+    assert len(result) == 1
+    lineage = result[0]["record"]["evidence_lineage"][0]
+    assert lineage["lineage_validation"] == "person_scoped_latest_document_candidate_review_event"
+    assert lineage["current_source_status"] == "latest_append_only_review_decision:accept"
