@@ -1885,7 +1885,7 @@ def build_lcr_context(
                             evidence_table.c.evidence_status.is_(None),
                             func.lower(evidence_table.c.evidence_status) != "deleted_by_caregiver",
                         ),
-                    )
+                    ).correlate_except(evidence_table)
                 )
                 statement = statement.where(live_source_exists)
             else:
