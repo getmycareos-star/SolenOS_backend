@@ -727,7 +727,8 @@ def _build_recurrence_pattern(
         local_time_distribution = None
         local_time_distribution_status = "withheld_timezone_missing_or_invalid"
     pattern_metrics = {
-        "metric_version": "inter-event-intervals-v1",
+        "metric_version": "inter-event-intervals-v2",
+        "source_eligibility_policy": "evidence-lifecycle-quality-reliability-v1",
         "local_time_distribution": local_time_distribution,
         "local_time_distribution_status": local_time_distribution_status,
         "distinct_observation_times": len(distinct_times),
@@ -1245,7 +1246,8 @@ def detect_cross_domain_patterns(
                 "Distinct recorded events from multiple care domains occurred within the configured time window. This is co-occurrence only; it does not establish a shared cause, clinical relationship, or forecast."
             ],
             pattern_metrics={
-                "metric_version": "cross-domain-co-occurrence-v1",
+                "metric_version": "cross-domain-co-occurrence-v2",
+                "source_eligibility_policy": "evidence-lifecycle-quality-reliability-v1",
                 "window_days": cluster_days,
                 "analysis_window_start": min(_ensure_utc(event.occurred_at) for event in events).isoformat() if events else now.isoformat(),
                 "analysis_window_end": now.isoformat(),
