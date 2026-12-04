@@ -2069,6 +2069,14 @@ def test_pattern_detection_finds_short_window_cluster_from_distinct_events():
         db.commit()
         now = datetime.now(timezone.utc)
         for index, days_ago in enumerate((50, 5, 4, 3), start=1):
+            db.add(Evidence(
+                id=f"evidence-cluster-{index}",
+                person_id=person.id,
+                type="caregiver_report",
+                source_text=f"Persisted fall source {index}.",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            ))
             db.add(CareEvent(
                 person_id=person.id,
                 event_type="fall",
@@ -2108,6 +2116,14 @@ def test_same_session_capture_burst_is_not_longitudinal_recurrence_or_cluster():
         db.commit()
         now = datetime.now(timezone.utc)
         for index, seconds_ago in enumerate((120, 60, 0)):
+            db.add(Evidence(
+                id=f"same-session-source-{index}",
+                person_id=person.id,
+                type="caregiver_report",
+                source_text=f"Same-session report {index}.",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            ))
             db.add(CareEvent(
                 id=f"same-session-burst-{index}",
                 person_id=person.id,
