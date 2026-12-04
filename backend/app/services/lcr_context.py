@@ -634,6 +634,7 @@ _SEARCH_STOPWORDS = {
     "ask", "check", "clarify", "clarification", "family", "caregiver", "carer",
     "carers", "doctor", "nurse", "clinician", "professional", "appointment",
     "visit", "discuss", "make", "keep", "keeps", "happening",
+    "should", "would", "could", "might", "must", "shall",
 }
 
 
