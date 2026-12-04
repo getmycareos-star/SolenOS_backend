@@ -458,7 +458,7 @@ def _validated_source_event_ids(
             CareEvent.id.in_(unique_ids),
             CareEvent.person_id == person_id,
             CareEvent.event_type == subject_type,
-            CareEvent.status.notin_(("invalidated", "superseded", "unparsed_raw")),
+            CareEvent.status.notin_(RETIRED_PATTERN_EVENT_STATUSES),
             CareEvent.occurred_at <= reference_time,
         )
         .all()
