@@ -5668,18 +5668,62 @@ def test_recurrence_pattern_retires_when_all_linked_evidence_is_withdrawn():
             "pattern-withdrawn-event-3",
         }
 
+        for index, evidence_id in enumerate(source_ids, start=1):
+            db.add(EvidenceReviewRecord(
+                id=f"pattern-withdrawn-quality-insufficient-{index}",
+                person_id=person.id,
+                evidence_id=evidence_id,
+                review_type="quality",
+                outcome="insufficient",
+                rationale="The source does not contain enough detail to support recurrence.",
+                criteria=["record_completeness"],
+                policy_version="pattern-test-v1",
+                source_attribution_snapshot="Caregiver source review",
+                reviewed_by_caregiver_id=caregiver.id,
+                created_at=now + timedelta(seconds=1),
+            ))
+        db.flush()
+        blocked = detect_patterns(db, person.id, "fall", None, now + timedelta(seconds=2))
+        assert not any(item.is_active for item in blocked)
+        db.refresh(recurrence)
+        assert recurrence.is_active is False
+
+        # A later sufficient review restores eligibility as a new assessment;
+        # it must not reactivate the old historical pattern.
+        for index, evidence_id in enumerate(source_ids, start=1):
+            db.add(EvidenceReviewRecord(
+                id=f"pattern-withdrawn-quality-sufficient-{index}",
+                person_id=person.id,
+                evidence_id=evidence_id,
+                review_type="quality",
+                outcome="sufficient",
+                rationale="A later review confirms adequate detail for descriptive recurrence analysis.",
+                criteria=["record_completeness"],
+                policy_version="pattern-test-v2",
+                source_attribution_snapshot="Caregiver follow-up review",
+                reviewed_by_caregiver_id=caregiver.id,
+                created_at=now + timedelta(seconds=3),
+            ))
+        db.flush()
+        restored = detect_patterns(db, person.id, "fall", None, now + timedelta(seconds=4))
+        new_recurrence = next(item for item in restored if item.pattern_type == PatternType.RECURRENCE)
+        assert new_recurrence.id != recurrence.id
+        assert new_recurrence.is_active is True
+        db.refresh(recurrence)
+        assert recurrence.is_active is False
+
         db.query(Evidence).filter(
             Evidence.person_id == person.id,
             Evidence.id.in_(source_ids),
         ).update({"evidence_status": "deleted_by_caregiver"}, synchronize_session=False)
         db.flush()
-        reassessed = detect_patterns(db, person.id, "fall", None, now)
+        reassessed = detect_patterns(db, person.id, "fall", None, now + timedelta(seconds=5))
         assert not any(item.is_active for item in reassessed)
-        db.refresh(recurrence)
-        assert recurrence.is_active is False
-        assert recurrence.superseded_by_pattern_id is None
+        db.refresh(new_recurrence)
+        assert new_recurrence.is_active is False
+        assert new_recurrence.superseded_by_pattern_id is None
         assert "no longer supported by the latest eligible source evidence" in " ".join(
-            recurrence.alternative_interpretations or []
+            new_recurrence.alternative_interpretations or []
         )
         db.close()
     finally:
