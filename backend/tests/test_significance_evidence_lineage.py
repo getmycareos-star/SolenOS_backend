@@ -12,6 +12,7 @@ from app.services.significance import (
     _temporally_comparable_events,
     _persistence_measurement,
     _decide_verdict,
+    _latest_ids_by_scope,
 )
 from app.core.care_taxonomy import (
     FUNCTIONAL_DOMAINS,
@@ -287,3 +288,42 @@ def test_persistence_change_type_is_evaluated_by_significance_verdict_logic():
     assert verdict == SignificanceVerdict.MEANINGFUL_CANDIDATE
     assert confidence > 0.0
 
+
+
+def test_append_only_review_lineage_uses_latest_event_per_natural_scope():
+    document_reviews = [
+        SimpleNamespace(id="doc-old", analysis_id="analysis-a", candidate_index=0, decision_version=1),
+        SimpleNamespace(id="doc-new", analysis_id="analysis-a", candidate_index=0, decision_version=2),
+        SimpleNamespace(id="doc-other-candidate", analysis_id="analysis-a", candidate_index=1, decision_version=1),
+    ]
+    assert _latest_ids_by_scope(
+        document_reviews, ("analysis_id", "candidate_index"),
+    ) == {"doc-new", "doc-other-candidate"}
+
+    evidence_reviews = [
+        SimpleNamespace(id="evidence-old", evidence_id="evidence-a", review_type="source_attribution"),
+        SimpleNamespace(id="evidence-new", evidence_id="evidence-a", review_type="source_attribution"),
+        SimpleNamespace(id="evidence-independent", evidence_id="evidence-a", review_type="integrity"),
+        SimpleNamespace(id="other-evidence", evidence_id="evidence-b", review_type="source_attribution"),
+    ]
+    assert _latest_ids_by_scope(
+        evidence_reviews, ("evidence_id", "review_type"),
+    ) == {"evidence-new", "evidence-independent", "other-evidence"}
+
+    conflict_events = [
+        SimpleNamespace(id="resolution-old", contradiction_id="conflict-a"),
+        SimpleNamespace(id="resolution-new", contradiction_id="conflict-a"),
+        SimpleNamespace(id="resolution-other", contradiction_id="conflict-b"),
+    ]
+    assert _latest_ids_by_scope(
+        conflict_events, ("contradiction_id",),
+    ) == {"resolution-new", "resolution-other"}
+
+
+def test_latest_event_scope_helper_fails_closed_for_missing_scope_or_identity():
+    rows = [
+        SimpleNamespace(id="missing-scope", analysis_id=None, candidate_index=0),
+        SimpleNamespace(id=None, analysis_id="analysis-a", candidate_index=0),
+        SimpleNamespace(id="valid", analysis_id="analysis-a", candidate_index=0),
+    ]
+    assert _latest_ids_by_scope(rows, ("analysis_id", "candidate_index")) == {"valid"}
