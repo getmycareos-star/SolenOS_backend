@@ -165,13 +165,18 @@ def _is_meaningful(change: Change) -> bool:
 
 
 def _get_recent_event_types(db: Session, person_id: str, now: datetime) -> List[str]:
-    thirty_days_ago = now - timedelta(days=30)
-    events = db.query(CareEvent).filter(
+    """Return every persisted event domain, including late-arriving historical sources.
+
+    A 30-day discovery cutoff made a late-arriving correction or old event type
+    invisible to situation reassessment even though the baseline and pattern
+    engines evaluate the full eligible history.
+    """
+    rows = db.query(CareEvent.event_type).filter(
         CareEvent.person_id == person_id,
-        CareEvent.occurred_at >= thirty_days_ago,
-    ).all()
-    event_types = list(set(e.event_type for e in events))
-    return event_types
+        CareEvent.event_type.is_not(None),
+        CareEvent.event_type != "",
+    ).distinct().all()
+    return sorted({str(row[0]) for row in rows if row[0]})
 
 
 def _form_change_situation(
