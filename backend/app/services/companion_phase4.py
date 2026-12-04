@@ -360,6 +360,7 @@ def _resolve_retrieved_source_status(
         "contradictions": ("resolution_status",),
         "conflicts": ("resolution_status",),
         "contradiction_resolution_events": ("new_status",),
+        "document_review_events": ("decision",),
     }
     for key in status_fields.get(context_key, ()):
         value = item.get(key)
@@ -700,15 +701,9 @@ def load_relevant_significance_assessments_with_coverage(
     """Load only active assessments whose complete source lineage is current and retrieved."""
     retrieved_statuses = _retrieved_source_statuses(shared_lcr_context)
     live_source_records = _live_significance_source_records(shared_lcr_context)
-    if not retrieved_statuses:
-        return [], {
-            "status": "no_retrieved_lcr_sources",
-            "interpretation_limit": _SIGNIFICANCE_COVERAGE_INTERPRETATION_LIMIT,
-            "active_assessments_considered": 0,
-            "included_assessments": 0,
-            "excluded_incomplete_lineage_assessments": 0,
-            "lineage_query_truncated": False,
-        }
+    # Do not return early when the ordinary LCR status index is empty.
+    # Baselines and append-only review events have authoritative snapshot/table
+    # validation paths below and are not all represented as ordinary LCR rows.
     assessment_rows = (
         db.query(SignificanceAssessment)
         .filter(
