@@ -888,12 +888,15 @@ def set_assertion_status(db: Session, assertion_id: str, person_id: str, status:
         )
     if assertion.recorded_at is None:
         db.refresh(assertion, attribute_names=["recorded_at"])
-    # Assertion review is a source-workflow event. Reconcile the affected care
-    # record in the same transaction so accepted evidence can settle exact
-    # information gaps and obsolete requests are lifecycle-managed immediately.
-    from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
-    reconcile_person_change_intelligence(
-        db, person_id, protected_assertion_ids=[assertion.id]
+    # Assertion review is a source-workflow event. Bind reassessment to the
+    # exact persisted assertion and keep its review state + derived assessments
+    # in the same caller-owned transaction.
+    from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+    execute_care_continuity_reconciliation(
+        db,
+        person_id,
+        workflow="care_assertion_reviewed",
+        source_assertion_id=str(assertion.id),
     )
     db.commit()
     db.refresh(assertion)
