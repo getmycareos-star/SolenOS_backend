@@ -5087,3 +5087,71 @@ def test_unchanged_source_is_reassessed_when_significance_algorithm_version_chan
         db.close()
         teardown_db()
 
+def test_numeric_transition_retires_when_latest_source_evidence_is_withdrawn():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="numeric-withdrawn-person", name="Numeric withdrawn person")
+        caregiver = Caregiver(
+            id="numeric-withdrawn-caregiver", name="Numeric withdrawn caregiver",
+            email="numeric-withdrawn@example.com", relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        sources = [
+            Evidence(
+                id="numeric-withdrawn-source-prior", person_id=person.id,
+                type="measurement", source_text="Instrument recorded 10 kg.",
+                uploaded_by_caregiver_id=caregiver.id, evidence_status="active",
+            ),
+            Evidence(
+                id="numeric-withdrawn-source-current", person_id=person.id,
+                type="measurement", source_text="Instrument recorded 12 kg.",
+                uploaded_by_caregiver_id=caregiver.id, evidence_status="active",
+            ),
+        ]
+        db.add_all(sources)
+        db.flush()
+        observations = [
+            EvidenceObservation(
+                id="numeric-withdrawn-observation-prior", person_id=person.id,
+                evidence_id=sources[0].id, observation_kind="instrument_measurement",
+                epistemic_status="observed", subject_label="Person", attribute="weight",
+                value_text="10 kg", normalized_value="10", units="kg",
+                observed_at=now - timedelta(days=7), occurred_at_precision="exact",
+                source_passage="10 kg", source_span_start=0, source_span_end=5,
+                extraction_method="manual", extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceObservation(
+                id="numeric-withdrawn-observation-current", person_id=person.id,
+                evidence_id=sources[1].id, observation_kind="instrument_measurement",
+                epistemic_status="observed", subject_label="Person", attribute="weight",
+                value_text="12 kg", normalized_value="12", units="kg",
+                observed_at=now, occurred_at_precision="exact",
+                source_passage="12 kg", source_span_start=0, source_span_end=5,
+                extraction_method="manual", extraction_version="test-v1",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ]
+        db.add_all(observations)
+        db.commit()
+
+        from app.services.change_detection import detect_numeric_observation_changes
+        detected = detect_numeric_observation_changes(db, person.id, now)
+        assert len(detected) == 1
+        transition = detected[0]
+        db.commit()
+
+        sources[1].evidence_status = "withdrawn"
+        db.commit()
+        assert detect_numeric_observation_changes(db, person.id, now) == []
+        db.commit()
+        db.refresh(transition)
+        assert transition.is_active is False
+        assert "fewer than two eligible" in transition.explanation.lower()
+        db.close()
+    finally:
+        teardown_db()
+
