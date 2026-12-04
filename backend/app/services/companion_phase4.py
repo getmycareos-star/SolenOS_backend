@@ -657,23 +657,36 @@ def _assessment_relevance(assessment: SignificanceAssessment, question: str, int
     return score
 
 
-def _latest_ids_by_scope(rows: list[Any], scope_fields: tuple[str, ...]) -> set[str]:
-    """Return the final append-only event ID per natural lifecycle scope.
+def _latest_ids_by_scope(
+    rows: list[Any],
+    scope_fields: tuple[str, ...],
+    *,
+    order_field: str,
+) -> set[str]:
+    """Return an unambiguous latest append-only event ID per natural scope.
 
-    Callers must pass rows ordered by the authoritative version/time columns
-    and a deterministic ID tie-breaker. Comparing only whether an event still
-    exists is insufficient: a later decision can supersede an earlier event
-    without mutating or deleting that earlier row.
+    A timestamp tie is not broken by an arbitrary ID sort: if multiple events
+    share the maximum timestamp and the schema has no monotonic version field,
+    their order is unknowable and the entire scope fails closed.
     """
-    latest: dict[tuple[str, ...], str] = {}
+    grouped: dict[tuple[str, ...], list[Any]] = {}
     for row in rows:
         scope = tuple(str(getattr(row, field, "") or "") for field in scope_fields)
-        if not all(scope):
-            continue
         identifier = str(getattr(row, "id", "") or "")
-        if identifier:
-            latest[scope] = identifier
-    return set(latest.values())
+        order_value = getattr(row, order_field, None)
+        if all(scope) and identifier and order_value is not None:
+            grouped.setdefault(scope, []).append(row)
+
+    latest_ids: set[str] = set()
+    for scoped_rows in grouped.values():
+        maximum = max(getattr(row, order_field) for row in scoped_rows)
+        latest = [
+            row for row in scoped_rows
+            if getattr(row, order_field) == maximum
+        ]
+        if len(latest) == 1:
+            latest_ids.add(str(latest[0].id))
+    return latest_ids
 
 
 def load_relevant_significance_assessments_with_coverage(
@@ -773,7 +786,7 @@ def load_relevant_significance_assessments_with_coverage(
                 .all()
             )
             latest_review_ids = _latest_ids_by_scope(
-                review_history_rows, ("analysis_id", "candidate_index"),
+                review_history_rows, ("analysis_id", "candidate_index"), order_field="decision_version",
             )
         document_review_statuses = {
             str(row.id): (
@@ -819,7 +832,7 @@ def load_relevant_significance_assessments_with_coverage(
                 .all()
             )
             latest_evidence_review_ids = _latest_ids_by_scope(
-                evidence_review_history, ("evidence_id", "review_type"),
+                evidence_review_history, ("evidence_id", "review_type"), order_field="created_at",
             )
 
     # Contradiction resolution events record transitions, not a mutable
@@ -857,7 +870,7 @@ def load_relevant_significance_assessments_with_coverage(
                 .all()
             )
             latest_resolution_event_ids = _latest_ids_by_scope(
-                resolution_history_rows, ("contradiction_id",),
+                resolution_history_rows, ("contradiction_id",), order_field="created_at",
             )
     total_links_by_assessment: dict[str, int] = {}
     links_by_assessment: dict[str, list[dict[str, Any]]] = {}
