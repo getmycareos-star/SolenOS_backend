@@ -2288,12 +2288,18 @@ def build_lcr_context(
         except SQLAlchemyError as exc:
             source_query_failed = True
             # Keep the failure visible without logging SQL parameters or care text.
+            # InvalidRequestError is a query-construction failure; its first line
+            # contains SQLAlchemy's structural hint, not bound care-record values.
+            error_detail = None
+            if type(exc).__name__ == "InvalidRequestError":
+                error_detail = str(exc).splitlines()[0][:240]
             logger.error(
-                "LCR source retrieval failed source=%s table=%s error_type=%s sqlstate=%s",
+                "LCR source retrieval failed source=%s table=%s error_type=%s sqlstate=%s detail=%s",
                 source_name,
                 table_name,
                 type(exc).__name__,
                 getattr(getattr(exc, "orig", None), "sqlstate", None),
+                error_detail,
             )
 
         ranked_items.sort(key=lambda entry: (entry[0], -entry[1]), reverse=True)
