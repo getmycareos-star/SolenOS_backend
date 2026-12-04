@@ -261,6 +261,20 @@ def build_baseline(
     counts = get_longitudinal_event_counts(db, person_id, event_type, subject_id, now)
     events = counts["all_events"]
     if not events:
+        # Do not leave an old baseline active after every source has been
+        # withdrawn or invalidated. Preserve it as history, but prevent later
+        # consumers from treating it as the current comparison reference.
+        stale_baselines = db.query(Baseline).filter(
+            Baseline.person_id == person_id,
+            Baseline.subject_type == event_type,
+            Baseline.subject_id == (subject_id or ""),
+            Baseline.baseline_type == BaselineType.PERSONAL_HISTORICAL,
+            Baseline.is_active.is_(True),
+        ).all()
+        for stale in stale_baselines:
+            stale.is_active = False
+        if stale_baselines:
+            db.flush()
         return None
     baseline_window_end = now - timedelta(days=42)
     baseline_events = [
