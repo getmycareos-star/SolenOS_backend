@@ -74,7 +74,7 @@ def test_shared_coordinator_validates_lineage_and_leaves_transaction_to_caller(m
     assert result["contract_version"] == "1.1"
     assert result["stages"]["source_preservation"] == "verified"
     assert result["stages"]["evidence"] == "verified"
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
     assert result["transaction_owner"] == "caller"
     reconciled.assert_called_once_with(db, "person-1", None, protected_assertion_ids=None)
     assert db.flush.call_count == 2
@@ -203,7 +203,7 @@ def test_shared_coordinator_validates_correction_and_reassesses_in_caller_transa
     )
 
     assert result["correction_id"] == "correction-1"
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
     reconciled.assert_called_once_with(db, "person-1", None, protected_assertion_ids=None)
     db.commit.assert_not_called()
 
@@ -254,7 +254,7 @@ def test_shared_coordinator_validates_source_assertion_scope(monkeypatch):
     )
 
     assert result["source_assertion_id"] == "assertion-1"
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
     reconciled.assert_called_once_with(db, "person-1", None, protected_assertion_ids=["assertion-1"])
     db.commit.assert_not_called()
 
@@ -430,7 +430,7 @@ def test_shared_coordinator_validates_appointment_workspace_revision_and_keeps_c
 
     assert result["source_appointment_workspace_id"] == "workspace-1"
     assert result["source_appointment_workspace_revision_id"] == "revision-1"
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
     reconciled.assert_called_once_with(db, "person-1", None, protected_assertion_ids=None)
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
@@ -519,7 +519,7 @@ def test_shared_coordinator_validates_multiple_persisted_source_events(monkeypat
 
     assert result["source_event_id"] is None
     assert result["source_event_ids"] == ["event-1", "event-2"]
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
     reconciled.assert_called_once_with(db, "person-1", None, protected_assertion_ids=None)
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
@@ -977,7 +977,7 @@ def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_
     assert isinstance(receipt, CareContinuityExecutionReceipt)
     assert first["execution_receipt_id"] == receipt.id
     assert first["idempotency_key"] == receipt.idempotency_key
-    assert first["lifecycle_status"] == "reconciliation_staged"
+    assert first["lifecycle_status"] == "completed_in_caller_transaction"
     assert first["idempotent_replay"] is False
     reconciled.assert_called_once()
 
@@ -1275,7 +1275,7 @@ def test_shared_coordinator_blocks_reconciliation_until_caregiver_review_is_comp
     receipt = db.add.call_args.args[0]
     assert result["lifecycle_status"] == "awaiting_review"
     assert receipt.stage_statuses["reconciliation"] == "blocked_pending_caregiver_review"
-    assert receipt.reconciliation_staged_at is None
+    assert receipt.completed_in_caller_transaction_at is None
     reconcile.assert_not_called()
 
 
@@ -1298,7 +1298,7 @@ def test_shared_coordinator_blocks_reconciliation_while_extraction_or_assessment
     receipt = db.add.call_args.args[0]
     assert result["lifecycle_status"] == "awaiting_source_processing"
     assert receipt.stage_statuses["reconciliation"] == "blocked_pending_source_processing"
-    assert receipt.reconciliation_staged_at is None
+    assert receipt.completed_in_caller_transaction_at is None
     reconcile.assert_not_called()
 
 
@@ -1319,9 +1319,9 @@ def test_shared_coordinator_reconciles_only_after_required_stages_are_complete(m
     )
 
     receipt = db.add.call_args.args[0]
-    assert result["lifecycle_status"] == "reconciliation_staged"
-    assert receipt.stage_statuses["reconciliation"] == "staged_in_caller_transaction"
-    assert receipt.reconciliation_staged_at is not None
+    assert result["lifecycle_status"] == "completed_in_caller_transaction"
+    assert receipt.stage_statuses["reconciliation"] == "completed_in_caller_transaction"
+    assert receipt.completed_in_caller_transaction_at is not None
     reconcile.assert_called_once()
 
 
@@ -1421,7 +1421,7 @@ def test_shared_coordinator_validates_and_protects_multiple_source_assertions(mo
 
     assert result["source_assertion_ids"] == ["assertion-a", "assertion-b"]
     assert result["execution_receipt_id"]
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
     reconciled.assert_called_once_with(
         db, person.id, None,
         protected_assertion_ids=["assertion-b", "assertion-a"],
@@ -1534,7 +1534,7 @@ def test_shared_coordinator_validates_registered_action_source_and_captures_stat
     )
 
     assert result["source_action_id"] == action.id
-    assert result["stages"]["reconciliation"] == "staged_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
     reconciled.assert_called_once_with(db, person.id, None, protected_assertion_ids=None)
     db.commit.assert_not_called()
 
