@@ -179,6 +179,58 @@ def _get_recent_event_types(db: Session, person_id: str, now: datetime) -> List[
     return sorted({str(row[0]) for row in rows if row[0]})
 
 
+def _upsert_situation(db: Session, candidate: Situation) -> Situation:
+    """Update an exact source-thread projection instead of inserting duplicates.
+
+    Situation state is caregiver-facing lifecycle state. Reassessment refreshes
+    its evidence-derived fields but never silently resets a caregiver's state
+    or reactivates a previously closed situation.
+    """
+    candidate_context = candidate.context if isinstance(candidate.context, dict) else {}
+    candidate_context_type = candidate_context.get("type")
+    candidate_signal_ids = {str(value) for value in (candidate.signal_ids or []) if value}
+    candidate_signal_types = {str(value) for value in (candidate.signal_types or []) if value}
+    candidate_change_ids = {str(value) for value in (candidate.change_ids or []) if value}
+    candidate_pattern_ids = {str(value) for value in (candidate.pattern_ids or []) if value}
+
+    existing_rows = db.query(Situation).filter(
+        Situation.person_id == candidate.person_id,
+        Situation.situation_type == candidate.situation_type,
+    ).order_by(Situation.created_at.desc(), Situation.id.asc()).all()
+    for existing in existing_rows:
+        existing_context = existing.context if isinstance(existing.context, dict) else {}
+        if existing_context.get("type") != candidate_context_type:
+            continue
+        if {str(value) for value in (existing.signal_types or []) if value} != candidate_signal_types:
+            continue
+        existing_signal_ids = {str(value) for value in (existing.signal_ids or []) if value}
+        if candidate_signal_ids:
+            same_source_thread = existing_signal_ids == candidate_signal_ids
+        else:
+            same_source_thread = (
+                {str(value) for value in (existing.change_ids or []) if value} == candidate_change_ids
+                and {str(value) for value in (existing.pattern_ids or []) if value} == candidate_pattern_ids
+            )
+        if not same_source_thread or existing.superseded_by_situation_id:
+            continue
+
+        for field in (
+            "title", "description", "signal_ids", "signal_types",
+            "temporal_start", "temporal_end", "pattern_ids", "change_ids",
+            "significance_assessment_id", "confidence",
+            "alternative_interpretations", "context",
+            "attention_candidate", "follow_up_candidate", "explanation",
+        ):
+            setattr(existing, field, getattr(candidate, field))
+        existing.updated_at = _utc_now()
+        db.flush()
+        return existing
+
+    db.add(candidate)
+    db.flush()
+    return candidate
+
+
 def _form_change_situation(
     db: Session,
     person_id: str,
@@ -295,9 +347,7 @@ def _form_change_situation(
         follow_up_candidate=follow_up,
         explanation=_build_situation_explanation(changes, relevant_patterns, attention, follow_up),
     )
-    db.add(situation)
-    db.flush()
-    return situation
+    return _upsert_situation(db, situation)
 
 
 def _bool_none(v: Any) -> bool:
@@ -494,9 +544,7 @@ def _form_pattern_situation(
             "of events does not establish causation; verify with additional evidence."
         ),
     )
-    db.add(situation)
-    db.flush()
-    return situation
+    return _upsert_situation(db, situation)
 
 
 def _build_converged_context(db: Session, person_id: str, patterns: List[Pattern],
@@ -596,9 +644,7 @@ def _form_frequency_situation(
             "Rule out reporting-driven frequency change before acting."
         ),
     )
-    db.add(situation)
-    db.flush()
-    return situation
+    return _upsert_situation(db, situation)
 
 
 def _generate_situation_title(changes: List[Change]) -> str:
