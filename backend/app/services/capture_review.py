@@ -742,6 +742,7 @@ def backfill_structured_daily_capture_observations(
     *,
     person_id: str,
     limit: int = 200,
+    offset: int = 0,
 ) -> dict[str, int | bool]:
     """Idempotently backfill source-linked details for older Daily Care entries.
 
@@ -760,6 +761,7 @@ def backfill_structured_daily_capture_observations(
             }),
         )
         .order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc())
+        .offset(max(0, int(offset)))
         .limit(bounded_limit + 1)
         .all()
     )
