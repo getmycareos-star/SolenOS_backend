@@ -6069,3 +6069,43 @@ def test_situation_reassessment_upserts_same_source_thread_without_resetting_car
     finally:
         teardown_db()
 
+def test_unsupported_active_situation_is_retired_as_history_not_resolved():
+    setup_db()
+    try:
+        from app.services.situation_formation import _retire_unsupported_situations
+        db = TestingSessionLocal()
+        person = Person(id="person-situation-retirement", name="Situation retirement")
+        db.add(person)
+        db.flush()
+        now = datetime.now(timezone.utc)
+        situation = Situation(
+            id="situation-unsupported-source",
+            person_id=person.id,
+            situation_type=SituationType.FUNCTIONAL_INSTABILITY,
+            state=SituationState.WORSENING,
+            title="Previously supported mobility situation",
+            description="Earlier source-backed situation.",
+            signal_ids=["withdrawn-source-evidence"],
+            signal_types=["fall"],
+            temporal_start=now - timedelta(days=20),
+            temporal_end=now - timedelta(days=2),
+            pattern_ids=["retired-pattern-id"],
+            change_ids=["retired-change-id"],
+            context={"type": "situation_understanding"},
+            explanation="Earlier evidence-derived explanation.",
+            is_active=True,
+        )
+        db.add(situation)
+        db.flush()
+
+        retired_count = _retire_unsupported_situations(db, person.id, now)
+        db.refresh(situation)
+        assert retired_count == 1
+        assert situation.is_active is False
+        assert situation.state == SituationState.HISTORICAL
+        assert situation.superseded_by_situation_id is None
+        assert "does not establish that the underlying care condition resolved" in situation.explanation
+        db.close()
+    finally:
+        teardown_db()
+
