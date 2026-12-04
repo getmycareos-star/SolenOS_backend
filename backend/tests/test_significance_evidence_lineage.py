@@ -12,7 +12,6 @@ from app.services.significance import (
     _temporally_comparable_events,
     _persistence_measurement,
     _decide_verdict,
-    _latest_ids_by_scope,
 )
 from app.core.care_taxonomy import (
     FUNCTIONAL_DOMAINS,
@@ -21,6 +20,7 @@ from app.core.care_taxonomy import (
     QUICK_CHECK_IN_FUNCTIONAL_DOMAINS,
 )
 from datetime import datetime, timezone
+from app.services.companion_phase4 import _latest_ids_by_scope
 
 
 def _event(event_id, caregiver_id, evidence_ids=None, **kwargs):
@@ -297,33 +297,46 @@ def test_append_only_review_lineage_uses_latest_event_per_natural_scope():
         SimpleNamespace(id="doc-other-candidate", analysis_id="analysis-a", candidate_index=1, decision_version=1),
     ]
     assert _latest_ids_by_scope(
-        document_reviews, ("analysis_id", "candidate_index"),
+        document_reviews, ("analysis_id", "candidate_index"), order_field="decision_version",
     ) == {"doc-new", "doc-other-candidate"}
 
     evidence_reviews = [
-        SimpleNamespace(id="evidence-old", evidence_id="evidence-a", review_type="source_attribution"),
-        SimpleNamespace(id="evidence-new", evidence_id="evidence-a", review_type="source_attribution"),
-        SimpleNamespace(id="evidence-independent", evidence_id="evidence-a", review_type="integrity"),
-        SimpleNamespace(id="other-evidence", evidence_id="evidence-b", review_type="source_attribution"),
+        SimpleNamespace(id="evidence-old", evidence_id="evidence-a", review_type="source_attribution",
+                        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        SimpleNamespace(id="evidence-new", evidence_id="evidence-a", review_type="source_attribution",
+                        created_at=datetime(2026, 12, 2, tzinfo=timezone.utc)),
+        SimpleNamespace(id="evidence-independent", evidence_id="evidence-a", review_type="integrity",
+                        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        SimpleNamespace(id="other-evidence", evidence_id="evidence-b", review_type="source_attribution",
+                        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
     ]
     assert _latest_ids_by_scope(
-        evidence_reviews, ("evidence_id", "review_type"),
+        evidence_reviews, ("evidence_id", "review_type"), order_field="created_at",
     ) == {"evidence-new", "evidence-independent", "other-evidence"}
 
     conflict_events = [
-        SimpleNamespace(id="resolution-old", contradiction_id="conflict-a"),
-        SimpleNamespace(id="resolution-new", contradiction_id="conflict-a"),
-        SimpleNamespace(id="resolution-other", contradiction_id="conflict-b"),
+        SimpleNamespace(id="resolution-old", contradiction_id="conflict-a",
+                        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        SimpleNamespace(id="resolution-new", contradiction_id="conflict-a",
+                        created_at=datetime(2026, 12, 2, tzinfo=timezone.utc)),
+        SimpleNamespace(id="resolution-other", contradiction_id="conflict-b",
+                        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
     ]
     assert _latest_ids_by_scope(
-        conflict_events, ("contradiction_id",),
+        conflict_events, ("contradiction_id",), order_field="created_at",
     ) == {"resolution-new", "resolution-other"}
 
 
-def test_latest_event_scope_helper_fails_closed_for_missing_scope_or_identity():
+def test_latest_event_scope_helper_fails_closed_for_missing_scope_identity_and_timestamp_ties():
     rows = [
-        SimpleNamespace(id="missing-scope", analysis_id=None, candidate_index=0),
-        SimpleNamespace(id=None, analysis_id="analysis-a", candidate_index=0),
-        SimpleNamespace(id="valid", analysis_id="analysis-a", candidate_index=0),
+        SimpleNamespace(id="missing-scope", analysis_id=None, candidate_index=0, created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        SimpleNamespace(id=None, analysis_id="analysis-a", candidate_index=0, created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        SimpleNamespace(id="tied-one", analysis_id="analysis-b", candidate_index=0, created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        SimpleNamespace(id="tied-two", analysis_id="analysis-b", candidate_index=0, created_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        SimpleNamespace(id="valid", analysis_id="analysis-c", candidate_index=0, created_at=datetime(2026, 12, 2, tzinfo=timezone.utc)),
     ]
-    assert _latest_ids_by_scope(rows, ("analysis_id", "candidate_index")) == {"valid"}
+    assert _latest_ids_by_scope(
+        rows, ("analysis_id", "candidate_index"), order_field="created_at",
+    ) == {"valid"}
+
+
