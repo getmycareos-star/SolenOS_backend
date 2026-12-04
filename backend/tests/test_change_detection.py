@@ -5823,3 +5823,80 @@ def test_on_demand_pattern_detection_runs_shared_reconciliation(monkeypatch):
     finally:
         teardown_db()
 
+def test_longitudinal_baseline_excludes_latest_insufficient_and_contested_source_reviews():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="person-baseline-review-gate", name="Baseline review gate")
+        caregiver = Caregiver(
+            id="caregiver-baseline-review-gate",
+            name="Baseline review caregiver",
+            email="baseline-review@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        for index, days_ago in enumerate((90, 60, 30, 5), start=1):
+            evidence_id = f"baseline-review-evidence-{index}"
+            db.add(Evidence(
+                id=evidence_id,
+                person_id=person.id,
+                type="caregiver_report",
+                source_text=f"Persisted fall source {index}.",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            ))
+            db.add(CareEvent(
+                id=f"baseline-review-event-{index}",
+                person_id=person.id,
+                event_type="fall",
+                status="recorded",
+                occurred_at=now - timedelta(days=days_ago),
+                title=f"Recorded fall {index}",
+                evidence_ids=[evidence_id],
+                created_by_caregiver_id=caregiver.id,
+            ))
+        db.flush()
+        db.add_all([
+            EvidenceReviewRecord(
+                id="baseline-review-insufficient",
+                person_id=person.id,
+                evidence_id="baseline-review-evidence-1",
+                review_type="quality",
+                outcome="insufficient",
+                rationale="The source lacks sufficient detail for longitudinal comparison.",
+                criteria=["record_completeness"],
+                policy_version="evidence-review-v1",
+                source_attribution_snapshot="Caregiver report",
+                reviewed_by_caregiver_id=caregiver.id,
+                created_at=now - timedelta(seconds=2),
+            ),
+            EvidenceReviewRecord(
+                id="baseline-review-contested",
+                person_id=person.id,
+                evidence_id="baseline-review-evidence-2",
+                review_type="reliability",
+                outcome="contested",
+                rationale="The source reliability was explicitly contested.",
+                criteria=["source_attribution"],
+                policy_version="evidence-review-v1",
+                source_attribution_snapshot="Caregiver report",
+                reviewed_by_caregiver_id=caregiver.id,
+                created_at=now - timedelta(seconds=1),
+            ),
+        ])
+        db.commit()
+
+        from app.services.baseline import get_longitudinal_event_counts
+        counts = get_longitudinal_event_counts(db, person.id, "fall", None, now)
+        assert counts["total_events"] == 2
+        assert {event.id for event in counts["all_events"]} == {
+            "baseline-review-event-3",
+            "baseline-review-event-4",
+        }
+        db.close()
+    finally:
+        teardown_db()
+
