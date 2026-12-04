@@ -61,7 +61,7 @@ def get_longitudinal_event_counts(
     query = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.event_type == event_type,
-        CareEvent.status.notin_((
+        func.lower(CareEvent.status).notin_((
             "invalidated", "superseded", "unparsed_raw", "rejected",
             "withdrawn", "deleted_by_caregiver",
         )),
