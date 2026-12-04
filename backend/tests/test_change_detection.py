@@ -848,6 +848,16 @@ def test_reassessment_persists_recurrence_pattern_from_real_care_events():
         )
         assert response.status_code == 200, response.text
 
+        from app.models.care_continuity import CareContinuityExecutionReceipt
+        receipt_db = TestingSessionLocal()
+        receipt = receipt_db.query(CareContinuityExecutionReceipt).filter(
+            CareContinuityExecutionReceipt.person_id == person_id,
+            CareContinuityExecutionReceipt.workflow == "explicit_change_reassessment",
+        ).one()
+        assert receipt.status == "completed_in_caller_transaction"
+        assert receipt.stage_statuses["reconciliation"] == "completed_in_caller_transaction"
+        receipt_db.close()
+
         persisted = client.get(
             f"/api/v1/change/patterns/{person_id}",
             headers={"Authorization": f"Bearer {token}"},
