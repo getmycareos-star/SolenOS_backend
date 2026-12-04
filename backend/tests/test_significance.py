@@ -19,6 +19,7 @@ from app.models.significance import SignificanceAssessment, SignificanceAssessme
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus
 from app.services.significance import _eligible_assessment_events
 from app.services.significance import verify_significance_source_snapshot
+from app.services.significance import _contextual_associations
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
@@ -1358,6 +1359,42 @@ def test_corroboration_requires_reviewed_independent_sources_scoped_to_event():
         assert _reviewed_independent_corroborated_events(
             db, person.id, [shared_event]
         ) == []
+    finally:
+        db.close()
+        teardown_db()
+
+
+def test_contextual_associations_excludes_case_variant_retired_events():
+    setup_db()
+    try:
+        db, person, caregiver = _seed_person()
+        anchor_event = _add_event(
+            db, person, caregiver, "confusion", "Current confusion report",
+            days_ago=1, evidence_text="Current caregiver report.",
+        )
+        retired_statuses = [
+            "INVALIDATED", " Superseded ", "UNPARSED_RAW",
+            "Rejected", "WITHDRAWN", " Deleted_By_Caregiver ",
+        ]
+        for index, status in enumerate(retired_statuses):
+            candidate = _add_event(
+                db, person, caregiver, f"other_context_{index}",
+                f"Retired contextual event {index}", days_ago=1,
+                evidence_text=f"Retired report {index}.",
+            )
+            candidate.status = status
+        active = _add_event(
+            db, person, caregiver, "sleep_change", "Active contextual event",
+            days_ago=1, evidence_text="Active caregiver report.",
+        )
+        db.commit()
+
+        associations = _contextual_associations(
+            db, person.id, [anchor_event], datetime.now(timezone.utc)
+        )
+        associated_types = {item["event_type"] for item in associations}
+        assert "sleep_change" in associated_types
+        assert not any(value.startswith("other_context_") for value in associated_types)
     finally:
         db.close()
         teardown_db()
