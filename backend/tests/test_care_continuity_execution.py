@@ -997,6 +997,7 @@ def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_
         stage_statuses=receipt.stage_statuses,
         status=receipt.status,
         transaction_owner=receipt.transaction_owner,
+        completed_in_caller_transaction_at=receipt.completed_in_caller_transaction_at,
     )
     replay_db = _session({
         Person: person,
