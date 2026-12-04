@@ -5324,3 +5324,42 @@ def test_companion_rejects_internal_language_from_live_generation_before_saving_
         assert saved_care_events == 0
     finally:
         teardown()
+
+
+
+def test_companion_acute_change_uses_deterministic_assessment_without_model_inference(monkeypatch):
+    client = setup_client(monkeypatch)
+    inference_calls = 0
+
+    def forbidden_inference(*args, **kwargs):
+        nonlocal inference_calls
+        inference_calls += 1
+        raise AssertionError("Acute baseline-change guidance must not depend on model inference")
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://ollama.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_run_companion_inference_with_metrics", forbidden_inference)
+    message = (
+        "Mum was not herself again yesterday. I think it was Tuesday, but my brother says it started Monday night. "
+        "She barely slept and kept asking where Dad was, even though he died years ago. Around 2 or 3 in the morning "
+        "she got out of bed and was trying to go outside. I found her near the front door. She said she needed to "
+        "catch the bus to work. She hasn't worked in over 20 years. This morning she seemed better and recognised me, "
+        "but she was still asking about going to work. She was walking more slowly too. I don't know if that's because "
+        "she was tired or something else. My brother says this is just her dementia getting worse, but this seems "
+        "different to me. She was fine last week, apart from forgetting things like usual."
+    )
+    try:
+        token, person_id, _caregiver_id = create_session(client)
+        response = client.post(
+            "/api/v1/conversation/message",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"person_id": person_id, "text": message},
+        )
+        assert response.status_code == 200, response.text
+        assert inference_calls == 0
+        assert "contact their doctor" in response.text
+        assert "cannot determine the cause" in response.text
+        assert "seek emergency help now" in response.text
+        assert '"ai_generated":false' in response.text
+        assert '"written_to_lcr":false' in response.text
+    finally:
+        teardown()
