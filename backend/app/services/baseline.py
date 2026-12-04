@@ -3,12 +3,12 @@ from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.change import Baseline, Change
 from app.core.change_enums import BaselineType, BaselineConfidence
 from app.services.temporal_intelligence import utc_now
 from app.services.observation_coverage import assess_observation_coverage
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 
 
 LONGITUDINAL_FETCH_BATCH_SIZE = 500
@@ -156,6 +156,32 @@ def get_longitudinal_event_counts(
                 ),
             ).all()
         )
+    latest_reviews = {}
+    ambiguous_review_scopes = set()
+    if valid_evidence_ids:
+        review_rows = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(sorted(valid_evidence_ids)),
+            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+        ).order_by(EvidenceReviewRecord.created_at.asc()).all()
+        latest_reviews, ambiguous_review_scopes = latest_unique_rows_by_scope(
+            review_rows, ("evidence_id", "review_type"), "created_at"
+        )
+    blocked_evidence_ids = {
+        evidence_id
+        for evidence_id in valid_evidence_ids
+        if (
+            (evidence_id, "quality") in ambiguous_review_scopes
+            or (evidence_id, "reliability") in ambiguous_review_scopes
+        ) or (
+            (review := latest_reviews.get((evidence_id, "quality"))) is not None
+            and str(review.outcome or "").strip().casefold() == "insufficient"
+        ) or (
+            (review := latest_reviews.get((evidence_id, "reliability"))) is not None
+            and str(review.outcome or "").strip().casefold() == "contested"
+        )
+    }
+    valid_evidence_ids.difference_update(blocked_evidence_ids)
     queried_events = [
         event for event in queried_events
         if not event.evidence_ids
@@ -170,7 +196,7 @@ def get_longitudinal_event_counts(
     events = []
     seen_event_identities = set()
     for event in queried_events:
-        evidence_signature = tuple(sorted(set(event.evidence_ids or [])))
+        evidence_signature = tuple(sorted({str(value) for value in (event.evidence_ids or []) if str(value) in valid_evidence_ids}))
         if evidence_signature:
             identity = ("evidence-occurrence", evidence_signature, _ensure_utc(event.occurred_at))
         else:
