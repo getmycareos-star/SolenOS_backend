@@ -45,6 +45,10 @@ class CareContinuityExecutionReceipt(Base):
     status = Column(String(40), nullable=False)
     reconciliation_requested = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     reconciliation_staged_at = Column(DateTime(timezone=True), nullable=True)
+    # Non-null only when the full reconciliation completed before this receipt
+    # was inserted into the caller-owned transaction. The row itself becomes
+    # durable only if that same transaction commits.
+    completed_in_caller_transaction_at = Column(DateTime(timezone=True), nullable=True)
     transaction_owner = Column(String(16), nullable=False, default="caller", server_default="caller")
     receipt_version = Column(String(40), nullable=False, default="care-continuity-execution.v1", server_default="care-continuity-execution.v1")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
