@@ -59,3 +59,32 @@ def latest_unique_rows_by_scope(rows, scope_fields, order_field):
         else:
             ambiguous.add(scope)
     return latest, ambiguous
+
+def blocked_by_latest_source_reviews(rows, evidence_ids):
+    """Return sources blocked by ambiguous or explicitly adverse latest reviews.
+
+    Quality insufficiency and reliability contestation prevent a source from
+    supporting current longitudinal conclusions. "Limited" quality and
+    "unverified" confidence remain reported evidence, not verified evidence.
+    """
+    latest, ambiguous = latest_unique_rows_by_scope(
+        rows, ("evidence_id", "review_type"), "created_at"
+    )
+    blocked = set()
+    for evidence_id in {str(value) for value in evidence_ids if value}:
+        for review_type in ("quality", "reliability"):
+            key = (evidence_id, review_type)
+            if key in ambiguous:
+                blocked.add(evidence_id)
+                continue
+            review = latest.get(key)
+            if review is None:
+                continue
+            outcome = str(getattr(review, "outcome", None) or "").strip().casefold()
+            if (
+                (review_type == "quality" and outcome == "insufficient")
+                or (review_type == "reliability" and outcome == "contested")
+            ):
+                blocked.add(evidence_id)
+    return blocked
+
