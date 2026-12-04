@@ -5155,3 +5155,71 @@ def test_numeric_transition_retires_when_latest_source_evidence_is_withdrawn():
     finally:
         teardown_db()
 
+def test_assertion_transition_retires_when_latest_linked_evidence_is_withdrawn():
+    setup_db()
+    try:
+        from app.services.change_detection import detect_assertion_changes
+
+        db = TestingSessionLocal()
+        person = Person(id="assertion-evidence-retirement-person", name="Assertion Evidence Retirement Person")
+        caregiver = Caregiver(
+            id="assertion-evidence-retirement-caregiver",
+            name="Assertion Evidence Retirement Caregiver",
+            email="assertion-evidence-retirement@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        sources = [
+            Evidence(
+                id="assertion-evidence-retirement-prior", person_id=person.id,
+                type="caregiver_report", source_text="Walked independently.",
+                uploaded_by_caregiver_id=caregiver.id, evidence_status="active",
+            ),
+            Evidence(
+                id="assertion-evidence-retirement-current", person_id=person.id,
+                type="caregiver_report", source_text="Needed one-person assistance.",
+                uploaded_by_caregiver_id=caregiver.id, evidence_status="active",
+            ),
+        ]
+        db.add_all([person, caregiver, *sources])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        assertions = [
+            CareAssertion(
+                id="assertion-evidence-retirement-earlier", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value="Walked independently", source_label="Caregiver report",
+                assertion_status="accepted", epistemic_state="reported",
+                observed_at=now - timedelta(days=14),
+                created_by_caregiver_id=caregiver.id, evidence_ids=[sources[0].id],
+            ),
+            CareAssertion(
+                id="assertion-evidence-retirement-later", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value="Needs one-person assistance", source_label="Caregiver report",
+                assertion_status="accepted", epistemic_state="reported",
+                observed_at=now - timedelta(days=7),
+                created_by_caregiver_id=caregiver.id, evidence_ids=[sources[1].id],
+            ),
+        ]
+        db.add_all(assertions)
+        db.commit()
+
+        detected = detect_assertion_changes(db, person.id, now)
+        assert len(detected) == 1
+        transition = detected[0]
+        db.commit()
+
+        sources[1].evidence_status = "withdrawn"
+        db.commit()
+        assert detect_assertion_changes(db, person.id, now) == []
+        db.commit()
+        db.refresh(transition)
+        assert transition.is_active is False
+        assert "does not reproduce it" in transition.explanation
+        db.close()
+    finally:
+        teardown_db()
+
