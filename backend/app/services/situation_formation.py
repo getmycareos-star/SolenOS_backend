@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from app.models.care import CareEvent, Evidence
-from app.models.change import Change, Pattern, Situation
+from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import (
     Contradiction as ContradictionModel,
     InformationGap as InformationGapModel,
@@ -235,12 +235,28 @@ def _get_recent_event_types(db: Session, person_id: str, now: datetime) -> List[
     invisible to situation reassessment even though the baseline and pattern
     engines evaluate the full eligible history.
     """
-    rows = db.query(CareEvent.event_type).filter(
+    event_rows = db.query(CareEvent.event_type).filter(
         CareEvent.person_id == person_id,
         CareEvent.event_type.is_not(None),
         CareEvent.event_type != "",
     ).distinct().all()
-    return sorted({str(row[0]) for row in rows if row[0]})
+    baseline_rows = db.query(Baseline.subject_type).filter(
+        Baseline.person_id == person_id,
+        Baseline.subject_type.is_not(None),
+        Baseline.subject_type != "",
+    ).distinct().all()
+    change_rows = db.query(Change.subject_type).filter(
+        Change.person_id == person_id,
+        Change.subject_type.is_not(None),
+        Change.subject_type != "",
+    ).distinct().all()
+    domains = {str(row[0]) for row in event_rows + baseline_rows + change_rows if row[0]}
+    # Assertion and numeric observation namespaces have their own detectors;
+    # passing them to the event detector can incorrectly retire valid records.
+    return sorted(
+        domain for domain in domains
+        if not domain.startswith("assertion:") and domain != "numeric_measurement"
+    )
 
 
 def _upsert_situation(db: Session, candidate: Situation) -> Situation:
