@@ -295,10 +295,36 @@ def detect_changes(
     db: Session = Depends(get_db),
 ):
     _require_person_scope(request, db, person_id)
-    ref_time = _parse_reference_time(reference_time)
-    changes = detect_event_changes(db, person_id, event_type, subject_id, ref_time)
-    db.commit()
-    return changes
+    ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
+    # This legacy endpoint historically wrote only event-derived changes,
+    # bypassing assertion, numeric-observation, conflict and situation
+    # reconciliation. Require a persisted same-person event reference and run
+    # the shared coordinator first; the detector call below preserves the
+    # endpoint's event-type-filtered response contract.
+    source_event = db.query(CareEvent.id).filter(
+        CareEvent.person_id == person_id,
+        CareEvent.event_type == event_type,
+    ).order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc()).first()
+    if source_event is None:
+        return []
+    try:
+        from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+        execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="on_demand_event_change_detection",
+            source_event_id=str(source_event[0]),
+            reference_time=ref_time,
+        )
+        changes = detect_event_changes(db, person_id, event_type, subject_id, ref_time)
+        db.commit()
+        return changes
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Care change detection could not be reconciled with the current care record",
+        ) from exc
 
 
 @router.post("/changes/reassess", response_model=List[ChangeSchema])
