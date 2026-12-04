@@ -141,6 +141,20 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert snapshot["algorithm_version"] == assessment.algorithm_version
             assert snapshot["person_id"] == person_id
             assert assessment.evidence_status == EvidenceStatus.REPORTED
+            # The withdrawn source remains in the immutable lineage snapshot,
+            # but it must not be attached to the assessment's supporting IDs
+            # or any scored dimension.
+            assert withdrawn_evidence_id not in set(assessment.evidence_ids or [])
+            assert all(
+                withdrawn_evidence_id not in set(dimension.get("evidence_ids") or [])
+                for dimension in (assessment.dimensions or [])
+            )
+            assert any(
+                item["id"] == withdrawn_evidence_id
+                and item["status"] == "deleted_by_caregiver"
+                for item in snapshot["source_records"]
+                if item.get("record_type") == "evidence"
+            )
             withdrawn_review_snapshot = next(
                 item for item in snapshot["source_records"]
                 if item["source_type"] == "evidence_review"
