@@ -157,6 +157,38 @@ _CRITICAL = re.compile(
     r"blue lips|gasping|anaphylaxis|severe allergic reaction)\b",
     re.I,
 )
+
+# A non-emergency acute-change signal requires all three independent elements:
+# a recent time reference, an explicit departure from baseline, and a concrete
+# cognitive/behavioural/mobility or basic-function change. It routes to prompt
+# clinician assessment, not emergency services and not a diagnosis.
+_ACUTE_CHANGE_RECENT = re.compile(
+    r"\b(?:today|this morning|yesterday|last night|overnight|"
+    r"since yesterday|since last night|since this morning|"
+    r"in the last 24 hours|over the last day|over the past day|recently)\b",
+    re.I,
+)
+_ACUTE_CHANGE_BASELINE = re.compile(
+    r"\b(?:(?:not|was not|wasn't) (?:herself|himself|themselves)|"
+    r"not (?:her|his|their) usual self|"
+    r"different (?:from|to) (?:her|his|their|the) usual|"
+    r"unlike (?:her|his|their) usual|"
+    r"was (?:fine|normal|herself|himself) last week|"
+    r"fine last week|new change|change from (?:her|his|their|the) usual|"
+    r"seems different|seemed different|this seems different)\b",
+    re.I,
+)
+_ACUTE_CHANGE_FEATURE = re.compile(
+    r"\b(?:confus(?:ed|ion)|disorient(?:ed|ation)|"
+    r"asking (?:where|who)|kept asking (?:where|who)|"
+    r"wandering|trying to (?:leave|go outside)|"
+    r"walk(?:ing)? (?:much |more )?slow(?:er|ly)|slower walking|"
+    r"new (?:difficulty|problem) walking|"
+    r"barely slept|slept very little|sleep(?:ing)? much less|"
+    r"not eating|eating much less|refus(?:ed|ing) (?:food|to eat)|"
+    r"new behaviour change|new behavior change)\b",
+    re.I,
+)
 _APPOINTMENT = re.compile(
     r"\b(?:prepare|preparing|preparation)\b.{0,80}\b(?:appointment|doctor visit|clinic visit|visit)\b|"
     r"\b(?:appointment|doctor visit|clinic visit)\b.{0,80}\b(?:prep|preparing|preparation|briefing)\b|"
@@ -198,6 +230,22 @@ def is_critical_safety_message(message: str) -> bool:
     return bool(_CRITICAL.search(value) or _SELF_HARM_CRITICAL.search(value))
 
 
+def is_acute_change_safety_message(message: str) -> bool:
+    """Detect a recent, baseline-departing care change that warrants prompt assessment.
+
+    This is intentionally not an emergency classifier. It requires a recent
+    reference, an explicit baseline comparison, and a concrete change signal.
+    """
+    value = " ".join((message or "").casefold().split())
+    if not value or is_critical_safety_message(value):
+        return False
+    return bool(
+        _ACUTE_CHANGE_RECENT.search(value)
+        and _ACUTE_CHANGE_BASELINE.search(value)
+        and _ACUTE_CHANGE_FEATURE.search(value)
+    )
+
+
 def is_greeting_message(message: str) -> bool:
     """Shared exact-match greeting detector; emotional messages are not greetings."""
     value = re.sub(r"[.!?,;:]+", " ", (message or "").casefold().strip())
@@ -221,7 +269,7 @@ def resolve_response_length_policy(
         return _POLICIES["critical_safety"]
 
     value = " ".join((message or "").casefold().split())
-    if is_critical_safety_message(value):
+    if is_critical_safety_message(value) or is_acute_change_safety_message(value):
         return _POLICIES["critical_safety"]
     # Emotion and capacity are separate. Sadness, grief, fear, anger, or
     # loneliness alone must not shorten an answer the caregiver explicitly wants.
