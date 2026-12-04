@@ -1066,6 +1066,7 @@ def _reconcile_from_change_intelligence(
     if persist:
         reconciliation_source = {
             "source_assertion_ids": [str(item.id) for item in source_assertions],
+            "source_related_evidence_ids": [str(value) for value in evidence_ids],
         } if source_assertions else (
             {"source_evidence_ids": [str(value) for value in evidence_ids]}
             if evidence_ids and not source_event_id else {}
