@@ -8,6 +8,7 @@ from app.models.change import Baseline, Change
 from app.core.change_enums import BaselineType, BaselineConfidence
 from app.services.temporal_intelligence import utc_now
 from app.services.observation_coverage import assess_observation_coverage
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 
 
 LONGITUDINAL_FETCH_BATCH_SIZE = 500
@@ -150,7 +151,7 @@ def get_longitudinal_event_counts(
                 or_(
                     Evidence.evidence_status.is_(None),
                     func.lower(Evidence.evidence_status).notin_(
-                        ("deleted_by_caregiver", "deleted", "invalidated", "superseded", "withdrawn", "rejected", "retracted")
+                        RETIRED_EVIDENCE_STATUSES
                     ),
                 ),
             ).all()
