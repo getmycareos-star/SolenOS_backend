@@ -446,6 +446,8 @@ def execute_care_continuity_reconciliation(
             )
 
     correction = None
+    correction_target_event = None
+    correction_target_assertion = None
     if correction_id:
         correction = db.query(Correction).filter(
             Correction.id == correction_id,
@@ -459,6 +461,28 @@ def execute_care_continuity_reconciliation(
             raise CareContinuityExecutionError(
                 "The correction was not created by the authenticated caregiver"
             )
+        if correction.target_type == "care_event":
+            correction_target_event = db.query(CareEvent).filter(
+                CareEvent.id == correction.target_id,
+                CareEvent.person_id == person_id,
+            ).first()
+            if correction_target_event is None:
+                raise CareContinuityExecutionError(
+                    "The correction target event is missing or belongs to another care record"
+                )
+            if event_ids and str(correction.target_id) not in set(event_ids):
+                raise CareContinuityExecutionError(
+                    "The correction target event does not match the supplied source event"
+                )
+        elif correction.target_type == "care_assertion":
+            correction_target_assertion = db.query(CareAssertion).filter(
+                CareAssertion.id == correction.target_id,
+                CareAssertion.person_id == person_id,
+            ).first()
+            if correction_target_assertion is None:
+                raise CareContinuityExecutionError(
+                    "The correction target assertion is missing or belongs to another care record"
+                )
 
     conversation = None
     message = None
@@ -567,7 +591,9 @@ def execute_care_continuity_reconciliation(
             _row_state(row, ("id", "assertion_status", "epistemic_state", "asserted_value", "is_baseline", "updated_by_caregiver_id", "recorded_at"))
             for row in assertion_rows
         ], key=lambda item: str(item.get("id") or "")),
-        "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
+        "correction": _row_state(correction, ("id", "created_at", "caregiver_id", "target_type", "target_id", "original_text", "corrected_text", "reason", "processing_status", "processed_at", "request_sha256")) if correction is not None else None,
+        "correction_target_event": _row_state(correction_target_event, ("id", "event_type", "occurred_at", "status", "evidence_ids")) if correction_target_event is not None else None,
+        "correction_target_assertion": _row_state(correction_target_assertion, ("id", "subject_type", "subject_id", "field", "assertion_status", "epistemic_state", "asserted_value", "evidence_ids", "recorded_at")) if correction_target_assertion is not None else None,
         "contradiction": _row_state(contradiction, ("id", "subject_type", "subject_id", "field", "description", "event_id", "effective_from", "effective_to", "evidence_ids", "source_assertion_ids", "resolution_status", "resolution_notes", "resolution_scope", "unresolved_remainder", "resolved_at", "resolved_by_caregiver_id", "updated_at")) if contradiction is not None else None,
         "contradiction_source_evidence": sorted([
             _row_state(row, ("id", "evidence_status", "source_type", "uploaded_at", "recorded_at", "source_text_sha256"))
