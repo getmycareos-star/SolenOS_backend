@@ -121,7 +121,7 @@ from app.services.document_binary_storage import (
 
 
 from app.services.lcr_context import _expanded_search_terms, _information_status, build_lcr_context, SOURCE_SPECS, _load_source_schema
-from app.services.response_length_policy import count_response_words, is_critical_safety_message, is_self_harm_safety_message, is_greeting_message, is_low_capacity_caregiver_message, resolve_response_length_policy, resolve_workflow_response_length_policy
+from app.services.response_length_policy import count_response_words, is_critical_safety_message, is_acute_change_safety_message, is_self_harm_safety_message, is_greeting_message, is_low_capacity_caregiver_message, resolve_response_length_policy, resolve_workflow_response_length_policy
 from app.services.companion_care_updates import proposal_payload
 from app.services.claim_provenance import build_claim_provenance, build_distinct_event_aggregate, context_lines_to_source_records, unmatched_material_claims
 from app.services.companion_phase4 import (
@@ -9297,6 +9297,21 @@ def _emergency_response_for_message(user_text: str) -> tuple[str, str]:
     )
 
 
+def _acute_change_response_for_message(user_text: str) -> tuple[str, str]:
+    """Give conservative prompt-assessment guidance without diagnosing the cause."""
+    return (
+        "This sounds like a recent change from her usual pattern. New confusion or unusual behaviour together "
+        "with a change in walking should not automatically be attributed to dementia. Please contact her doctor "
+        "or an urgent medical service promptly today for assessment. I cannot determine the cause from this message. "
+        "Keep her somewhere safe and supervised if she may try to leave, and do not change or skip medication based "
+        "on this chat. If she becomes suddenly much worse, is hard to wake, develops new one-sided weakness or "
+        "slurred speech, has trouble breathing or chest pain, or cannot be kept safe, seek emergency help now. "
+        "Is she safe right now, and is the change still happening?",
+        "A recent departure from the reported baseline with cognitive, behavioural, or mobility change triggered "
+        "prompt human medical-assessment guidance; no diagnosis was made.",
+    )
+
+
 def _is_companion_identity_question(user_text: str) -> bool:
     """Identify explicit product-identity questions that need no patient history."""
     normalized = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]", " ", (user_text or "").casefold())).strip()
@@ -10118,7 +10133,8 @@ async def companion_message(
     # drooping, sudden weakness, choking, collapse, or blue lips) can fall
     # through to ordinary model inference instead of the immediate safety path.
     emergency = is_critical_safety_message(user_text)
-    identity_question = not emergency and _is_companion_identity_question(user_text)
+    urgent_change = not emergency and is_acute_change_safety_message(user_text)
+    identity_question = not emergency and not urgent_change and _is_companion_identity_question(user_text)
     # Do not run a second inference as a preflight. The actual Companion
     # inference below is authoritative and already executes in a worker thread.
     # A short readiness probe here duplicated model work, could reject slow but
@@ -11667,7 +11683,7 @@ async def companion_message(
             # system role as well as the caregiver data message. The model must
             # not lose a source failure when user context is compacted or retried.
             model_messages[0]["content"] += " " + missing_context_instruction
-            if caregiver_context.get("conversation_stage") == "first_time" and not emergency:
+            if caregiver_context.get("conversation_stage") == "first_time" and not (emergency or urgent_change):
                 model_messages[0]["content"] += (
                     "\nThis is the caregiver's first persisted Companion conversation. "
                     "Briefly identify yourself as SolenOS Companion once, naturally and without delaying the direct answer. "
@@ -11698,7 +11714,7 @@ async def companion_message(
         response_length_policy = resolve_response_length_policy(
             user_text,
             caregiver_stage="returning" if has_returning_care_history else None,
-            critical_safety=emergency,
+            critical_safety=emergency or urgent_change,
         )
         response_token_budget = min(COMPANION_MAX_OUTPUT_TOKENS, response_length_policy.token_budget)
         model_messages[0]["content"] += (
@@ -11870,7 +11886,11 @@ async def companion_message(
             },
         }
         try:
-            if identity_direct_answer_used:
+            if urgent_change:
+                reply, safety_note = _acute_change_response_for_message(user_text)
+                verdict = "blocked"
+                ai_generated = False
+            elif identity_direct_answer_used:
                 reply = identity_direct_answer
                 logger.info(
                     "solenos_companion_stage %s",
@@ -12024,7 +12044,7 @@ async def companion_message(
             deterministic_reply = None
             if _should_use_medication_dose_recall_fallback(
                 user_text,
-                emergency=emergency,
+                emergency=emergency or urgent_change,
                 unsupported_trend=unsupported_trend_fallback,
                 conflict_response=conflict_fallback,
                 missing_measurement_reply=missing_measurement_fallback,
@@ -12171,18 +12191,18 @@ async def companion_message(
             # Prefer a short, exact source excerpt over a generic or unsupported
             # answer. The extraction remains source material, not clinical proof.
             reply = document_extractive_answer
-        if not emergency and medication_change_reply:
+        if not (emergency or urgent_change) and medication_change_reply:
             # Do not rely on a small model to refuse a requested dose change.
             reply = medication_change_reply
-        elif not emergency and missing_measurement_reply:
+        elif not (emergency or urgent_change) and missing_measurement_reply:
             # The model may confidently invent a plausible vital sign. A requested
             # measurement absent from the retrieved authorized sources is withheld
             # deterministically, even if Qwen returns a fabricated numeric value.
             reply = missing_measurement_reply
-        elif not emergency and conflict_response:
+        elif not (emergency or urgent_change) and conflict_response:
             # A small model must never choose between opposing caregiver reports.
             reply = conflict_response
-        elif not emergency and unsupported_trend:
+        elif not (emergency or urgent_change) and unsupported_trend:
             # When the source set lacks two distinct dated observations, do not
             # let the model restate an old observation as a recent trend or imply
             # direction indirectly. Return the evidence-derived limit directly.
@@ -12254,7 +12274,7 @@ async def companion_message(
             selected_ids_by_type["handoffs"] = []
         if (
             care_history_extractive_answer
-            and not (emergency or unsupported_trend or conflict_response or missing_measurement_reply or medication_change_reply)
+            and not (emergency or urgent_change or unsupported_trend or conflict_response or missing_measurement_reply or medication_change_reply)
             and (
                 not isinstance(reply, str)
                 or not reply.strip()
@@ -12281,8 +12301,15 @@ async def companion_message(
             if not history_fallback_invalid:
                 reply = care_history_extractive_answer
                 care_history_extractive_fallback_used = True
-        if emergency:
-            # Emergency guidance is a deterministic safety fast path. It must not
+        if urgent_change:
+            # The model output is not authoritative for a recent baseline departure.
+            # Replace it with deterministic prompt-assessment guidance and never
+            # let a normal answer, source fallback, or model failure soften this.
+            reply, safety_note = _acute_change_response_for_message(user_text)
+            verdict = "blocked"
+            ai_generated = False
+        if emergency or urgent_change:
+            # Emergency and acute-change guidance are deterministic safety paths. They must not
             # be sent back through Qwen repair or ordinary conversational checks,
             # which can reject it and accidentally turn urgent guidance into 503.
             # Retain the two checks that matter for this fixed response: non-empty
@@ -12576,6 +12603,7 @@ async def companion_message(
                 failed_rules.append("caregiver_interaction_contract")
             deterministic_source_answer = bool(
                 emergency
+                or urgent_change
                 or identity_direct_answer_used
                 or care_history_direct_answer_used
                 or caregiver_question_direct_answer_used
