@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from app.core.change_enums import EvidenceStatus, SignificanceVerdict
+from app.models.care_continuity import EvidenceReviewRecord
 from app.services.significance import (
     _eligible_assessment_events,
     _functional_impact_details,
