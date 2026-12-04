@@ -1150,6 +1150,61 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
         engine.dispose()
 
 
+def test_postgres_coordinator_rejects_case_variant_deleted_source_evidence():
+    database_url = os.getenv("DATABASE_URL")
+    database_name = urlparse(database_url).path.rsplit("/", 1)[-1].lower() if database_url else ""
+    if not database_url or not any(token in database_name for token in ("test", "benchmark")):
+        pytest.skip("requires a disposable PostgreSQL test database")
+    engine = create_engine(database_url, pool_pre_ping=True)
+    inspector = inspect(engine)
+    if not inspector.has_table("persons") or not inspector.has_table("care_continuity_execution_receipts"):
+        engine.dispose()
+        pytest.skip("requires the migrated PostgreSQL care schema")
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id, caregiver_id = f"deleted-source-person-{suffix}", f"deleted-source-caregiver-{suffix}"
+    evidence_id, event_id = f"deleted-source-evidence-{suffix}", f"deleted-source-event-{suffix}"
+    try:
+        with Session() as db:
+            db.execute(insert(Person.__table__).values(id=person_id, name="Deleted source test"))
+            db.execute(insert(Caregiver.__table__).values(
+                id=caregiver_id, name="Test caregiver", relationship="family",
+                person_id=person_id, timezone="UTC", timezone_configured=False,
+            ))
+            db.execute(insert(Evidence.__table__).values(
+                id=evidence_id, person_id=person_id, type="text",
+                source_text="This source was withdrawn.", uploaded_by_caregiver_id=caregiver_id,
+                evidence_status="DELETED_BY_CAREGIVER", source_type="caregiver_report",
+            ))
+            db.execute(insert(CareEvent.__table__).values(
+                id=event_id, person_id=person_id, event_type="daily_care_observation",
+                status="recorded", occurred_at=datetime.now(timezone.utc),
+                title="Withdrawn source", description="This source was withdrawn.",
+                evidence_ids=[evidence_id], created_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+        with Session() as db:
+            with pytest.raises(execution.CareContinuityExecutionError, match="source evidence is missing or belongs to another care record"):
+                execution.execute_care_continuity_reconciliation(
+                    db, person_id, workflow="case_insensitive_deleted_source_regression",
+                    source_caregiver_id=caregiver_id, source_event_id=event_id,
+                    source_evidence_id=evidence_id, reconcile_lcr=False,
+                )
+            db.rollback()
+            assert db.query(CareContinuityExecutionReceipt).filter(
+                CareContinuityExecutionReceipt.person_id == person_id,
+            ).count() == 0
+    finally:
+        with Session() as db:
+            db.execute(delete(CareContinuityExecutionReceipt.__table__).where(CareContinuityExecutionReceipt.person_id == person_id))
+            db.execute(delete(CareEvent.__table__).where(CareEvent.id == event_id))
+            db.execute(delete(Evidence.__table__).where(Evidence.id == evidence_id))
+            db.execute(delete(Caregiver.__table__).where(Caregiver.id == caregiver_id))
+            db.execute(delete(Person.__table__).where(Person.id == person_id))
+            db.commit()
+        engine.dispose()
+
+
 def test_reusing_explicit_idempotency_key_for_different_source_is_rejected():
     from app.models.care_continuity import CareContinuityExecutionReceipt
     from app.services.care_continuity_execution import CareContinuityExecutionError

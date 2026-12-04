@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Correction, Evidence, Person
@@ -180,7 +180,8 @@ def execute_care_continuity_reconciliation(
         evidence = db.query(Evidence).filter(
             Evidence.id == evidence_id,
             Evidence.person_id == person_id,
-            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+            Evidence.evidence_status.is_(None)
+            | (func.lower(Evidence.evidence_status) != "deleted_by_caregiver"),
         ).first()
         if evidence is None:
             raise CareContinuityExecutionError(
