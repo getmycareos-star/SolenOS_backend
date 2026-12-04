@@ -5615,3 +5615,73 @@ def test_on_demand_situation_update_runs_shared_reconciliation(monkeypatch):
     finally:
         teardown_db()
 
+def test_recurrence_pattern_retires_when_all_linked_evidence_is_withdrawn():
+    setup_db()
+    try:
+        from app.core.change_enums import PatternType
+        from app.services.pattern_detection import detect_patterns
+        db = TestingSessionLocal()
+        person = Person(id="person-pattern-withdrawn", name="Pattern withdrawn sources")
+        caregiver = Caregiver(
+            id="caregiver-pattern-withdrawn",
+            name="Pattern withdrawn caregiver",
+            email="pattern-withdrawn@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        source_ids = []
+        for index, days_ago in enumerate((60, 30, 2), start=1):
+            evidence = Evidence(
+                id=f"pattern-withdrawn-evidence-{index}",
+                person_id=person.id,
+                type="caregiver_report",
+                source_text=f"Caregiver report {index}.",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            )
+            db.add(evidence)
+            db.flush()
+            source_ids.append(evidence.id)
+            db.add(CareEvent(
+                id=f"pattern-withdrawn-event-{index}",
+                person_id=person.id,
+                event_type="fall",
+                status="recorded",
+                occurred_at=now - timedelta(days=days_ago),
+                occurred_at_precision="exact",
+                recorded_at=now - timedelta(days=days_ago),
+                title=f"Fall report {index}",
+                evidence_ids=[evidence.id],
+                created_by_caregiver_id=caregiver.id,
+            ))
+        db.commit()
+
+        initial = detect_patterns(db, person.id, "fall", None, now)
+        recurrence = next(item for item in initial if item.pattern_type == PatternType.RECURRENCE)
+        assert recurrence.is_active is True
+        assert set(recurrence.event_ids) == {
+            "pattern-withdrawn-event-1",
+            "pattern-withdrawn-event-2",
+            "pattern-withdrawn-event-3",
+        }
+
+        db.query(Evidence).filter(
+            Evidence.person_id == person.id,
+            Evidence.id.in_(source_ids),
+        ).update({"evidence_status": "deleted_by_caregiver"}, synchronize_session=False)
+        db.flush()
+        reassessed = detect_patterns(db, person.id, "fall", None, now)
+        assert not any(item.is_active for item in reassessed)
+        db.refresh(recurrence)
+        assert recurrence.is_active is False
+        assert recurrence.superseded_by_pattern_id is None
+        assert "no longer supported by the latest eligible source evidence" in " ".join(
+            recurrence.alternative_interpretations or []
+        )
+        db.close()
+    finally:
+        teardown_db()
+
