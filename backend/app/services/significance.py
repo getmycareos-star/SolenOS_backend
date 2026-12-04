@@ -330,16 +330,23 @@ def _contextual_associations(db: Session, person_id: str, events: List[CareEvent
         )
         .all()
     )
-    return [
-        {
-            "id": o.id,
-            "event_type": o.event_type,
-            "title": o.title,
-            "occurred_at": _ensure_utc(o.occurred_at).isoformat() if o.occurred_at else None,
-            "evidence_ids": o.evidence_ids or [],
-        }
-        for o in others
-    ]
+    eligible_evidence_ids = _eligible_source_evidence_ids(db, others, person_id)
+    associations = []
+    for other in others:
+        source_ids = [str(value) for value in (other.evidence_ids or []) if value]
+        if source_ids and not (set(source_ids) & eligible_evidence_ids):
+            continue
+        associations.append({
+            "id": other.id,
+            "event_type": other.event_type,
+            "title": other.title,
+            "occurred_at": _ensure_utc(other.occurred_at).isoformat() if other.occurred_at else None,
+            "evidence_ids": [
+                source_id for source_id in source_ids
+                if source_id in eligible_evidence_ids
+            ],
+        })
+    return associations
 
 
 # Backward-compatible internal alias; the canonical registry lives in core.care_taxonomy.
