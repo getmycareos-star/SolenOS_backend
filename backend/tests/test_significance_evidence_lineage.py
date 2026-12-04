@@ -5,6 +5,7 @@ from app.core.change_enums import EvidenceStatus, SignificanceVerdict
 from app.services.significance import (
     _eligible_assessment_events,
     _functional_impact_details,
+    _reviewed_independent_corroborated_events,
     _functional_impact,
     _FUNCTIONAL_EVENT_DOMAINS,
     _FUNCTIONAL_IMPACT_EVENT_TYPES,
@@ -360,4 +361,34 @@ def test_latest_event_scope_helper_fails_closed_for_missing_scope_identity_and_t
         rows, ("analysis_id", "candidate_index"), order_field="created_at",
     ) == {"valid"}
 
+def test_reviewed_corroboration_excludes_sources_marked_insufficient_or_contested():
+    now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    event = _event(
+        "reviewed-pair-event",
+        "caregiver-a",
+        ["evidence-adequate", "evidence-insufficient"],
+        event_type="mobility",
+    )
+    review = SimpleNamespace(
+        id="insufficient-quality-review",
+        evidence_id="evidence-insufficient",
+        review_type="quality",
+        outcome="insufficient",
+        created_at=now,
+    )
+    review_query = Mock()
+    review_query.filter.return_value = review_query
+    review_query.order_by.return_value = review_query
+    review_query.all.return_value = [review]
+    db = Mock()
+    db.query.return_value = review_query
+
+    result = _reviewed_independent_corroborated_events(
+        db,
+        "person-a",
+        [event],
+        {"evidence-adequate", "evidence-insufficient"},
+    )
+    assert result == []
+    db.query.assert_called_once_with(EvidenceReviewRecord)
 

@@ -482,10 +482,48 @@ def _reviewed_independent_corroborated_events(
     corroborated = []
     independent_statuses = ("independent", "independent_source", "independently_observed")
     corroboration_types = ("corroborates", "independently_corroborates")
+    candidate_evidence_ids = (
+        set(valid_evidence_ids) if valid_evidence_ids is not None else {
+            str(value) for event in events for value in (event.evidence_ids or []) if value
+        }
+    )
+    latest_reviews = {}
+    ambiguous_review_scopes = set()
+    if candidate_evidence_ids:
+        review_rows = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(sorted(candidate_evidence_ids)),
+            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+        ).order_by(
+            EvidenceReviewRecord.created_at.asc(),
+            EvidenceReviewRecord.id.asc(),
+        ).all()
+        latest_reviews, ambiguous_review_scopes = latest_unique_rows_by_scope(
+            review_rows, ("evidence_id", "review_type"), "created_at"
+        )
+    # A source explicitly judged insufficient, explicitly contested, or having
+    # ambiguous latest review chronology cannot serve as independent corroboration.
+    blocked_evidence_ids = {
+        evidence_id
+        for evidence_id in candidate_evidence_ids
+        if (
+            (evidence_id, "quality") in ambiguous_review_scopes
+            or (evidence_id, "reliability") in ambiguous_review_scopes
+            or (
+                (review := latest_reviews.get((evidence_id, "quality"))) is not None
+                and str(review.outcome or "").strip().casefold() == "insufficient"
+            )
+            or (
+                (review := latest_reviews.get((evidence_id, "reliability"))) is not None
+                and str(review.outcome or "").strip().casefold() == "contested"
+            )
+        )
+    }
+    corroboration_evidence_ids = candidate_evidence_ids - blocked_evidence_ids
     for event in events:
         source_ids = sorted({
             str(value) for value in (event.evidence_ids or []) if value
-            and (valid_evidence_ids is None or str(value) in valid_evidence_ids)
+            and str(value) in corroboration_evidence_ids
         })
         if len(source_ids) < 2:
             continue
