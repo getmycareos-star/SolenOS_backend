@@ -5976,3 +5976,35 @@ def test_active_baseline_is_retired_when_all_linked_evidence_is_withdrawn():
     finally:
         teardown_db()
 
+def test_situation_reassessment_discovers_event_domains_with_only_late_arriving_history():
+    setup_db()
+    try:
+        from app.services.situation_formation import _get_recent_event_types
+        db = TestingSessionLocal()
+        person = Person(id="person-late-situation-domain", name="Late situation domain")
+        caregiver = Caregiver(
+            id="caregiver-late-situation-domain",
+            name="Late situation caregiver",
+            email="late-situation@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.add(CareEvent(
+            id="late-situation-domain-event",
+            person_id=person.id,
+            event_type="mobility_observation",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc) - timedelta(days=120),
+            occurred_at_precision="exact",
+            title="Historical mobility report entered late",
+            created_by_caregiver_id=caregiver.id,
+            evidence_ids=[],
+        ))
+        db.commit()
+        domains = _get_recent_event_types(db, person.id, datetime.now(timezone.utc))
+        assert domains == ["mobility_observation"]
+        db.close()
+    finally:
+        teardown_db()
+
