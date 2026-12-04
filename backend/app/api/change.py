@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 import hashlib
 import json
-from sqlalchemy import inspect
+from sqlalchemy import inspect, func
 from sqlalchemy.orm import Session
 from typing import Any, List, Optional
 from datetime import datetime, timezone
 from app.core.database import get_db
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Evidence, Correction
 from app.models.care_continuity import CareAssertion, EvidenceObservation, CareRecordRelationship
 from app.models.anonymous_session import AnonymousSession
@@ -1236,7 +1237,7 @@ def detect_situations_endpoint(
             Evidence.person_id == person_id,
             EvidenceObservation.person_id == person_id,
             Evidence.evidence_status.is_(None)
-            | (Evidence.evidence_status != "deleted_by_caregiver"),
+            | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
         ).order_by(
             EvidenceObservation.recorded_at.desc(),
             EvidenceObservation.id.asc(),
