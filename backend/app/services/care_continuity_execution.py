@@ -93,6 +93,10 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "source_handoff_draft_revision_number": refs.get("source_handoff_draft_revision_number"),
         "stages": receipt.stage_statuses or {},
         "lifecycle_status": receipt.status,
+        "completed_in_caller_transaction_at": (
+            _stable_value(receipt.completed_in_caller_transaction_at)
+            if receipt.completed_in_caller_transaction_at else None
+        ),
         "execution_receipt_id": receipt.id,
         "idempotency_key": receipt.idempotency_key,
         "idempotent_replay": replay,
@@ -719,6 +723,7 @@ def execute_care_continuity_reconciliation(
         status=lifecycle_status,
         reconciliation_requested=bool(reconcile_lcr),
         reconciliation_staged_at=datetime.now(timezone.utc) if should_reconcile else None,
+        completed_in_caller_transaction_at=datetime.now(timezone.utc) if should_reconcile else None,
         transaction_owner="caller",
     )
     db.add(receipt)
