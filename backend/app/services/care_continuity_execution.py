@@ -536,7 +536,7 @@ def execute_care_continuity_reconciliation(
         "assessment": "not_applicable",
         "review": "not_required",
         "reconciliation": (
-            "staged_in_caller_transaction" if reconcile_lcr else "not_applicable_read_only_output"
+            "not_started" if reconcile_lcr else "not_applicable_read_only_output"
         ),
         "longitudinal_retrieval": "not_verified",
     }
@@ -695,6 +695,19 @@ def execute_care_continuity_reconciliation(
             )
         return _receipt_result(existing_receipt, replay=True)
 
+    # Run reconciliation before constructing the append-only receipt. The
+    # receipt is inserted only after every stage has completed in this
+    # caller-owned transaction. If reconciliation fails, the caller rolls the
+    # transaction back and no success-shaped receipt can survive.
+    if should_reconcile:
+        reconcile_person_change_intelligence(
+            db, person_id, reference_time,
+            protected_assertion_ids=assertion_ids or None,
+        )
+        db.flush()
+        stages["reconciliation"] = "completed_in_caller_transaction"
+        lifecycle_status = "completed_in_caller_transaction"
+
     receipt = CareContinuityExecutionReceipt(
         id=str(uuid.uuid4()),
         person_id=person_id,
@@ -709,15 +722,6 @@ def execute_care_continuity_reconciliation(
         transaction_owner="caller",
     )
     db.add(receipt)
-
-    # The receipt and any LCR reconciliation share the caller's transaction.
-    # Incomplete extraction, assessment, or caregiver review cannot promote it.
     db.flush()
-    if should_reconcile:
-        reconcile_person_change_intelligence(
-            db, person_id, reference_time,
-            protected_assertion_ids=assertion_ids or None,
-        )
-        db.flush()
 
     return _receipt_result(receipt, replay=False)
