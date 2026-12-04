@@ -124,6 +124,7 @@ def test_decrease_requires_complete_coverage_for_both_comparison_windows():
     try:
         now = datetime.now(timezone.utc)
         for i, days_ago in enumerate((120, 100, 80, 60, 7)):
+            _add_source_evidence(db, person, caregiver, f"source-{i}")
             db.add(CareEvent(
                 id=f"fall-event-{i}", person_id=person.id, event_type="fall",
                 status="recorded", occurred_at=now - timedelta(days=days_ago),
@@ -352,6 +353,7 @@ def test_lower_record_count_without_coverage_does_not_claim_decrease():
     try:
         now = datetime.now(timezone.utc)
         for i, days_ago in enumerate((120, 100, 80, 60, 7)):
+            _add_source_evidence(db, person, caregiver, f"uncovered-source-{i}")
             db.add(CareEvent(
                 id=f"uncovered-fall-{i}",
                 person_id=person.id,
@@ -474,6 +476,7 @@ def test_rate_decrease_is_not_created_without_explicit_coverage():
         # Several older events and only one current event create a lower recorded
         # rate, but without coverage records that is not evidence of a true decrease.
         for i, days_ago in enumerate((120, 100, 80, 60, 7)):
+            _add_source_evidence(db, person, caregiver, f"source-no-coverage-{i}")
             db.add(CareEvent(
                 id=f"fall-no-coverage-{i}", person_id=person.id, event_type="fall",
                 status="recorded", occurred_at=now - timedelta(days=days_ago),
