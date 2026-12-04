@@ -5323,3 +5323,98 @@ def test_assertion_transition_retires_when_linked_source_event_is_withdrawn():
         db.close()
         teardown_db()
 
+
+
+def test_assertion_transition_fails_closed_when_latest_evidence_review_timestamp_ties():
+    setup_db()
+    db = TestingSessionLocal()
+    try:
+        from app.services.change_detection import detect_assertion_changes
+
+        person = Person(id="review-tie-person", name="Review Tie Person")
+        caregiver = Caregiver(
+            id="review-tie-caregiver",
+            name="Review Tie Caregiver",
+            email="review-tie@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        evidence = Evidence(
+            id="review-tie-evidence",
+            person_id=person.id,
+            type="document",
+            source_text="Mobility assistance was reported.",
+            uploaded_by_caregiver_id=caregiver.id,
+            evidence_status="active",
+        )
+        db.add_all([person, caregiver, evidence])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        for index, (value, days_ago) in enumerate((
+            ("Walked independently", 14),
+            ("Needed one-person assistance", 7),
+        )):
+            event = CareEvent(
+                id=f"review-tie-event-{index}",
+                person_id=person.id,
+                event_type="mobility",
+                status="recorded",
+                occurred_at=now - timedelta(days=days_ago),
+                title=f"Mobility report {index}",
+                evidence_ids=[evidence.id],
+                created_by_caregiver_id=caregiver.id,
+            )
+            db.add(event)
+            db.flush()
+            db.add(CareAssertion(
+                id=f"review-tie-assertion-{index}",
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value=value,
+                source_event_id=event.id,
+                source_label="Caregiver report",
+                evidence_ids=[evidence.id],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=now - timedelta(days=days_ago),
+                created_by_caregiver_id=caregiver.id,
+            ))
+
+        review_time = now - timedelta(minutes=1)
+        db.add_all([
+            EvidenceReviewRecord(
+                id="a-review-tie-contested",
+                person_id=person.id,
+                evidence_id=evidence.id,
+                review_type="reliability",
+                outcome="contested",
+                rationale="The source needs clarification.",
+                criteria=["source_attribution"],
+                policy_version="test-v1",
+                source_attribution_snapshot="caregiver report",
+                reviewed_by_caregiver_id=caregiver.id,
+                created_at=review_time,
+            ),
+            EvidenceReviewRecord(
+                id="z-review-tie-supported",
+                person_id=person.id,
+                evidence_id=evidence.id,
+                review_type="reliability",
+                outcome="supported",
+                rationale="The source appears consistent.",
+                criteria=["source_attribution"],
+                policy_version="test-v1",
+                source_attribution_snapshot="caregiver report",
+                reviewed_by_caregiver_id=caregiver.id,
+                created_at=review_time,
+            ),
+        ])
+        db.commit()
+
+        assert detect_assertion_changes(db, person.id, now) == []
+    finally:
+        db.close()
+        teardown_db()

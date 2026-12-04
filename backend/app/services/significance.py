@@ -17,7 +17,7 @@ from app.models.capture_analysis import DocumentReviewEvent
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.core.change_enums import SignificanceVerdict, EvidenceStatus, BaselineConfidence
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 from app.core.care_taxonomy import (
     FUNCTIONAL_EVENT_DOMAINS,
     FUNCTIONAL_DOMAINS,
@@ -253,9 +253,11 @@ def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id
             EvidenceReviewRecord.created_at.asc(),
             EvidenceReviewRecord.id.asc(),
         ).all()
-        latest_reliability: Dict[str, EvidenceReviewRecord] = {}
-        for review in reliability_reviews:
-            latest_reliability[str(review.evidence_id)] = review
+        latest_reliability, ambiguous_reliability_scopes = latest_unique_rows_by_scope(
+            reliability_reviews, ("evidence_id",), "created_at"
+        )
+        if any((evidence_id,) in ambiguous_reliability_scopes for evidence_id in evidence_set):
+            return EvidenceStatus.UNKNOWN
         if any(
             str(review.outcome or "").strip().casefold() == "contested"
             for review in latest_reliability.values()
@@ -270,9 +272,11 @@ def _evidence_status_from_events(db: Session, events: List[CareEvent], person_id
             EvidenceReviewRecord.created_at.asc(),
             EvidenceReviewRecord.id.asc(),
         ).all()
-        latest_quality: Dict[str, EvidenceReviewRecord] = {}
-        for review in quality_reviews:
-            latest_quality[str(review.evidence_id)] = review
+        latest_quality, ambiguous_quality_scopes = latest_unique_rows_by_scope(
+            quality_reviews, ("evidence_id",), "created_at"
+        )
+        if any((evidence_id,) in ambiguous_quality_scopes for evidence_id in evidence_set):
+            return EvidenceStatus.UNKNOWN
         # An explicit "insufficient" quality review on every currently eligible
         # source means the event has no adequate source basis for a significance
         # conclusion. Do not silently treat it as ordinary reported evidence.

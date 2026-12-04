@@ -22,7 +22,7 @@ from app.services.baseline import (
 from app.core.change_enums import ChangeType, ChangeDirection, BaselineConfidence, SignificanceVerdict
 from app.core.care_taxonomy import FUNCTIONAL_DOMAIN_REGISTRY_VERSION
 
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 
 
 def _canonical_digest(value: Any) -> str:
@@ -1071,15 +1071,9 @@ def _assertion_dependency_snapshots(
             "request_fingerprint": row.request_fingerprint,
             "created_at": _ensure_utc(row.created_at).isoformat() if row.created_at else None,
         })
-    latest_evidence_reviews: Dict[tuple[str, str], EvidenceReviewRecord] = {}
-    for review in sorted(
-        reviews,
-        key=lambda item: (
-            _ensure_utc(item.created_at) or datetime.min.replace(tzinfo=timezone.utc),
-            str(item.id),
-        ),
-    ):
-        latest_evidence_reviews[(str(review.evidence_id), str(review.review_type))] = review
+    latest_evidence_reviews, ambiguous_evidence_review_scopes = latest_unique_rows_by_scope(
+        reviews, ("evidence_id", "review_type"), "created_at"
+    )
 
     document_reviews_by_evidence: Dict[str, list[dict[str, Any]]] = {}
     document_decision_history: Dict[tuple[str, int], list[DocumentReviewEvent]] = {}
@@ -1106,22 +1100,26 @@ def _assertion_dependency_snapshots(
     # produced by that same candidate, otherwise an earlier accepted claim
     # could remain eligible after its candidate was subsequently rejected.
     latest_document_decisions: Dict[str, tuple[datetime, str]] = {}
-    for candidate_events in document_decision_history.values():
-        ordered_events = sorted(
-            candidate_events,
-            key=lambda item: (
-                _ensure_utc(item.created_at) or datetime.min.replace(tzinfo=timezone.utc),
-                int(item.decision_version or 0),
-                str(item.id),
-            ),
-        )
-        latest = ordered_events[-1]
-        decision_time = _ensure_utc(latest.created_at) or datetime.min.replace(tzinfo=timezone.utc)
-        for historical in ordered_events:
-            if historical.resulting_assertion_id:
-                latest_document_decisions[str(historical.resulting_assertion_id)] = (
-                    decision_time, str(latest.decision)
-                )
+    ambiguous_document_assertion_ids: set[str] = set()
+    latest_document_rows, ambiguous_document_scopes = latest_unique_rows_by_scope(
+        document_reviews, ("analysis_id", "candidate_index"), "decision_version"
+    )
+    for candidate_key, candidate_events in document_decision_history.items():
+        latest = latest_document_rows.get(candidate_key)
+        for historical in candidate_events:
+            if not historical.resulting_assertion_id:
+                continue
+            assertion_key = str(historical.resulting_assertion_id)
+            if candidate_key in ambiguous_document_scopes or latest is None:
+                ambiguous_document_assertion_ids.add(assertion_key)
+                continue
+            decision_time = _ensure_utc(latest.created_at)
+            if decision_time is None:
+                ambiguous_document_assertion_ids.add(assertion_key)
+                continue
+            latest_document_decisions[assertion_key] = (
+                decision_time, str(latest.decision)
+            )
 
     def conflict_matches_assertion(
         conflict: Contradiction,
@@ -1192,6 +1190,13 @@ def _assertion_dependency_snapshots(
             if (evidence_id, "reliability") in latest_evidence_reviews
         ]
         if any(
+            (evidence_id, review_type) in ambiguous_evidence_review_scopes
+            for evidence_id in eligible_linked_ids
+            for review_type in ("reliability", "quality")
+        ):
+            # A timestamp tie has no defensible "latest" caregiver decision.
+            lineage_valid = False
+        if any(
             str(review.outcome or "").strip().casefold() == "contested"
             for review in latest_reliability_reviews
         ):
@@ -1207,6 +1212,8 @@ def _assertion_dependency_snapshots(
         ):
             lineage_valid = False
         latest_review = latest_document_decisions.get(assertion_id)
+        if assertion_id in ambiguous_document_assertion_ids:
+            lineage_valid = False
         if latest_review and latest_review[1].strip().lower() not in {"accept", "accepted"}:
             # Only an explicit accept leaves a document-derived assertion
             # eligible. "Correct" means the candidate has changed but remains
@@ -1621,19 +1628,16 @@ def detect_numeric_observation_changes(
     # reliability review blocks its source; an explicitly insufficient
     # quality review blocks that measurement. "Limited" remains eligible but
     # is retained in the source fingerprint and does not imply verification.
-    latest_numeric_reviews: Dict[tuple[str, str], EvidenceReviewRecord] = {}
-    for review in sorted(
-        numeric_reviews,
-        key=lambda item: (
-            _ensure_utc(item.created_at) or datetime.min.replace(tzinfo=timezone.utc),
-            str(item.id),
-        ),
-    ):
-        latest_numeric_reviews[(str(review.evidence_id), str(review.review_type))] = review
+    latest_numeric_reviews, ambiguous_numeric_review_scopes = latest_unique_rows_by_scope(
+        numeric_reviews, ("evidence_id", "review_type"), "created_at"
+    )
     blocked_numeric_evidence_ids = {
         evidence_id
         for evidence_id in numeric_evidence_ids
         if (
+            (evidence_id, "reliability") in ambiguous_numeric_review_scopes
+            or (evidence_id, "quality") in ambiguous_numeric_review_scopes
+        ) or (
             (review := latest_numeric_reviews.get((evidence_id, "reliability"))) is not None
             and str(review.outcome or "").strip().casefold() == "contested"
         ) or (
