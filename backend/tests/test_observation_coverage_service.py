@@ -295,7 +295,7 @@ def test_recurrence_pattern_persists_inter_event_interval_metrics():
         patterns = detect_patterns(db, person.id, "mobility", None, start + timedelta(days=10))
         recurrence = next(item for item in patterns if item.pattern_type.value == "recurrence")
         metrics = recurrence.pattern_metrics
-        assert metrics["metric_version"] == "inter-event-intervals-v1"
+        assert metrics["metric_version"] == "inter-event-intervals-v2"
         assert metrics["distinct_observation_times"] == 4
         assert metrics["inter_event_interval_count"] == 3
         assert metrics["inter_event_intervals_days"] == [2.0, 5.0, 1.0]
