@@ -1415,7 +1415,7 @@ def test_significance_snapshot_integrity_verification_detects_tampering():
     import json
 
     payload = {
-        "algorithm_version": "care-significance-evidence-v3",
+        "algorithm_version": "care-significance-evidence-v4",
         "person_id": "person-1",
         "events": [{"id": "event-1", "status": "recorded"}],
     }
@@ -1424,8 +1424,8 @@ def test_significance_snapshot_integrity_verification_detects_tampering():
                    ensure_ascii=False, allow_nan=False).encode("utf-8")
     ).hexdigest()
     snapshot = {
-        "snapshot_version": "care-significance-source-snapshot.v3",
-        "algorithm_version": "care-significance-evidence-v3",
+        "snapshot_version": "care-significance-source-snapshot.v4",
+        "algorithm_version": "care-significance-evidence-v4",
         "fingerprint_payload": payload,
         "fingerprint_sha256": digest,
     }
