@@ -446,7 +446,13 @@ def _assessment_snapshot_source_records(snapshot: Any) -> dict[tuple[str, str], 
     for row in source_rows if isinstance(source_rows, list) else []:
         if not isinstance(row, dict) or not row.get("id"):
             continue
-        source_type = snapshot_type_map.get(str(row.get("source_type") or ""))
+        snapshot_discriminator = row.get("record_type") or row.get("source_type")
+        source_type = snapshot_type_map.get(str(snapshot_discriminator or ""))
+        if source_type is None and "evidence_kind" in row and "source_text_sha256" in row:
+            # Compatibility with assessments written before record_type was
+            # added to the Evidence snapshot (source_type then held the
+            # Evidence.source_type value, e.g. caregiver_report).
+            source_type = "evidence"
         if source_type:
             indexed[(source_type, str(row["id"]))] = row
 

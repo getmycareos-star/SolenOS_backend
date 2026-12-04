@@ -814,7 +814,7 @@ def assess_change(
             Evidence.id.in_(source_reference_ids),
         ).order_by(Evidence.id.asc()).all():
             source_reference_snapshot.append({
-                "source_type": "evidence", "id": str(row.id),
+                "record_type": "evidence", "id": str(row.id),
                 "status": row.evidence_status, "epistemic_status": row.epistemic_status,
                 "evidence_kind": row.evidence_kind, "source_type": row.source_type,
                 "reported_by_caregiver_id": str(row.reported_by_caregiver_id) if row.reported_by_caregiver_id else None,

@@ -1070,7 +1070,7 @@ def test_significance_evidence_snapshot_is_checked_against_live_source_text_hash
         explanation="A relevant care change", dimensions=[], algorithm_version="v1",
         version=1, reassessment_reason="initial_assessment",
         source_snapshot={"source_reference_snapshot": [{
-            "source_type": "evidence", "id": "evidence-snapshot",
+            "record_type": "evidence", "id": "evidence-snapshot",
             "status": "accepted", "epistemic_status": "reported",
             "evidence_kind": "caregiver_report", "source_type": "caregiver",
             "reported_by_caregiver_id": "caregiver-1", "uploaded_by_caregiver_id": None,
@@ -1122,7 +1122,7 @@ def test_significance_evidence_snapshot_match_allows_assessment_lineage():
         explanation="A relevant care change", dimensions=[], algorithm_version="v1",
         version=1, reassessment_reason="initial_assessment",
         source_snapshot={"source_reference_snapshot": [{
-            "source_type": "evidence", "id": "evidence-snapshot-match",
+            "record_type": "evidence", "id": "evidence-snapshot-match",
             "status": "accepted", "epistemic_status": "reported",
             "evidence_kind": "caregiver_report", "source_type": "caregiver",
             "reported_by_caregiver_id": "caregiver-1", "uploaded_by_caregiver_id": None,
