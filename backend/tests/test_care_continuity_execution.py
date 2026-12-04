@@ -1494,3 +1494,42 @@ def test_shared_coordinator_rejects_registered_action_from_another_person(monkey
     reconciled.assert_not_called()
     db.commit.assert_not_called()
 
+def test_shared_coordinator_binds_correction_to_its_exact_superseded_event():
+    person = SimpleNamespace(id="person-correction")
+    event = SimpleNamespace(
+        id="event-correction-target", person_id=person.id,
+        event_type="mobility", occurred_at=None, status="superseded",
+        evidence_ids=[],
+    )
+    correction = SimpleNamespace(
+        id="correction-1", person_id=person.id, caregiver_id="caregiver-1",
+        target_type="care_event", target_id=event.id,
+        created_at=None, original_text="Original event", corrected_text="Corrected report",
+        reason="Caregiver corrected the date", processing_status="processed",
+        processed_at=None, request_sha256="correction-request-hash",
+    )
+    db = _session({
+        Person: person,
+        Correction: correction,
+        CareEvent: event,
+    })
+    reconciled = Mock()
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+        result = execution.execute_care_continuity_reconciliation(
+            db,
+            person.id,
+            workflow="caregiver_correction_applied",
+            correction_id=correction.id,
+            source_event_id=event.id,
+        )
+        assert result["correction_id"] == correction.id
+        assert result["source_event_id"] == event.id
+        reconciled.assert_called_once_with(
+            db, person.id, None, protected_assertion_ids=None,
+        )
+        db.commit.assert_not_called()
+    finally:
+        monkeypatch.undo()
+
