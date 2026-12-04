@@ -13214,7 +13214,11 @@ async def companion_message(
         }),
         "ai_generated": ai_generated,
         "response_mode": (
-            "deterministic_product_identity"
+            "deterministic_emergency_safety"
+            if emergency
+            else "deterministic_urgent_care_change"
+            if urgent_change
+            else "deterministic_product_identity"
             if identity_direct_answer_used
             else "source_quoted_care_history"
             if care_history_direct_answer_used or care_history_extractive_fallback_used
@@ -13390,7 +13394,11 @@ async def companion_message(
         }),
         "ai_generated": ai_generated,
         "response_mode": (
-            "deterministic_product_identity"
+            "deterministic_emergency_safety"
+            if emergency
+            else "deterministic_urgent_care_change"
+            if urgent_change
+            else "deterministic_product_identity"
             if identity_direct_answer_used
             else "source_quoted_care_history"
             if care_history_direct_answer_used or care_history_extractive_fallback_used
