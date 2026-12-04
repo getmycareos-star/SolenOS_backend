@@ -1279,22 +1279,19 @@ class UncertaintyEngine:
             # an active transition. Reconcile in the same transaction so the
             # conflict and dependent significance state cannot diverge.
             from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
             conflict_assertion_ids = list(dict.fromkeys(
                 str(value) for value in (db_contradiction.source_assertion_ids or []) if value
             ))
-            if conflict_assertion_ids:
-                execute_care_continuity_reconciliation(
-                    self.db,
-                    scoped_person_id,
-                    workflow="contradiction_created",
-                    source_contradiction_id=str(db_contradiction.id),
-                    source_assertion_ids=conflict_assertion_ids,
-                )
-            else:
-                # Legacy conflict rows may predate assertion lineage. Keep their
-                # reassessment working, but do not invent a source reference.
-                reconcile_person_change_intelligence(self.db, scoped_person_id)
+            # The persisted conflict itself is a verifiable source even for
+            # legacy rows without assertion links. The coordinator validates
+            # its person scope, linked evidence and optional event lineage.
+            execute_care_continuity_reconciliation(
+                self.db,
+                scoped_person_id,
+                workflow="contradiction_created",
+                source_contradiction_id=str(db_contradiction.id),
+                source_assertion_ids=conflict_assertion_ids,
+            )
             self.db.commit()
             self.db.refresh(db_contradiction)
             return db_contradiction
@@ -1397,21 +1394,16 @@ class UncertaintyEngine:
             # commit so the immutable resolution event, conflict row, and
             # dependent significance transitions move atomically.
             from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-            from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
             conflict_assertion_ids = list(dict.fromkeys(
                 str(value) for value in (db_contradiction.source_assertion_ids or []) if value
             ))
-            if conflict_assertion_ids:
-                execute_care_continuity_reconciliation(
-                    self.db,
-                    db_contradiction.person_id,
-                    workflow="contradiction_resolution_changed",
-                    source_contradiction_id=str(db_contradiction.id),
-                    source_assertion_ids=conflict_assertion_ids,
-                )
-            else:
-                # Preserve compatibility for pre-lineage conflicts only.
-                reconcile_person_change_intelligence(self.db, db_contradiction.person_id)
+            execute_care_continuity_reconciliation(
+                self.db,
+                db_contradiction.person_id,
+                workflow="contradiction_resolution_changed",
+                source_contradiction_id=str(db_contradiction.id),
+                source_assertion_ids=conflict_assertion_ids,
+            )
             self.db.commit()
             self.db.refresh(db_contradiction)
             return db_contradiction
