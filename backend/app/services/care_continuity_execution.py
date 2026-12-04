@@ -712,6 +712,7 @@ def execute_care_continuity_reconciliation(
         stages["reconciliation"] = "completed_in_caller_transaction"
         lifecycle_status = "completed_in_caller_transaction"
 
+    completion_time = datetime.now(timezone.utc) if should_reconcile else None
     receipt = CareContinuityExecutionReceipt(
         id=str(uuid.uuid4()),
         person_id=person_id,
@@ -722,8 +723,8 @@ def execute_care_continuity_reconciliation(
         stage_statuses=stages,
         status=lifecycle_status,
         reconciliation_requested=bool(reconcile_lcr),
-        reconciliation_staged_at=datetime.now(timezone.utc) if should_reconcile else None,
-        completed_in_caller_transaction_at=datetime.now(timezone.utc) if should_reconcile else None,
+        reconciliation_staged_at=completion_time,
+        completed_in_caller_transaction_at=completion_time,
         transaction_owner="caller",
     )
     db.add(receipt)
