@@ -323,7 +323,7 @@ def review_capture_candidate(
             if (
                 execution.get("lifecycle_status") != "completed_in_caller_transaction"
                 or execution.get("stages", {}).get("reconciliation")
-                != "staged_in_caller_transaction"
+                != "completed_in_caller_transaction"
             ):
                 raise RuntimeError(
                     "Care-continuity coordinator did not stage reassessment"
