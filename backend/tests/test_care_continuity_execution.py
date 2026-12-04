@@ -1533,3 +1533,30 @@ def test_shared_coordinator_binds_correction_to_its_exact_superseded_event():
     finally:
         monkeypatch.undo()
 
+def test_shared_coordinator_preserves_related_evidence_status_without_promoting_it_to_active_source():
+    person = SimpleNamespace(id="person-related-evidence")
+    related = SimpleNamespace(
+        id="related-evidence-1", person_id=person.id,
+        evidence_status="deleted_by_caregiver", uploaded_at=None,
+        recorded_at=None, original_filename=None, source_type="caregiver_report",
+        reported_at=None, source_text_sha256="deleted-source-hash",
+        origin_channel="daily_care", original_source_reference=None,
+        ingestion_request_sha256=None,
+    )
+    db = _session({Person: person, Evidence: related})
+    reconciled = Mock()
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+        result = execution.execute_care_continuity_reconciliation(
+            db,
+            person.id,
+            workflow="delta_engine_persisted_analysis",
+            source_related_evidence_ids=[related.id],
+        )
+        assert result["source_related_evidence_ids"] == [related.id]
+        reconciled.assert_called_once_with(db, person.id, None, protected_assertion_ids=None)
+        db.commit.assert_not_called()
+    finally:
+        monkeypatch.undo()
+
