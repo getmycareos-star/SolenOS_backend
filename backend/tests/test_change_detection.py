@@ -5730,7 +5730,7 @@ def test_recurrence_pattern_retires_when_all_linked_evidence_is_withdrawn():
                 person_id=person.id,
                 evidence_id=evidence_id,
                 review_type="quality",
-                outcome="sufficient",
+                outcome="adequate",
                 rationale="A later review confirms adequate detail for descriptive recurrence analysis.",
                 criteria=["record_completeness"],
                 policy_version="pattern-test-v2",
