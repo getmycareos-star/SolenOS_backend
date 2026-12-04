@@ -89,7 +89,6 @@ def _retire_unsupported_situations(
             continue
         situation.is_active = False
         situation.state = SituationState.HISTORICAL
-        situation.superseded_by_situation_id = None
         situation.updated_at = reference_time
         note = (
             " This situation is no longer supported by current eligible source assessments. "
