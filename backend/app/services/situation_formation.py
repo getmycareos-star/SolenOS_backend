@@ -286,7 +286,10 @@ def _upsert_situation(db: Session, candidate: Situation) -> Situation:
         existing_signal_ids = {str(value) for value in (existing.signal_ids or []) if value}
         existing_change_ids = {str(value) for value in (existing.change_ids or []) if value}
         existing_pattern_ids = {str(value) for value in (existing.pattern_ids or []) if value}
-        exact_source_thread = (
+        has_candidate_sources = bool(
+            candidate_signal_ids or candidate_change_ids or candidate_pattern_ids
+        )
+        exact_source_thread = has_candidate_sources and (
             existing_signal_ids == candidate_signal_ids
             and existing_change_ids == candidate_change_ids
             and existing_pattern_ids == candidate_pattern_ids
