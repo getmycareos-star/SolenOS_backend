@@ -962,7 +962,9 @@ def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_
     event = SimpleNamespace(id="event-1", evidence_ids=["evidence-1"])
     evidence = SimpleNamespace(id="evidence-1", person_id="person-1")
     first_db = _session({Person: person, CareEvent: event, Evidence: evidence})
-    reconciled = Mock()
+    execution_order = []
+    first_db.add.side_effect = lambda receipt: execution_order.append("receipt_added")
+    reconciled = Mock(side_effect=lambda *args, **kwargs: execution_order.append("reconciled"))
     monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
 
     first = execution.execute_care_continuity_reconciliation(
@@ -978,6 +980,10 @@ def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_
     assert first["execution_receipt_id"] == receipt.id
     assert first["idempotency_key"] == receipt.idempotency_key
     assert first["lifecycle_status"] == "completed_in_caller_transaction"
+    assert first["stages"]["reconciliation"] == "completed_in_caller_transaction"
+    assert receipt.status == "completed_in_caller_transaction"
+    assert receipt.stage_statuses["reconciliation"] == "completed_in_caller_transaction"
+    assert execution_order == ["reconciled", "receipt_added"]
     assert first["idempotent_replay"] is False
     reconciled.assert_called_once()
 
