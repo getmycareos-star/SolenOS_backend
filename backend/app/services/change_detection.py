@@ -22,6 +22,7 @@ from app.services.baseline import (
 from app.core.change_enums import ChangeType, ChangeDirection, BaselineConfidence, SignificanceVerdict
 from app.core.care_taxonomy import FUNCTIONAL_DOMAIN_REGISTRY_VERSION
 
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 
 
 def _canonical_digest(value: Any) -> str:
@@ -1173,7 +1174,7 @@ def _assertion_dependency_snapshots(
             evidence_id for evidence_id in linked_ids
             if evidence_id in evidence
             and str(getattr(evidence[evidence_id], "evidence_status", "") or "").lower()
-                not in {"deleted_by_caregiver", "invalidated", "superseded"}
+                not in RETIRED_EVIDENCE_STATUSES
         }
         lineage_valid = (
             (not assertion.source_event_id or (
@@ -1535,7 +1536,7 @@ def detect_numeric_observation_changes(
             or_(
                 Evidence.evidence_status.is_(None),
                 func.lower(Evidence.evidence_status).notin_(
-                    ("deleted_by_caregiver", "invalidated", "superseded")
+                    RETIRED_EVIDENCE_STATUSES
                 ),
             ),
             has_current_version,
