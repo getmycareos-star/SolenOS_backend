@@ -7,7 +7,7 @@ import pytest
 from app.schemas.observation_coverage import ObservationCoverageCreate
 
 from app.core.database import Base
-from app.models.care import Person, Caregiver
+from app.models.care import Person, Caregiver, Evidence
 from app.models.observation_coverage import ObservationCoverage
 from app.services.observation_coverage import assess_observation_coverage
 
@@ -24,6 +24,16 @@ def _db():
     db.add_all([person, caregiver])
     db.commit()
     return db, person, caregiver
+
+def _add_source_evidence(db, person, caregiver, evidence_id):
+    db.add(Evidence(
+        id=evidence_id,
+        person_id=person.id,
+        type="caregiver_report",
+        source_text=f"Persisted source for {evidence_id}.",
+        uploaded_by_caregiver_id=caregiver.id,
+        evidence_status="active",
+    ))
 
 
 def test_missing_coverage_is_unknown_not_no_events():
@@ -255,6 +265,7 @@ def test_recurrence_pattern_persists_inter_event_interval_metrics():
     try:
         start = datetime(2026, 10, 1, tzinfo=timezone.utc)
         for i, days in enumerate((0, 2, 7, 8)):
+            _add_source_evidence(db, person, caregiver, f"source-{i}")
             db.add(CareEvent(
                 id=f"interval-event-{i}",
                 person_id=person.id,
@@ -372,6 +383,7 @@ def test_pattern_reassessment_supersedes_metrics_when_coverage_changes():
         event_start = datetime(2026, 10, 1, tzinfo=timezone.utc)
         reference_time = event_start + timedelta(days=10)
         for i, days in enumerate((0, 2, 7, 8)):
+            _add_source_evidence(db, person, caregiver, f"coverage-recalc-source-{i}")
             db.add(CareEvent(
                 id=f"coverage-recalc-event-{i}",
                 person_id=person.id,
@@ -488,6 +500,7 @@ def test_frequency_pattern_requires_covered_equal_windows_and_explains_measureme
         current_start = now - timedelta(days=30)
         # One event in the prior 30-day interval and three in the current interval.
         for i, days_ago in enumerate((45, 20, 10, 5)):
+            _add_source_evidence(db, person, caregiver, f"frequency-source-{i}")
             db.add(CareEvent(
                 id=f"frequency-event-{i}", person_id=person.id, event_type="mobility",
                 status="recorded", occurred_at=now - timedelta(days=days_ago),
@@ -533,6 +546,7 @@ def test_frequency_pattern_is_withheld_when_coverage_is_unknown():
     try:
         now = datetime.now(timezone.utc)
         for i, days_ago in enumerate((45, 20, 10, 5)):
+            _add_source_evidence(db, person, caregiver, f"frequency-unknown-source-{i}")
             db.add(CareEvent(
                 id=f"frequency-unknown-event-{i}", person_id=person.id, event_type="mobility",
                 status="recorded", occurred_at=now - timedelta(days=days_ago),
@@ -640,6 +654,7 @@ def test_reassessment_retires_patterns_when_all_source_events_are_invalidated():
         reference_time = start + timedelta(days=10)
         events = []
         for index, day in enumerate((0, 2, 7, 8)):
+            _add_source_evidence(db, person, caregiver, f"retire-pattern-source-{index}")
             event = CareEvent(
                 id=f"retire-pattern-event-{index}",
                 person_id=person.id,
