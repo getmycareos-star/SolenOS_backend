@@ -284,14 +284,21 @@ def _upsert_situation(db: Session, candidate: Situation) -> Situation:
         if {str(value) for value in (existing.signal_types or []) if value} != candidate_signal_types:
             continue
         existing_signal_ids = {str(value) for value in (existing.signal_ids or []) if value}
-        if candidate_signal_ids:
-            same_source_thread = existing_signal_ids == candidate_signal_ids
-        else:
-            same_source_thread = (
-                {str(value) for value in (existing.change_ids or []) if value} == candidate_change_ids
-                and {str(value) for value in (existing.pattern_ids or []) if value} == candidate_pattern_ids
+        existing_change_ids = {str(value) for value in (existing.change_ids or []) if value}
+        existing_pattern_ids = {str(value) for value in (existing.pattern_ids or []) if value}
+        exact_source_thread = (
+            existing_signal_ids == candidate_signal_ids
+            and existing_change_ids == candidate_change_ids
+            and existing_pattern_ids == candidate_pattern_ids
+        )
+        overlapping_active_thread = bool(
+            existing.is_active and (
+                (existing_signal_ids & candidate_signal_ids)
+                or (existing_change_ids & candidate_change_ids)
+                or (existing_pattern_ids & candidate_pattern_ids)
             )
-        if not same_source_thread or existing.superseded_by_situation_id:
+        )
+        if not (exact_source_thread or overlapping_active_thread) or existing.superseded_by_situation_id:
             continue
 
         for field in (
