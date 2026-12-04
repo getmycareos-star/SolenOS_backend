@@ -142,7 +142,7 @@ _CRITICAL = re.compile(
     r"unconscious|stroke symptoms|face drooping|(?:her|his|their|the|mum's|mom's|dad's) face(?: is| has become| looks)? drooping(?: on one side)?|possible stroke|suspected stroke|"
     r"having a stroke|signs of stroke|sudden weakness|slurred speech|speech is slurred|"
     r"(?:speech|words|talking)\b.{0,35}\b(?:suddenly )?(?:became|becomes|is|was|sounds?)?\s*slurred|"
-    r"sudden confusion|suddenly confused|suddenly (?:became|got) confused|new confusion|"
+    r"sudden confusion|suddenly confused|suddenly (?:became|got) confused|"
     r"sudden vision loss|cannot see out of one eye|can't see out of one eye|"
     r"one[- ]sided weakness|weakness on one side|numbness on one side|"
     r"sudden numbness|one side of (?:the |her |his |their )?face(?: is| has become| looks)? drooping|"
@@ -165,7 +165,7 @@ _CRITICAL = re.compile(
 _ACUTE_CHANGE_RECENT = re.compile(
     r"\b(?:today|this morning|yesterday|last night|overnight|"
     r"since yesterday|since last night|since this morning|"
-    r"in the last 24 hours|over the last day|over the past day|recently)\b",
+    r"in the last 24 hours|over the last day|over the past day|recently|new confusion)\b",
     re.I,
 )
 _ACUTE_CHANGE_BASELINE = re.compile(
@@ -175,7 +175,9 @@ _ACUTE_CHANGE_BASELINE = re.compile(
     r"unlike (?:her|his|their) usual|"
     r"was (?:fine|normal|herself|himself) last week|"
     r"fine last week|new change|change from (?:her|his|their|the) usual|"
-    r"seems different|seemed different|this seems different)\b",
+    r"seems different|seemed different|this seems different|new confusion|"
+    r"more confused than (?:usual|normal)|more disoriented than (?:usual|normal)|"
+    r"not acting like (?:herself|himself|themselves))\b",
     re.I,
 )
 _ACUTE_CHANGE_FEATURE = re.compile(
