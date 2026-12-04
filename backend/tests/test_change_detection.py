@@ -2944,12 +2944,17 @@ def test_invalidating_last_source_event_retires_active_emergence_assessment():
             id="invalidated-source-caregiver", name="Invalidated source caregiver",
             email="invalidated-source@example.com", relationship="Family", person_id=person.id,
         )
+        source = Evidence(
+            id="source-evidence", person_id=person.id, type="caregiver_report",
+            source_text="Caregiver report for the recorded fall.",
+            uploaded_by_caregiver_id=caregiver.id, evidence_status="active",
+        )
         event = CareEvent(
             id="invalidated-source-event", person_id=person.id, event_type="fall",
             status="recorded", occurred_at=datetime.now(timezone.utc) - timedelta(days=2),
             title="Recorded fall", created_by_caregiver_id=caregiver.id, evidence_ids=["source-evidence"],
         )
-        db.add_all([person, caregiver, event])
+        db.add_all([person, caregiver, source, event])
         db.commit()
 
         from app.services.change_detection import detect_event_changes
