@@ -5858,8 +5858,25 @@ def test_longitudinal_baseline_excludes_latest_insufficient_and_contested_source
                 evidence_ids=[evidence_id],
                 created_by_caregiver_id=caregiver.id,
             ))
-        db.flush()
         db.add_all([
+            Evidence(
+                id="baseline-review-evidence-5",
+                person_id=person.id,
+                type="caregiver_report",
+                source_text="A caregiver-deleted event source.",
+                uploaded_by_caregiver_id=caregiver.id,
+                evidence_status="active",
+            ),
+            CareEvent(
+                id="baseline-review-event-5",
+                person_id=person.id,
+                event_type="fall",
+                status="DELETED_BY_CAREGIVER",
+                occurred_at=now - timedelta(days=3),
+                title="Deleted fall report",
+                evidence_ids=["baseline-review-evidence-5"],
+                created_by_caregiver_id=caregiver.id,
+            ),
             EvidenceReviewRecord(
                 id="baseline-review-insufficient",
                 person_id=person.id,
