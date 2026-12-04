@@ -5503,3 +5503,61 @@ def test_assertion_transition_preserves_all_same_time_corroborating_assertions()
         db.close()
         teardown_db()
 
+def test_explicit_change_reassessment_pages_through_entire_daily_capture_backfill(monkeypatch):
+    setup_db()
+    try:
+        from app.core.database import get_db
+        from app.services import capture_review, care_continuity_execution
+        app.dependency_overrides[get_db] = override_get_db
+        db = TestingSessionLocal()
+        person = Person(id="person-backfill-pages", name="Backfill pages")
+        caregiver = Caregiver(
+            id="caregiver-backfill-pages",
+            name="Backfill pages caregiver",
+            email="backfill-pages@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.commit()
+        token = issue_scoped_session(db, person, caregiver)
+        db.close()
+
+        calls = []
+        def fake_backfill(session, *, person_id, limit, offset=0):
+            calls.append((person_id, limit, offset))
+            return {
+                "events_scanned": 200 if offset == 0 else 17,
+                "observations_available": 0,
+                "evidence_missing": 0,
+                "truncated": offset == 0,
+            }
+        monkeypatch.setattr(
+            capture_review,
+            "backfill_structured_daily_capture_observations",
+            fake_backfill,
+        )
+        reconciliations = []
+        monkeypatch.setattr(
+            care_continuity_execution,
+            "execute_care_continuity_reconciliation",
+            lambda session, person_id, **kwargs: reconciliations.append((person_id, kwargs)),
+        )
+
+        client = TestClient(app)
+        response = client.post(
+            "/api/v1/change/changes/reassess",
+            params={"person_id": person.id},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200, response.text
+        assert calls == [
+            (person.id, 200, 0),
+            (person.id, 200, 200),
+        ]
+        assert len(reconciliations) == 1
+        assert reconciliations[0][0] == person.id
+        assert reconciliations[0][1]["workflow"] == "explicit_change_reassessment"
+    finally:
+        teardown_db()
+
