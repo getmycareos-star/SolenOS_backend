@@ -690,6 +690,19 @@ def test_duplicate_events_not_counted_as_multiple_falls():
         db.commit()
         now = datetime.now(timezone.utc)
         event_time = now - timedelta(days=3)
+        db.add_all([
+            Evidence(
+                id="evidence-1", person_id=person.id, type="caregiver_report",
+                source_text="First persisted source for the fall report.",
+                uploaded_by_caregiver_id=caregiver.id, evidence_status="active",
+            ),
+            Evidence(
+                id="evidence-2", person_id=person.id, type="caregiver_report",
+                source_text="Second persisted source for the fall report.",
+                uploaded_by_caregiver_id=caregiver.id, evidence_status="active",
+            ),
+        ])
+        db.flush()
         event = CareEvent(
             person_id=person.id,
             event_type="fall",
