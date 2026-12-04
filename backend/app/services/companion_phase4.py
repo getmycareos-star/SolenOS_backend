@@ -14,6 +14,8 @@ from typing import Any
 
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.capture_analysis import DocumentReviewEvent
+from app.models.care_continuity import EvidenceReviewRecord
+from app.models.uncertainty import ContradictionResolutionEvent
 
 
 _INTENT_PATTERNS = (
@@ -655,6 +657,25 @@ def _assessment_relevance(assessment: SignificanceAssessment, question: str, int
     return score
 
 
+def _latest_ids_by_scope(rows: list[Any], scope_fields: tuple[str, ...]) -> set[str]:
+    """Return the final append-only event ID per natural lifecycle scope.
+
+    Callers must pass rows ordered by the authoritative version/time columns
+    and a deterministic ID tie-breaker. Comparing only whether an event still
+    exists is insufficient: a later decision can supersede an earlier event
+    without mutating or deleting that earlier row.
+    """
+    latest: dict[tuple[str, ...], str] = {}
+    for row in rows:
+        scope = tuple(str(getattr(row, field, "") or "") for field in scope_fields)
+        if not all(scope):
+            continue
+        identifier = str(getattr(row, "id", "") or "")
+        if identifier:
+            latest[scope] = identifier
+    return set(latest.values())
+
+
 def load_relevant_significance_assessments_with_coverage(
     db: Any,
     person_id: str,
@@ -721,10 +742,10 @@ def load_relevant_significance_assessments_with_coverage(
     ))
     document_review_statuses: dict[str, str] = {}
     if document_review_ids:
-        # Review events are append-only and person-scoped. Resolve them from
-        # their authoritative table because the general LCR projection does
-        # not currently expose this event stream.
-        review_rows = (
+        # Resolve each referenced event against the latest decision for the
+        # same analysis/candidate pair. Append-only history preserves old
+        # decisions, but only the highest decision_version is current.
+        referenced_review_rows = (
             db.query(DocumentReviewEvent)
             .filter(
                 DocumentReviewEvent.person_id == str(person_id),
@@ -732,10 +753,112 @@ def load_relevant_significance_assessments_with_coverage(
             )
             .all()
         )
+        review_scope_ids = list(dict.fromkeys(
+            str(row.analysis_id) for row in referenced_review_rows if row.analysis_id
+        ))
+        latest_review_ids: set[str] = set()
+        if review_scope_ids:
+            review_history_rows = (
+                db.query(DocumentReviewEvent)
+                .filter(
+                    DocumentReviewEvent.person_id == str(person_id),
+                    DocumentReviewEvent.analysis_id.in_(review_scope_ids),
+                )
+                .order_by(
+                    DocumentReviewEvent.analysis_id.asc(),
+                    DocumentReviewEvent.candidate_index.asc(),
+                    DocumentReviewEvent.decision_version.asc(),
+                    DocumentReviewEvent.id.asc(),
+                )
+                .all()
+            )
+            latest_review_ids = _latest_ids_by_scope(
+                review_history_rows, ("analysis_id", "candidate_index"),
+            )
         document_review_statuses = {
-            str(row.id): str(row.decision or "").strip().casefold()
-            for row in review_rows
+            str(row.id): (
+                str(row.decision or "").strip().casefold()
+                if str(row.id) in latest_review_ids else ""
+            )
+            for row in referenced_review_rows
         }
+
+    # Evidence reviews are also append-only. A prior positive review cannot
+    # remain authoritative after a newer review of the same evidence/review
+    # type. Resolve only scopes referenced by this assessment batch.
+    evidence_review_ids = list(dict.fromkeys(
+        str(link.source_id) for link in links
+        if str(link.source_type or "").strip().casefold() == "evidence_review_record"
+    ))
+    latest_evidence_review_ids: set[str] = set()
+    if evidence_review_ids:
+        referenced_evidence_reviews = (
+            db.query(EvidenceReviewRecord)
+            .filter(
+                EvidenceReviewRecord.person_id == str(person_id),
+                EvidenceReviewRecord.id.in_(evidence_review_ids),
+            )
+            .all()
+        )
+        review_evidence_ids = list(dict.fromkeys(
+            str(row.evidence_id) for row in referenced_evidence_reviews if row.evidence_id
+        ))
+        if review_evidence_ids:
+            evidence_review_history = (
+                db.query(EvidenceReviewRecord)
+                .filter(
+                    EvidenceReviewRecord.person_id == str(person_id),
+                    EvidenceReviewRecord.evidence_id.in_(review_evidence_ids),
+                )
+                .order_by(
+                    EvidenceReviewRecord.evidence_id.asc(),
+                    EvidenceReviewRecord.review_type.asc(),
+                    EvidenceReviewRecord.created_at.asc(),
+                    EvidenceReviewRecord.id.asc(),
+                )
+                .all()
+            )
+            latest_evidence_review_ids = _latest_ids_by_scope(
+                evidence_review_history, ("evidence_id", "review_type"),
+            )
+
+    # Contradiction resolution events record transitions, not a mutable
+    # current-state row. Only the last transition for a contradiction may
+    # validate a significance dependency.
+    resolution_event_ids = list(dict.fromkeys(
+        str(link.source_id) for link in links
+        if str(link.source_type or "").strip().casefold() == "contradiction_resolution_event"
+    ))
+    latest_resolution_event_ids: set[str] = set()
+    if resolution_event_ids:
+        referenced_resolution_rows = (
+            db.query(ContradictionResolutionEvent)
+            .filter(
+                ContradictionResolutionEvent.person_id == str(person_id),
+                ContradictionResolutionEvent.id.in_(resolution_event_ids),
+            )
+            .all()
+        )
+        contradiction_ids = list(dict.fromkeys(
+            str(row.contradiction_id) for row in referenced_resolution_rows if row.contradiction_id
+        ))
+        if contradiction_ids:
+            resolution_history_rows = (
+                db.query(ContradictionResolutionEvent)
+                .filter(
+                    ContradictionResolutionEvent.person_id == str(person_id),
+                    ContradictionResolutionEvent.contradiction_id.in_(contradiction_ids),
+                )
+                .order_by(
+                    ContradictionResolutionEvent.contradiction_id.asc(),
+                    ContradictionResolutionEvent.created_at.asc(),
+                    ContradictionResolutionEvent.id.asc(),
+                )
+                .all()
+            )
+            latest_resolution_event_ids = _latest_ids_by_scope(
+                resolution_history_rows, ("contradiction_id",),
+            )
     total_links_by_assessment: dict[str, int] = {}
     links_by_assessment: dict[str, list[dict[str, Any]]] = {}
     for link in links:
@@ -765,8 +888,38 @@ def load_relevant_significance_assessments_with_coverage(
             decision = document_review_statuses.get(source_id, "")
             if not decision or decision != assessment_source_status:
                 continue
-            current_status = "append_only_review_decision:" + decision
-            lineage_validation = "person_scoped_append_only_document_review_event"
+            current_status = "latest_append_only_review_decision:" + decision
+            lineage_validation = "person_scoped_latest_document_candidate_review_event"
+
+        elif source_type == "evidence_review_record":
+            if source_id not in latest_evidence_review_ids:
+                continue
+            snapshot_record = snapshot_records_by_assessment.get(assessment_id, {}).get((source_type, source_id))
+            live_record = live_source_records.get((source_type, source_id))
+            if (
+                not current_status
+                or current_status != assessment_source_status
+                or not isinstance(snapshot_record, dict)
+                or not isinstance(live_record, dict)
+                or not _snapshot_matches_live_significance_source(source_type, snapshot_record, live_record)
+            ):
+                continue
+            lineage_validation = "latest_person_scoped_evidence_review_for_type"
+
+        elif source_type == "contradiction_resolution_event":
+            if source_id not in latest_resolution_event_ids:
+                continue
+            snapshot_record = snapshot_records_by_assessment.get(assessment_id, {}).get((source_type, source_id))
+            live_record = live_source_records.get((source_type, source_id))
+            if (
+                not current_status
+                or current_status != assessment_source_status
+                or not isinstance(snapshot_record, dict)
+                or not isinstance(live_record, dict)
+                or not _snapshot_matches_live_significance_source(source_type, snapshot_record, live_record)
+            ):
+                continue
+            lineage_validation = "latest_person_scoped_contradiction_resolution_event"
 
         elif source_type in {"care_event", "evidence", "evidence_observation", "care_assertion"} and str(link.evidence_role or "") != "contextual_association":
             snapshot_record = snapshot_records_by_assessment.get(assessment_id, {}).get((source_type, source_id))
@@ -794,7 +947,7 @@ def load_relevant_significance_assessments_with_coverage(
                 continue
             lineage_validation = "live_contextual_event_status_checked"
 
-        elif source_type in {"evidence_review_record", "contradiction", "contradiction_resolution_event"}:
+        elif source_type == "contradiction":
             # These records describe a review/resolution state, not a care fact.
             # Their exact state and assessment-time snapshot must both match;
             # a negative or unresolved decision remains visible as such.
