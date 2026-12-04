@@ -309,10 +309,22 @@ def reassess_changes(person_id: str, request: Request, db: Session = Depends(get
         from app.services.capture_review import backfill_structured_daily_capture_observations
         from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 
-        # Backfill deterministic details from older structured Daily Care
-        # submissions before reassessing the longitudinal record. This is
-        # idempotent and runs only on this authenticated, explicit write path.
-        backfill_structured_daily_capture_observations(db, person_id=person_id, limit=200)
+        # Backfill every page of older structured Daily Care submissions
+        # before reassessing the longitudinal record. A single bounded page
+        # silently left older observations out of the baseline; continue until
+        # the service explicitly reports that the final page was reached.
+        page_size = 200
+        offset = 0
+        while True:
+            backfill_page = backfill_structured_daily_capture_observations(
+                db, person_id=person_id, limit=page_size, offset=offset
+            )
+            scanned = int(backfill_page.get("events_scanned") or 0)
+            offset += scanned
+            if not backfill_page.get("truncated"):
+                break
+            if scanned <= 0:
+                raise RuntimeError("Daily Care observation backfill made no progress")
         # A fresh reference time gives each explicit reassessment a distinct,
         # replay-safe receipt while keeping every detector on one time boundary.
         reference_time = datetime.now(timezone.utc)
