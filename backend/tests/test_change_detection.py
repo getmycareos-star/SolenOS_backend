@@ -6001,9 +6001,21 @@ def test_situation_reassessment_discovers_event_domains_with_only_late_arriving_
             created_by_caregiver_id=caregiver.id,
             evidence_ids=[],
         ))
+        for subject_type in ("fall", "assertion:person.mobility", "numeric_measurement"):
+            db.add(Change(
+                id=f"late-situation-domain-change-{subject_type}",
+                person_id=person.id,
+                subject_type=subject_type,
+                subject_id=person.id,
+                change_type=ChangeType.TRANSITION,
+                change_direction=ChangeDirection.UNKNOWN,
+                evidence_ids=[],
+                confirmation_status="detected",
+                is_active=True,
+            ))
         db.commit()
         domains = _get_recent_event_types(db, person.id, datetime.now(timezone.utc))
-        assert domains == ["mobility_observation"]
+        assert domains == ["fall", "mobility_observation"]
         db.close()
     finally:
         teardown_db()
