@@ -48,6 +48,9 @@ def test_security_helper_catalog_contains_scoped_authorization_helpers():
     assert "_require_change_permission" in AUTH_HELPERS
     assert "_require_safety_permission" in AUTH_HELPERS
     assert "_require_action_scope" in AUTH_HELPERS
+    assert "_session_profile" in AUTH_HELPERS
+    assert "_assert_person_scope" in AUTH_HELPERS
+    assert "_identity" in AUTH_HELPERS
 
 
 def test_call_name_resolves_direct_and_attribute_calls():
