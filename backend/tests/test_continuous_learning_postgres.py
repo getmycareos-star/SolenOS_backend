@@ -56,10 +56,25 @@ def test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals():
     assert invalid.status_code == 422
 
 
+def _enable_improvement_consent(client, created, headers):
+    response = client.post("/api/v1/consent", headers=headers, json={
+        "person_id": created["person"]["id"],
+        "caregiver_id": created["caregiver"]["id"],
+        "medical_disclaimer_acknowledged": True,
+        "privacy_model_acknowledged": True,
+        "multi_caregiver_acknowledged": True,
+        "no_advertising_acknowledged": True,
+        "data_improvement_consent": True,
+        "accepted_terms_version": "2026-10",
+    })
+    assert response.status_code == 200, response.text
+
+
 def test_feedback_is_caregiver_scoped_and_withdrawable():
     client = TestClient(app)
     created = _session(client, "Feedback test " + uuid.uuid4().hex[:8])
     headers = {"Authorization": f"Bearer {created['access_token']}"}
+    _enable_improvement_consent(client, created, headers)
     response = client.post("/api/v1/learning/feedback", headers=headers, json={
         "category": "confusing", "workflow": "documents", "rating": 2,
         "detail": "The document review screen was difficult to understand. Contact me at pilot@example.test."
