@@ -1063,9 +1063,17 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             person_voice_context = {
                 "category": source_context.get("category"),
                 "source_kind": person_voice_source_kind or None,
+                "attribution_status": {
+                    "direct_expression": "caregiver_recorded_person_expression",
+                    "caregiver_observation": "caregiver_observation_not_person_expression",
+                    "caregiver_interpretation": "caregiver_interpretation_not_person_expression",
+                    "third_party_report": "third_party_report_not_direct_capture",
+                }.get(person_voice_source_kind, "person_voice_source_kind_unknown"),
                 "contributor_label": source_context.get("contributor_label"),
                 "communication_method": source_context.get("communication_method"),
                 "support_used": source_context.get("support_used"),
+                "currentness": "not_established",
+                "wording_status": "not_verified_verbatim",
             }
         if is_person_voice and person_voice_source_kind == "direct_expression":
             interpretation_limit = (
