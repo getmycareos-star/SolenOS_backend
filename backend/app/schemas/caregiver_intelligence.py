@@ -375,7 +375,8 @@ class DuplicateActionReview(BaseModel):
 
 
 class CaregiverContextBase(BaseModel):
-    caregiver_id: str
+    # Null denotes care-circle-shared context; a profile ID denotes private context.
+    caregiver_id: Optional[str] = None
     person_id: str
     proximity_category: Optional[CaregiverProximityCategory] = None
     observation_window_start: Optional[str] = None
