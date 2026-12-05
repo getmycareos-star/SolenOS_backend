@@ -44,6 +44,7 @@ def teardown_function():
     app.dependency_overrides.clear()
     main_module.SessionLocal = DefaultSessionLocal
     Base.metadata.drop_all(bind=engine)
+    engine.dispose()
 
 
 def create_session(client, person_name):
