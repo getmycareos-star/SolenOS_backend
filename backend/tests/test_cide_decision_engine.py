@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from app.services.cide_decision_engine import (
+    _apply_decision_memory,
     _candidate_for_findings,
     _decision_memory_summary,
     detect_emergency_signals,
@@ -202,3 +203,53 @@ def test_decision_memory_marks_professional_contact_as_caregiver_reported():
 
     assert memory["follow_up_status"] == "professional_contact_reported"
     assert "advice has not yet been recorded" in memory["follow_up_summary"]
+
+
+def _decision_memory(status, summary="Caregiver-reported follow-up update."):
+    return {
+        "previous_decision_id": "decision-previous",
+        "previous_classification": "prompt_professional_attention",
+        "previous_decided_at": None,
+        "follow_up_status": status,
+        "follow_up_summary": summary,
+        "outcome_events": [],
+        "interpretation_boundary": "Caregiver-reported follow-up is not independent verification and does not establish causation.",
+    }
+
+
+def _decision_candidate(classification):
+    return {
+        "classification": classification,
+        "urgency": "routine",
+        "severity": "normal",
+        "escalation_reason": None,
+        "rationale": "Existing rationale.",
+        "recommended_action": "Review the saved care information.",
+        "source_snapshot": {},
+        "known_information": [],
+        "contextual_factors": [],
+    }
+
+
+def test_caregiver_reported_worsening_escalates_a_non_emergency_decision():
+    candidate = _decision_candidate("continue_monitoring")
+    _apply_decision_memory(candidate, _decision_memory("caregiver_reported_worsening"))
+    assert candidate["classification"] == "prompt_professional_attention"
+    assert candidate["urgency"] == "prompt"
+    assert "Contact the person's healthcare professional promptly" in candidate["recommended_action"]
+
+
+def test_caregiver_reported_improvement_does_not_downgrade_professional_review():
+    candidate = _decision_candidate("prompt_professional_attention")
+    _apply_decision_memory(candidate, _decision_memory("caregiver_reported_improvement"))
+    assert candidate["classification"] == "prompt_professional_attention"
+    assert "Keep the planned professional review" in candidate["recommended_action"]
+
+
+def test_caregiver_reported_improvement_does_not_hide_emergency_guidance():
+    candidate = _decision_candidate("immediate_safety_concern")
+    candidate["recommended_action"] = "Contact emergency medical services immediately."
+    _apply_decision_memory(candidate, _decision_memory("caregiver_reported_improvement"))
+    assert candidate["classification"] == "immediate_safety_concern"
+    assert "Contact emergency medical services immediately" in candidate["recommended_action"]
+    assert "does not replace emergency assessment" in candidate["recommended_action"]
