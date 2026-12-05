@@ -128,8 +128,9 @@ jobs:
               "ref": os.environ.get("GITHUB_REF"),
               "commit_sha": os.environ.get("GITHUB_SHA"),
               "database": {
-                  "engine": "PostgreSQL",
-                  "source": "ephemeral GitHub Actions service",
+                  "postgresql_service_provisioned": True,
+                  "test_postgres_url_available": True,
+                  "application_database_url_overridden": False,
                   "production_database_access": False,
               },
               "checks": {
@@ -140,6 +141,7 @@ jobs:
                   "service_consumer_inventory": "passed",
               },
               "production_deployment": False,
+              "test_scope_note": "The full pytest invocation uses the application default database unless an individual test explicitly consumes TEST_POSTGRES_URL. Mandatory PostgreSQL persistence and migration evidence is produced by the dedicated PostgreSQL migration and document lifecycle workflows.",
               "result": "passed",
           }
           Path("reports/backend-verification-manifest.json").write_text(
