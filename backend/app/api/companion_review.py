@@ -635,7 +635,7 @@ def review_companion_care_update(
                 "preceding_activity", "environment", "noise", "lighting", "temperature",
                 "location", "people_present", "caregiver_approach", "communication",
                 "routine_change", "intervention", "outcome", "possible_discomfort",
-                "duration", "intensity",
+                "duration", "intensity", "caregiver_impact", "supervision_requirement", "care_task_difficulty",
             }
             source_quoted_context = {
                 key: value.strip()[:240]
