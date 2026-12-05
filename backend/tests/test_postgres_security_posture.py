@@ -305,3 +305,22 @@ def test_posture_report_requires_forced_rls_and_policy_for_coverage():
     assert report["rls_coverage_complete"] is True
     assert report["tenant_tables"][0]["has_tenant_context_policy_signal"] is True
     assert report["tenant_tables_missing_forced_rls_or_policy"] == []
+
+def test_posture_report_blocks_executable_security_definer_functions_until_reviewed():
+    identity = _identity()
+    security_definer_functions = [{
+        "schema_name": "public",
+        "function_name": "unsafe_definer_candidate",
+        "function_owner": "migration_owner",
+        "function_settings": None,
+        "executable_by_current_role": True,
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(
+            identity, [], [],
+            security_definer_functions=security_definer_functions,
+        ))
+    )
+    assert report["role_is_restricted"] is False
+    assert report["role_restriction_failures"]["executable_security_definer_functions"] == security_definer_functions
+
