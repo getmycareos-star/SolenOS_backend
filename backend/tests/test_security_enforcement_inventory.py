@@ -216,3 +216,14 @@ def test_appointment_outcome_proposals_require_lcr_read_and_evidence_write():
         source = inspect.getsource(handler)
         assert '"view_lcr"' in source
         assert '"add_evidence"' in source
+
+
+def test_appointment_and_delta_permission_decisions_include_request_correlation():
+    import inspect
+    from app.api.appointment_workspace import _require_appointment_permission
+    from app.api.care_delta import reconcile_care_event
+
+    appointment_source = inspect.getsource(_require_appointment_permission)
+    delta_source = inspect.getsource(reconcile_care_event)
+    assert "request_id=getattr(request.state, \"request_id\", None)" in appointment_source
+    assert "request_id=getattr(request.state, \"request_id\", None)" in delta_source
