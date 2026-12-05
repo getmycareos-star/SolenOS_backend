@@ -306,7 +306,7 @@ def build_behavioral_intelligence(
         dates = {r["_occurred"].date().isoformat() for r in rows}
         recurring = len(rows) >= MIN_EPISODES and len(dates) >= MIN_DAYS
         ids = sorted({str(r.get("evidence_id")) for r in rows if r.get("evidence_id")})
-        source_record_ids = sorted({_source_id(r) for r in rows if _source_id(r)})
+        source_record_ids = sorted({str(r.get("source_record_id") or r.get("id") or _source_id(r)) for r in rows if (r.get("source_record_id") or r.get("id") or _source_id(r))})
         first_observed = min(r["_occurred"] for r in rows)
         last_observed = max(r["_occurred"] for r in rows)
         observed_span_days = max(0, (last_observed.date() - first_observed.date()).days)
@@ -359,7 +359,7 @@ def build_behavioral_intelligence(
                 "context_value": value, "association_status": "suspected_association",
                 "observation_count": len(unique), **_source_diversity(unique), "distinct_observation_days": len(days),
                 "evidence_ids": sorted({str(r.get("evidence_id")) for r in unique if r.get("evidence_id")}),
-                "source_record_ids": sorted({_source_id(r) for r in unique if _source_id(r)}),
+                "source_record_ids": sorted({str(r.get("source_record_id") or r.get("id") or _source_id(r)) for r in unique if (r.get("source_record_id") or r.get("id") or _source_id(r))}),
                 "source_references": [_source_reference(r) for r in unique],
                 "statement": f"{category.replace('_', ' ')} has repeatedly been reported alongside {key.replace('_', ' ')}: {value}. This is an association to review, not an established cause.",
                 "alternative_explanations": ["Other unrecorded circumstances may contribute.", "The association may be coincidental or reflect recording patterns.", "A physical or medical contributor may be present."],
@@ -369,7 +369,7 @@ def build_behavioral_intelligence(
                 "behaviour_category": category, "intervention": intervention,
                 "recorded_response": response, "observation_count": len(matched), **_source_diversity(matched),
                 "evidence_ids": sorted({str(r.get("evidence_id")) for r in matched if r.get("evidence_id")}),
-                "source_record_ids": sorted({_source_id(r) for r in matched if _source_id(r)}),
+                "source_record_ids": sorted({str(r.get("source_record_id") or r.get("id") or _source_id(r)) for r in matched if (r.get("source_record_id") or r.get("id") or _source_id(r))}),
                 "source_references": [_source_reference(r) for r in matched],
                 "interpretation": "Recorded response history only; sequence does not establish that the intervention caused the outcome.",
             })
@@ -411,7 +411,7 @@ def build_behavioral_intelligence(
                 contributors = sorted(set(possible + [item["possible_contributor"] for item in cross_domain]))
                 source_refs = [_source_reference(row)] + [item["source_reference"] for item in cross_domain[:5]]
                 evidence_ids = sorted({str(value) for value in [row.get("evidence_id")] + [item.get("evidence_id") for item in cross_domain] if value})
-                source_record_ids = sorted({str(value) for value in [_source_id(row)] + [item.get("source_record_id") for item in cross_domain] if value})
+                source_record_ids = sorted({str(value) for value in [row.get("source_record_id") or row.get("id") or _source_id(row)] + [item.get("source_record_id") for item in cross_domain] if value})
                 medical_flags.append({
                     "behaviour_category": category,
                     "possible_contributors": contributors,
