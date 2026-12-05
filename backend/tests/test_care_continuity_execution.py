@@ -1665,8 +1665,16 @@ def test_full_person_reassessment_is_valid_without_arbitrary_source_reference(mo
 
 def test_pending_situation_capture_receipt_does_not_run_reconciliation(monkeypatch):
     person = SimpleNamespace(id="person-pending-situation")
-    event = SimpleNamespace(id="event-pending-situation", evidence_ids=["evidence-pending-situation"])
-    evidence = SimpleNamespace(id="evidence-pending-situation", person_id=person.id)
+    event = SimpleNamespace(
+        id="event-pending-situation",
+        evidence_ids=["evidence-pending-situation"],
+        created_by_caregiver_id="caregiver-pending-situation",
+    )
+    evidence = SimpleNamespace(
+        id="evidence-pending-situation",
+        person_id=person.id,
+        uploaded_by_caregiver_id="caregiver-pending-situation",
+    )
     db = _session({Person: person, CareEvent: event, Evidence: evidence})
     reconciled = Mock()
     monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
