@@ -1,11 +1,13 @@
 """Caregiver-scoped product learning APIs; never mutate the Living Care Record."""
 import hashlib
 import re
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
@@ -105,7 +107,8 @@ def _properties(value):
     return result
 
 def _update_signal(db, person_id, workflow, event_name):
-    if event_name not in FAILURES: return
+    if event_name not in FAILURES:
+        return
     since = datetime.now(timezone.utc) - timedelta(days=30)
     rows = db.query(ProductUsageEvent).filter(
         ProductUsageEvent.person_id == person_id,
@@ -113,18 +116,25 @@ def _update_signal(db, person_id, workflow, event_name):
         ProductUsageEvent.event_name == event_name,
         ProductUsageEvent.occurred_at >= since,
     ).order_by(ProductUsageEvent.occurred_at.desc()).limit(20).all()
-    if len(rows) < 3: return
+    if len(rows) < 3:
+        return
     fingerprint = hashlib.sha256(f"{person_id}:{workflow}:{event_name}".encode()).hexdigest()
-    signal = db.query(LearningSignal).filter_by(person_id=person_id, fingerprint=fingerprint).first()
     evidence = [row.id for row in rows]
-    if signal is None:
-        db.add(LearningSignal(person_id=person_id, signal_type=event_name, workflow=workflow,
-            fingerprint=fingerprint, evidence_count=len(rows), confidence=min(0.60, 0.25 + len(rows)*0.01),
-            evidence_event_ids=evidence, status="needs_review"))
-    else:
-        signal.evidence_count = len(rows)
-        signal.confidence = min(0.60, 0.25 + len(rows)*0.01)
-        signal.evidence_event_ids = evidence
+    confidence = min(0.60, 0.25 + len(rows) * 0.01)
+    statement = pg_insert(LearningSignal.__table__).values(
+        id=str(uuid.uuid4()), person_id=person_id, signal_type=event_name,
+        workflow=workflow, fingerprint=fingerprint, evidence_count=len(rows),
+        confidence=confidence, evidence_event_ids=evidence, status="needs_review",
+    ).on_conflict_do_update(
+        constraint="uq_learning_signal_person_fingerprint",
+        set_={
+            "evidence_count": len(rows),
+            "confidence": confidence,
+            "evidence_event_ids": evidence,
+            "status": "needs_review",
+        },
+    )
+    db.execute(statement)
 
 @router.post("/usage-events")
 def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Depends(get_db)):
