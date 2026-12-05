@@ -1,0 +1,94 @@
+"""PostgreSQL integration tests for caregiver-scoped continuous learning."""
+import os
+import uuid
+from datetime import datetime, timezone
+import pytest
+from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires migrated PostgreSQL DATABASE_URL")
+
+from app.main import app
+from app.core.database import SessionLocal
+from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal
+
+
+def _session(client, label):
+    response = client.post("/api/v1/sessions/anonymous", json={"name": label, "caregiver_name": "Pilot caregiver"})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals():
+    client = TestClient(app)
+    created = _session(client, "Learning test " + uuid.uuid4().hex[:8])
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    person_id = created["person"]["id"]
+    now = datetime.now(timezone.utc).isoformat()
+    events = [{
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "save_failed",
+        "workflow": "daily_care",
+        "outcome": "failure",
+        "occurred_at": now,
+        "properties": {"stage": "review", "failure_code": "network_timeout"},
+    } for _ in range(3)]
+    saved = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": events})
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == {"accepted": 3, "duplicates": 0}
+
+    duplicate = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [events[0]]})
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json() == {"accepted": 0, "duplicates": 1}
+
+    with SessionLocal() as db:
+        rows = db.query(ProductUsageEvent).filter_by(person_id=person_id, event_name="save_failed").all()
+        assert len(rows) == 3
+        signal = db.query(LearningSignal).filter_by(person_id=person_id, workflow="daily_care").one()
+        assert signal.evidence_count == 3
+        assert signal.status == "needs_review"
+        assert signal.confidence <= 0.60
+        assert len(signal.evidence_event_ids) == 3
+
+    # Free text and identifiers are not accepted in the behavioural event stream.
+    invalid = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [{
+        **events[0], "idempotency_key": uuid.uuid4().hex, "properties": {"stage": "Jane Doe"}
+    }]})
+    assert invalid.status_code == 422
+
+
+def test_feedback_is_caregiver_scoped_and_withdrawable():
+    client = TestClient(app)
+    created = _session(client, "Feedback test " + uuid.uuid4().hex[:8])
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    response = client.post("/api/v1/learning/feedback", headers=headers, json={
+        "category": "confusing", "workflow": "documents", "rating": 2,
+        "detail": "The document review screen was difficult to understand. Contact me at pilot@example.test."
+    })
+    assert response.status_code == 201, response.text
+    feedback_id = response.json()["id"]
+    listed = client.get("/api/v1/learning/feedback", headers=headers)
+    assert listed.status_code == 200
+    assert any(row["id"] == feedback_id for row in listed.json())
+    assert "pilot@example.test" not in next(row["detail"] for row in listed.json() if row["id"] == feedback_id)
+
+    withdrawn = client.delete(f"/api/v1/learning/feedback/{feedback_id}", headers=headers)
+    assert withdrawn.status_code == 204
+    listed_again = client.get("/api/v1/learning/feedback", headers=headers)
+    assert all(row["id"] != feedback_id for row in listed_again.json())
+
+
+def test_learning_summary_cannot_cross_care_record_boundary():
+    client = TestClient(app)
+    first = _session(client, "First " + uuid.uuid4().hex[:8])
+    second = _session(client, "Second " + uuid.uuid4().hex[:8])
+    first_headers = {"Authorization": f"Bearer {first['access_token']}"}
+    second_headers = {"Authorization": f"Bearer {second['access_token']}"}
+    event = {
+        "idempotency_key": uuid.uuid4().hex, "event_name": "workflow_completed",
+        "workflow": "daily_care", "outcome": "success",
+        "occurred_at": datetime.now(timezone.utc).isoformat(), "properties": {"stage": "saved"}
+    }
+    assert client.post("/api/v1/learning/usage-events", headers=first_headers, json={"events": [event]}).status_code == 200
+    summary = client.get("/api/v1/learning/summary", headers=second_headers)
+    assert summary.status_code == 200
+    assert summary.json()["usage_events"] == {}
