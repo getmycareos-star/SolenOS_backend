@@ -148,3 +148,57 @@ def test_conflict_is_not_collapsed_into_a_single_claim():
     )
     assert candidate["classification"] == "conflicting_evidence"
     assert candidate["conflicting_information"][0]["id"] == "conflict-1"
+
+
+def test_decision_memory_preserves_caregiver_report_without_claiming_causation():
+    from datetime import datetime, timezone
+
+    previous = SimpleNamespace(
+        id="decision-previous",
+        classification="prompt_professional_attention",
+        decided_at=datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc),
+    )
+    outcome = SimpleNamespace(
+        id="outcome-1",
+        decision_id="decision-previous",
+        event_type="outcome_observed",
+        outcome_status="improved",
+        description="Caregiver reports the person is walking more independently.",
+        observed_at=datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc),
+        created_at=datetime(2026, 12, 5, 12, 5, tzinfo=timezone.utc),
+        evidence_ids=["event-2"],
+        source_event_id="event-2",
+    )
+
+    memory = _decision_memory_summary(previous, [outcome])
+
+    assert memory["follow_up_status"] == "caregiver_reported_improvement"
+    assert memory["outcome_events"][0]["decision_id"] == "decision-previous"
+    assert "does not prove recovery or causation" in memory["follow_up_summary"]
+    assert "does not establish causation" in memory["interpretation_boundary"]
+
+
+def test_decision_memory_marks_professional_contact_as_caregiver_reported():
+    from datetime import datetime, timezone
+
+    previous = SimpleNamespace(
+        id="decision-previous",
+        classification="prompt_professional_attention",
+        decided_at=datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc),
+    )
+    outcome = SimpleNamespace(
+        id="outcome-2",
+        decision_id="decision-previous",
+        event_type="professional_contacted",
+        outcome_status="completed",
+        description="Caregiver reports contacting the clinician.",
+        observed_at=datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc),
+        created_at=datetime(2026, 12, 5, 12, 5, tzinfo=timezone.utc),
+        evidence_ids=[],
+        source_event_id=None,
+    )
+
+    memory = _decision_memory_summary(previous, [outcome])
+
+    assert memory["follow_up_status"] == "professional_contact_reported"
+    assert "advice has not yet been recorded" in memory["follow_up_summary"]
