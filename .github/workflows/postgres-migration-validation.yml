@@ -657,6 +657,10 @@ jobs:
           print("SCAL_AUDIT_APPEND_ONLY_UPDATE_DELETE_TRUNCATE=PASS")
           PY
 
+      - name: Verify SCAL trigger catalog, row-level mutation and persisted ledger integrity
+        working-directory: backend
+        run: python -m pytest tests/test_scal_audit_postgres.py -q -vv
+
       - name: Verify freshness append-only triggers reject direct SQL mutation
         working-directory: backend
         run: |
@@ -1314,7 +1318,7 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/solenos_messy_care_benchmark
         working-directory: backend
-        run: python -m pytest tests/test_caregiver_access_postgres.py -q
+        run: python -m pytest tests/test_caregiver_invitation_delegation.py tests/test_caregiver_access_postgres.py -q -vv
 
       - name: Verify shared reminder assignment and notification routing on PostgreSQL
         env:
