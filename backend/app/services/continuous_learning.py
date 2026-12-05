@@ -1,7 +1,7 @@
 """Deterministic maintenance for de-identified continuous-learning aggregates."""
 from sqlalchemy import func
 from sqlalchemy.orm import Session
-from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent
+from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent, ProductFeedback
 
 MIN_DISTINCT_PEOPLE = 5
 
@@ -14,15 +14,28 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
     """
     updated = removed = 0
     for aggregate in db.query(LearningAggregate).all():
-        event_count, distinct_people = db.query(
-            func.count(ProductUsageEvent.id),
-            func.count(func.distinct(ProductUsageEvent.person_id)),
-        ).filter(
-            ProductUsageEvent.workflow == aggregate.workflow,
-            ProductUsageEvent.event_name == aggregate.event_name,
-            ProductUsageEvent.occurred_at >= aggregate.window_start,
-            ProductUsageEvent.occurred_at <= aggregate.window_end,
-        ).one()
+        if aggregate.event_name.startswith("feedback_"):
+            category = aggregate.event_name[len("feedback_"):]
+            event_count, distinct_people = db.query(
+                func.count(ProductFeedback.id),
+                func.count(func.distinct(ProductFeedback.person_id)),
+            ).filter(
+                ProductFeedback.workflow == aggregate.workflow,
+                ProductFeedback.category == category,
+                ProductFeedback.withdrawn_at.is_(None),
+                ProductFeedback.created_at >= aggregate.window_start,
+                ProductFeedback.created_at <= aggregate.window_end,
+            ).one()
+        else:
+            event_count, distinct_people = db.query(
+                func.count(ProductUsageEvent.id),
+                func.count(func.distinct(ProductUsageEvent.person_id)),
+            ).filter(
+                ProductUsageEvent.workflow == aggregate.workflow,
+                ProductUsageEvent.event_name == aggregate.event_name,
+                ProductUsageEvent.occurred_at >= aggregate.window_start,
+                ProductUsageEvent.occurred_at <= aggregate.window_end,
+            ).one()
         distinct_people = int(distinct_people or 0)
         if distinct_people < MIN_DISTINCT_PEOPLE:
             db.query(LearningImprovement).filter(
