@@ -113,6 +113,7 @@ def _source_reference(row: dict[str, Any]) -> dict[str, Any]:
         "evidence_id": str(row.get("evidence_id") or ""),
         "observer_label": row.get("observer_label"),
         "observer_caregiver_id": row.get("observer_caregiver_id"),
+        "recorded_by_caregiver_id": row.get("created_by_caregiver_id"),
         "occurred_at": row.get("occurred_at") or row.get("observed_at"),
         "recorded_at": row.get("recorded_at"),
         "occurred_at_precision": row.get("occurred_at_precision"),

@@ -71,3 +71,17 @@ def test_unknown_coverage_prevents_claiming_a_stable_baseline():
     assert result["baseline"]["status"] == "provisional_only"
     assert result["baseline"]["observation_coverage"] == "unknown"
     assert "without explicit subject-specific observation coverage" in result["baseline"]["reason"]
+
+
+
+def test_source_attribution_and_frequency_counts_remain_explicitly_qualified():
+    rows = [
+        row(1, day=1, observer_label="Daughter", observer_caregiver_id="caregiver-1"),
+        row(2, day=20, observer_label="Son", observer_caregiver_id="caregiver-2"),
+        row(3, day=22, observer_label="Daughter", observer_caregiver_id="caregiver-1"),
+    ]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    finding = result["behavioural_findings"][0]
+    assert {ref["observer_label"] for ref in finding["source_references"]} == {"Daughter", "Son"}
+    assert finding["recorded_frequency_context"]["comparison_status"] == "descriptive_counts_only_coverage_unknown"
+    assert "not rates" in finding["recorded_frequency_context"]["interpretation"]

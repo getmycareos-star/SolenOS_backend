@@ -1848,7 +1848,9 @@ def get_behavioral_intelligence(
     db: Session = Depends(get_db),
 ):
     """Read-only, person-scoped behavioural intelligence over accepted source observations."""
-    _require_person_scope(request, db, person_id)
+    session = _require_person_scope(request, db, person_id)
+    from app.services.caregiver_permissions import require_caregiver_permission
+    require_caregiver_permission(db, person_id, str(session.caregiver_id), "view_lcr")
     from app.services.behavioral_intelligence import build_behavioral_intelligence
 
     reference_time = _parse_reference_time(as_of) or datetime.now(timezone.utc)
@@ -1887,6 +1889,7 @@ def get_behavioral_intelligence(
             "normalized_value": observation.normalized_value,
             "context": observation.context,
             "occurred_at": observation.occurred_at,
+            "occurred_at_precision": observation.occurred_at_precision,
             "occurred_at_timezone": observation.occurred_at_timezone,
             "observed_at": observation.observed_at,
             "recorded_at": observation.recorded_at,
@@ -1896,6 +1899,7 @@ def get_behavioral_intelligence(
             "ambiguity_note": observation.ambiguity_note,
             "observer_label": observation.observer_label,
             "observer_caregiver_id": observation.observer_caregiver_id,
+            "created_by_caregiver_id": observation.created_by_caregiver_id,
             "evidence_status": evidence.evidence_status,
             "source_text_sha256": evidence.source_text_sha256,
         }
