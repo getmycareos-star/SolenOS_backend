@@ -126,7 +126,8 @@ def _update_signal(db, person_id, workflow, event_name):
         return
     fingerprint = hashlib.sha256(f"{person_id}:{workflow}:{event_name}".encode()).hexdigest()
     evidence = [row.id for row in rows]
-    confidence = min(0.60, 0.25 + len(rows) * 0.01)
+    # No calibrated probability model exists; keep confidence at zero and use the observed count only.
+    confidence = 0.0
     statement = pg_insert(LearningSignal.__table__).values(
         id=str(uuid.uuid4()), person_id=person_id, signal_type=event_name,
         workflow=workflow, fingerprint=fingerprint, evidence_count=len(rows),
