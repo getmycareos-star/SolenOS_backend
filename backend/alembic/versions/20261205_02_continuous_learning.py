@@ -67,10 +67,10 @@ def upgrade():
         if name not in indexes[table]:
             op.create_index(name, table, cols)
     op.execute("""CREATE OR REPLACE FUNCTION reject_product_usage_event_mutation() RETURNS trigger AS $$
-    BEGIN RAISE EXCEPTION 'Product usage events are append-only'; END;
+    BEGIN RAISE EXCEPTION 'Product usage event contents are immutable'; END;
     $$ LANGUAGE plpgsql""")
     op.execute("DROP TRIGGER IF EXISTS trg_product_usage_events_append_only ON product_usage_events")
-    op.execute("""CREATE TRIGGER trg_product_usage_events_append_only BEFORE UPDATE OR DELETE ON product_usage_events
+    op.execute("""CREATE TRIGGER trg_product_usage_events_append_only BEFORE UPDATE ON product_usage_events
     FOR EACH ROW EXECUTE FUNCTION reject_product_usage_event_mutation()""")
 
 def downgrade():
