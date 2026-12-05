@@ -201,6 +201,10 @@ def collect_postgres_security_posture(bind):
         schema["can_create"] for schema in schemas
     )
     table_ddl = any(table["can_truncate"] or table["can_create_triggers"] for table in tables)
+    executable_security_definer_functions = [
+        function for function in security_definer_functions
+        if function["executable_by_current_role"]
+    ]
     scal_ledger_present = scal_ledger_privileges is not None
     scal_mutation = bool(scal_ledger_privileges and any(
         scal_ledger_privileges[key]
@@ -215,6 +219,7 @@ def collect_postgres_security_posture(bind):
         and not schema_ddl
         and not table_ddl
         and not scal_mutation
+        and not executable_security_definer_functions
     )
 
     incomplete = [
@@ -244,6 +249,7 @@ def collect_postgres_security_posture(bind):
             "tenant_table_truncate_or_trigger_privilege": table_ddl,
             "scal_ledger_missing": not scal_ledger_present,
             "scal_ledger_mutation_privilege": scal_mutation,
+            "executable_security_definer_functions": executable_security_definer_functions,
         },
         "scal_ledger_privileges": scal_ledger_privileges,
         "security_definer_functions": security_definer_functions,
