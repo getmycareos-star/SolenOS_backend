@@ -531,10 +531,15 @@ def create_learning_improvement(
     ).first()
     if aggregate is None:
         raise HTTPException(status_code=404, detail="A qualifying aggregate learning signal was not found.")
+    if not payload.success_criteria or not payload.baseline_metrics:
+        raise HTTPException(status_code=422, detail="An improvement requires explicit success criteria and baseline metrics.")
+    baseline = _safe_metrics(payload.baseline_metrics)
+    baseline["source_event_count"] = aggregate.event_count
+    baseline["source_distinct_people"] = aggregate.distinct_people
     row = LearningImprovement(
         aggregate_id=aggregate.id, title=payload.title.strip(),
         hypothesis=payload.hypothesis.strip(), status="proposed",
-        success_criteria=_safe_metrics(payload.success_criteria), baseline_metrics=_safe_metrics(payload.baseline_metrics),
+        success_criteria=_safe_metrics(payload.success_criteria), baseline_metrics=baseline,
         result_metrics={}, reviewer_id=reviewer_id,
     )
     db.add(row)
