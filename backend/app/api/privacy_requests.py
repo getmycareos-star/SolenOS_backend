@@ -730,8 +730,18 @@ def fulfil_approved_export(
 @router.get("/{request_id}/export")
 def download_privacy_export(request_id: str, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
-    # A full export is protected care data, not merely privacy-request metadata.
-    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    # The archive contains both the LCR and original document files. Require
+    # both capabilities; a view-only caregiver without document authority must
+    # not obtain document bytes indirectly through the export endpoint.
+    request_id_for_audit = getattr(request.state, "request_id", None)
+    require_caregiver_permission(
+        db, person_id, caregiver_id, "view_lcr",
+        request_id=request_id_for_audit,
+    )
+    require_caregiver_permission(
+        db, person_id, caregiver_id, "view_documents",
+        request_id=request_id_for_audit,
+    )
     row = db.query(DataSubjectRequest).filter(
         DataSubjectRequest.id == request_id,
         DataSubjectRequest.person_id == person_id,
