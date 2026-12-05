@@ -271,3 +271,21 @@ def test_uncertainty_intelligence_routes_require_lcr_and_mutation_permissions():
     ):
         source = inspect.getsource(getattr(uncertainty, name))
         assert "_require_uncertainty_permission" in source, name
+
+
+def test_change_detection_routes_use_central_lcr_and_write_permissions():
+    import inspect
+    from app.api import change
+
+    scope_source = inspect.getsource(change._require_person_scope)
+    assert "_scoped_identity(request, db)" in scope_source
+    assert "require_caregiver_permission" in scope_source
+    assert '"view_lcr"' in scope_source
+
+    for name in (
+        "reassess_changes", "transition_change_confirmation",
+        "transition_situation_state", "update_situations_endpoint",
+        "record_observation_coverage",
+    ):
+        source = inspect.getsource(getattr(change, name))
+        assert "_require_change_permission" in source, name
