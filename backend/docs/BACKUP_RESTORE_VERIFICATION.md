@@ -85,3 +85,18 @@ Treat the `Backup and recovery verification` workflow as a required main-branch 
 - `python scripts/verify_document_binary_storage.py` checks every document through the same storage adapter used by the API.
 - When S3 is enabled, `python scripts/verify_backup_restore.py` simulates loss of the synthetic object after the PostgreSQL dump and rebuilds it from the restored database copy before verifying the checksum.
 - This is not proof of independent bucket backup, versioning, retention, or cross-region replication. Those controls remain unverified until a separate backup target and provider recovery test exist.
+
+## Live Railway production evidence (observed 2026-12-05)
+
+The Railway production Postgres service was inspected read-only. At the time of inspection:
+
+- Point-in-time recovery was disabled.
+- No automatic backup schedules were configured.
+- The service's volume backup inventory was empty.
+- The production backend's latest successful deployment was commit `474499444aee362de818738367abe667180d96f8` from 2026-11-20; current `main` changes have not been deployed.
+- The production environment already contained four staged configuration changes. They were not accepted or modified during this work.
+
+Therefore the existing synthetic PostgreSQL backup/restore workflow is useful CI evidence, but **production backup/recovery is not verified**. A real provider-managed backup schedule or PITR archive, followed by restoration into a separate isolated Railway service and application-level verification, is still required. Do not infer production protection from the weekly synthetic CI run.
+
+Railway reports automatic backup schedules and manual volume backups as plan-dependent features. Do not enable or stage a paid backup/PITR feature without explicit cost approval. The absence of a production backup is a release blocker, not a reason to silently incur a new recurring charge.
+
