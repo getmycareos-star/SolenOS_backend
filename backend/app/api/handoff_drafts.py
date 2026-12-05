@@ -70,6 +70,8 @@ ALLOWED_HANDOFF_SECTION_LABELS = {
     "Missing information and information gaps",
     "Conflicting or uncertain information",
     "Care preferences",
+    "Person's perspective and wishes",
+    "Third-party reports",
     "Caregiver-reported observations",
     "Medication information and review status",
     "Evidence review and claim status",
@@ -2380,6 +2382,25 @@ def _handoff_source_attribution(item: dict) -> dict | None:
     context = details.get("source_context") if isinstance(details.get("source_context"), dict) else {}
     candidate = context.get("document_candidate") if isinstance(context.get("document_candidate"), dict) else {}
     source_attribution = candidate.get("source_attribution") or context.get("source_attribution")
+    person_voice_context = None
+    if context.get("kind") == "persons_voice":
+        source_kind = str(context.get("source_kind") or "")[:48] or None
+        attribution_status = {
+            "direct_expression": "caregiver_recorded_person_expression",
+            "caregiver_observation": "caregiver_observation_not_person_expression",
+            "caregiver_interpretation": "caregiver_interpretation_not_person_expression",
+            "third_party_report": "third_party_report_not_direct_capture",
+        }.get(source_kind, "person_voice_source_kind_unknown")
+        person_voice_context = {
+            "category": str(context.get("category") or "")[:80] or None,
+            "source_kind": source_kind,
+            "attribution_status": attribution_status,
+            "contributor_label": str(context.get("contributor_label") or "")[:160] or None,
+            "communication_method": str(context.get("communication_method") or "")[:48] or None,
+            "support_used": str(context.get("support_used") or "")[:500] or None,
+            "currentness": "not_established",
+            "wording_status": "not_verified_verbatim",
+        }
     return {
         "source_label": str(details.get("source_label") or "")[:160] or None,
         "source_attribution": str(source_attribution or "")[:80] or None,
@@ -2387,6 +2408,7 @@ def _handoff_source_attribution(item: dict) -> dict | None:
         "assertion_status": str(details.get("assertion_status") or item.get("record_status") or "")[:40] or None,
         "event_time_text": str(details.get("event_time_text") or "")[:160] or None,
         "source_context_kind": str(context.get("kind") or "")[:80] or None,
+        "person_voice_context": person_voice_context,
     }
 
 
@@ -2476,7 +2498,23 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
     )
     sections = []
     for item in selected:
-        if item["source_type"] == "medication_assertion":
+        person_voice = (
+            item.get("source_attribution", {}).get("person_voice_context")
+            if isinstance(item.get("source_attribution"), dict) else None
+        )
+        person_voice_source_kind = (
+            str(person_voice.get("source_kind") or "")
+            if isinstance(person_voice, dict) else ""
+        )
+        if person_voice_source_kind == "direct_expression":
+            section = "Person's perspective and wishes"
+        elif person_voice_source_kind == "caregiver_observation":
+            section = "Caregiver-reported observations"
+        elif person_voice_source_kind == "caregiver_interpretation":
+            section = "Conflicting or uncertain information"
+        elif person_voice_source_kind == "third_party_report":
+            section = "Third-party reports"
+        elif item["source_type"] == "medication_assertion":
             section = "Medication information and review status"
         elif item["source_table"] == "appointments":
             section = "Appointments"
@@ -2514,6 +2552,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
             "corrections": item.get("corrections") or [],
             "pending_corrections": item.get("pending_corrections") or [],
             "conflict_context": item.get("conflict_context"),
+            "source_attribution": item.get("source_attribution"),
             "semantic_entailment_status": "source_text_only_no_paraphrase",
         })
     if not sections:
@@ -2749,6 +2788,8 @@ def _generate_grounded_handoff(
                 "explicitly, keep each account attributed to its own source, and never choose a winner, merge the "
                 "accounts, or imply the conflict was resolved. "
                 "Preserve explicit source labels and source_attribution metadata. patient_reported means the source attributes the report to the person; it does not make the report independently verified. "
+                "When person_voice_context is present, use its source_kind: direct_expression is a caregiver-recorded report of the person's expression, not direct capture and not verified verbatim; caregiver_observation, caregiver_interpretation, and third_party_report must be attributed to their actual source and never presented as the person's own expressed words. "
+                "Do not assume a recorded preference or wish is current unless the source explicitly establishes current validity. Preserve communication_method and support_used when supplied. "
                 "Never attribute a caregiver observation or interpretation to the person. If speaker attribution is absent, do not invent one. "
                 "Do not convert observed behaviour into an expressed preference or wish. "
                 "Each summary must cautiously paraphrase only its own source. Copy supporting_quote exactly "
