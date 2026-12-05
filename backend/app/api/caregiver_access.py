@@ -223,6 +223,28 @@ def create_invitation(payload: InvitationCreate, request: Request, db: Session =
         CaregiverProfile.email == email,
     ).first():
         raise HTTPException(status_code=409, detail="This email already has access to the care record.")
+
+    # The database partial unique index covers every pending row, including
+    # expired-but-not-yet-transitioned invitations. Retire those rows before
+    # checking for an active invitation so a recipient can be re-invited after
+    # expiry without weakening the uniqueness invariant.
+    expired_pending = db.query(CaregiverInvitation).filter(
+        CaregiverInvitation.person_id == person_id,
+        CaregiverInvitation.email_normalized == email,
+        CaregiverInvitation.status == "pending",
+        CaregiverInvitation.expires_at <= datetime.now(timezone.utc),
+    ).with_for_update().all()
+    for expired_invitation in expired_pending:
+        expired_invitation.status = "expired"
+        db.add(_audit_event(
+            actor_id,
+            person_id,
+            "caregiver.invitation.expired",
+            "caregiver_invitation",
+            expired_invitation.id,
+            {"reason": "expired_before_recipient_reinvitation"},
+        ))
+
     pending = db.query(CaregiverInvitation).filter(
         CaregiverInvitation.person_id == person_id,
         CaregiverInvitation.email_normalized == email,
