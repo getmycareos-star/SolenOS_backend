@@ -1544,6 +1544,11 @@ def _load_source_schema(bind: Any) -> tuple[frozenset[str], MetaData]:
     # without rewriting either assertion or its append-only assessment history.
     if "evidence_claim_dependencies" in available_tables:
         present.append("evidence_claim_dependencies")
+    # Direct Companion source messages are valid provenance for caregiver-
+    # authored reports. Reflect both tables together so their person, session,
+    # role, and caregiver ownership can be checked during currentness resolution.
+    if {"conversation_messages", "conversation_sessions"}.issubset(available_tables):
+        present.extend(["conversation_messages", "conversation_sessions"])
     if present:
         metadata.reflect(bind=bind, only=list(dict.fromkeys(present)), resolve_fks=False)
     return available_tables, metadata
@@ -2485,6 +2490,9 @@ def build_lcr_context(
                         *([assertion_table.c.source_message_id] if "source_message_id" in assertion_table.c else []),
                         *([assertion_table.c.source_conversation_id] if "source_conversation_id" in assertion_table.c else []),
                         *([assertion_table.c.created_by_caregiver_id] if "created_by_caregiver_id" in assertion_table.c else []),
+                        *([assertion_table.c.epistemic_state] if "epistemic_state" in assertion_table.c else []),
+                        *([assertion_table.c.source_label] if "source_label" in assertion_table.c else []),
+                        *([assertion_table.c.source_text] if "source_text" in assertion_table.c else []),
                     ).where(assertion_table.c.person_id == str(person_id))
                 ).mappings().all()
                 source_evidence_ids = set()
