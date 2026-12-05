@@ -107,6 +107,13 @@ def _sentence_has_unnegated_term(text: str, terms: tuple[str, ...]) -> bool:
     return any(_contains_unnegated_term(text, term) for term in terms)
 
 
+def _source_or_attribute_has_unnegated_term(attribute: str, source: str, term: str) -> bool:
+    """Prefer source polarity over a structured label that may merely name the concept."""
+    if _contains_term(source, term):
+        return _contains_unnegated_term(source, term)
+    return _contains_unnegated_term(attribute, term)
+
+
 def _contains_unnegated_term(text: str, term: str) -> bool:
     """Match a phrase/prefix only when that occurrence is not explicitly negated."""
     prefix_match = term.endswith("*")
@@ -349,15 +356,23 @@ def build_behavioral_intelligence(
                 "interpretation": "Recorded response history only; sequence does not establish that the intervention caused the outcome.",
             })
         for row in rows:
-            source = _text(row.get("attribute")) + " " + _text(row.get("source_passage")) + " " + " ".join(_text(v) for k, v in row["_context"].items() if k == "possible_discomfort")
-            possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_unnegated_term(source, term) for term in terms)]
+            attribute = _text(row.get("attribute"))
+            source = _text(" ".join(str(row.get(key) or "") for key in ("source_passage", "value_text", "normalized_value"))) + " " + " ".join(_text(v) for k, v in row["_context"].items() if k == "possible_discomfort")
+            possible = [
+                flag for flag, terms in MEDICAL_TERMS.items()
+                if any(_source_or_attribute_has_unnegated_term(attribute, source, term) for term in terms)
+            ]
             sudden = any(_contains_unnegated_term(source, term) for term in ("sudden", "suddenly", "new confusion", "acute change", "rapid change", "much more confused", "newly confused", "marked change today", "worsening over hours"))
             cross_domain = []
             for other in valid_rows:
                 if other is row:
                     continue
-                other_text = _text(other.get("attribute")) + " " + _text(other.get("source_passage"))
-                other_flags = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_unnegated_term(other_text, term) for term in terms)]
+                other_attribute = _text(other.get("attribute"))
+                other_text = _text(" ".join(str(other.get(key) or "") for key in ("source_passage", "value_text", "normalized_value")))
+                other_flags = [
+                    flag for flag, terms in MEDICAL_TERMS.items()
+                    if any(_source_or_attribute_has_unnegated_term(other_attribute, other_text, term) for term in terms)
+                ]
                 if not other_flags:
                     continue
                 delta_hours = abs((other["_occurred"] - row["_occurred"]).total_seconds()) / 3600
