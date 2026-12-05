@@ -1182,7 +1182,6 @@ def _augment_person_voice_context_from_database(
                 "event_time_text": row.event_time_text,
                 "observed_at": _iso(row.observed_at),
                 "recorded_at": _iso(row.recorded_at),
-                "created_at": _iso(row.created_at),
                 "assertion_status": row.assertion_status,
                 "epistemic_state": row.epistemic_state,
                 "created_by_caregiver_id": row.created_by_caregiver_id,
