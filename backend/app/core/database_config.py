@@ -24,7 +24,8 @@ def normalize_database_url(url: str) -> str:
 def resolve_migration_database_url(runtime_database_url: str, environ=None) -> str:
     """Prefer a separately provisioned migration identity; never change runtime credentials."""
     env = os.environ if environ is None else environ
-    return str(env.get("SOLENOS_MIGRATION_DATABASE_URL") or runtime_database_url or "").strip()
+    migration_url = str(env.get("SOLENOS_MIGRATION_DATABASE_URL") or "").strip()
+    return migration_url or str(runtime_database_url or "").strip()
 
 
 def configure_database_url(url: str, *, railway_runtime: bool) -> str:
