@@ -65,3 +65,11 @@ def test_allowed_operation_is_audited(monkeypatch):
     assert result is not None
     assert captured["decision"] == "allow"
     assert captured["reason_code"] == "explicit_permission_grant"
+
+def test_membership_administration_is_not_a_generic_primary_permission():
+    primary = grant(role="primary", can_manage_members=True, permissions=[])
+    family = grant(role="family", can_manage_members=True, permissions=[])
+    documents = grant(role="primary", can_manage_members=True, access_scope="documents_only", permissions=[])
+    assert evaluate_caregiver_grant(primary, "manage_members").allowed
+    assert not evaluate_caregiver_grant(family, "manage_members").allowed
+    assert not evaluate_caregiver_grant(documents, "manage_members").allowed
