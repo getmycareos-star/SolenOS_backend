@@ -151,3 +151,13 @@ def test_situation_reassessment_requires_explicit_correction_permission():
     source = inspect.getsource(reassess_situation_understanding)
     assert "require_caregiver_permission" in source
     assert '"correct_records"' in source
+
+
+def test_session_scoped_care_network_summaries_require_lcr_permission():
+    import inspect
+    from app.api import caregiver_intelligence
+
+    for name in ("get_scoped_multi_caregiver_summary", "get_scoped_care_network_state"):
+        source = inspect.getsource(getattr(caregiver_intelligence, name))
+        assert "require_caregiver_permission" in source, name
+        assert '"view_lcr"' in source, name
