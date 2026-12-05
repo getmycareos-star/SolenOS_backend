@@ -108,6 +108,8 @@ def _correction_payload():
         "category": "personal_preferences",
         "source_kind": "direct_expression",
         "contributor_label": None,
+        "communication_method": "supported_communication",
+        "support_used": "Picture choices and extra time.",
         "event_time_text": "2026-12-05",
         "correction_reason": "The earlier preference was recorded incorrectly.",
         "expected_assertion_status": "reported",
@@ -133,6 +135,8 @@ def test_person_voice_correction_supersedes_old_entry_and_preserves_revision():
     assert replacement["asserted_value"] == "She prefers breakfast after getting dressed."
     assert replacement["assertion_status"] == "reported"
     assert replacement["source_context"]["supersedes_assertion_id"] == old_id
+    assert replacement["source_context"]["communication_method"] == "supported_communication"
+    assert replacement["source_context"]["support_used"] == "Picture choices and extra time."
 
     db = TestingSessionLocal()
     try:
