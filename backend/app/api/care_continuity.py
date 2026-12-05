@@ -6840,48 +6840,6 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
 
         result = db.execute(insert(table).values(**data).returning(table))
         row = result.mappings().one()
-        if resource == "assertions" and isinstance(data.get("source_context"), dict):
-            person_voice_context = data["source_context"]
-            supersedes_id = person_voice_context.get("supersedes_assertion_id")
-            if person_voice_context.get("kind") == "persons_voice" and supersedes_id:
-                if not isinstance(supersedes_id, str) or supersedes_id == str(row.get("id")):
-                    raise HTTPException(status_code=422, detail="The replacement must reference a different existing Person’s Voice entry")
-                previous_row = db.execute(select(table).where(
-                    table.c.id == supersedes_id,
-                    table.c.person_id == person_id,
-                ).with_for_update()).mappings().first()
-                if previous_row is None:
-                    raise HTTPException(status_code=404, detail="The Person’s Voice entry being corrected was not found in this care record")
-                previous_payload = _jsonable(dict(previous_row))
-                previous_context = previous_payload.get("source_context") if isinstance(previous_payload.get("source_context"), dict) else {}
-                if previous_context.get("kind") != "persons_voice" or previous_payload.get("assertion_status") in {"withdrawn", "superseded", "retracted"}:
-                    raise HTTPException(status_code=409, detail="Only an active Person’s Voice entry can be corrected")
-                if not inspect(db.connection()).has_table("care_assertion_revisions"):
-                    raise HTTPException(status_code=503, detail="Person’s Voice correction history is unavailable")
-                revision_table = _table(db, "care_assertion_revisions")
-                latest_revision = db.execute(select(func.max(revision_table.c.revision_number)).where(
-                    revision_table.c.person_id == person_id,
-                    revision_table.c.assertion_id == supersedes_id,
-                )).scalar()
-                superseded_payload = dict(previous_payload)
-                superseded_payload["assertion_status"] = "superseded"
-                superseded_payload["updated_by_caregiver_id"] = caregiver_id
-                update_values = {"assertion_status": "superseded"}
-                if "updated_by_caregiver_id" in table.c:
-                    update_values["updated_by_caregiver_id"] = caregiver_id
-                if "updated_at" in table.c:
-                    update_values["updated_at"] = datetime.now(timezone.utc)
-                db.execute(update(table).where(
-                    table.c.id == supersedes_id,
-                    table.c.person_id == person_id,
-                ).values(**update_values))
-                db.execute(insert(revision_table).values(
-                    id=str(uuid.uuid4()), person_id=person_id, assertion_id=supersedes_id,
-                    revision_number=int(latest_revision or 0) + 1,
-                    previous_payload=previous_payload, current_payload=superseded_payload,
-                    revision_reason="Superseded by a caregiver correction; the earlier wording remains in history",
-                    changed_by_caregiver_id=caregiver_id, changed_at=datetime.now(timezone.utc),
-                ))
         if resource == "record-change-items":
             _append_revision_for_change_item(db, person_id, caregiver_id, revision_payload)
         # These source records are inserted with SQLAlchemy Core, so the ORM
