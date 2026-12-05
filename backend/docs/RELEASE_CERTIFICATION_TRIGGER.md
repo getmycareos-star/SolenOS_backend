@@ -6,6 +6,8 @@ Certification candidate refresh: preserve and complete validation independently 
 
 Final candidate trigger: run the full backend, PostgreSQL, document, recovery, messy-care, Companion and Delta Engine verification matrix for this revision.
 
+Certification refresh after request-bound PostgreSQL session and SCAL identity-isolation regression changes: execute the full verification matrix against this commit.
+
 A commit that changes this file causes the following main-branch verification workflows to run against the same backend commit:
 
 - Backend validation and full backend regression suite
