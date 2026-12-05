@@ -61,6 +61,16 @@ def main() -> int:
                 raise RuntimeError(f"Production migration state is not current: {payload.get('migration_state')!r}")
             if payload.get("continuity_schema") not in (None, "verified"):
                 raise RuntimeError(f"Production continuity schema is not verified: {payload.get('continuity_schema')!r}")
+            role_certification = payload.get("runtime_role_certification")
+            if not isinstance(role_certification, dict):
+                raise RuntimeError(
+                    "Deployed backend does not expose read-only runtime PostgreSQL role certification."
+                )
+            if role_certification.get("status") != "restricted" or role_certification.get("restricted") is not True:
+                raise RuntimeError(
+                    "Production PostgreSQL runtime role is not certified as restricted: "
+                    + json.dumps(role_certification, sort_keys=True)
+                )
 
     print(json.dumps({
         "production_verification_mode": "read_only",
