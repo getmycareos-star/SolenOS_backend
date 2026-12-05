@@ -68,6 +68,7 @@ from app.models.collaboration import (
     ShareIntake,
 )
 from app.models.improvement_training_example import ImprovementTrainingExample
+from app.models.learning_system import ProductFeedback
 from app.models.notifications import CareNotification, CareNotificationPreference, CarePushDelivery
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
 from app.models.uncertainty import (
@@ -14358,6 +14359,9 @@ def update_consent(payload: ConsentUpdate, request: Request, db: Session = Depen
         db.query(ImprovementTrainingExample).filter_by(
             person_id=person_id, caregiver_id=caregiver_id
         ).delete(synchronize_session=False)
+        db.query(ProductFeedback).filter_by(
+            person_id=person_id, caregiver_id=caregiver_id
+        ).delete(synchronize_session=False)
         _audit_consent_change(db, request, person_id, caregiver_id, "consent.revoked", record)
         db.commit()
         db.refresh(record)
@@ -14376,6 +14380,9 @@ def update_consent(payload: ConsentUpdate, request: Request, db: Session = Depen
         if payload.data_improvement_consent is False:
             # Remove queued/review-stage contributions; personal care memory is untouched.
             db.query(ImprovementTrainingExample).filter_by(
+                person_id=person_id, caregiver_id=caregiver_id
+            ).delete(synchronize_session=False)
+            db.query(ProductFeedback).filter_by(
                 person_id=person_id, caregiver_id=caregiver_id
             ).delete(synchronize_session=False)
         _audit_consent_change(
