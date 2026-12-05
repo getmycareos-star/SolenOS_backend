@@ -60,8 +60,8 @@ def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str
         if scope == "full_record" and getattr(grant, "role", None) == "primary" and getattr(grant, "can_manage_members", False) is True:
             return SCALDecision(True, "primary_membership_administrator")
         return SCALDecision(False, "primary_membership_administrator_required")
-    if scope == "full_record" and getattr(grant, "role", None) == "primary" and getattr(grant, "can_manage_members", False) is True:
-        return SCALDecision(True, "primary_administrator_grant")
+    # Primary membership administration is not blanket care-data authority.
+    # Every record operation still requires its explicit persisted permission.
     permissions = getattr(grant, "permissions", None)
     if not isinstance(permissions, (list, tuple, set, frozenset)) or any(not isinstance(x, str) for x in permissions):
         return SCALDecision(False, "grant_permissions_malformed")
