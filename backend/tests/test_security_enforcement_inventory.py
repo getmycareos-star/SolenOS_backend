@@ -161,3 +161,13 @@ def test_session_scoped_care_network_summaries_require_lcr_permission():
         source = inspect.getsource(getattr(caregiver_intelligence, name))
         assert "require_caregiver_permission" in source, name
         assert '"view_lcr"' in source, name
+
+
+def test_companion_locked_permission_helper_uses_central_scal_evaluator():
+    import inspect
+    from app.api.companion_review import _lock_caregiver_permissions
+
+    source = inspect.getsource(_lock_caregiver_permissions)
+    assert "require_caregiver_permission(db, person_id, caregiver_id, permission)" in source
+    assert "with_for_update()" in source
+    assert "caregiver_has_permission(grant, permission)" in source
