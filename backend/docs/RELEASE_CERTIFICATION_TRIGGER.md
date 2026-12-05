@@ -1,0 +1,18 @@
+# SolenOS Full-System Release Certification Trigger
+
+This file is an explicit, non-production trigger for the complete release-readiness verification programme.
+
+A commit that changes this file causes the following main-branch verification workflows to run against the same backend commit:
+
+- Backend validation and full backend regression suite
+- PostgreSQL migration, provenance, significance, identity, and care-continuity integration
+- PostgreSQL document lifecycle and isolated object-storage integration
+- Backup and recovery verification
+- PostgreSQL change-pattern integration
+- Backend main validation, followed by live Companion and Delta Engine Qwen acceptance
+
+The frontend release-certification workflow records the exact backend and frontend SHAs and requires the corresponding workflow runs to finish successfully before publishing its evidence artifact.
+
+All databases and object storage used by these workflows must be isolated CI resources. Live Qwen acceptance uses an isolated CI Ollama runtime. This trigger does not authorize or perform production deployment, production migration, production database access, or production data mutation.
+
+The marker itself is not evidence of a successful run. Only the workflow results and generated evidence artifacts for the exact commit are evidence.
