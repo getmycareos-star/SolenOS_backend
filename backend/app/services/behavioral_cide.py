@@ -23,10 +23,12 @@ def evaluate_behavioral_intelligence(intelligence: dict[str, Any]) -> dict[str, 
     candidates: list[dict[str, Any]] = []
     medical_reasons: list[str] = []
     medical_evidence: set[str] = set()
+    sudden_change = False
     for item in medical:
         if not isinstance(item, dict):
             continue
         sudden = bool(item.get("sudden_change_language_present"))
+        sudden_change = sudden_change or sudden
         contributors = item.get("possible_contributors") or []
         temporal = item.get("temporally_associated_observations") or []
         if sudden:
@@ -38,14 +40,19 @@ def evaluate_behavioral_intelligence(intelligence: dict[str, Any]) -> dict[str, 
         candidates.append({
             "candidate_id": "behavioural_medical_review",
             "candidate_type": "professional_assessment_review",
-            "priority": "prompt_review",
+            "priority": "prompt_review" if sudden_change else "routine_review",
             "status": "advisory_not_actioned",
-            "title": "Consider prompt medical assessment",
+            "title": "Consider prompt medical assessment" if sudden_change else "Consider physical or medical factors",
             "reason": " ".join(dict.fromkeys(medical_reasons)),
             "evidence_ids": sorted(medical_evidence),
-            "required_human_action": "A caregiver should contact an appropriate healthcare professional for advice. Seek urgent help if the person is acutely unwell or in immediate danger.",
+            "required_human_action": (
+                "A caregiver should contact an appropriate healthcare professional promptly. Seek urgent help if the person is acutely unwell or in immediate danger."
+                if sudden_change else
+                "Consider discussing new, persistent or concerning physical changes with an appropriate healthcare professional. Seek urgent help if the person is acutely unwell or in immediate danger."
+            ),
             "prohibited_inference": "This finding does not identify a condition or establish that a physical observation caused the behaviour.",
         })
+
 
     recurring = [
         item for item in findings
