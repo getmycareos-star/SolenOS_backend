@@ -23,6 +23,7 @@ SCAL_PERMISSION_CATALOG = {
     "view_documents": ("care_document", "read"),
     "view_communications": ("care_communication", "read"),
     "manage_members": ("caregiver_membership", "manage"),
+    "manage_own_privacy_requests": ("data_subject_request", "manage_own"),
 }
 SCAL_PERMISSION_KEYS = frozenset(SCAL_PERMISSION_CATALOG)
 
@@ -49,6 +50,10 @@ def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str
     scope = getattr(grant, "access_scope", None)
     if scope not in {"full_record", "documents_only"}:
         return SCALDecision(False, "invalid_access_scope")
+    # Data-subject rights apply to every active member for their own requests;
+    # this narrow capability never grants access to the underlying care record.
+    if permission == "manage_own_privacy_requests":
+        return SCALDecision(True, "active_member_data_subject_right")
     if scope == "documents_only" and permission != "view_documents":
         return SCALDecision(False, "scope_restricted")
     if permission == "manage_members":
