@@ -3282,16 +3282,12 @@ def prepare_handoff_draft(
                         dict(row) for row in db.execute(person_voice_query).mappings().all()
                     ]
                     person_voice_has_more = len(fetched_person_voice) > 100
-                    latest_person_voice_by_source = {}
+                    person_voice_rows = []
                     for person_voice_row in fetched_person_voice[:100]:
                         context = person_voice_row.get("source_context")
                         context = context if isinstance(context, dict) else {}
-                        if context.get("kind") != "persons_voice":
-                            continue
-                        source_kind = str(context.get("source_kind") or "unknown")
-                        key = (str(person_voice_row.get("field") or ""), source_kind)
-                        latest_person_voice_by_source.setdefault(key, person_voice_row)
-                    person_voice_rows = list(latest_person_voice_by_source.values())
+                        if context.get("kind") == "persons_voice":
+                            person_voice_rows.append(person_voice_row)
                     person_voice_returned_count = len(person_voice_rows)
                     existing_source_ids = {str(row.get("id")) for row in rows if row.get("id")}
                     rows.extend(
