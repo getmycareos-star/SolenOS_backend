@@ -83,7 +83,7 @@ def collect_postgres_security_posture(bind):
         "purpose":"Read-only evidence collection; no schema or role changes are made.",
         "database_dialect":"postgresql", "role":identity,
         "role_is_restricted":not unsafe and not owned,
-        "rls_coverage_complete":not incomplete,
+        "rls_coverage_complete":bool(tables) and not incomplete,
         "tenant_table_count":len(tables),
         "tenant_tables_owned_by_current_role":owned,
         "tenant_tables_missing_forced_rls_or_policy":incomplete,
