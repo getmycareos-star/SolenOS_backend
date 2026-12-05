@@ -12,6 +12,7 @@ from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
+from app.services.change_detection import _assertion_dependency_snapshots
 
 
 engine = create_engine(
@@ -384,6 +385,93 @@ def test_companion_caregiver_report_proposal_stays_reported_while_qwen_summary_s
             commit=False,
         )
         assert qwen_assertion.epistemic_state == "inferred"
+    finally:
+        db.close()
+
+def test_assertion_change_lineage_tracks_companion_message_and_proposal_lifecycle():
+    db = TestingSessionLocal()
+    try:
+        person = Person(id="proposal-lineage-person", name="Care recipient")
+        caregiver = Caregiver(
+            id="proposal-lineage-caregiver",
+            name="Caregiver",
+            email="proposal-lineage@example.invalid",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        session = ConversationSession(
+            id="proposal-lineage-session",
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            status="active",
+        )
+        db.add(session)
+        db.flush()
+        message = ConversationMessage(
+            id="proposal-lineage-message",
+            session_id=session.id,
+            role="user",
+            content="She needed help standing this morning.",
+        )
+        proposal = AIOutputLCRProposal(
+            id="proposal-lineage-proposal",
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            proposal_type="companion_care_observation",
+            proposed_change_json={"asserted_value": "She needed help standing this morning."},
+            source_event_ids_json=[],
+            source_evidence_ids_json=[],
+            source_conversation_id=session.id,
+            source_message_id=message.id,
+            status="accepted",
+        )
+        db.add_all([message, proposal])
+        db.flush()
+        assertion = create_assertion(
+            db,
+            CareAssertionCreate(
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                epistemic_state="reported",
+                asserted_value="She needed help standing this morning.",
+                source_label="Caregiver-reviewed Companion report",
+                source_text="She needed help standing this morning.",
+                source_conversation_id=session.id,
+                source_message_id=message.id,
+                source_proposal_id=proposal.id,
+                observed_at=datetime.now(timezone.utc),
+                created_by_caregiver_id=caregiver.id,
+            ),
+            commit=False,
+        )
+        db.flush()
+
+        snapshots, eligible = _assertion_dependency_snapshots(db, person.id, [assertion])
+        assert assertion.id in eligible
+        assert snapshots[assertion.id]["source_message"]["content_sha256"]
+        assert snapshots[assertion.id]["source_proposal"]["status"] == "accepted"
+
+        proposal.status = "rejected"
+        db.flush()
+        rejected_snapshots, rejected_eligible = _assertion_dependency_snapshots(
+            db, person.id, [assertion]
+        )
+        assert assertion.id not in rejected_eligible
+        assert rejected_snapshots[assertion.id]["lineage_valid"] is False
+
+        proposal.status = "accepted"
+        message.role = "assistant"
+        db.flush()
+        changed_message_snapshots, changed_message_eligible = _assertion_dependency_snapshots(
+            db, person.id, [assertion]
+        )
+        assert assertion.id not in changed_message_eligible
+        assert changed_message_snapshots[assertion.id]["lineage_valid"] is False
     finally:
         db.close()
 
