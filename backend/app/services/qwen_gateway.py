@@ -923,11 +923,12 @@ def extract_review_candidates(
                 f"SOLENOS_WORKFLOW_ID: {workflow_id}. "
                 "Extract explicit care statements from clinician, caregiver, or patient source text; outputs are "
                 "source claims for caregiver review, not verified findings. "
-                'Return JSON only: {"observations":[{"subject":"string","observation":"string","source_quote":"exact source substring","event_time_quote":"exact time phrase from source_quote or empty string"}],"open_questions":["string"]}. '
+                'Return JSON only: {"observations":[{"subject":"string","observation":"string","source_quote":"exact source substring","event_time_quote":"exact time phrase from source_quote or empty string","behavioral_context":{"preceding_activity":"exact phrase or empty string","environment":"exact phrase or empty string","noise":"exact phrase or empty string","lighting":"exact phrase or empty string","temperature":"exact phrase or empty string","location":"exact phrase or empty string","people_present":"exact phrase or empty string","caregiver_approach":"exact phrase or empty string","communication":"exact phrase or empty string","routine_change":"exact phrase or empty string","intervention":"exact phrase or empty string","outcome":"exact phrase or empty string","possible_discomfort":"exact phrase or empty string","duration":"exact phrase or empty string","intensity":"exact phrase or empty string"}}],"open_questions":["string"]}. '
                 "Never infer diagnosis, cause, risk, or treatment change. Never turn these statements into a clinical conclusion, " 
                 "recommendation, prescription, or active instruction. Do extract a diagnosis, medication "
                 "discontinuation, dosage transition, or current/discharge discrepancy only as a review-required "
                 "source claim, never as a clinical conclusion, recommendation, prescription, or active instruction. "
+                "For behavioural observations, also extract only explicitly stated circumstances: what happened immediately before, activity, environment, noise, lighting, temperature, location, people present, caregiver approach, communication, routine change, intervention tried, reported response/outcome, possible discomfort, duration and intensity. Each non-empty behavioral_context value must be an exact substring of source_quote; never infer a missing context value, and use an empty string when not explicitly stated. Do not label any context as a trigger or cause. " 
                 "Topics: mobility/transfers/falls; intake/appetite; sleep/mood/behaviour; pain/continence/communication; "
                 "daily activities; medications/diagnoses/allergies; appointments/instructions; caregiver/patient "
                 "observations. Include neutral and positive facts; do not rank/omit; keep observations separate. "
@@ -1014,6 +1015,19 @@ def extract_review_candidates(
         # the authority boundary; lexical suppression would erase documented history.
         if any(term in observation.casefold() for term in ("should increase dose", "should stop medication")):
             continue
+        raw_context = item.get("behavioral_context")
+        behavioral_context = {}
+        allowed_context_keys = {
+            "preceding_activity", "environment", "noise", "lighting", "temperature",
+            "location", "people_present", "caregiver_approach", "communication",
+            "routine_change", "intervention", "outcome", "possible_discomfort",
+            "duration", "intensity",
+        }
+        if isinstance(raw_context, dict):
+            for key in allowed_context_keys:
+                value = raw_context.get(key)
+                if isinstance(value, str) and value.strip() and value.strip() in quote:
+                    behavioral_context[key] = value.strip()[:240]
         candidate = {
             "subject": subject.strip()[:120],
             "observation": observation.strip()[:500],
@@ -1021,6 +1035,7 @@ def extract_review_candidates(
             "event_time_quote": event_time_quote or None,
             "review_status": "pending_review",
             "source_event_id": source_event_id,
+            "behavioral_context": behavioral_context,
         }
         if source_evidence_id:
             candidate["source_evidence_id"] = source_evidence_id

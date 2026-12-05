@@ -69,9 +69,17 @@ def _context(value: Any) -> dict[str, Any]:
     if isinstance(value, str) and value.strip():
         try:
             parsed = json.loads(value)
-            return parsed if isinstance(parsed, dict) else {}
+            if isinstance(parsed, dict):
+                return parsed
         except (TypeError, ValueError):
-            return {}
+            marker = "Behavioural context (source quoted): "
+            marker_at = value.rfind(marker)
+            if marker_at >= 0:
+                try:
+                    parsed = json.loads(value[marker_at + len(marker):].strip())
+                    return parsed if isinstance(parsed, dict) else {}
+                except (TypeError, ValueError):
+                    return {}
     return {}
 
 

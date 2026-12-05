@@ -373,6 +373,27 @@ def persist_source_grounded_daily_observations(
             context_parts.append(f"Caregiver time wording: {time_reference.group(0)}.")
         if normalized_detail is not None:
             context_parts.append(normalized_detail["context"])
+        raw_behavioral_context = candidate.get("behavioral_context")
+        if isinstance(raw_behavioral_context, dict):
+            allowed_behavioral_context = {
+                "preceding_activity", "environment", "noise", "lighting", "temperature",
+                "location", "people_present", "caregiver_approach", "communication",
+                "routine_change", "intervention", "outcome", "possible_discomfort",
+                "duration", "intensity",
+            }
+            source_quoted_context = {
+                key: str(value).strip()[:240]
+                for key, value in raw_behavioral_context.items()
+                if key in allowed_behavioral_context
+                and isinstance(value, str)
+                and value.strip()
+                and value.strip() in quote
+            }
+            if source_quoted_context:
+                context_parts.append(
+                    "Behavioural context (source quoted): "
+                    + json.dumps(source_quoted_context, ensure_ascii=False, sort_keys=True)
+                )
         db.add(EvidenceObservation(
             person_id=person_id,
             evidence_id=evidence_id,
