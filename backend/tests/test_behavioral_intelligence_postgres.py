@@ -128,6 +128,14 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                 assert {x["context_dimension"] for x in associations} >= {"activity", "environment"}
                 assert all(x["association_status"] == "suspected_association" for x in associations)
                 assert body["intervention_response_history"][0]["recorded_response"] == "reported_improvement"
+                cide = body["cide_assessment"]
+                assert cide["decision_authority"] == "advisory_only"
+                assert cide["automatic_actions_taken"] == []
+                assert cide["care_record_writes"] == 0
+                assert any(
+                    item["candidate_type"] == "caregiver_context_review"
+                    for item in cide["decision_candidates"]
+                )
 
                 cross_record = client.get(
                     f"/api/v1/change/behavioral-intelligence/{other_person_id}",
