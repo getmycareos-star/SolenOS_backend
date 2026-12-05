@@ -661,3 +661,15 @@ def test_companion_care_update_extracts_only_source_quoted_behavioural_context(m
         "people_present": "Her daughter",
     }
     assert "Do not infer triggers or causes" in captured["messages"][0]["content"]
+
+
+
+def test_companion_contract_preserves_behavioural_uncertainty_and_medical_boundary():
+    from app.services.qwen_system_prompt import apply_solenos_system_contract
+
+    messages = apply_solenos_system_contract([{"role": "system", "content": "Answer the caregiver."}])
+    prompt = messages[0]["content"]
+    assert "A repeated context association is suspected, not an established trigger or cause." in prompt
+    assert "Do not infer a stable personal baseline when observation coverage is unknown" in prompt
+    assert "new, sudden, marked or worsening changes may have physical or medical contributors" in prompt
+    assert "Never diagnose the contributor." in prompt
