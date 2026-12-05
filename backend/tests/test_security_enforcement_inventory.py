@@ -387,3 +387,17 @@ def test_identity_security_routes_revalidate_bearer_and_active_membership():
     for name in ("list_devices", "register_device", "revoke_device", "recovery_status"):
         route_source = inspect.getsource(getattr(identity_security, name))
         assert "_scope(request, db)" in route_source, name
+
+
+def test_document_action_extraction_requires_both_document_read_and_evidence_write():
+    import inspect
+    from app.api.actions import create_action, extract_actions_from_document
+
+    extract_source = inspect.getsource(extract_actions_from_document)
+    assert 'permission="view_documents"' in extract_source
+    assert 'permission="add_evidence"' in extract_source
+
+    create_source = inspect.getsource(create_action)
+    assert 'permission="add_evidence"' in create_source
+    assert 'permission="view_documents"' in create_source
+    assert 'source_evidence.type == "document"' in create_source
