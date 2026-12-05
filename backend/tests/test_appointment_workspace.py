@@ -3974,9 +3974,12 @@ def test_appointment_preparation_preserves_person_voice_source_and_communication
     assert entry["person_voice_context"] == {
         "category": "communication",
         "source_kind": "direct_expression",
+        "attribution_status": "caregiver_recorded_person_expression",
         "contributor_label": "Daughter",
         "communication_method": "supported_communication",
         "support_used": "One question at a time and extra response time.",
+        "currentness": "not_established",
+        "wording_status": "not_verified_verbatim",
     }
     assert "Caregiver-recorded report" in entry["interpretation_limit"]
     assert "not verified verbatim" in entry["interpretation_limit"]
