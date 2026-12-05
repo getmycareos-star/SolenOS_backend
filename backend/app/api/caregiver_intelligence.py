@@ -1284,6 +1284,7 @@ def create_duplicate_action(duplicate: DuplicateActionCreate, request: Request, 
 
 @router.get("/duplicate-actions/{person_id}", response_model=List[DuplicateAction])
 def list_duplicate_actions(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     return service.get_duplicate_actions(person_id)
