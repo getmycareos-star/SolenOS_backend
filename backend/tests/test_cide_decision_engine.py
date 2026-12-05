@@ -303,4 +303,5 @@ def test_context_selection_is_time_bounded_and_excludes_the_finding_source():
 
     assert [row["source_id"] for row in selected] == ["med-1"]
     assert selected[0]["relationship"] == "temporal_proximity_only"
-    assert "does not establish a cause" in selected[0]["interpretation"]
+    assert "No causal relationship is inferred" in selected[0]["interpretation"]
+    assert "does not show that it caused the change" in selected[0]["summary"]
