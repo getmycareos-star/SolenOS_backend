@@ -325,7 +325,7 @@ def update_care_recipient_profile(
     db: Session = Depends(get_db),
 ):
     person_id, session_caregiver_id, caregiver_profile = _session_profile(request, db)
-    require_caregiver_permission(db, person_id, session_caregiver_id, "add_evidence")
+    require_caregiver_permission(db, person_id, session_caregiver_id, "correct_records")
     person = (
         db.query(SessionPersonModel)
         .filter(SessionPersonModel.id == person_id)
@@ -887,7 +887,7 @@ def reject_handoff(
 @router.post("/caregiver-handoffs/{handoff_id}/complete")
 def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Session = Depends(get_db)):
     person_id, session_caregiver_id, current_profile = _session_profile(request, db)
-    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_responsibilities")
+    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
     completion_evidence = payload.get("completion_evidence")
     if not isinstance(completion_evidence, str) or not completion_evidence.strip():
         raise HTTPException(status_code=422, detail="Record what was completed before closing this handoff")
@@ -963,7 +963,7 @@ def list_activities(person_id: str, request: Request, caregiver_id: Optional[str
 @router.post("/caregiver-communications", response_model=CaregiverCommunication)
 def create_communication(communication: CaregiverCommunicationCreate, request: Request, db: Session = Depends(get_db)):
     person_id, session_caregiver_id, current_profile = _session_profile(request, db)
-    require_caregiver_permission(db, person_id, session_caregiver_id, "view_communications")
+    require_caregiver_permission(db, person_id, session_caregiver_id, "add_evidence")
     _assert_person_scope(request, db, communication.person_id)
     _assert_actor_id(communication.from_caregiver_id, current_profile.id, session_caregiver_id)
     target_id = communication.to_caregiver_id
@@ -1227,7 +1227,7 @@ def list_perspective_conflicts(person_id: str, request: Request, db: Session = D
 @router.post("/perspective-conflicts/{conflict_id}/resolve", response_model=PerspectiveConflict)
 def resolve_perspective_conflict(conflict_id: str, review: PerspectiveConflictReview, request: Request, db: Session = Depends(get_db)):
     person_id, session_caregiver_id, _current_profile = _session_profile(request, db)
-    require_caregiver_permission(db, person_id, session_caregiver_id, "share_observations")
+    require_caregiver_permission(db, person_id, session_caregiver_id, "correct_records")
     conflict = db.query(PerspectiveConflictModel).filter(
         PerspectiveConflictModel.id == str(conflict_id),
         PerspectiveConflictModel.person_id == person_id,
@@ -1266,7 +1266,7 @@ def resolve_perspective_conflict(conflict_id: str, review: PerspectiveConflictRe
 @router.post("/duplicate-actions", response_model=DuplicateAction)
 def create_duplicate_action(duplicate: DuplicateActionCreate, request: Request, db: Session = Depends(get_db)):
     person_id, _session_caregiver_id, _current_profile = _session_profile(request, db)
-    require_caregiver_permission(db, person_id, _session_caregiver_id, "correct_records")
+    require_caregiver_permission(db, person_id, _session_caregiver_id, "add_evidence")
     _assert_person_scope(request, db, duplicate.person_id)
     _require_profile_in_person(db, duplicate.caregiver_a_id, person_id)
     _require_profile_in_person(db, duplicate.caregiver_b_id, person_id)
