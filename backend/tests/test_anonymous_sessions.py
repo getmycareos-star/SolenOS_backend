@@ -1169,6 +1169,28 @@ def test_revoked_anonymous_session_cannot_be_refreshed():
     assert refreshed.json()["detail"] == "Anonymous session is invalid or expired"
     assert refreshed.headers.get("www-authenticate") == "Bearer"
 
+def test_active_bearer_cannot_be_refreshed_after_caregiver_membership_revocation():
+    from app.models.caregiver_access import CaregiverAccessGrant
+
+    client = TestClient(app)
+    created = create_session(client, "Revoked membership refresh recipient")
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+        ).one()
+        grant.status = "suspended"
+        grant.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+    finally:
+        db.close()
+
+    refreshed = client.post("/api/v1/sessions/refresh", headers=headers)
+    assert refreshed.status_code == 403, refreshed.text
+
+
 def test_situation_display_name_update_requires_server_issued_session():
     client = TestClient(app)
     created = create_session(client, "Original recipient name")
