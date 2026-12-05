@@ -838,6 +838,18 @@ def recover_pending_situation_captures(
         if event is None:
             skipped += 1
             continue
+        # Evidence may have been physically removed by a privacy lifecycle
+        # operation after the capture was saved. Keep only still-addressable,
+        # same-person evidence references in the receipt; the event's original
+        # evidence_ids remain in its snapshot so the detector can retire claims
+        # whose source rows no longer exist.
+        existing_related_evidence_ids = [
+            str(row[0])
+            for row in db.query(Evidence.id).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(evidence_ids or ["__none__"]),
+            ).all()
+        ] if evidence_ids else []
         result = execute_care_continuity_reconciliation(
             db,
             person_id,
@@ -847,7 +859,7 @@ def recover_pending_situation_captures(
             # Preserve evidence lineage even if a source was later withdrawn.
             # The detector will exclude retired evidence while still being able
             # to retire assessments that depended on it.
-            source_related_evidence_ids=evidence_ids,
+            source_related_evidence_ids=existing_related_evidence_ids,
             reference_time=getattr(event, "occurred_at", None),
         )
         recovered.append({
