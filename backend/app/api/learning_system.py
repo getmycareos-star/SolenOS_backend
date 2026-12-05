@@ -141,6 +141,10 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             if existing:
                 duplicates += 1
                 continue
+            occurred = item.occurred_at.astimezone(timezone.utc) if item.occurred_at.tzinfo else item.occurred_at.replace(tzinfo=timezone.utc)
+            now = datetime.now(timezone.utc)
+            if occurred < now - timedelta(days=30) or occurred > now + timedelta(minutes=5):
+                raise HTTPException(status_code=422, detail="Usage event timestamp is outside the accepted window.")
             event = ProductUsageEvent(
                 person_id=person_id, caregiver_id=caregiver_id, idempotency_key=item.idempotency_key,
                 event_name=item.event_name, workflow=item.workflow, outcome=item.outcome,
@@ -151,6 +155,9 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             accepted += 1
             _update_signal(db, person_id, item.workflow, item.event_name)
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="A usage event conflicted with an existing event. Retry with stable idempotency keys.") from exc
