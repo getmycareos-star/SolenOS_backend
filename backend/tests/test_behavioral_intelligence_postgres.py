@@ -91,6 +91,51 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                     extraction_version="behavioural-context-test-v1",
                     created_by_caregiver_id=caregiver_id,
                 ))
+            # A nearby physical observation is surfaced as a possible
+            # contributor, while an explicitly negated behavioural report is
+            # not counted as an agitation episode.
+            pain_passage = "Mum said her hip hurts when standing."
+            pain_evidence = Evidence(
+                id=f"behaviour-pain-evidence-{suffix}", person_id=person_id,
+                type="note", source_text=pain_passage,
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id, evidence_status="active",
+            )
+            db.add(pain_evidence)
+            db.flush()
+            db.add(EvidenceObservation(
+                id=f"behaviour-pain-observation-{suffix}", person_id=person_id,
+                evidence_id=pain_evidence.id, observation_kind="caregiver_report",
+                epistemic_status="reported", subject_label="Mum", attribute="pain",
+                value_text="Hip pain when standing", context={},
+                occurred_at=now - timedelta(days=3), occurred_at_precision="exact",
+                observer_label="Daughter", observer_caregiver_id=caregiver_id,
+                source_passage=pain_passage, source_span_start=0,
+                source_span_end=len(pain_passage), extraction_method="qwen_source_grounded",
+                extraction_version="behavioural-context-test-v1",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            negative_passage = "No agitation was observed during the visit."
+            negative_evidence = Evidence(
+                id=f"behaviour-negative-evidence-{suffix}", person_id=person_id,
+                type="note", source_text=negative_passage,
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id, evidence_status="active",
+            )
+            db.add(negative_evidence)
+            db.flush()
+            db.add(EvidenceObservation(
+                id=f"behaviour-negative-observation-{suffix}", person_id=person_id,
+                evidence_id=negative_evidence.id, observation_kind="caregiver_report",
+                epistemic_status="reported", subject_label="Mum", attribute="agitation",
+                value_text="No agitation", context={}, occurred_at=now - timedelta(days=1),
+                occurred_at_precision="exact", observer_label="Daughter",
+                observer_caregiver_id=caregiver_id, source_passage=negative_passage,
+                source_span_start=0, source_span_end=len(negative_passage),
+                extraction_method="qwen_source_grounded",
+                extraction_version="behavioural-context-test-v1",
+                created_by_caregiver_id=caregiver_id,
+            ))
             db.add(AnonymousSession(
                 id=f"behaviour-session-{suffix}", person_id=person_id,
                 caregiver_id=caregiver_id,
@@ -123,6 +168,17 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                 assert body["coverage_and_uncertainty"]["causal_claims_permitted"] is False
                 finding = next(x for x in body["behavioural_findings"] if x["category"] == "distress")
                 assert finding["pattern_status"] == "recurring_observations"
+                assert not any(x["category"] == "agitation" for x in body["behavioural_findings"])
+                medical = body["possible_physical_or_medical_contributors"]
+                assert any(
+                    "possible_pain_or_discomfort" in item["possible_contributors"]
+                    for item in medical
+                )
+                assert any(
+                    related["relationship_status"] == "temporal_association_only"
+                    for item in medical
+                    for related in item["temporally_associated_observations"]
+                )
                 assert {x["observer_label"] for x in finding["source_references"]} == {"Daughter"}
                 associations = body["suspected_context_associations"]
                 assert {x["context_dimension"] for x in associations} >= {"activity", "environment"}
