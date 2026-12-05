@@ -11,7 +11,8 @@ permissions:
 
 # Let an active inference run finish; a newer pending run replaces stale queued work.
 concurrency:
-  group: delta-engine-live-qwen-${{ github.event.pull_request.number || github.ref }}
+  # Keep Delta Engine live acceptance independent for each backend source revision.
+  group: delta-engine-live-qwen-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
