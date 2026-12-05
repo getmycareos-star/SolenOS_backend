@@ -155,3 +155,21 @@ def test_ordinary_bathing_is_not_misclassified_as_personal_care_resistance():
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     categories = {finding["category"] for finding in result["behavioural_findings"]}
     assert "personal_care_resistance" not in categories
+
+
+
+def test_distinct_episodes_in_one_source_are_counted_without_claiming_independent_corroboration():
+    rows = [
+        row(i, day=i * 2, context={"activity": "evening bathing"},
+            passage="She became distressed and upset during evening bathing",
+            observer_label="Daughter")
+        for i in range(3)
+    ]
+    for item in rows:
+        item["evidence_id"] = "one-caregiver-note"
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    finding = result["behavioural_findings"][0]
+    assert finding["observation_count"] == 3
+    assert finding["distinct_source_count"] == 1
+    assert finding["distinct_reporter_count"] == 1
+    assert finding["corroboration_status"] == "single_reporter_or_reporter_unknown"
