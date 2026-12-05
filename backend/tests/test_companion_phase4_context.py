@@ -1459,4 +1459,6 @@ def test_companion_phase4_context_includes_caregiver_recorded_person_expression_
     assert "supported_communication" in joined
     assert "One question at a time and extra response time." in joined
     assert "currentness_not_established" in joined
-    assert "not caregiver inference" in joined
+    assert "Caregiver-recorded report of the person's expression" in joined
+    assert "not direct capture" in joined
+    assert "not verified verbatim" in joined
