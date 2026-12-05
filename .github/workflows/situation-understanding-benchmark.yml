@@ -49,6 +49,7 @@ on:
       - "backend/tests/test_qwen_candidate_grounding.py"
       - "backend/app/services/qwen_gateway.py"
       - "backend/app/services/capture_review.py"
+      - "backend/app/services/companion_care_updates.py"
       - "backend/app/services/lcr_context.py"
       - "backend/tests/test_change_detection.py"
       - "backend/tests/test_significance.py"
