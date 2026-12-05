@@ -3868,6 +3868,12 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "missing_data_is_not_absence": coverage.get("missing_data_is_not_absence", True),
             "causal_claims_permitted": False,
             "source_scan_truncated": coverage.get("source_scan_truncated", False),
+            "excluded_observations": {
+                "missing_event_time": (coverage.get("excluded_observations") or {}).get("missing_event_time", 0),
+                "uncertain_or_inferred": (coverage.get("excluded_observations") or {}).get("uncertain_or_inferred", 0),
+                "negated_or_ambiguous": (coverage.get("excluded_observations") or {}).get("negated_or_ambiguous", 0),
+                "missing_source": (coverage.get("excluded_observations") or {}).get("missing_source", 0),
+            },
             "limitations": coverage.get("limitations", [])[:3],
         },
         "cide_assessment": {
