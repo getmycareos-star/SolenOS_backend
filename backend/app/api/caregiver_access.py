@@ -88,8 +88,7 @@ def _actor_scope(request: Request, db: Session) -> tuple[str, str]:
     ).with_for_update().first()
     if grant is None:
         raise HTTPException(status_code=403, detail="This caregiver no longer has access to this care record.")
-    if grant.role != "primary" or not grant.can_manage_members:
-        raise HTTPException(status_code=403, detail="Only the primary care-record administrator can manage access")
+    require_caregiver_permission(db, str(session.person_id), str(session.caregiver_id), "manage_members")
     return str(session.person_id), str(session.caregiver_id)
 
 
@@ -255,8 +254,9 @@ def accept_invitation(payload: InvitationAccept, db: Session = Depends(get_db)):
         CaregiverAccessGrant.status == "active",
         CaregiverAccessGrant.revoked_at.is_(None),
         CaregiverAccessGrant.can_manage_members.is_(True),
+        CaregiverAccessGrant.role == "primary",
     ).with_for_update().first()
-    if inviter_grant is None:
+    if inviter_grant is None or not caregiver_has_permission(inviter_grant, "manage_members"):
         invitation.status = "revoked"
         invitation.revoked_at = now
         db.commit()
