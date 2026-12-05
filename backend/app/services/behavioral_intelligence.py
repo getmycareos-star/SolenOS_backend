@@ -232,7 +232,6 @@ def _textual_hedge_marker(row: dict[str, Any]) -> str | None:
                 return hedge.group(0)
             # "She was distressed, I think" qualifies the whole report; a causal
             # phrase after the behaviour ("maybe because of pain") does not.
-            trailing = sentence[behaviour_matches[-1].end():hedge.start()]
             if hedge.start() > behaviour_matches[-1].end() and re.search(
                 r"\b(?:i\s+think|i\s+thought|not\s+sure|seems?|apparently)\b",
                 sentence[behaviour_matches[-1].end():],
