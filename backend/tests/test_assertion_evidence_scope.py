@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base
-from app.models.care import Caregiver, Evidence, Person
+from app.models.care import CareEvent, Caregiver, Evidence, Person
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.schemas.care_continuity import CareAssertionCreate
@@ -277,3 +277,113 @@ def test_companion_proposal_provenance_must_resolve_inside_assertion_person_scop
         assert "original message" in lineage_error.value.detail
     finally:
         db.close()
+
+def test_companion_caregiver_report_proposal_stays_reported_while_qwen_summary_stays_inferred():
+    db = TestingSessionLocal()
+    try:
+        person = Person(id="proposal-epistemic-person", name="Care recipient")
+        caregiver = Caregiver(
+            id="proposal-epistemic-caregiver",
+            name="Caregiver",
+            email="proposal-epistemic@example.invalid",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        session = ConversationSession(
+            id="proposal-epistemic-session",
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            status="active",
+        )
+        db.add(session)
+        db.flush()
+        message = ConversationMessage(
+            id="proposal-epistemic-message",
+            session_id=session.id,
+            role="user",
+            content="She ate less at breakfast today.",
+        )
+        event = CareEvent(
+            id="proposal-epistemic-event",
+            person_id=person.id,
+            event_type="daily_observation",
+            status="recorded",
+            title="Caregiver report",
+            description="Caregiver reported reduced breakfast intake.",
+            evidence_ids=[],
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add_all([message, event])
+        db.flush()
+        caregiver_proposal = AIOutputLCRProposal(
+            id="proposal-epistemic-caregiver-proposal",
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            proposal_type="companion_care_observation",
+            proposed_change_json={"asserted_value": "She ate less at breakfast today."},
+            source_event_ids_json=[],
+            source_evidence_ids_json=[],
+            uncertainty_json={},
+            source_conversation_id=session.id,
+            source_message_id=message.id,
+            status="pending_authorization",
+        )
+        qwen_proposal = AIOutputLCRProposal(
+            id="proposal-epistemic-qwen-proposal",
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            proposal_type="qwen_assistance_summary",
+            proposed_change_json={"asserted_value": "The saved record describes reduced breakfast intake."},
+            source_event_ids_json=[event.id],
+            source_evidence_ids_json=[],
+            uncertainty_json={},
+            status="pending_authorization",
+        )
+        db.add_all([caregiver_proposal, qwen_proposal])
+        db.commit()
+
+        caregiver_assertion = create_assertion(
+            db,
+            CareAssertionCreate(
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="meal_intake",
+                assertion_kind="time_bound_observation",
+                epistemic_state="reported",
+                asserted_value="She ate less at breakfast today.",
+                source_label="Caregiver-reviewed Companion report",
+                source_text="She ate less at breakfast today.",
+                source_conversation_id=session.id,
+                source_message_id=message.id,
+                source_proposal_id=caregiver_proposal.id,
+                created_by_caregiver_id=caregiver.id,
+            ),
+            commit=False,
+        )
+        assert caregiver_assertion.epistemic_state == "reported"
+
+        qwen_assertion = create_assertion(
+            db,
+            CareAssertionCreate(
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="care_record_summary",
+                assertion_kind="ai_assisted_summary",
+                epistemic_state="reported",
+                asserted_value="The saved record describes reduced breakfast intake.",
+                source_label="Caregiver-approved Qwen summary",
+                source_text="AI-generated interpretation approved by caregiver.",
+                source_event_id=event.id,
+                source_proposal_id=qwen_proposal.id,
+                created_by_caregiver_id=caregiver.id,
+            ),
+            commit=False,
+        )
+        assert qwen_assertion.epistemic_state == "inferred"
+    finally:
+        db.close()
+
