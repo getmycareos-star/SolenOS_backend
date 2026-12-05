@@ -1,6 +1,9 @@
 """The legacy action API must stay unmounted until every operation is session-scoped and audited."""
 
+import inspect
+
 from app.main import app
+from app.api import actions as legacy_actions
 
 
 def test_legacy_action_routes_are_not_exposed():
@@ -41,3 +44,17 @@ def test_registered_action_routes_are_mounted_once_with_unique_operation_ids():
                     actual.add((path, method.lower()))
     assert actual == expected
     assert len(operation_ids) == len(set(operation_ids))
+
+
+def test_unmounted_legacy_action_handlers_require_session_and_resource_scope():
+    # The legacy router stays unmounted until the full handler contract is
+    # verified. Every data-bearing handler must independently resolve a live
+    # bearer session and constrain action lookups to that session's person.
+    for route in legacy_actions.router.routes:
+        endpoint = route.endpoint
+        if endpoint.__name__ == "check_action_safety":
+            continue  # Pure candidate validation; accepts no persisted care data.
+        signature = inspect.signature(endpoint)
+        assert "request" in signature.parameters, endpoint.__name__
+        source = inspect.getsource(endpoint)
+        assert "_require_action_scope" in source, endpoint.__name__
