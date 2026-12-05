@@ -107,6 +107,26 @@ def _source_evidence(endpoint: Any) -> tuple[list[str], list[str]]:
     return sorted(calls & AUTH_HELPERS), sorted(names & SCOPE_MARKERS)
 
 
+def _dependency_authorization_evidence(dependant: Any) -> list[str]:
+    """Inspect nested FastAPI dependencies, not just the route's own source."""
+    helpers: set[str] = set()
+    seen: set[int] = set()
+
+    def visit(item: Any) -> None:
+        if item is None or id(item) in seen:
+            return
+        seen.add(id(item))
+        call = getattr(item, "call", None)
+        if call is not None:
+            detected, _scope = _source_evidence(call)
+            helpers.update(detected)
+        for child in getattr(item, "dependencies", []) or []:
+            visit(child)
+
+    visit(dependant)
+    return sorted(helpers)
+
+
 def _dependency_names(dependant: Any) -> list[str]:
     names: set[str] = set()
     seen: set[int] = set()
@@ -147,8 +167,12 @@ def build_inventory(app: Any) -> dict[str, Any]:
         if not path or not methods or endpoint is None:
             continue
         helper_calls, scope_markers = _source_evidence(endpoint)
-        dependency_names = _dependency_names(getattr(route, "dependant", None))
-        dependency_auth = sorted(set(dependency_names) & AUTH_HELPERS)
+        dependency = getattr(route, "dependant", None)
+        dependency_names = _dependency_names(dependency)
+        dependency_auth = sorted(
+            set(dependency_names) & AUTH_HELPERS
+            | set(_dependency_authorization_evidence(dependency))
+        )
         evidence = sorted(set(helper_calls + dependency_auth))
         for method in methods:
             if method in {"HEAD", "OPTIONS"}:
