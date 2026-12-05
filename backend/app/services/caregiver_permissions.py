@@ -22,6 +22,11 @@ def _set_transaction_identity(db: Session, person_id: str, caregiver_id: str) ->
     bind = db.get_bind()
     if bind.dialect.name != "postgresql":
         return
+    # Session.info survives commit/rollback, while set_config(..., true) is
+    # transaction-local. The database after_begin hook reapplies this identity
+    # to each new transaction on this request/worker session.
+    db.info["scal_person_id"] = str(person_id)
+    db.info["scal_caregiver_id"] = str(caregiver_id)
     from sqlalchemy import text
     db.execute(
         text(
