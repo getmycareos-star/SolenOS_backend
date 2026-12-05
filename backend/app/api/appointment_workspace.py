@@ -1075,7 +1075,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         if is_person_voice and person_voice_source_kind == "direct_expression":
             interpretation_limit = (
                 "Caregiver-recorded report that the person directly expressed this. "
-                "The wording is not verified verbatim and the person's current preference is not established."
+                "The wording is not verified verbatim and the person's current wish or preference is not established."
             )
         elif is_person_voice and person_voice_source_kind == "caregiver_observation":
             interpretation_limit = (
