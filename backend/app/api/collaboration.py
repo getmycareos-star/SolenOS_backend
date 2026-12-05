@@ -6176,7 +6176,6 @@ def review_two_week_output(
 
 
 
-@router.post("/assistant/claim-extraction")
 def _source_claim_preserves_qualifiers(claim: str, source: str) -> bool:
     """Reject exact source substrings that drop negation or uncertainty."""
     if not claim or claim not in source:
@@ -6206,6 +6205,7 @@ def _source_claim_preserves_qualifiers(claim: str, source: str) -> bool:
     return True
 
 
+@router.post("/assistant/claim-extraction")
 def qwen_claim_extraction(payload: QwenClaimExtractionRequest, request: Request, db: Session = Depends(get_db)):
     """Two separate read-only Qwen extraction passes over caregiver-owned saved evidence."""
     person_id, caregiver_id = _scope(request, db)
