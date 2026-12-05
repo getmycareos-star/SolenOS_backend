@@ -8,6 +8,8 @@ Final candidate trigger: run the full backend, PostgreSQL, document, recovery, m
 
 Certification refresh after request-bound PostgreSQL session and SCAL identity-isolation regression changes: execute the full verification matrix against this commit.
 
+Benchmark gate enabled: the messy-care longitudinal PostgreSQL benchmark is included in the exact-commit release certification.
+
 A commit that changes this file causes the following main-branch verification workflows to run against the same backend commit:
 
 - Backend validation and full backend regression suite
