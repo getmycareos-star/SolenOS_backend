@@ -35,6 +35,10 @@ AUTH_HELPERS = {
     "_require_change_permission",
     "_require_safety_permission",
     "_require_action_scope",
+    "_identity",
+    "_session_profile",
+    "_assert_person_scope",
+    "_resolve_scoped_session",
 }
 SCOPE_MARKERS = {
     "scoped_person_id",
