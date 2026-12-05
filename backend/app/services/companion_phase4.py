@@ -1260,8 +1260,18 @@ def build_companion_phase4_context_lines(
         }, ensure_ascii=False, separators=(",", ":")),
     ]
     for item in voice_records:
+        record = item.get("record") if isinstance(item.get("record"), dict) else {}
+        if record.get("person_voice_status") == "caregiver_recorded_person_expression":
+            line_label = (
+                "Caregiver-recorded report of the person's expression "
+                "(not direct capture; wording is not verified verbatim): "
+            )
+        else:
+            line_label = (
+                "Explicit person-attributed expression (preserve original wording; not caregiver inference): "
+            )
         lines.append(
-            "Explicit person-attributed expression (preserve original wording; not caregiver inference): "
+            line_label
             + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
         )
     for item in assessments:
