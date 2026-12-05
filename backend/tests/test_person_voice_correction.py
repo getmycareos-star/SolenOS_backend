@@ -329,3 +329,31 @@ def test_person_voice_correction_cannot_cross_care_record_boundaries():
         ).count() == 0
     finally:
         db.close()
+
+
+
+def test_person_voice_caregiver_interpretation_cannot_be_recorded_as_certain():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice interpretation certainty recipient")
+    person_id = session["person"]["id"]
+    response = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            "subject_type": "person",
+            "subject_id": person_id,
+            "field": "persons_voice.expressed_wishes",
+            "assertion_kind": "current_state",
+            "asserted_value": "She may prefer to stay at home.",
+            "source_label": "Person's Voice",
+            "source_text": "She may prefer to stay at home.",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "expressed_wishes",
+                "source_kind": "caregiver_interpretation",
+            },
+            "epistemic_state": "reported",
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert "must remain uncertain" in response.text
