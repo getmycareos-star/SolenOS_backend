@@ -766,14 +766,11 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             .all()
         )
         person_voice_has_more = len(fetched_person_voice) > 100
-        latest_person_voice_by_source = {}
+        person_voice_rows = []
         for row in fetched_person_voice[:100]:
             context = row.source_context if isinstance(row.source_context, dict) else {}
-            if context.get("kind") != "persons_voice":
-                continue
-            source_kind = str(context.get("source_kind") or "unknown")
-            latest_person_voice_by_source.setdefault((row.field, source_kind), row)
-        person_voice_rows = list(latest_person_voice_by_source.values())
+            if context.get("kind") == "persons_voice":
+                person_voice_rows.append(row)
         person_voice_returned_count = len(person_voice_rows)
         person_voice_source_status = "available" if person_voice_rows else "empty"
         if person_voice_rows:
