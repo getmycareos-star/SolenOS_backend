@@ -1329,6 +1329,7 @@ def get_caregiver_summary(person_id: str, caregiver_id: str, request: Request, d
 
 @router.get("/multi-caregiver-summary/{person_id}", response_model=MultiCaregiverSummary)
 def get_multi_caregiver_summary(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     return service.get_multi_caregiver_summary(person_id)
@@ -1339,6 +1340,7 @@ def get_scoped_multi_caregiver_summary(
     person_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     scoped_person_id, session_caregiver_id = _resolve_scoped_session(request, db)
     require_caregiver_permission(db, scoped_person_id, session_caregiver_id, "view_lcr")
     # The bearer session is authoritative. If a caller supplies a person_id,
