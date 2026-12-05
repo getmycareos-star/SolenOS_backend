@@ -44,7 +44,7 @@ def test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals():
     with SessionLocal() as db:
         rows = db.query(ProductUsageEvent).filter_by(person_id=person_id, event_name="save_failed").all()
         assert len(rows) == 3
-        signal = db.query(LearningSignal).filter_by(person_id=person_id, workflow="daily_care").one()
+        signal = db.query(LearningSignal).filter_by(person_id=person_id, caregiver_id=created["caregiver"]["id"], workflow="daily_care").one()
         assert signal.evidence_count == 3
         assert signal.status == "needs_review"
         assert signal.confidence <= 0.60
