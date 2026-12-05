@@ -3927,3 +3927,57 @@ def test_appointment_document_retrieval_completeness_fails_closed_for_partial_or
     from app.api.appointment_workspace import _document_retrieval_complete
 
     assert _document_retrieval_complete(source_status, has_more) is expected
+
+
+
+def test_appointment_preparation_preserves_person_voice_source_and_communication_context(client):
+    test_client, owner, _other = client
+    person_id = owner["person"]["id"]
+    caregiver_id = owner["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        entry = CareAssertion(
+            person_id=person_id,
+            subject_type="person",
+            subject_id=person_id,
+            field="persons_voice.communication",
+            assertion_kind="current_state",
+            asserted_value="I need one question at a time and more time to answer.",
+            source_label="Person's Voice",
+            source_text="I need one question at a time and more time to answer.",
+            source_context={
+                "kind": "persons_voice",
+                "category": "communication",
+                "source_kind": "direct_expression",
+                "contributor_label": "Daughter",
+                "communication_method": "supported_communication",
+                "support_used": "One question at a time and extra response time.",
+            },
+            assertion_status="reported",
+            epistemic_state="reported",
+            created_by_caregiver_id=caregiver_id,
+        )
+        db.add(entry)
+        db.commit()
+        entry_id = entry.id
+    finally:
+        db.close()
+
+    response = test_client.get(
+        "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
+        headers={"Authorization": f"Bearer {owner['access_token']}"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    entry = next(item for item in body["assertions"] if item["source_id"] == entry_id)
+    assert entry["source_context_kind"] == "persons_voice"
+    assert entry["person_voice_context"] == {
+        "category": "communication",
+        "source_kind": "direct_expression",
+        "contributor_label": "Daughter",
+        "communication_method": "supported_communication",
+        "support_used": "One question at a time and extra response time.",
+    }
+    assert "Caregiver-recorded report" in entry["interpretation_limit"]
+    assert "not verified verbatim" in entry["interpretation_limit"]
+    assert "current preference is not established" in entry["interpretation_limit"]
