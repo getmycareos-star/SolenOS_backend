@@ -765,6 +765,8 @@ def _claim_source_lifecycle(
     event_schema_ready: bool,
     message_rows: list[dict[str, Any]] | None = None,
     message_schema_ready: bool = False,
+    proposal_rows: list[dict[str, Any]] | None = None,
+    proposal_schema_ready: bool = False,
 ) -> tuple[dict[str, str], dict[str, list[str]]]:
     """Resolve claim source liveness without confusing missing data with invalid data.
 
@@ -785,6 +787,7 @@ def _claim_source_lifecycle(
     evidence_by_id = {str(row["id"]): row for row in (evidence_rows or []) if row.get("id") is not None}
     events_by_id = {str(row["id"]): row for row in (event_rows or []) if row.get("id") is not None}
     messages_by_id = {str(row["id"]): row for row in (message_rows or []) if row.get("id") is not None}
+    proposals_by_id = {str(row["id"]): row for row in (proposal_rows or []) if row.get("id") is not None}
     terminal_evidence = {"deleted_by_caregiver", "withdrawn", "superseded", "retracted", "archived", "historical", "historical_only"}
     terminal_epistemic = {"withdrawn", "superseded", "retracted"}
     terminal_events = {"invalidated", "superseded", "retracted", "withdrawn", "deleted", "rejected", "unparsed_raw"}
@@ -804,7 +807,31 @@ def _claim_source_lifecycle(
         message_id = str(claim.get("source_message_id") or "")
         conversation_id = str(claim.get("source_conversation_id") or "")
         creator_id = str(claim.get("created_by_caregiver_id") or "")
-        declared = bool(evidence_ids or event_id or message_id)
+        proposal_id = str(claim.get("source_proposal_id") or "")
+        proposal = proposals_by_id.get(proposal_id) if proposal_id else None
+        proposal_evidence_ids = ids(proposal.get("source_evidence_ids_json")) if proposal else []
+        proposal_event_ids = ids(proposal.get("source_event_ids_json")) if proposal else []
+        proposal_message_id = str(proposal.get("source_message_id") or "") if proposal else ""
+        proposal_conversation_id = str(proposal.get("source_conversation_id") or "") if proposal else ""
+        if proposal_id and proposal:
+            if proposal_evidence_ids:
+                evidence_ids = list(dict.fromkeys(evidence_ids + proposal_evidence_ids))
+            if proposal_event_ids:
+                # Multiple proposal events remain explicit dependencies even
+                # when the assertion's singular source_event_id is unset.
+                event_id = event_id or ""
+            if proposal_message_id:
+                if message_id and message_id != proposal_message_id:
+                    states[claim_id] = "blocked"
+                    blockers[claim_id] = [proposal_id, message_id, proposal_message_id]
+                    continue
+                message_id = message_id or proposal_message_id
+                if conversation_id and conversation_id != proposal_conversation_id:
+                    states[claim_id] = "blocked"
+                    blockers[claim_id] = [proposal_id, message_id]
+                    continue
+                conversation_id = conversation_id or proposal_conversation_id
+        declared = bool(evidence_ids or event_id or message_id or proposal_id)
         if not declared:
             # A caregiver-authored, accepted report is itself a source record.
             # It can remain a reported claim without a second linked event or
@@ -820,6 +847,26 @@ def _claim_source_lifecycle(
             states[claim_id] = "current" if self_contained_caregiver_report else "unknown"
             continue
         source_states: list[tuple[str, str]] = []
+        if proposal_id:
+            if not proposal_schema_ready:
+                source_states.append((proposal_id, "unknown"))
+            elif proposal is None:
+                source_states.append((proposal_id, "blocked"))
+            else:
+                proposal_status = str(proposal.get("status") or "").casefold()
+                source_states.append((
+                    proposal_id,
+                    "current" if proposal_status == "accepted" else "blocked",
+                ))
+                proposal_type = str(proposal.get("proposal_type") or "").casefold()
+                claim_evidence_ids = ids(claim.get("evidence_ids"))
+                if (
+                    proposal_type != "appointment_workspace_outcome"
+                    and set(proposal_evidence_ids) != set(claim_evidence_ids)
+                ):
+                    source_states.append((proposal_id, "blocked"))
+                if event_id and proposal_event_ids and event_id not in proposal_event_ids:
+                    source_states.append((proposal_id, "blocked"))
         if evidence_ids:
             if not evidence_schema_ready:
                 source_states.extend((source_id, "unknown") for source_id in evidence_ids)
@@ -847,13 +894,17 @@ def _claim_source_lifecycle(
                 source_states.append((message_id, "unknown"))
             else:
                 row = messages_by_id.get(message_id)
+                expected_caregiver_id = (
+                    str(proposal.get("caregiver_id") or "")
+                    if proposal is not None else creator_id
+                )
                 if row is None:
-                    source_states.append((message_id, "unknown"))
+                    source_states.append((message_id, "blocked"))
                 elif (
                     not conversation_id
                     or str(row.get("session_id") or "") != conversation_id
                     or str(row.get("role") or "").casefold() != "user"
-                    or (creator_id and str(row.get("caregiver_id") or "") != creator_id)
+                    or (expected_caregiver_id and str(row.get("caregiver_id") or "") != expected_caregiver_id)
                 ):
                     source_states.append((message_id, "blocked"))
                 else:
