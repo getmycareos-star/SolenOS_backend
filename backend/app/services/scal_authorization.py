@@ -26,11 +26,17 @@ SCAL_PERMISSION_CATALOG = {
 }
 SCAL_PERMISSION_KEYS = frozenset(SCAL_PERMISSION_CATALOG)
 
+
+class SCALAuditUnavailable(RuntimeError):
+    """Raised when an allow decision cannot be durably recorded."""
+
+
 @dataclass(frozen=True)
 class SCALDecision:
     allowed: bool
     reason_code: str
     policy_version: str = SCAL_POLICY_VERSION
+
 
 def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str) -> SCALDecision:
     """Pure policy evaluation. Identity labels and family relationships grant nothing."""
@@ -57,6 +63,7 @@ def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str
     if permission not in permissions:
         return SCALDecision(False, "permission_not_granted")
     return SCALDecision(True, "explicit_permission_grant")
+
 
 def persist_policy_decision(db: Session, *, person_id: str | None, caregiver_id: str | None,
                             permission: str, decision: str, reason_code: str, request_id: str | None = None) -> None:
@@ -85,5 +92,6 @@ def persist_policy_decision(db: Session, *, person_id: str | None, caregiver_id:
             raise
         finally:
             audit_db.close()
-    except Exception:
-        logger.exception("SCAL policy audit persistence failed; authorization outcome is unchanged")
+    except Exception as exc:
+        logger.exception("SCAL policy audit persistence failed")
+        raise SCALAuditUnavailable("SCAL authorization audit persistence is unavailable") from exc

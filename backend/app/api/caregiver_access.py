@@ -143,6 +143,10 @@ def _full_access_scope(request: Request, db: Session) -> tuple[str, str]:
     ).first()
     if grant is None:
         raise HTTPException(status_code=403, detail="Full care-record access is required")
+    # This directory is used to assign care responsibilities. Full-record
+    # scope alone is not an operation grant; require the corresponding SCAL
+    # capability before exposing other caregivers' identities and eligibility.
+    require_caregiver_permission(db, str(person_id), str(caregiver_id), "manage_responsibilities")
     return str(person_id), str(caregiver_id)
 
 

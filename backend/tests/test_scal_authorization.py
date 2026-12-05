@@ -77,3 +77,48 @@ def test_membership_administration_is_not_a_generic_primary_permission():
     assert evaluate_caregiver_grant(primary, "manage_members").allowed
     assert not evaluate_caregiver_grant(family, "manage_members").allowed
     assert not evaluate_caregiver_grant(documents, "manage_members").allowed
+
+
+def test_allowed_operation_fails_closed_when_decision_audit_is_unavailable(monkeypatch):
+    import app.services.caregiver_permissions as mod
+    from app.services.scal_authorization import SCALAuditUnavailable
+
+    class Query:
+        def filter(self, *args): return self
+        def populate_existing(self): return self
+        def with_for_update(self, **kwargs): return self
+        def first(self): return grant()
+
+    class DB:
+        def query(self, model): return Query()
+
+    def unavailable(*args, **kwargs):
+        raise SCALAuditUnavailable("audit database unavailable")
+
+    monkeypatch.setattr(mod, "persist_policy_decision", unavailable)
+    with pytest.raises(HTTPException) as exc:
+        require_caregiver_permission(DB(), "person-1", "caregiver-1", "view_lcr")
+    assert exc.value.status_code == 503
+    assert "temporarily unavailable" in exc.value.detail
+
+
+def test_denial_remains_denied_when_decision_audit_is_unavailable(monkeypatch):
+    import app.services.caregiver_permissions as mod
+    from app.services.scal_authorization import SCALAuditUnavailable
+
+    class Query:
+        def filter(self, *args): return self
+        def populate_existing(self): return self
+        def with_for_update(self, **kwargs): return self
+        def first(self): return grant(permissions=["view_documents"])
+
+    class DB:
+        def query(self, model): return Query()
+
+    def unavailable(*args, **kwargs):
+        raise SCALAuditUnavailable("audit database unavailable")
+
+    monkeypatch.setattr(mod, "persist_policy_decision", unavailable)
+    with pytest.raises(HTTPException) as exc:
+        require_caregiver_permission(DB(), "person-1", "caregiver-1", "view_lcr")
+    assert exc.value.status_code == 403

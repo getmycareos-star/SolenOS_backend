@@ -18,7 +18,8 @@ SCAL centralizes the backend authorization decision for caregiver resource opera
 - Primary administrator elevation for existing care-record permissions follows the persisted primary-role and member-management attributes already used by the existing product.
 - Malformed permission JSON denies.
 - Existing require_caregiver_permission call sites use this evaluator.
-- Every operation that passes through require_caregiver_permission records a minimal allow or deny decision in PostgreSQL through an independent transaction.
+- Every operation that passes through require_caregiver_permission records a minimal allow or deny decision in PostgreSQL through an independent transaction. If an allow decision cannot be durably recorded, the operation fails with 503; a denied operation remains denied even if denial telemetry is unavailable.
+- The assignable-member directory requires the explicit manage_responsibilities capability in addition to full-record scope.
 - The decision table stores no care content, document bytes, bearer secrets or model prompts.
 
 ## Known perimeter design

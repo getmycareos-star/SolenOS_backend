@@ -2,7 +2,12 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.services.scal_authorization import SCAL_PERMISSION_KEYS, evaluate_caregiver_grant, persist_policy_decision
+from app.services.scal_authorization import (
+    SCAL_PERMISSION_KEYS,
+    SCALAuditUnavailable,
+    evaluate_caregiver_grant,
+    persist_policy_decision,
+)
 
 CAREGIVER_PERMISSION_KEYS = frozenset(key for key in SCAL_PERMISSION_KEYS if key != "manage_members")
 DEFAULT_FAMILY_PERMISSIONS = frozenset({
@@ -11,8 +16,10 @@ DEFAULT_FAMILY_PERMISSIONS = frozenset({
     "share_summaries", "share_observations", "view_documents", "view_communications",
 })
 
+
 def caregiver_has_permission(grant: CaregiverAccessGrant | None, permission: str) -> bool:
     return evaluate_caregiver_grant(grant, permission).allowed
+
 
 def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str, permission: str, *, request_id: str | None = None) -> CaregiverAccessGrant:
     if not person_id or not caregiver_id:
@@ -22,11 +29,28 @@ def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str,
         .filter(CaregiverAccessGrant.person_id == str(person_id), CaregiverAccessGrant.caregiver_id == str(caregiver_id))
         .populate_existing().with_for_update(read=True).first())
     policy = evaluate_caregiver_grant(grant, permission)
-    persist_policy_decision(db, person_id=str(person_id), caregiver_id=str(caregiver_id), permission=permission,
-                            decision="allow" if policy.allowed else "deny", reason_code=policy.reason_code, request_id=request_id)
+    try:
+        persist_policy_decision(
+            db,
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            permission=permission,
+            decision="allow" if policy.allowed else "deny",
+            reason_code=policy.reason_code,
+            request_id=request_id,
+        )
+    except SCALAuditUnavailable:
+        # A denial remains a denial even if its telemetry cannot be stored.
+        # An allow must never proceed without its durable decision record.
+        if policy.allowed:
+            raise HTTPException(
+                status_code=503,
+                detail="Authorization is temporarily unavailable. Please try again.",
+            ) from None
     if not policy.allowed:
         raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
     return grant
+
 
 def require_request_caregiver_permission(request, db: Session, permission: str) -> CaregiverAccessGrant:
     person_id = getattr(request.state, "scoped_person_id", None)

@@ -663,3 +663,41 @@ def test_postgres_duplicate_account_signup_does_not_disclose_email_existence():
         assert first_login.status_code == 200, first_login.text
         assert first_login.json()["person_id"] == first.json()["person"]["id"]
 
+
+
+def test_assignable_member_directory_requires_responsibility_permission():
+    suffix = uuid.uuid4().hex[:10]
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/sessions/anonymous",
+            json={"name": f"SCAL directory test {suffix}", "caregiver_name": "Primary caregiver"},
+        )
+        assert created.status_code == 201, created.text
+        body = created.json()
+        headers = {"Authorization": f"Bearer {body['access_token']}"}
+
+        with Session() as db:
+            grant = db.query(CaregiverAccessGrant).filter_by(
+                person_id=body["person"]["id"],
+                caregiver_id=body["caregiver"]["id"],
+            ).one()
+            original_permissions = list(grant.permissions or [])
+            grant.permissions = [
+                permission for permission in original_permissions
+                if permission != "manage_responsibilities"
+            ]
+            db.commit()
+
+        denied = client.get("/api/v1/caregiver-access/assignable-members", headers=headers)
+        assert denied.status_code == 403, denied.text
+
+        with Session() as db:
+            grant = db.query(CaregiverAccessGrant).filter_by(
+                person_id=body["person"]["id"],
+                caregiver_id=body["caregiver"]["id"],
+            ).one()
+            grant.permissions = original_permissions
+            db.commit()
+
+        allowed = client.get("/api/v1/caregiver-access/assignable-members", headers=headers)
+        assert allowed.status_code == 200, allowed.text
