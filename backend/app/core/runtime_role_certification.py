@@ -99,11 +99,11 @@ _QUERY = text("""
         ) AS no_scal_ledger_mutation_privilege,
         NOT EXISTS (
             SELECT 1
-            FROM pg_proc AS procedure
-            JOIN pg_namespace AS namespace ON namespace.oid = procedure.pronamespace
-            WHERE procedure.prosecdef
+            FROM pg_proc AS p
+            JOIN pg_namespace AS namespace ON namespace.oid = p.pronamespace
+            WHERE p.prosecdef
               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
-              AND has_function_privilege(current_user, procedure.oid, 'EXECUTE')
+              AND has_function_privilege(current_user, p.oid, 'EXECUTE')
         ) AS no_executable_security_definer_functions
     FROM pg_roles AS current_role_meta
     JOIN pg_roles AS session_role_meta ON session_role_meta.rolname = session_user
