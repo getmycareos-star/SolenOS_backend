@@ -180,6 +180,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         return
     db.info["scal_person_id"] = str(session.person_id)
     db.info["scal_caregiver_id"] = str(session.caregiver_id)
+    db.info["scal_request_bound"] = True
     db.execute(
         text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
