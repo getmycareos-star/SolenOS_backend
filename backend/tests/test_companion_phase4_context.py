@@ -13,6 +13,7 @@ from app.services.companion_phase4 import (
     load_relevant_significance_assessments_with_coverage,
 )
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+from app.models.care_continuity import CareAssertion
 from app.models.capture_analysis import DocumentReviewEvent
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.uncertainty import ContradictionResolutionEvent
@@ -156,12 +157,14 @@ class _SignificanceDB:
     def __init__(
         self, assessment, evidence_link, *,
         document_reviews=None, evidence_reviews=None, resolution_events=None,
+        person_voice_rows=None,
     ):
         self.assessments = assessment if isinstance(assessment, list) else [assessment]
         self.evidence_links = evidence_link if isinstance(evidence_link, list) else [evidence_link]
         self.document_reviews = list(document_reviews or [])
         self.evidence_reviews = list(evidence_reviews or [])
         self.resolution_events = list(resolution_events or [])
+        self.person_voice_rows = list(person_voice_rows or [])
 
     def query(self, model):
         if model is SignificanceAssessment:
@@ -174,6 +177,8 @@ class _SignificanceDB:
             return _QueryResult(self.evidence_reviews)
         if model is ContradictionResolutionEvent:
             return _QueryResult(self.resolution_events)
+        if model is CareAssertion:
+            return _QueryResult(self.person_voice_rows)
         raise AssertionError(f"Unexpected query model: {model!r}")
 
 
