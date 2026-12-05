@@ -194,3 +194,25 @@ def test_companion_permission_helper_audits_each_capability_via_central_evaluato
         ("db-session", "person-1", "caregiver-1", "view_conversations", "req-1"),
         ("db-session", "person-1", "caregiver-1", "add_evidence", "req-1"),
     ]
+
+
+def test_persisted_care_delta_reconciliation_requires_evidence_write_permission():
+    import inspect
+    from app.api.care_delta import reconcile_care_event
+
+    source = inspect.getsource(reconcile_care_event)
+    assert "if payload.persist:" in source
+    assert '"add_evidence"' in source
+
+
+def test_appointment_outcome_proposals_require_lcr_read_and_evidence_write():
+    import inspect
+    from app.api.appointment_workspace import (
+        create_appointment_outcome_proposals,
+        review_appointment_outcome_proposal,
+    )
+
+    for handler in (create_appointment_outcome_proposals, review_appointment_outcome_proposal):
+        source = inspect.getsource(handler)
+        assert '"view_lcr"' in source
+        assert '"add_evidence"' in source
