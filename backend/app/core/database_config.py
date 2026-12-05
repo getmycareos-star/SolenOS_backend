@@ -28,6 +28,25 @@ def resolve_migration_database_url(runtime_database_url: str, environ=None) -> s
     return migration_url or str(runtime_database_url or "").strip()
 
 
+def migration_database_identity_is_separate(runtime_database_url: str, migration_database_url: str) -> bool:
+    """Require distinct login roles pointed at the same PostgreSQL database endpoint."""
+    if not runtime_database_url or not migration_database_url:
+        return False
+    try:
+        runtime = make_url(normalize_database_url(runtime_database_url))
+        migration = make_url(normalize_database_url(migration_database_url))
+    except Exception:
+        return False
+    return bool(
+        runtime.username
+        and migration.username
+        and runtime.username != migration.username
+        and runtime.host == migration.host
+        and (runtime.port or 5432) == (migration.port or 5432)
+        and runtime.database == migration.database
+    )
+
+
 def configure_database_url(url: str, *, railway_runtime: bool) -> str:
     normalized = normalize_database_url(url)
     if not railway_runtime:
