@@ -11,6 +11,7 @@ on:
       - ".github/workflows/postgres-migration-validation.yml"
       - ".github/workflows/backend-tests.yml"
       - ".github/workflows/backup-recovery.yml"
+      - ".github/workflows/backend-validation.yml"
   push:
     branches: [main]
     paths:
@@ -35,7 +36,7 @@ concurrency:
 jobs:
   postgres-migrations:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18
@@ -113,6 +114,17 @@ jobs:
       - name: Verify baseline comparison source isolation on PostgreSQL
         working-directory: backend
         run: python -m pytest tests/test_baseline_comparison_api.py -q
+      - name: Verify significance evidence lineage, correction retirement and historical source integrity on PostgreSQL
+        working-directory: backend
+        run: python -m pytest tests/test_significance_postgres.py -q -vv
+
+      - name: Verify Daily Care to LCR to Companion retrieval against PostgreSQL
+        working-directory: backend
+        run: python -m pytest tests/test_unified_care_spine_capture.py -q -vv
+
+      - name: Verify Companion retrieval scope, temporal windows and document-source lineage on PostgreSQL
+        working-directory: backend
+        run: python -m pytest tests/test_unified_lcr_retrieval.py -q -vv
 
       - name: Verify dementia knowledge ingestion, reviewer assignment and approved retrieval on PostgreSQL
         working-directory: backend
