@@ -323,3 +323,13 @@ def test_lcr_orientation_retrieval_is_caregiver_scoped_and_authorized():
     display_name = inspect.getsource(update_situation_display_name)
     assert '"view_lcr"' in display_name
     assert '"correct_records"' in display_name
+
+
+def test_full_privacy_export_download_requires_document_access_too():
+    import inspect
+    from app.api.privacy_requests import download_privacy_export
+
+    source = inspect.getsource(download_privacy_export)
+    assert '"view_lcr"' in source
+    assert '"view_documents"' in source
+    assert source.index('"view_lcr"') < source.index('"view_documents"')
