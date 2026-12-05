@@ -57,6 +57,21 @@ def persist_companion_candidates(
         event_time_quote = event_time_quote.strip() if event_time_quote else None
         if event_time_quote and (event_time_quote not in quote or event_time_quote not in source_text):
             event_time_quote = None
+        raw_context = item.get("behavioral_context") if isinstance(item, dict) else None
+        allowed_context_keys = {
+            "preceding_activity", "environment", "noise", "lighting", "temperature",
+            "location", "people_present", "caregiver_approach", "communication",
+            "routine_change", "intervention", "outcome", "possible_discomfort",
+            "duration", "intensity",
+        }
+        behavioral_context = {
+            key: value.strip()[:240]
+            for key, value in (raw_context.items() if isinstance(raw_context, dict) else [])
+            if key in allowed_context_keys
+            and isinstance(value, str)
+            and value.strip()
+            and value.strip() in quote
+        }
         existing = db.query(AIOutputLCRProposal).filter(
             AIOutputLCRProposal.person_id == person_id,
             AIOutputLCRProposal.caregiver_id == caregiver_id,
@@ -81,7 +96,7 @@ def persist_companion_candidates(
                 "asserted_value": quote,
                 "source_quote": quote,
                 "event_time_text": event_time_quote,
-                "behavioral_context": item.get("behavioral_context") if isinstance(item.get("behavioral_context"), dict) else {},
+                "behavioral_context": behavioral_context,
                 "source_message_id": message_id,
                 "source_conversation_id": conversation_id,
                 "information_status": "caregiver_reported_pending_review",
