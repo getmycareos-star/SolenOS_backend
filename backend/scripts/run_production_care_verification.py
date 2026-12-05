@@ -71,6 +71,7 @@ def main() -> int:
                     "Production PostgreSQL runtime role is not certified as restricted: "
                     + json.dumps(role_certification, sort_keys=True)
                 )
+            results[path]["runtime_role_certification"] = role_certification
 
     print(json.dumps({
         "production_verification_mode": "read_only",
