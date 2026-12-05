@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.care_continuity import CareStateRevision
+from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.services.epistemic_contract import assertion_information_status
 
@@ -3452,20 +3453,31 @@ def build_lcr_context(
     # source observations already loaded for this LCR request. Corrections and
     # retired evidence are excluded; incomplete source scans remain explicit.
     observation_source = sources.get("evidence_observations") or {}
-    evidence_source = sources.get("evidence") or {}
     if observation_source.get("status") in {"available", "empty"}:
-        evidence_status = {
-            str(item.get("id")): str(item.get("evidence_status") or "").casefold()
-            for item in evidence_source.get("items", [])
-            if item.get("id")
-        }
+        observation_items = observation_source.get("items", [])
+        linked_evidence_ids = sorted({
+            str(item.get("evidence_id"))
+            for item in observation_items
+            if item.get("evidence_id")
+        })
+        try:
+            evidence_status = {
+                str(row[0]): str(row[1] or "").casefold()
+                for row in db.query(Evidence.id, Evidence.evidence_status).filter(
+                    Evidence.person_id == str(person_id),
+                    Evidence.id.in_(linked_evidence_ids or ["__none__"]),
+                ).all()
+            }
+        except SQLAlchemyError:
+            logger.exception("Behavioural intelligence could not validate linked evidence status")
+            evidence_status = {}
         superseded_observation_ids = {
             str(item.get("supersedes_observation_id"))
             for item in observation_source.get("items", [])
             if item.get("supersedes_observation_id")
         }
         behavioural_rows = []
-        for item in observation_source.get("items", []):
+        for item in observation_items:
             observation_id = str(item.get("id") or "")
             evidence_id = str(item.get("evidence_id") or "")
             if not observation_id or observation_id in superseded_observation_ids:
