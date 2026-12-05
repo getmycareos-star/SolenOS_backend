@@ -46,9 +46,8 @@ permissions:
   statuses: write
 
 concurrency:
-  # Keep one active PostgreSQL document-lifecycle run alive until it finishes.
-  # GitHub retains only the newest pending run for this concurrency group.
-  group: document-lifecycle-postgres-current-${{ github.ref }}
+  # Preserve document lifecycle evidence independently for each exact source revision.
+  group: document-lifecycle-postgres-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
