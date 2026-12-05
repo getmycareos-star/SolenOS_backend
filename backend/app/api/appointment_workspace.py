@@ -108,7 +108,10 @@ def _require_appointment_permission(
     # Appointment workspaces contain care-planning and clinical-context data;
     # they are not document storage. A documents_only grant must never inherit
     # appointment read access. Enforce the exact operation permission instead.
-    require_caregiver_permission(db, person_id, caregiver_id, permission)
+    require_caregiver_permission(
+        db, person_id, caregiver_id, permission,
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 def _iso(value):
