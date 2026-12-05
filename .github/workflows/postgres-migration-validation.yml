@@ -139,14 +139,21 @@ jobs:
       - name: Verify baseline comparison source isolation on PostgreSQL
         working-directory: backend
         run: python -m pytest tests/test_baseline_comparison_api.py -q
+      - name: Create isolated PostgreSQL database for consent teardown tests
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -d solenos_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE solenos_consent_test"
       - name: Verify consent persistence across PostgreSQL engine restart and caregiver isolation
         working-directory: backend
         env:
-          TEST_POSTGRES_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/solenos_test
+          TEST_POSTGRES_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/solenos_consent_test
         run: >-
           python -m pytest tests/test_anonymous_sessions.py
           -k 'consent_survives_database_engine_restart_and_is_visible_to_another_instance or consent_isolation_prevents_cross_caregiver_read_and_write'
           -q -vv
+      - name: Drop isolated consent PostgreSQL database
+        if: always()
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -d solenos_test -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS solenos_consent_test"
       - name: Verify significance evidence lineage, correction retirement and historical source integrity on PostgreSQL
         working-directory: backend
         run: python -m pytest tests/test_significance_postgres.py -q -vv
