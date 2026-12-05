@@ -99,6 +99,51 @@ def test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_exist
         original_invited_session_id = invited["session_id"]
         invited_headers = {"Authorization": f"Bearer {invited['access_token']}"}
 
+        # A pending invitation must not retain permissions after the inviter
+        # loses the authority from which those permissions were delegated.
+        stale_email = f"stale-permissions-{suffix}@example.test"
+        stale_invite_response = client.post(
+            "/api/v1/caregiver-access/invitations",
+            headers=primary_headers,
+            json={"email": stale_email, "expires_in_days": 7},
+        )
+        assert stale_invite_response.status_code == 201, stale_invite_response.text
+        stale_invite = stale_invite_response.json()
+        with Session() as db:
+            primary_grant = db.query(CaregiverAccessGrant).filter_by(
+                person_id=person_id, caregiver_id=primary_caregiver_id
+            ).one()
+            original_primary_permissions = list(primary_grant.permissions or [])
+            assert set(stale_invite.get("permissions", original_primary_permissions)).issubset(
+                set(original_primary_permissions)
+            )
+            primary_grant.permissions = [
+                permission for permission in original_primary_permissions
+                if permission != "view_documents"
+            ]
+            db.commit()
+
+        stale_acceptance = client.post(
+            "/api/v1/caregiver-access/invitations/accept",
+            json={
+                "token": stale_invite["invitation_token"],
+                "email": stale_email,
+                "password": "stale-invite-password-456",
+                "name": "Stale permission invite",
+            },
+        )
+        assert stale_acceptance.status_code == 410, stale_acceptance.text
+        with Session() as db:
+            stale_row = db.query(CaregiverInvitation).filter_by(
+                id=stale_invite["invitation_id"]
+            ).one()
+            assert stale_row.status == "revoked"
+            primary_grant = db.query(CaregiverAccessGrant).filter_by(
+                person_id=person_id, caregiver_id=primary_caregiver_id
+            ).one()
+            primary_grant.permissions = original_primary_permissions
+            db.commit()
+
         expired_email = f"expired-{suffix}@example.test"
         expired_invite = client.post(
             "/api/v1/caregiver-access/invitations",
