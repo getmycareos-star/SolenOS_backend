@@ -128,6 +128,7 @@ def test_temporally_nearby_physical_observation_is_a_possible_contributor_not_a_
     flag = flags[0]
     assert "possible_pain_or_discomfort" in flag["possible_contributors"]
     assert flag["temporally_associated_observations"][0]["relationship_status"] == "temporal_association_only"
+    assert set(flag["source_record_ids"]) == {"observation-1", "observation-2"}
     assert "does not establish a cause" in flag["interpretation"]
 
 
