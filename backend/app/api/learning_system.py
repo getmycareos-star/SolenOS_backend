@@ -140,10 +140,26 @@ def _update_signal(db, person_id, caregiver_id, workflow, event_name):
             "confidence": confidence,
             "evidence_event_ids": evidence,
             "status": "needs_review",
+            "reviewer_id": None,
+            "reviewed_at": None,
+            "resolution_note": None,
         },
     )
     db.execute(statement)
 
+
+
+class LearningSignalReviewInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    resolution_note: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("status")
+    @classmethod
+    def valid_signal_review_status(cls, value):
+        if value not in {"triaged", "resolved", "rejected"}:
+            raise ValueError("Unsupported learning signal review status")
+        return value
 
 
 class FeedbackReviewInput(BaseModel):
@@ -389,6 +405,72 @@ def review_product_feedback(
     db.commit()
     return {"id": row.id, "status": row.status, "reviewed_at": row.reviewed_at}
 
+
+
+@router.get("/reviewer/signals")
+def reviewer_learning_signals(
+    status: str = "needs_review",
+    limit: int = 50,
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    if status not in {"needs_review", "triaged", "resolved", "rejected", "all"}:
+        raise HTTPException(status_code=422, detail="Unsupported learning signal filter.")
+    limit = max(1, min(int(limit), 100))
+    query = db.query(LearningSignal)
+    if status != "all":
+        query = query.filter(LearningSignal.status == status)
+    rows = query.order_by(LearningSignal.created_at.asc()).limit(limit).all()
+    _audit_learning_review(
+        db, reviewer_id, "learning.signals_list_accessed", "learning_signal", "list",
+        {"returned": len(rows), "status_filter": status},
+    )
+    db.commit()
+    # Deliberately omit person IDs, caregiver IDs and evidence-event IDs.
+    return {
+        "reviewer_id": reviewer_id,
+        "signals": [{
+            "id": row.id,
+            "signal_type": row.signal_type,
+            "workflow": row.workflow,
+            "evidence_count": row.evidence_count,
+            "status": row.status,
+            "created_at": row.created_at,
+            "reviewed_at": row.reviewed_at,
+            "resolution_note": row.resolution_note,
+        } for row in rows],
+    }
+
+
+@router.patch("/reviewer/signals/{signal_id}")
+def review_learning_signal(
+    signal_id: str,
+    payload: LearningSignalReviewInput,
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    row = db.query(LearningSignal).filter(LearningSignal.id == signal_id).with_for_update().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Learning signal was not found.")
+    allowed = {
+        "needs_review": {"triaged", "resolved", "rejected"},
+        "triaged": {"resolved", "rejected"},
+    }
+    if payload.status not in allowed.get(row.status, set()):
+        raise HTTPException(status_code=409, detail="This learning signal cannot move to that status.")
+    if payload.status in {"resolved", "rejected"} and not (payload.resolution_note or "").strip():
+        raise HTTPException(status_code=422, detail="A resolution note is required.")
+    row.status = payload.status
+    row.reviewer_id = reviewer_id
+    row.reviewed_at = datetime.now(timezone.utc)
+    row.resolution_note = (payload.resolution_note or "").strip() or None
+    _audit_learning_review(
+        db, reviewer_id, "learning.signal_reviewed", "learning_signal", row.id,
+        {"status": row.status, "workflow": row.workflow, "signal_type": row.signal_type,
+         "evidence_count": row.evidence_count},
+    )
+    db.commit()
+    return {"id": row.id, "status": row.status, "reviewed_at": row.reviewed_at}
 
 @router.post("/reviewer/aggregate")
 def compute_learning_aggregates(
