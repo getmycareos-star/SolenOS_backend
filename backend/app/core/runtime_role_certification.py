@@ -1,0 +1,130 @@
+"""Cheap read-only runtime-role certification for PostgreSQL readiness.
+
+This intentionally reports booleans only. It does not expose role names,
+grants, SQL text or credentials through the public readiness endpoint.
+"""
+from __future__ import annotations
+
+from sqlalchemy import text
+
+
+_QUERY = text("""
+    SELECT
+        current_user = session_user AS identity_matches,
+        NOT (
+            current_role_meta.rolsuper
+            OR current_role_meta.rolbypassrls
+            OR current_role_meta.rolcreaterole
+            OR current_role_meta.rolcreatedb
+            OR current_role_meta.rolreplication
+            OR session_role_meta.rolsuper
+            OR session_role_meta.rolbypassrls
+            OR session_role_meta.rolcreaterole
+            OR session_role_meta.rolcreatedb
+            OR session_role_meta.rolreplication
+        ) AS role_flags_restricted,
+        NOT EXISTS (
+            SELECT 1
+            FROM pg_roles AS granted
+            WHERE (
+                pg_has_role(current_user, granted.oid, 'MEMBER')
+                OR pg_has_role(session_user, granted.oid, 'MEMBER')
+            )
+              AND (
+                granted.rolsuper
+                OR granted.rolbypassrls
+                OR granted.rolcreaterole
+                OR granted.rolcreatedb
+                OR granted.rolreplication
+                OR granted.rolname IN (
+                    'pg_read_all_data', 'pg_write_all_data',
+                    'pg_read_server_files', 'pg_write_server_files',
+                    'pg_execute_server_program', 'pg_signal_backend'
+                )
+              )
+        ) AS no_elevated_memberships,
+        NOT EXISTS (
+            SELECT 1
+            FROM pg_class AS relation
+            JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+            JOIN pg_roles AS owner ON owner.oid = relation.relowner
+            WHERE relation.relkind IN ('r', 'p')
+              AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+              AND (
+                pg_has_role(current_user, owner.oid, 'MEMBER')
+                OR pg_has_role(session_user, owner.oid, 'MEMBER')
+              )
+        ) AS no_application_table_ownership,
+        NOT (
+            pg_has_database_privilege(current_user, current_database(), 'CREATE')
+            OR EXISTS (
+                SELECT 1
+                FROM pg_namespace AS namespace
+                WHERE namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+                  AND has_schema_privilege(current_user, namespace.oid, 'CREATE')
+            )
+        ) AS no_database_or_schema_ddl,
+        NOT EXISTS (
+            SELECT 1
+            FROM pg_class AS relation
+            JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+            WHERE relation.relkind IN ('r', 'p')
+              AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+              AND (
+                has_table_privilege(current_user, relation.oid, 'TRUNCATE')
+                OR has_table_privilege(current_user, relation.oid, 'TRIGGER')
+              )
+        ) AS no_application_table_ddl,
+        EXISTS (
+            SELECT 1
+            FROM pg_class AS relation
+            JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+            WHERE namespace.nspname = 'public'
+              AND relation.relname = 'access_policy_decisions'
+              AND relation.relkind IN ('r', 'p')
+        ) AS scal_ledger_present,
+        NOT EXISTS (
+            SELECT 1
+            FROM pg_class AS relation
+            JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+            WHERE namespace.nspname = 'public'
+              AND relation.relname = 'access_policy_decisions'
+              AND relation.relkind IN ('r', 'p')
+              AND (
+                has_table_privilege(current_user, relation.oid, 'UPDATE')
+                OR has_table_privilege(current_user, relation.oid, 'DELETE')
+                OR has_table_privilege(current_user, relation.oid, 'TRUNCATE')
+                OR has_table_privilege(current_user, relation.oid, 'TRIGGER')
+              )
+        ) AS no_scal_ledger_mutation_privilege
+    FROM pg_roles AS current_role_meta
+    JOIN pg_roles AS session_role_meta ON session_role_meta.rolname = session_user
+    WHERE current_role_meta.rolname = current_user
+""")
+
+
+def collect_runtime_role_certification(connection) -> dict:
+    """Return a conservative restricted-role decision for the live connection."""
+    if connection.dialect.name != "postgresql":
+        return {
+            "status": "not_applicable",
+            "restricted": False,
+            "checks": {},
+        }
+    checks = dict(connection.execute(_QUERY).mappings().one())
+    required = (
+        "identity_matches",
+        "role_flags_restricted",
+        "no_elevated_memberships",
+        "no_application_table_ownership",
+        "no_database_or_schema_ddl",
+        "no_application_table_ddl",
+        "scal_ledger_present",
+        "no_scal_ledger_mutation_privilege",
+    )
+    restricted = all(bool(checks.get(name)) for name in required)
+    return {
+        "status": "restricted" if restricted else "blocked",
+        "restricted": restricted,
+        "checks": checks,
+    }
