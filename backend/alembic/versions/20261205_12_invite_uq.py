@@ -53,9 +53,9 @@ def upgrade():
                pg_get_indexdef(index_metadata.indexrelid) AS definition,
                pg_get_expr(index_metadata.indpred, index_metadata.indrelid) AS predicate,
                ARRAY(
-                   SELECT pg_get_indexdef(index_metadata.indexrelid, key_position, true)
-                   FROM generate_series(1, index_metadata.indnkeyatts) AS key_position
-                   ORDER BY key_position
+                   SELECT pg_get_indexdef(index_metadata.indexrelid, positions.position, true)
+                   FROM generate_series(1, index_metadata.indnkeyatts) AS positions(position)
+                   ORDER BY positions.position
                ) AS key_columns
         FROM pg_index AS index_metadata
         JOIN pg_class AS index_relation ON index_relation.oid = index_metadata.indexrelid
