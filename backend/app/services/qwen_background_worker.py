@@ -215,6 +215,11 @@ def _reconcile_daily_capture_delta(
 
     delta_db = SessionLocal()
     try:
+        # Keep the grant row lock in this transaction through the Delta Engine
+        # write so revocation cannot race a derived-care-state commit.
+        require_caregiver_permission(
+            delta_db, str(person_id), str(caregiver_id), "add_evidence"
+        )
         event = delta_db.query(CareEvent).filter(
             CareEvent.id == source_event_id,
             CareEvent.person_id == person_id,
@@ -318,6 +323,8 @@ async def _process_daily_capture_delta_reconciliation(db, job: QwenBackgroundJob
     job_id = str(job.id)
     person_id = str(job.person_id)
     caregiver_id = str(job.caregiver_id)
+    if not _require_worker_permission_or_cancel(db, job, "add_evidence", lease_state):
+        return True
     try:
         event_ids = json.loads(job.source_event_ids_json or "[]")
         evidence_ids = json.loads(job.source_evidence_ids_json or "[]")
@@ -540,6 +547,50 @@ def _daily_capture_candidate_source_text(
     return ""
 
 
+def _require_worker_permission_or_cancel(db, job: QwenBackgroundJob, permission: str, lease_state: dict) -> bool:
+    """Revalidate a queued job's authority and cancel it after membership revocation."""
+    try:
+        require_caregiver_permission(
+            db, str(job.person_id), str(job.caregiver_id), permission
+        )
+        return True
+    except HTTPException as exc:
+        if exc.status_code not in {401, 403}:
+            raise
+        current = db.query(QwenBackgroundJob).filter(
+            QwenBackgroundJob.id == job.id,
+            QwenBackgroundJob.person_id == job.person_id,
+            QwenBackgroundJob.caregiver_id == job.caregiver_id,
+        ).populate_existing().with_for_update().first()
+        if (
+            current is None
+            or current.status != "processing"
+            or not _qwen_job_lease_matches(current, lease_state)
+        ):
+            db.rollback()
+            return False
+        previous_status = current.status
+        current.status = "cancelled"
+        current.error_code = "caregiver_access_revoked"
+        current.locked_at = None
+        db.add(QwenJobEvent(
+            job_id=current.id,
+            person_id=current.person_id,
+            caregiver_id=current.caregiver_id,
+            event_type="job_cancelled",
+            from_status=previous_status,
+            to_status="cancelled",
+            error_code="caregiver_access_revoked",
+            metadata_json={
+                "reason": "caregiver_access_revoked",
+                "required_permission": permission,
+                "written_to_lcr": False,
+            },
+        ))
+        db.commit()
+        return False
+
+
 async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_state: dict) -> bool:
     """Extract a saved Daily Care report after the caregiver-facing save has committed."""
     # Copy immutable scope before releasing the claim transaction. The worker
@@ -558,6 +609,11 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
     from app.services.uncertainty import persist_source_clarification_questions
     from app.services.care_continuity_execution import execute_care_continuity_reconciliation
     from app.services.lcr_context import build_lcr_context
+
+    # A queued job does not retain the caregiver's authority indefinitely.
+    # Revalidate before loading source data and again after model inference.
+    if not _require_worker_permission_or_cancel(db, job, "add_evidence", lease_state):
+        return True
 
     try:
         event_ids = json.loads(job.source_event_ids_json or "[]")
@@ -800,6 +856,9 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         db.commit()
         return True
 
+    if not _require_worker_permission_or_cancel(db, job, "add_evidence", lease_state):
+        return True
+
     candidate_count = len(candidates["observations"])
     if natural_language_update:
         # Preserve only source-grounded caregiver reports as observations. They
@@ -899,6 +958,9 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
     }
     db.add(analysis)
     db.commit()
+
+    if not _require_worker_permission_or_cancel(db, job, "add_evidence", lease_state):
+        return True
 
     reconciliation = execute_care_continuity_reconciliation(
         db,
