@@ -43,6 +43,8 @@ on:
       - "backend/app/models/care.py"
       - "backend/app/services/situation_formation.py"
       - "backend/app/services/care_attention_intelligence.py"
+      - "backend/app/services/behavioral_intelligence.py"
+      - "backend/tests/test_behavioral_intelligence.py"
       - "backend/app/services/lcr_context.py"
       - "backend/tests/test_change_detection.py"
       - "backend/tests/test_significance.py"
