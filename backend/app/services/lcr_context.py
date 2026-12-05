@@ -2812,9 +2812,57 @@ def build_lcr_context(
                 and {"id", "session_id", "role"}.issubset(message_table.c.keys())
                 and {"id", "person_id", "caregiver_id"}.issubset(conversation_table.c.keys())
             )
+            proposal_schema_ready = (
+                proposal_table is not None
+                and {"id", "person_id", "caregiver_id", "proposal_type", "status",
+                     "source_event_ids_json", "source_evidence_ids_json",
+                     "source_message_id", "source_conversation_id"}.issubset(proposal_table.c.keys())
+            )
             evidence_ids = set()
             event_ids = set()
             message_ids = set()
+            proposal_ids = {
+                str(item.get("source_proposal_id"))
+                for item in assertion_items if item.get("source_proposal_id")
+            }
+            proposal_rows = []
+            if proposal_ids and proposal_schema_ready:
+                proposal_rows = [dict(row) for row in db.execute(
+                    select(
+                        proposal_table.c.id,
+                        proposal_table.c.person_id,
+                        proposal_table.c.caregiver_id,
+                        proposal_table.c.proposal_type,
+                        proposal_table.c.status,
+                        proposal_table.c.source_event_ids_json,
+                        proposal_table.c.source_evidence_ids_json,
+                        proposal_table.c.source_message_id,
+                        proposal_table.c.source_conversation_id,
+                        *([proposal_table.c.proposal_version] if "proposal_version" in proposal_table.c else []),
+                    ).where(
+                        proposal_table.c.person_id == str(person_id),
+                        proposal_table.c.id.in_(sorted(proposal_ids)),
+                    )
+                ).mappings().all()]
+            for proposal_row in proposal_rows:
+                proposal_event_values = proposal_row.get("source_event_ids_json") or []
+                proposal_evidence_values = proposal_row.get("source_evidence_ids_json") or []
+                if isinstance(proposal_event_values, str):
+                    try:
+                        proposal_event_values = json.loads(proposal_event_values)
+                    except (TypeError, ValueError):
+                        proposal_event_values = []
+                if isinstance(proposal_evidence_values, str):
+                    try:
+                        proposal_evidence_values = json.loads(proposal_evidence_values)
+                    except (TypeError, ValueError):
+                        proposal_evidence_values = []
+                if isinstance(proposal_event_values, (list, tuple, set)):
+                    event_ids.update(str(value) for value in proposal_event_values if value)
+                if isinstance(proposal_evidence_values, (list, tuple, set)):
+                    evidence_ids.update(str(value) for value in proposal_evidence_values if value)
+                if proposal_row.get("source_message_id"):
+                    message_ids.add(str(proposal_row["source_message_id"]))
             for item in assertion_items:
                 raw_ids = item.get("evidence_ids") or []
                 if isinstance(raw_ids, str):
@@ -2877,6 +2925,8 @@ def build_lcr_context(
                 event_schema_ready=event_schema_ready,
                 message_rows=message_rows,
                 message_schema_ready=message_schema_ready,
+                proposal_rows=proposal_rows,
+                proposal_schema_ready=proposal_schema_ready,
             )
             terminal_assertion_statuses = {"rejected", "superseded", "retracted", "withdrawn"}
             for item in assertion_items:
