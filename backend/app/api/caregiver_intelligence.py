@@ -1085,9 +1085,21 @@ def list_scoped_contexts(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/caregiver-contexts/{person_id}", response_model=List[CaregiverContext])
 def list_contexts(person_id: str, request: Request, db: Session = Depends(get_db)):
-    _assert_person_scope(request, db, person_id)
-    service = CaregiverIntelligenceService(db)
-    return service.get_contexts(person_id)
+    scoped_person_id, _session_caregiver_id = _assert_person_scope(request, db, person_id)
+    _scoped_person, _session_id, current_profile = _session_profile(request, db)
+    # CaregiverContext rows with a caregiver_id are private to that profile.
+    # A null caregiver_id is explicitly care-circle shared. Never return another
+    # caregiver's private availability or context notes through the broad list.
+    return (
+        db.query(CaregiverContextModel)
+        .filter(
+            CaregiverContextModel.person_id == scoped_person_id,
+            CaregiverContextModel.caregiver_id.is_(None)
+            | (CaregiverContextModel.caregiver_id == current_profile.id),
+        )
+        .order_by(CaregiverContextModel.effective_start.desc().nullslast(), CaregiverContextModel.created_at.desc())
+        .all()
+    )
 
 
 @router.post("/responsibility-gaps", response_model=ResponsibilityGap)
