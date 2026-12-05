@@ -1275,6 +1275,11 @@ class UncertaintyEngine:
         db_contradiction = ContradictionModel(**payload)
         try:
             self.db.add(db_contradiction)
+            # Allocate the database-default conflict ID before passing it to
+            # the persisted-lineage coordinator. Without this flush, the
+            # transient object's ID may still be None and the coordinator
+            # correctly refuses to reconcile a non-existent conflict.
+            self.db.flush()
             # Conflict creation changes whether linked assertions can support
             # an active transition. Reconcile in the same transaction so the
             # conflict and dependent significance state cannot diverge.
