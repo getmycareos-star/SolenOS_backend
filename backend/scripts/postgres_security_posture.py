@@ -247,7 +247,7 @@ def collect_postgres_security_posture(bind):
         },
         "scal_ledger_privileges": scal_ledger_privileges,
         "security_definer_functions": security_definer_functions,
-        "rls_coverage_complete": bool(tables) and not incomplete,
+        "rls_coverage_complete": bool(tenant_tables) and not incomplete,
         "database_table_count": len(tables),
         "database_tables": tables,
         "tenant_table_count": len(tenant_tables),
