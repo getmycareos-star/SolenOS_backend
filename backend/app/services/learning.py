@@ -6,6 +6,7 @@ from app.models.memory import (
     Observation as ObservationModel,
     LearningEvent as LearningEventModel,
 )
+from app.models.collaboration import ConsentRecord
 from app.models.care import CareEvent as CareEventModel, Insight as InsightModel
 from app.models.care_continuity import CareAssertion, CareRecordRelationship
 from app.schemas.care_continuity import CareAssertionCreate
