@@ -43,11 +43,12 @@ class ProductFeedback(Base):
 class LearningSignal(Base):
     __tablename__ = "learning_signals"
     __table_args__ = (
-        UniqueConstraint("person_id", "fingerprint", name="uq_learning_signal_person_fingerprint"),
-        Index("ix_learning_signals_person_status", "person_id", "status"),
+        UniqueConstraint("person_id", "caregiver_id", "fingerprint", name="uq_learning_signal_person_caregiver_fingerprint"),
+        Index("ix_learning_signals_person_caregiver_status", "person_id", "caregiver_id", "status"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    caregiver_id = Column(String(36), ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
     signal_type = Column(String(48), nullable=False)
     workflow = Column(String(48), nullable=False)
     fingerprint = Column(String(64), nullable=False)
