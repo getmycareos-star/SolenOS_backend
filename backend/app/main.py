@@ -1641,7 +1641,14 @@ def update_situation_display_name(
 
     scoped_person_id = str(authorized_session.person_id)
     scoped_caregiver_id = str(authorized_session.caregiver_id)
-    require_caregiver_permission(db, scoped_person_id, scoped_caregiver_id, "correct_records")
+    require_caregiver_permission(
+        db, scoped_person_id, scoped_caregiver_id, "view_lcr",
+        request_id=getattr(request.state, "request_id", None),
+    )
+    require_caregiver_permission(
+        db, scoped_person_id, scoped_caregiver_id, "correct_records",
+        request_id=getattr(request.state, "request_id", None),
+    )
     if str(payload.person_id) != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     if str(payload.caregiver_id) != scoped_caregiver_id:
@@ -1725,7 +1732,8 @@ async def generate_lcr_orientation(
     if authorized_session is None:
         raise HTTPException(status_code=401, detail="A valid anonymous session is required")
     require_caregiver_permission(
-        db, str(authorized_session.person_id), str(authorized_session.caregiver_id), "view_lcr"
+        db, str(authorized_session.person_id), str(authorized_session.caregiver_id), "view_lcr",
+        request_id=getattr(request.state, "request_id", None),
     )
 
     raw_input = (payload.raw_input or "").strip()
@@ -1739,7 +1747,10 @@ async def generate_lcr_orientation(
     if person is None:
         raise HTTPException(status_code=404, detail="Care record not found")
 
-    lcr_context = build_lcr_context(db, person_id, limit_per_source=12)
+    lcr_context = build_lcr_context(
+        db, person_id, caregiver_id=str(authorized_session.caregiver_id),
+        limit_per_source=12,
+    )
     authorized_context = format_lcr_context_for_prompt(lcr_context)
     sources = lcr_context.get("sources", {}) if isinstance(lcr_context, dict) else {}
     orientation_source_ids = {
