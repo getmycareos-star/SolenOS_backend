@@ -2,6 +2,8 @@
 
 This file is an explicit, non-production trigger for the complete release-readiness verification programme.
 
+Certification candidate refresh: preserve and complete validation independently for each exact Git commit; do not cancel an in-progress candidate when main advances.
+
 A commit that changes this file causes the following main-branch verification workflows to run against the same backend commit:
 
 - Backend validation and full backend regression suite
