@@ -70,6 +70,7 @@ def _lock_caregiver_permissions(
     person_id: str,
     caregiver_id: str,
     *permissions: str,
+    request_id: str | None = None,
 ) -> CaregiverAccessGrant:
     """Hold SCAL's shared grant lock through the protected Companion write."""
     grant = None
@@ -78,7 +79,9 @@ def _lock_caregiver_permissions(
         # FOR SHARE lock on the active grant. That lock prevents concurrent
         # revocation until this transaction commits, without upgrading a
         # shared lock to FOR UPDATE (which can deadlock under concurrent turns).
-        grant = require_caregiver_permission(db, person_id, caregiver_id, permission)
+        grant = require_caregiver_permission(
+            db, person_id, caregiver_id, permission, request_id=request_id
+        )
     if grant is None:
         raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
     return grant
@@ -101,7 +104,10 @@ def review_qwen_assistance_proposal(
         required_permissions.extend(["view_lcr", "add_evidence"])
     # Lock the active grant through the proposal decision and its LCR write.
     # A concurrent revocation must serialize with this review transaction.
-    _lock_caregiver_permissions(db, person_id, caregiver_id, *required_permissions)
+    _lock_caregiver_permissions(
+        db, person_id, caregiver_id, *required_permissions,
+        request_id=getattr(request.state, "request_id", None),
+    )
     proposal = db.query(AIOutputLCRProposal).filter(
         AIOutputLCRProposal.id == proposal_id,
         AIOutputLCRProposal.person_id == person_id,
@@ -276,7 +282,10 @@ def create_companion_care_update_from_message(
 ):
     """Create a review-only care report from an exact caregiver message after explicit confirmation."""
     person_id, caregiver_id = _companion_scope(request, db)
-    _lock_caregiver_permissions(db, person_id, caregiver_id, "view_conversations", "add_evidence")
+    _lock_caregiver_permissions(
+        db, person_id, caregiver_id, "view_conversations", "add_evidence",
+        request_id=getattr(request.state, "request_id", None),
+    )
     if payload.confirm_care_report is not True:
         raise HTTPException(status_code=422, detail="Explicit confirmation that this is a care report is required")
     source = (
