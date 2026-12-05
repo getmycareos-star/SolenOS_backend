@@ -7,6 +7,8 @@ The existing reminder delivery worker handles push delivery after commit.
 from __future__ import annotations
 
 import uuid
+
+from fastapi import HTTPException
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +21,7 @@ from app.models.notifications import CareNotification, CarePushDelivery
 from app.models.open_loop import OpenLoopRecord
 from app.models.uncertainty import OpenQuestion
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
+from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.care_continuity import (
     has_caregiver_visible_answerer,
     has_valid_caregiver_necessity,
@@ -107,6 +110,19 @@ def _create_open_loop_due_notifications(
             Caregiver.person_id == person_id,
         ).first()
         if caregiver_exists is None:
+            continue
+        try:
+            # Open-loop notifications are a recipient disclosure. The loop's
+            # historical caregiver link is not a permanent authorization grant.
+            require_caregiver_permission(
+                db,
+                str(person_id),
+                str(loop.caregiver_id),
+                "complete_assigned_reminders",
+            )
+        except HTTPException:
+            # Keep the open loop in the care record, but do not surface it to a
+            # caregiver who no longer has the narrowly scoped responsibility.
             continue
         source_key = _open_loop_due_source_key(loop)
         deadline = _as_utc(loop.deadline_at)
