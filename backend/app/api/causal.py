@@ -25,6 +25,7 @@ from app.schemas.causal import (
     TemporalAssociation,
 )
 from app.services.causal_reasoning import CausalReasoningEngine
+from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(prefix="/causal", tags=["causal"])
 
@@ -33,10 +34,25 @@ def get_engine(request: Request, db: Session = Depends(get_db)) -> CausalReasoni
     # Causal records contain sensitive longitudinal care information. Resolve
     # scope exclusively from the server-issued bearer session, never request IDs.
     person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(
+        db, person_id, caregiver_id, "view_lcr",
+        request_id=getattr(request.state, "request_id", None),
+    )
     engine = CausalReasoningEngine(db)
     engine._scoped_person_id = str(person_id)
     engine._scoped_caregiver_id = str(caregiver_id)
+    engine._scal_request_id = getattr(request.state, "request_id", None)
     return engine
+
+
+def _require_causal_permission(engine: CausalReasoningEngine, permission: str) -> None:
+    require_caregiver_permission(
+        engine.db,
+        str(engine._scoped_person_id),
+        str(engine._scoped_caregiver_id),
+        permission,
+        request_id=getattr(engine, "_scal_request_id", None),
+    )
 
 
 def _require_person_scope(engine: CausalReasoningEngine, person_id: str) -> str:
@@ -74,6 +90,7 @@ def _require_explanation(engine: CausalReasoningEngine, explanation_id: str):
 def create_hypothesis(
     hypothesis: CausalHypothesisCreate, engine: CausalReasoningEngine = Depends(get_engine)
 ):
+    _require_causal_permission(engine, "add_evidence")
     person_id = _require_person_scope(engine, hypothesis.person_id)
     payload = hypothesis.model_copy(update={"person_id": person_id, "created_by_caregiver_id": engine._scoped_caregiver_id})
     return engine.create_hypothesis(payload)
@@ -107,6 +124,7 @@ def update_hypothesis(
     update: CausalHypothesisUpdate,
     engine: CausalReasoningEngine = Depends(get_engine),
 ):
+    _require_causal_permission(engine, "correct_records")
     _require_hypothesis(engine, hypothesis_id)
     update = update.model_copy(update={"updated_by_caregiver_id": engine._scoped_caregiver_id})
     result = engine.update_hypothesis(hypothesis_id, update)
@@ -121,6 +139,7 @@ def reassess_hypothesis(
     caregiver_id: Optional[str] = None,
     engine: CausalReasoningEngine = Depends(get_engine),
 ):
+    _require_causal_permission(engine, "correct_records")
     _require_hypothesis(engine, hypothesis_id)
     result = engine.reassess_hypothesis(hypothesis_id, engine._scoped_caregiver_id)
     if not result:
@@ -132,6 +151,7 @@ def reassess_hypothesis(
 def add_evidence(
     evidence: CausalEvidenceCreate, engine: CausalReasoningEngine = Depends(get_engine)
 ):
+    _require_causal_permission(engine, "add_evidence")
     try:
         _require_person_scope(engine, evidence.person_id)
         _require_hypothesis(engine, evidence.hypothesis_id)
@@ -155,6 +175,7 @@ def list_evidence(
 def add_alternative_explanation(
     explanation: AlternativeExplanationCreate, engine: CausalReasoningEngine = Depends(get_engine)
 ):
+    _require_causal_permission(engine, "add_evidence")
     try:
         _require_person_scope(engine, explanation.person_id)
         _require_hypothesis(engine, explanation.hypothesis_id)
@@ -170,6 +191,7 @@ def update_alternative_explanation(
     update: AlternativeExplanationUpdate,
     engine: CausalReasoningEngine = Depends(get_engine),
 ):
+    _require_causal_permission(engine, "correct_records")
     _require_explanation(engine, explanation_id)
     result = engine.update_alternative_explanation(explanation_id, update)
     if not result:
@@ -181,6 +203,7 @@ def update_alternative_explanation(
 def add_confounder(
     confounder: ConfounderCreate, engine: CausalReasoningEngine = Depends(get_engine)
 ):
+    _require_causal_permission(engine, "add_evidence")
     try:
         _require_person_scope(engine, confounder.person_id)
         _require_hypothesis(engine, confounder.hypothesis_id)
@@ -210,6 +233,7 @@ def identify_temporal_associations(
     outcome_types: Optional[List[str]] = None,
     engine: CausalReasoningEngine = Depends(get_engine),
 ):
+    _require_causal_permission(engine, "add_evidence")
     _require_person_scope(engine, person_id)
     window = timedelta(days=window_days)
     return engine.identify_temporal_associations(
@@ -232,6 +256,7 @@ def assess_relationship(
     window_days: int = 14,
     engine: CausalReasoningEngine = Depends(get_engine),
 ):
+    _require_causal_permission(engine, "add_evidence")
     _require_person_scope(engine, person_id)
     caregiver_id = engine._scoped_caregiver_id
     window = timedelta(days=window_days)
@@ -267,6 +292,7 @@ def assess_and_persist(
     window_days: int = 14,
     engine: CausalReasoningEngine = Depends(get_engine),
 ):
+    _require_causal_permission(engine, "add_evidence")
     _require_person_scope(engine, person_id)
     caregiver_id = engine._scoped_caregiver_id
     window = timedelta(days=window_days)
