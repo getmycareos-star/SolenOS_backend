@@ -1078,9 +1078,19 @@ def create_context(context: CaregiverContextCreate, request: Request, db: Sessio
 
 @router.get("/caregiver-contexts", response_model=List[CaregiverContext])
 def list_scoped_contexts(request: Request, db: Session = Depends(get_db)):
-    person_id, _session_caregiver_id = _resolve_scoped_session(request, db)
-    service = CaregiverIntelligenceService(db)
-    return service.get_contexts(person_id)
+    person_id, _session_caregiver_id, current_profile = _session_profile(request, db)
+    # The no-path-ID variant must enforce the same visibility boundary as the
+    # person-ID route: shared contexts plus this caregiver's private contexts.
+    return (
+        db.query(CaregiverContextModel)
+        .filter(
+            CaregiverContextModel.person_id == person_id,
+            CaregiverContextModel.caregiver_id.is_(None)
+            | (CaregiverContextModel.caregiver_id == current_profile.id),
+        )
+        .order_by(CaregiverContextModel.effective_start.desc().nullslast(), CaregiverContextModel.created_at.desc())
+        .all()
+    )
 
 
 @router.get("/caregiver-contexts/{person_id}", response_model=List[CaregiverContext])
