@@ -9,7 +9,7 @@ pytestmark = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires 
 
 from app.main import app
 from app.core.database import SessionLocal
-from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal
+from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate
 
 
 def _session(client, label):
@@ -92,3 +92,74 @@ def test_learning_summary_cannot_cross_care_record_boundary():
     summary = client.get("/api/v1/learning/summary", headers=second_headers)
     assert summary.status_code == 200
     assert summary.json()["usage_events"] == {}
+
+
+
+def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
+    token = "learning-reviewer-test-token-" + uuid.uuid4().hex
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", token)
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "ci-learning-reviewer")
+    client = TestClient(app)
+    for index in range(5):
+        created = _session(client, "Aggregate participant " + str(index) + "-" + uuid.uuid4().hex[:6])
+        headers = {"Authorization": f"Bearer {created['access_token']}"}
+        event = {
+            "idempotency_key": uuid.uuid4().hex,
+            "event_name": "api_write_failed",
+            "workflow": "documents",
+            "outcome": "failure",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "properties": {"surface": "browser_api", "failure_code": "http_5xx"},
+        }
+        response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
+        assert response.status_code == 200, response.text
+
+    # Four distinct subjects must not create a reviewer-visible aggregate.
+    for index in range(4):
+        created = _session(client, "Below threshold " + str(index) + "-" + uuid.uuid4().hex[:6])
+        headers = {"Authorization": f"Bearer {created['access_token']}"}
+        event = {
+            "idempotency_key": uuid.uuid4().hex,
+            "event_name": "api_write_failed",
+            "workflow": "settings",
+            "outcome": "failure",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "properties": {"surface": "browser_api", "failure_code": "http_5xx"},
+        }
+        response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
+        assert response.status_code == 200, response.text
+
+    reviewer_headers = {"X-SolenOS-Learning-Reviewer-Token": token}
+    computed = client.post("/api/v1/learning/reviewer/aggregate", headers=reviewer_headers)
+    assert computed.status_code == 200, computed.text
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).filter_by(workflow="documents", event_name="api_write_failed").one()
+        assert aggregate.distinct_people >= 5
+        assert db.query(LearningAggregate).filter_by(workflow="settings", event_name="api_write_failed").count() == 0
+        aggregate_id = aggregate.id
+
+    visible = client.get("/api/v1/learning/reviewer/aggregates", headers=reviewer_headers)
+    assert visible.status_code == 200, visible.text
+    document_pattern = next(x for x in visible.json()["aggregates"] if x["id"] == aggregate_id)
+    assert document_pattern["distinct_people"] >= 5
+    assert "person_id" not in document_pattern
+    assert "caregiver_id" not in document_pattern
+
+    proposal = client.post("/api/v1/learning/reviewer/improvements", headers=reviewer_headers, json={
+        "aggregate_id": aggregate_id,
+        "title": "Reduce document save failures",
+        "hypothesis": "Improving retry handling will reduce repeated document save failures.",
+        "success_criteria": {"failure_rate_reduction_pct": 25},
+        "baseline_metrics": {"failure_rate_pct": 18},
+    })
+    assert proposal.status_code == 201, proposal.text
+    improvement_id = proposal.json()["id"]
+    for status, metrics, note in [
+        ("approved", {}, None),
+        ("testing", {}, None),
+        ("verified", {"failure_rate_pct": 6}, "Measured in the regression suite and pilot cohort."),
+    ]:
+        updated = client.patch(f"/api/v1/learning/reviewer/improvements/{improvement_id}",
+            headers=reviewer_headers, json={"status": status, "result_metrics": metrics, "verification_note": note})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["status"] == status
