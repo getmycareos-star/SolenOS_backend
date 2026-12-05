@@ -1737,7 +1737,7 @@ def test_recovery_retries_pending_situation_capture_from_persisted_sources(monke
         workflow="situation_capture",
         source_caregiver_id="caregiver-recovery",
         source_event_id="event-recovery",
-        source_evidence_ids=["evidence-recovery"],
+        source_related_evidence_ids=["evidence-recovery"],
         reference_time=event_time,
     )
     db.commit.assert_not_called()
