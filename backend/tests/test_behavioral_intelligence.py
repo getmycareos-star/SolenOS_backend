@@ -368,3 +368,15 @@ def test_explicit_caregiver_impact_and_supervision_context_becomes_suspected_ass
     result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
     dimensions = {item["context_dimension"] for item in result["suspected_context_associations"]}
     assert {"caregiver_impact", "supervision_requirement", "care_task_difficulty"} <= dimensions
+
+
+
+def test_uncertain_cause_does_not_discard_a_clearly_reported_behaviour():
+    item = row(
+        1,
+        passage="She became distressed, perhaps because she was tired.",
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert len(result["behavioural_findings"]) == 1
+    assert result["behavioural_findings"][0]["category"] == "distress"
+    assert result["coverage_and_uncertainty"]["excluded_observations"]["uncertain_or_inferred"] == 0
