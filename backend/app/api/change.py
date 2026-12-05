@@ -219,8 +219,6 @@ def get_baseline_comparison(person_id: str, request: Request, db: Session = Depe
                 "baseline_coverage_fraction": row.baseline_coverage_fraction,
                 "current_coverage_fraction": row.current_coverage_fraction,
                 "time_provenance": row.time_provenance,
-                "source_snapshot_fingerprint": row.source_snapshot_fingerprint,
-                "significance_assessment_id": row.significance_assessment_id,
                 "explanation": row.explanation,
                 "change_type": row.change_type.value if row.change_type else None,
                 "change_direction": row.change_direction.value if row.change_direction else None,
