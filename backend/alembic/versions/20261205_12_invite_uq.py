@@ -47,8 +47,31 @@ def upgrade():
             f"{duplicate_groups} duplicate recipient group(s) require explicit reconciliation."
         )
 
-    existing_indexes = {item["name"] for item in inspect(bind).get_indexes("caregiver_invitations")}
-    if INDEX not in existing_indexes:
+    existing = bind.execute(sa.text("""
+        SELECT index_metadata.indisunique AS is_unique,
+               pg_get_indexdef(index_metadata.indexrelid) AS definition,
+               pg_get_expr(index_metadata.indpred, index_metadata.indrelid) AS predicate
+        FROM pg_index AS index_metadata
+        JOIN pg_class AS index_relation ON index_relation.oid = index_metadata.indexrelid
+        JOIN pg_namespace AS namespace ON namespace.oid = index_relation.relnamespace
+        WHERE namespace.nspname = current_schema()
+          AND index_relation.relname = :index_name
+    """), {"index_name": INDEX}).mappings().first()
+
+    if existing:
+        definition = (existing["definition"] or "").lower()
+        predicate = (existing["predicate"] or "").lower()
+        if (
+            not existing["is_unique"]
+            or "person_id" not in definition
+            or "email_normalized" not in definition
+            or "status" not in predicate
+            or "pending" not in predicate
+        ):
+            raise RuntimeError(
+                "Existing caregiver invitation index has the expected name but the wrong definition."
+            )
+    else:
         op.create_index(
             INDEX,
             "caregiver_invitations",
