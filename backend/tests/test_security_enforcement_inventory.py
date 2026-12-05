@@ -289,3 +289,20 @@ def test_change_detection_routes_use_central_lcr_and_write_permissions():
     ):
         source = inspect.getsource(getattr(change, name))
         assert "_require_change_permission" in source, name
+
+
+def test_caregiver_facing_safety_routes_require_central_scal_permissions():
+    import inspect
+    from app.api import safety
+
+    for name in (
+        "evaluate_safety", "validate_response", "create_safety_audit",
+        "list_safety_audits", "create_escalation", "list_escalations",
+        "update_escalation", "create_safety_event", "list_safety_events",
+        "create_safety_feedback", "list_safety_feedback", "get_safety_metrics",
+    ):
+        source = inspect.getsource(getattr(safety, name))
+        assert "_require_safety_permission" in source, name
+    helper_source = inspect.getsource(safety._require_safety_permission)
+    assert "_scoped_identity(request, db)" in helper_source
+    assert "require_caregiver_permission" in helper_source
