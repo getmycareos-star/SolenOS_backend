@@ -747,6 +747,53 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         assertion_rows = None
         assertion_source_status = "failed"
 
+    # Person's Voice must not disappear merely because many newer generic
+    # assertions occupy the recent-record window. Preserve the latest active
+    # expression/observation/interpretation per field and source kind.
+    person_voice_source_status = "empty"
+    person_voice_has_more = False
+    person_voice_returned_count = 0
+    try:
+        fetched_person_voice = (
+            db.query(CareAssertion)
+            .filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.field.like("persons_voice.%"),
+                CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
+            )
+            .order_by(CareAssertion.recorded_at.desc())
+            .limit(101)
+            .all()
+        )
+        person_voice_has_more = len(fetched_person_voice) > 100
+        latest_person_voice_by_source = {}
+        for row in fetched_person_voice[:100]:
+            context = row.source_context if isinstance(row.source_context, dict) else {}
+            if context.get("kind") != "persons_voice":
+                continue
+            source_kind = str(context.get("source_kind") or "unknown")
+            latest_person_voice_by_source.setdefault((row.field, source_kind), row)
+        person_voice_rows = list(latest_person_voice_by_source.values())
+        person_voice_returned_count = len(person_voice_rows)
+        person_voice_source_status = "available" if person_voice_rows else "empty"
+        if person_voice_rows:
+            combined_assertions = {str(row.id): row for row in (assertion_rows or [])}
+            for row in person_voice_rows:
+                combined_assertions.setdefault(str(row.id), row)
+            assertion_rows = sorted(
+                combined_assertions.values(),
+                key=lambda row: str(row.recorded_at or ""),
+                reverse=True,
+            )
+            if assertion_source_status == "empty":
+                assertion_source_status = "available"
+            if assertions_has_more is not None:
+                assertions_has_more = bool(assertions_has_more or person_voice_has_more)
+    except Exception:
+        db.rollback()
+        person_voice_source_status = "failed"
+        person_voice_has_more = None
+
     # Document text is included only after it has been extracted from a
     # persisted, person-scoped upload. Raw upload metadata alone is not treated
     # as readable clinical content.
@@ -1467,6 +1514,14 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "retrieval_complete": assertion_rows is not None and assertions_has_more is False,
             "record_limit": 40,
         },
+        "person_voice": {
+            "returned_count": person_voice_returned_count,
+            "has_more": person_voice_has_more,
+            "retrieval_complete": person_voice_source_status in {"available", "empty"} and person_voice_has_more is False,
+            "status": person_voice_source_status,
+            "record_limit": 100,
+            "interpretation_limit": "Latest active entries are retained by field and source kind alongside the recent assertion window; the complete history remains in the Living Care Record.",
+        },
         "documents": {
             "returned_count": len(documents),
             "has_more": documents_has_more,
@@ -1542,6 +1597,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         source_retrieval_failures.append("open_loops")
     if assertion_source_status == "failed":
         source_retrieval_failures.append("care_assertions")
+    if person_voice_source_status == "failed":
+        source_retrieval_failures.append("person_voice")
     if question_source_status == "failed":
         source_retrieval_failures.append("open_questions")
     if contradiction_source_status == "failed":
@@ -1717,6 +1774,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "decisions": decision_source.get("status", "unavailable"),
             "decision_outcomes": outcome_source.get("status", "unavailable"),
             "care_assertions": assertion_source_status,
+            "person_voice": person_voice_source_status,
             "open_questions": question_source_status,
             "contradictions": contradiction_source_status,
             "evidence_freshness_assessments": (
