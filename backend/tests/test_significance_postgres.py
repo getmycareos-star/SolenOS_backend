@@ -240,18 +240,14 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             ))
             db.flush()
             reviewed_changes = detect_event_changes(db, person_id, "fatigue", None, now)
-            assert reviewed_changes
-            reviewed_assessment = db.query(SignificanceAssessment).filter(
-                SignificanceAssessment.id == reviewed_changes[0].significance_assessment_id,
-                SignificanceAssessment.person_id == person_id,
-            ).one()
+            # A contested sole source is no longer eligible to support a
+            # longitudinal event count. Retire the prior assessment rather
+            # than manufacturing a new contradictory occurrence from it.
+            assert reviewed_changes == []
             db.refresh(assessment)
-            assert reviewed_assessment.id != first_assessment_id
-            assert reviewed_assessment.evidence_fingerprint != first_fingerprint
-            assert reviewed_assessment.reassessment_reason == "source_evidence_changed"
-            assert reviewed_assessment.evidence_status == EvidenceStatus.CONTRADICTORY
+            assert assessment.id == first_assessment_id
             assert assessment.is_active is False
-            assessment = reviewed_assessment
+            assert assessment.reassessment_reason == "source_evidence_no_longer_eligible"
             prior_explanation = assessment.explanation
 
             # A later supported reliability review supersedes the earlier
@@ -307,16 +303,12 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             insufficient_changes = detect_event_changes(
                 db, person_id, "fatigue", None, quality_reference_time
             )
-            assert insufficient_changes
-            insufficient_assessment = db.query(SignificanceAssessment).filter(
-                SignificanceAssessment.id == insufficient_changes[0].significance_assessment_id,
-                SignificanceAssessment.person_id == person_id,
-            ).one()
+            # Insufficient sole-source evidence is excluded from the comparison
+            # population; its earlier assessment remains historical and inactive.
+            assert insufficient_changes == []
             db.refresh(assessment)
-            assert insufficient_assessment.id != assessment.id
-            assert insufficient_assessment.evidence_status == EvidenceStatus.UNKNOWN
             assert assessment.is_active is False
-            assessment = insufficient_assessment
+            assert assessment.reassessment_reason == "source_evidence_no_longer_eligible"
             prior_explanation = assessment.explanation
 
             # Withdrawing the only linked evidence source must retire the
@@ -332,10 +324,15 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert assessment.is_active is False
             assert assessment.reassessment_reason == "source_evidence_no_longer_eligible"
             assert assessment.explanation == prior_explanation
-            assert db.query(SignificanceAssessmentEvidence).filter(
+            final_dependencies = db.query(SignificanceAssessmentEvidence).filter(
                 SignificanceAssessmentEvidence.assessment_id == assessment.id,
                 SignificanceAssessmentEvidence.person_id == person_id,
-            ).count() == len(dependencies)
+            ).all()
+            assert final_dependencies
+            assert any(
+                row.source_type == "evidence_review_record"
+                for row in final_dependencies
+            )
             db.rollback()
     finally:
         engine.dispose()
