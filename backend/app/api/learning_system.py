@@ -20,9 +20,9 @@ EVENTS = {
     "workflow_started", "workflow_completed", "workflow_abandoned", "validation_failed",
     "save_failed", "ai_suggestion_accepted", "ai_suggestion_corrected", "ai_suggestion_rejected",
     "retrieval_empty", "document_extraction_failed", "document_review_corrected",
-    "appointment_created", "handoff_shared", "navigation_repeated",
+    "appointment_created", "handoff_shared", "navigation_repeated", "api_write_succeeded", "api_write_failed",
 }
-FAILURES = {"validation_failed", "save_failed", "retrieval_empty", "document_extraction_failed", "document_review_corrected", "ai_suggestion_corrected", "ai_suggestion_rejected"}
+FAILURES = {"validation_failed", "save_failed", "retrieval_empty", "document_extraction_failed", "document_review_corrected", "ai_suggestion_corrected", "ai_suggestion_rejected", "api_write_failed"}
 PROPERTIES = {"stage", "attempt_count", "duration_bucket", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point"}
 
 class UsageEvent(BaseModel):
