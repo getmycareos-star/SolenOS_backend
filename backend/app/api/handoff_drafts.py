@@ -3293,6 +3293,7 @@ def prepare_handoff_draft(
                     person_voice_scan_status = "available" if person_voice_rows else "empty"
                 except Exception:
                     logger.exception("Handoff Person's Voice source scan failed")
+                    db.rollback()
                     person_voice_scan_status = "failed"
                     person_voice_scan_failed = True
                     source_has_more = True
