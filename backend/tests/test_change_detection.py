@@ -5112,7 +5112,7 @@ def test_unchanged_source_is_reassessed_when_significance_algorithm_version_chan
             SignificanceAssessment.id == first_change.significance_assessment_id,
             SignificanceAssessment.person_id == person.id,
         ).one()
-        assert first_assessment.algorithm_version == "care-significance-evidence-v4"
+        assert first_assessment.algorithm_version == "care-significance-evidence-v5"
 
         first_assessment.algorithm_version = "care-significance-evidence-v1"
         db.flush()
@@ -5124,7 +5124,7 @@ def test_unchanged_source_is_reassessed_when_significance_algorithm_version_chan
         ).one()
 
         assert second_change.id != first_change.id
-        assert second_assessment.algorithm_version == "care-significance-evidence-v4"
+        assert second_assessment.algorithm_version == "care-significance-evidence-v5"
         db.refresh(first_change)
         assert first_change.is_active is False
         assert second_change.is_active is True
