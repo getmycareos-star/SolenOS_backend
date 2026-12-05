@@ -3772,11 +3772,12 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "first_observed_at": item.get("first_observed_at"),
             "last_observed_at": item.get("last_observed_at"),
             "pattern_status": item.get("pattern_status"),
+            "personal_history_reference": item.get("personal_history_reference"),
             "interpretation": str(item.get("interpretation") or "")[:300],
             "evidence_ids": item.get("evidence_ids", [])[:5],
             "source_record_ids": item.get("source_record_ids", [])[:5],
             "source_references": [
-                {key: ref.get(key) for key in ("evidence_id", "observer_label", "occurred_at", "recorded_at", "epistemic_status")}
+                {key: ref.get(key) for key in ("evidence_id", "source_record_id", "source_record_type", "observer_label", "occurred_at", "recorded_at", "epistemic_status")}
                 for ref in item.get("source_references", [])[:3]
                 if isinstance(ref, dict)
             ],
@@ -3826,7 +3827,7 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "behaviour_category": item.get("behaviour_category"),
             "possible_contributors": item.get("possible_contributors", [])[:6],
             "temporally_associated_observations": [
-                {key: source.get(key) for key in ("possible_contributor", "source_attribute", "evidence_id", "occurred_at", "time_difference_hours", "relationship_status")}
+                {key: source.get(key) for key in ("possible_contributor", "source_attribute", "evidence_id", "source_record_id", "occurred_at", "time_difference_hours", "relationship_status")}
                 for source in item.get("temporally_associated_observations", [])[:5]
                 if isinstance(source, dict)
             ],
