@@ -89,6 +89,41 @@ def evaluate_behavioral_intelligence(intelligence: dict[str, Any]) -> dict[str, 
             "prohibited_inference": "Repeated association is not proof of a trigger, and recurrence alone does not establish dementia progression.",
         })
 
+    caregiver_support_dimensions = {
+        "caregiver_impact", "supervision_requirement", "care_task_difficulty",
+    }
+    caregiver_support_associations = [
+        item for item in associations
+        if isinstance(item, dict)
+        and item.get("association_status") == "suspected_association"
+        and item.get("context_dimension") in caregiver_support_dimensions
+    ]
+    if caregiver_support_associations:
+        caregiver_evidence = {
+            str(value)
+            for item in caregiver_support_associations
+            for value in (item.get("evidence_ids") or [])
+            if value
+        }
+        caregiver_source_records = {
+            str(value)
+            for item in caregiver_support_associations
+            for value in (item.get("source_record_ids") or [])
+            if value
+        }
+        candidates.append({
+            "candidate_id": "behavioural_caregiver_support_review",
+            "candidate_type": "caregiver_support_review",
+            "priority": "routine_review",
+            "status": "advisory_not_actioned",
+            "title": "Review caregiver support needs",
+            "reason": "Caregiver reports repeatedly describe care difficulty or supervision needs alongside behavioural episodes. Additional practical support may be worth discussing.",
+            "evidence_ids": sorted(caregiver_evidence),
+            "source_record_ids": sorted(caregiver_source_records),
+            "required_human_action": "Consider discussing practical support, shared supervision or respite options with family or an appropriate care professional, based on the caregiver's own assessment.",
+            "prohibited_inference": "These reports do not diagnose caregiver stress or burnout, and do not prove that the behaviour caused the added care burden.",
+        })
+
     if not candidates:
         candidates.append({
             "candidate_id": "behavioural_observation_continuity",
