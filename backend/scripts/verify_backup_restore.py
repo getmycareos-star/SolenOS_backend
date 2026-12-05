@@ -89,14 +89,28 @@ def _seed_fixture(database_url: str, ids: dict[str, str], document: bytes) -> No
             """), {"id": ids["caregiver"], "name": ids["caregiver_name"], "person_id": ids["person"]})
             connection.execute(text("""
                 INSERT INTO caregiver_access_grants
-                    (id, person_id, caregiver_id, role, access_scope, status,
+                    (id, person_id, caregiver_id, role, access_scope, permissions, status,
                      can_manage_members, granted_by_caregiver_id, granted_at)
                 VALUES (:id, :person_id, :caregiver_id, 'primary', 'full_record',
-                        'active', true, :caregiver_id, :granted_at)
+                        CAST(:permissions AS jsonb), 'active', true, :caregiver_id, :granted_at)
             """), {
                 "id": str(uuid.uuid4()),
                 "person_id": ids["person"],
                 "caregiver_id": ids["caregiver"],
+                "permissions": json.dumps([
+                    "view_lcr",
+                    "view_conversations",
+                    "add_evidence",
+                    "correct_records",
+                    "manage_responsibilities",
+                    "manage_reminders",
+                    "complete_assigned_reminders",
+                    "manage_handoffs",
+                    "share_summaries",
+                    "share_observations",
+                    "view_documents",
+                    "view_communications",
+                ]),
                 "granted_at": datetime(2026, 11, 10, 8, 0, tzinfo=timezone.utc),
             })
             connection.execute(text("""
