@@ -1,0 +1,81 @@
+"""Central, fail-closed policy evaluation for caregiver resource access."""
+from __future__ import annotations
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from sqlalchemy.orm import Session, sessionmaker
+from app.models.caregiver_access import CaregiverAccessGrant
+from app.models.access_policy_decision import AccessPolicyDecision
+
+logger = logging.getLogger(__name__)
+SCAL_POLICY_VERSION = "scal-2026-12-05.1"
+SCAL_PERMISSION_CATALOG = {
+    "view_lcr": ("living_care_record", "read"),
+    "view_conversations": ("companion_conversation", "read"),
+    "add_evidence": ("care_evidence", "create"),
+    "correct_records": ("living_care_record", "correct"),
+    "manage_responsibilities": ("care_responsibility", "manage"),
+    "manage_reminders": ("care_reminder", "manage"),
+    "complete_assigned_reminders": ("care_reminder", "complete_assigned"),
+    "manage_handoffs": ("care_handoff", "manage"),
+    "share_summaries": ("care_summary", "share"),
+    "share_observations": ("care_observation", "share"),
+    "view_documents": ("care_document", "read"),
+    "view_communications": ("care_communication", "read"),
+}
+SCAL_PERMISSION_KEYS = frozenset(SCAL_PERMISSION_CATALOG)
+
+@dataclass(frozen=True)
+class SCALDecision:
+    allowed: bool
+    reason_code: str
+    policy_version: str = SCAL_POLICY_VERSION
+
+def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str) -> SCALDecision:
+    if not isinstance(permission, str) or permission not in SCAL_PERMISSION_CATALOG:
+        return SCALDecision(False, "unknown_permission")
+    if grant is None:
+        return SCALDecision(False, "membership_missing")
+    if getattr(grant, "status", None) != "active" or getattr(grant, "revoked_at", None) is not None:
+        return SCALDecision(False, "membership_inactive")
+    scope = getattr(grant, "access_scope", None)
+    if scope not in {"full_record", "documents_only"}:
+        return SCALDecision(False, "invalid_access_scope")
+    if scope == "documents_only" and permission != "view_documents":
+        return SCALDecision(False, "scope_restricted")
+    if scope == "full_record" and getattr(grant, "role", None) == "primary" and getattr(grant, "can_manage_members", False) is True:
+        return SCALDecision(True, "primary_administrator_grant")
+    permissions = getattr(grant, "permissions", None)
+    if not isinstance(permissions, (list, tuple, set, frozenset)) or any(not isinstance(x, str) for x in permissions):
+        return SCALDecision(False, "grant_permissions_malformed")
+    if permission not in permissions:
+        return SCALDecision(False, "permission_not_granted")
+    return SCALDecision(True, "explicit_permission_grant")
+
+def persist_denied_decision(db: Session, *, person_id: str | None, caregiver_id: str | None,
+                            permission: str, reason_code: str, request_id: str | None = None) -> None:
+    """Write minimal denial telemetry in an independent PostgreSQL transaction."""
+    try:
+        bind = db.get_bind()
+        if bind.dialect.name != "postgresql":
+            return
+        factory = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
+        audit_db = factory()
+        try:
+            resource, _ = SCAL_PERMISSION_CATALOG.get(permission, ("unknown", "unknown"))
+            audit_db.add(AccessPolicyDecision(
+                person_id=person_id, actor_caregiver_id=caregiver_id,
+                permission_key=(permission if isinstance(permission, str) else "invalid")[:80],
+                resource_type=resource[:80], decision="deny", reason_code=reason_code[:80],
+                policy_version=SCAL_POLICY_VERSION,
+                request_id=request_id[:128] if isinstance(request_id, str) else None,
+                occurred_at=datetime.now(timezone.utc),
+            ))
+            audit_db.commit()
+        except Exception:
+            audit_db.rollback()
+            raise
+        finally:
+            audit_db.close()
+    except Exception:
+        logger.exception("SCAL denial audit persistence failed; protected request remains denied")
