@@ -97,15 +97,15 @@ def _context(value: Any) -> dict[str, Any]:
 def _sentence_has_unnegated_term(text: str, terms: tuple[str, ...]) -> bool:
     """Require at least one non-negated occurrence; one negated sentence must not erase a separate positive event."""
     negation = re.compile(
-        r"\\b(?:no|not|never|without|denies|denied|deny|doesn['’]t|didn['’]t|"
+        r"\b(?:no|not|never|without|denies|denied|deny|doesn['’]t|didn['’]t|"
         r"isn['’]t|wasn['’]t|weren['’]t|hasn['’]t|hadn['’]t|"
-        r"free\\s+of|absence\\s+of)\\b",
+        r"free\s+of|absence\s+of)\b",
         re.IGNORECASE,
     )
-    sentences = re.split(r"(?<=[.!?;])\\s+|\\n+", text)
+    sentences = re.split(r"(?<=[.!?;])\s+|\n+", text)
     for sentence in sentences:
         for term in terms:
-            match = re.search(r"\\b" + re.escape(term) + r"\\w*\\b", sentence, re.IGNORECASE)
+            match = re.search(r"\b" + re.escape(term) + r"\w*\b", sentence, re.IGNORECASE)
             if not match:
                 continue
             prefix = sentence[max(0, match.start() - 72):match.start()]
@@ -123,7 +123,7 @@ def _categories(row: dict[str, Any]) -> list[str]:
     result = []
     for category, terms in BEHAVIOURS.items():
         source_mentions_category = any(
-            re.search(r"\\b" + re.escape(term) + r"\\w*\\b", source)
+            re.search(r"\b" + re.escape(term) + r"\w*\b", source)
             for term in terms
         )
         if source_mentions_category:
