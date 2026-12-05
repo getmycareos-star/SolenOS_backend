@@ -6,6 +6,7 @@ closed and require explicit reconciliation rather than silently invalidating
 a token that may already have been delivered.
 """
 from alembic import op
+import re
 import sqlalchemy as sa
 from sqlalchemy import inspect
 
@@ -50,7 +51,12 @@ def upgrade():
     existing = bind.execute(sa.text("""
         SELECT index_metadata.indisunique AS is_unique,
                pg_get_indexdef(index_metadata.indexrelid) AS definition,
-               pg_get_expr(index_metadata.indpred, index_metadata.indrelid) AS predicate
+               pg_get_expr(index_metadata.indpred, index_metadata.indrelid) AS predicate,
+               ARRAY(
+                   SELECT pg_get_indexdef(index_metadata.indexrelid, key_position, true)
+                   FROM generate_series(1, index_metadata.indnkeyatts) AS key_position
+                   ORDER BY key_position
+               ) AS key_columns
         FROM pg_index AS index_metadata
         JOIN pg_class AS index_relation ON index_relation.oid = index_metadata.indexrelid
         JOIN pg_namespace AS namespace ON namespace.oid = index_relation.relnamespace
@@ -60,13 +66,13 @@ def upgrade():
 
     if existing:
         definition = (existing["definition"] or "").lower()
-        predicate = (existing["predicate"] or "").lower()
+        predicate = re.sub(
+            r"[()\\s]", "", (existing["predicate"] or "").lower()
+        ).replace("::text", "").replace("::character varying", "")
         if (
             not existing["is_unique"]
-            or "person_id" not in definition
-            or "email_normalized" not in definition
-            or "status" not in predicate
-            or "pending" not in predicate
+            or list(existing["key_columns"] or []) != ["person_id", "email_normalized"]
+            or predicate != "status='pending'"
         ):
             raise RuntimeError(
                 "Existing caregiver invitation index has the expected name but the wrong definition."
