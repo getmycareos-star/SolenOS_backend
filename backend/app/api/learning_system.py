@@ -172,6 +172,7 @@ class ImprovementUpdateInput(BaseModel):
     status: str
     result_metrics: dict[str, Any] = Field(default_factory=dict)
     verification_note: Optional[str] = Field(default=None, max_length=3000)
+    verification_artifact_ref: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("status")
     @classmethod
@@ -511,6 +512,7 @@ def list_learning_improvements(
             "hypothesis": row.hypothesis, "status": row.status,
             "success_criteria": row.success_criteria, "baseline_metrics": row.baseline_metrics,
             "result_metrics": row.result_metrics, "verification_note": row.verification_note,
+            "verification_artifact_ref": row.verification_artifact_ref,
             "created_at": row.created_at, "verified_at": row.verified_at,
         } for row in rows],
     }
@@ -563,13 +565,14 @@ def update_learning_improvement(
     if payload.status not in allowed.get(row.status, set()):
         raise HTTPException(status_code=409, detail="This improvement cannot move to that status.")
     if payload.status == "verified":
-        if not payload.result_metrics or not (payload.verification_note or "").strip():
-            raise HTTPException(status_code=422, detail="Verification requires measured results and an evidence note.")
+        if not payload.result_metrics or not (payload.verification_note or "").strip() or not (payload.verification_artifact_ref or "").strip():
+            raise HTTPException(status_code=422, detail="Verification requires measured results, an evidence note, and a durable test or CI artifact reference.")
         row.verified_at = datetime.now(timezone.utc)
     row.status = payload.status
     row.result_metrics = _safe_metrics(payload.result_metrics)
     row.verification_note = (payload.verification_note or "").strip() or None
+    row.verification_artifact_ref = (payload.verification_artifact_ref or "").strip() or None
     _audit_learning_review(db, reviewer_id, "learning.improvement_updated", "learning_improvement", row.id,
-        {"status": row.status, "verified": row.status == "verified"})
+        {"status": row.status, "verified": row.status == "verified", "verification_artifact_present": bool(row.verification_artifact_ref)})
     db.commit()
     return {"id": row.id, "status": row.status, "verified_at": row.verified_at}
