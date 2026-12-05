@@ -1,0 +1,132 @@
+"""Canonical seven-dimension mapping for longitudinal personal monitoring.
+
+This is a presentation/interpretation taxonomy only. It never changes the
+underlying LCR subject_type, event type, assertions, or source evidence.
+Unknown subject types remain unclassified instead of being guessed.
+"""
+import re
+from typing import Iterable
+
+MONITORING_DIMENSIONS = (
+    "physical_condition",
+    "cognitive_memory",
+    "mood_behaviour",
+    "mobility",
+    "daily_function_independence",
+    "treatment_health",
+    "lived_experience",
+)
+
+_ALIASES = {
+    "physical_condition": {
+        "physical", "physical_condition", "symptom", "symptoms", "pain",
+        "discomfort", "sleep", "sleep_daily_routine", "sleep_disturbance",
+        "appetite", "eating", "eating_and_drinking", "eating_drinking",
+        "reduced_oral_intake", "swallowing_difficulty", "hydration",
+        "nutrition", "fatigue", "breathing", "cough", "fever", "injury",
+    },
+    "cognitive_memory": {
+        "cognitive", "cognition", "cognitive_memory", "memory", "confusion",
+        "disorientation", "disorientation_daily_activities", "orientation",
+        "recognition", "communication", "communication_difficulty",
+        "speech_change", "word_finding", "comprehension",
+    },
+    "mood_behaviour": {
+        "mood", "mood_behaviour", "mood_behavior", "mood_and_behavior",
+        "behaviour", "behavior", "anxiety", "agitation", "restlessness",
+        "emotional_state", "hallucination", "paranoia", "distress",
+        "wandering", "unsafe_wandering",
+    },
+    "mobility": {
+        "mobility", "walking", "balance", "gait", "fall", "falls",
+        "near_miss", "mobility_assistance_required",
+        "transfer_assistance_required", "transfer", "stairs",
+    },
+    "daily_function_independence": {
+        "daily_function", "daily_function_independence", "independence",
+        "activities_of_daily_living", "adl", "personal_care",
+        "personal_care_assistance_required", "bathing",
+        "bathing_assistance_required", "dressing",
+        "dressing_assistance_required", "toileting", "hygiene",
+        "eating_assistance_required", "drinking_assistance_required",
+        "daily_routine", "routine_disruption",
+    },
+    "treatment_health": {
+        "treatment", "treatment_health", "medication", "medications",
+        "medication_adherence", "medication_refusal",
+        "medication_administration_assistance_required", "prescription",
+        "dose", "therapy", "diagnosis", "hospital", "procedure",
+        "clinical_review", "test_result",
+    },
+    "lived_experience": {
+        "lived", "lived_experience", "social", "social_engagement",
+        "social_withdrawal", "reduced_social_engagement", "relationship",
+        "relationships", "environment", "participation", "interest",
+        "hobby", "hobbies", "preference", "activity", "activities",
+        "daily_life", "community",
+    },
+}
+
+_EVENT_ALIASES = {
+    "fall": ("mobility",),
+    "injury": ("physical_condition",),
+    "mobility_assistance_required": ("mobility", "daily_function_independence"),
+    "transfer_assistance_required": ("mobility", "daily_function_independence"),
+    "eating_assistance_required": ("physical_condition", "daily_function_independence"),
+    "drinking_assistance_required": ("physical_condition", "daily_function_independence"),
+    "reduced_oral_intake": ("physical_condition",),
+    "swallowing_difficulty": ("physical_condition", "daily_function_independence"),
+    "personal_care_assistance_required": ("daily_function_independence",),
+    "bathing_assistance_required": ("daily_function_independence",),
+    "dressing_assistance_required": ("daily_function_independence",),
+    "communication_difficulty": ("cognitive_memory",),
+    "speech_change": ("cognitive_memory",),
+    "sleep_disturbance": ("physical_condition",),
+    "routine_disruption": ("daily_function_independence", "lived_experience"),
+    "medication_administration_assistance_required": ("treatment_health", "daily_function_independence"),
+    "medication_refusal": ("treatment_health",),
+    "disorientation": ("cognitive_memory",),
+    "orientation_assistance_required": ("cognitive_memory", "daily_function_independence"),
+    "safety_incident": ("physical_condition",),
+    "unsafe_wandering": ("mood_behaviour", "mobility"),
+    "near_miss": ("mobility",),
+    "social_withdrawal": ("mood_behaviour", "lived_experience"),
+    "reduced_social_engagement": ("lived_experience",),
+}
+
+
+def _key(value: object) -> str:
+    raw = str(value or "").strip().casefold()
+    raw = re.sub(r"^assertion:", "", raw)
+    return re.sub(r"[^a-z0-9]+", "_", raw).strip("_")
+
+
+_ALIAS_LOOKUP = {
+    alias: dimension
+    for dimension, aliases in _ALIASES.items()
+    for alias in aliases
+}
+
+
+def monitoring_dimensions_for_subject(subject_type: object) -> list[str]:
+    """Return canonical dimensions for a structured subject/event identifier."""
+    key = _key(subject_type)
+    if not key:
+        return []
+    if key in _EVENT_ALIASES:
+        return list(_EVENT_ALIASES[key])
+    mapped = _ALIAS_LOOKUP.get(key)
+    if mapped:
+        return [mapped]
+    # Exact token matching supports namespaced values without substring guesses.
+    tokens = set(key.split("_"))
+    result = []
+    for dimension, aliases in _ALIASES.items():
+        if any(alias in tokens for alias in aliases):
+            result.append(dimension)
+    return result
+
+
+def monitoring_dimension_for_subject(subject_type: object) -> str | None:
+    dimensions = monitoring_dimensions_for_subject(subject_type)
+    return dimensions[0] if len(dimensions) == 1 else None
