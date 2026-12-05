@@ -47,14 +47,15 @@ def classify_context_categories(value: str) -> list[str]:
 def load_cide_context_records(db: Session, person_id: str) -> list[dict[str, Any]]:
     """Load a bounded set of non-pending, non-retired contextual LCR records once per evaluation."""
     records: list[dict[str, Any]] = []
-    status_filter = lambda column: or_(
-        column.is_(None),
-        ~func.lower(column).in_(_EXCLUDED_STATUSES),
-    )
+    def eligible_status(column: Any):
+        return or_(
+            column.is_(None),
+            ~func.lower(column).in_(_EXCLUDED_STATUSES),
+        )
 
     events = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
-        status_filter(CareEvent.status),
+        eligible_status(CareEvent.status),
     ).order_by(CareEvent.created_at.desc(), CareEvent.id.asc()).limit(MAX_CONTEXT_SOURCE_ROWS).all()
     for row in events:
         raw = " ".join(str(value or "") for value in (
@@ -84,7 +85,7 @@ def load_cide_context_records(db: Session, person_id: str) -> list[dict[str, Any
 
     assertions = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
-        status_filter(CareAssertion.assertion_status),
+        eligible_status(CareAssertion.assertion_status),
     ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc()).limit(MAX_CONTEXT_SOURCE_ROWS).all()
     for row in assertions:
         raw = " ".join(str(value or "") for value in (
@@ -157,7 +158,9 @@ def select_cide_context_for_findings(
         event_time = _utc(record.get("event_time"))
         if event_time is None:
             continue
-        distance = min(abs(event_time - target) for target in targets)
+        nearest_target = min(targets, key=lambda target: abs(event_time - target))
+        delta = event_time - nearest_target
+        distance = abs(delta)
         if distance > window:
             continue
         key = (str(record.get("source_type")), source_key)
@@ -168,6 +171,11 @@ def select_cide_context_for_findings(
         category_label = ", ".join(categories)
         description = str(record.get("description") or "A care record")[:600]
         distance_days = round(distance.total_seconds() / 86400, 1)
+        if distance_days < 1:
+            relative_timing = "on the same day as this finding"
+        else:
+            relative_direction = "after" if delta.total_seconds() > 0 else "before"
+            relative_timing = f"{distance_days:g} days {relative_direction} this finding"
         selected.append({
             "source_type": record["source_type"],
             "source_id": record["source_id"],
@@ -179,10 +187,10 @@ def select_cide_context_for_findings(
             "epistemic_state": record.get("epistemic_state"),
             "time_distance_days": distance_days,
             "relationship": "temporal_proximity_only",
-            "interpretation": "Recorded within 30 days of this finding; this does not establish a cause.",
+            "interpretation": "This record is within the 30-day context window. No causal relationship is inferred.",
             "summary": (
-                f"{category_label.capitalize()} context was recorded {distance_days:g} days from this finding: "
-                f"{description}. Timing alone does not establish a cause."
+                f"{category_label.capitalize()} record dated {relative_timing}: {description}. "
+                "This may provide context, but timing alone does not show that it caused the change."
             ),
         })
     selected.sort(key=lambda item: (item["time_distance_days"], item["event_time"]))
