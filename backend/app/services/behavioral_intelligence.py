@@ -111,12 +111,12 @@ def _contains_negated_term(text: str, term: str) -> bool:
     """Return true when a matched phrase is explicitly negated in its own clause."""
     prefix_match = term.endswith("*")
     token = term[:-1] if prefix_match else term
-    pattern = r"\\b" + re.escape(token).replace(r"\\ ", r"\\s+") + (
-        r"\\w*" if prefix_match else r"\\b"
+    pattern = r"\b" + re.escape(token).replace(r"\ ", r"\s+") + (
+        r"\w*" if prefix_match else r"\b"
     )
-    sentences = re.split(r"(?<=[.!?;])\\s+|\\n+", text)
+    sentences = re.split(r"(?<=[.!?;])\s+|\n+", text)
     for sentence in sentences:
-        for clause in re.split(r"\\b(?:but|however|although|yet|then)\\b", sentence):
+        for clause in re.split(r"\b(?:but|however|although|yet|then)\b", sentence):
             for match in re.finditer(pattern, clause, re.IGNORECASE):
                 if _NEGATION_PATTERN.search(clause[max(0, match.start() - 72):match.start()]):
                     return True
