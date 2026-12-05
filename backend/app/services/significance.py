@@ -34,8 +34,8 @@ from app.core.care_taxonomy import (
 # The domain map is the single registry for structured functional event
 # identifiers. Keep the accepted event taxonomy and its domain assignment in
 # one place so scoring and caregiver-facing interpretation cannot drift.
-SIGNIFICANCE_ALGORITHM_VERSION = "care-significance-evidence-v4"
-SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION = "care-significance-source-snapshot.v4"
+SIGNIFICANCE_ALGORITHM_VERSION = "care-significance-evidence-v5"
+SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION = "care-significance-source-snapshot.v5"
 
 
 def verify_significance_source_snapshot(snapshot, expected_fingerprint=None):
