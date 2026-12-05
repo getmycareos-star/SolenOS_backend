@@ -16,6 +16,8 @@ from app.core.database import SessionLocal
 from app.models.notifications import CareNotification, CareNotificationPreference, CarePushDelivery, CarePushSubscription
 from app.models.reminder import CareReminder
 from app.models.caregiver_access import CaregiverAccessGrant
+from app.services.caregiver_permissions import require_caregiver_permission
+from fastapi import HTTPException
 
 # All care notifications stay in the authenticated SolenOS inbox. No external channel is enabled.
 
@@ -141,17 +143,25 @@ def deliver_due_reminders(db=None, now=None):
         )
         for reminder in due:
             recipient_caregiver_id = reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id
-            recipient_grant = session.query(CaregiverAccessGrant.id).filter(
-                CaregiverAccessGrant.person_id == reminder.person_id,
-                CaregiverAccessGrant.caregiver_id == recipient_caregiver_id,
-                CaregiverAccessGrant.status == "active",
-                CaregiverAccessGrant.revoked_at.is_(None),
-                CaregiverAccessGrant.access_scope == "full_record",
-            ).first()
-            if recipient_grant is None:
-                # Do not disclose care reminders to a caregiver whose access has
-                # expired or been revoked. Keep the reminder open and retry after
-                # a bounded delay; never silently reassign responsibility.
+            recipient_permission = (
+                "complete_assigned_reminders"
+                if reminder.assigned_to_caregiver_id
+                else "manage_reminders"
+            )
+            try:
+                # Delivery is a disclosure boundary, not merely a scheduler
+                # operation. Re-evaluate the recipient's current SCAL grant and
+                # operation permission at delivery time; a previously valid
+                # assignment must not outlive a revoked or narrowed grant.
+                require_caregiver_permission(
+                    session,
+                    str(reminder.person_id),
+                    str(recipient_caregiver_id),
+                    recipient_permission,
+                )
+            except HTTPException:
+                # Do not disclose the reminder. Keep responsibility and the
+                # reminder itself intact; retry only after a bounded delay.
                 reminder.notification_deferred_until = current + timedelta(hours=1)
                 session.commit()
                 continue
