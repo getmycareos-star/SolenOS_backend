@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.caregiver_account import CaregiverAccount
 from app.models.identity_security import (
     AccountRecoveryEvent, AccountRecoveryRequest, AccountSecurityEvent,
@@ -17,12 +18,34 @@ from app.models.identity_security import (
 router = APIRouter(prefix="/identity", tags=["identity security"])
 
 
-def _scope(request: Request):
-    person_id = getattr(request.state, "scoped_person_id", None)
-    caregiver_id = getattr(request.state, "scoped_caregiver_id", None)
-    if not person_id or not caregiver_id:
+def _scope(request: Request, db: Session) -> tuple[str, str]:
+    """Revalidate the bearer and current membership; ambient request IDs are not authority."""
+    authorization = request.headers.get("authorization", "")
+    scheme, _, raw_token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not raw_token.strip():
         raise HTTPException(status_code=401, detail="A valid SolenOS session is required")
-    return str(person_id), str(caregiver_id)
+    token_hash = _hash(raw_token.strip())
+    session = db.query(AnonymousSession).filter(
+        AnonymousSession.token_hash == token_hash,
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > datetime.now(timezone.utc),
+    ).first()
+    if session is None:
+        raise HTTPException(status_code=401, detail="SolenOS session is invalid or expired")
+    grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == str(session.person_id),
+        CaregiverAccessGrant.caregiver_id == str(session.caregiver_id),
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).first()
+    if grant is None:
+        raise HTTPException(status_code=403, detail="This caregiver no longer has access to this care record.")
+    request.state.anonymous_session_id = session.id
+    request.state.scoped_person_id = str(session.person_id)
+    request.state.scoped_caregiver_id = str(session.caregiver_id)
+    request.state.caregiver_access_grant_id = grant.id
+    request.state.caregiver_access_scope = grant.access_scope or "full_record"
+    return str(session.person_id), str(session.caregiver_id)
 
 
 def _hash(value: str) -> str:
@@ -41,7 +64,7 @@ class RecoveryRequestInput(BaseModel):
 
 @router.get("/devices")
 def list_devices(request: Request, db: Session = Depends(get_db)):
-    _, caregiver_id = _scope(request)
+    _, caregiver_id = _scope(request, db)
     devices = db.query(CaregiverDevice).filter(
         CaregiverDevice.caregiver_id == caregiver_id,
         CaregiverDevice.revoked_at.is_(None),
