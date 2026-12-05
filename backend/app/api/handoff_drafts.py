@@ -2492,21 +2492,19 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
             if assertion is not None and assertion not in selected and len(selected) < 20:
                 selected.append(assertion)
     selected_refs = {item["source_ref"] for item in selected}
-    selected_person_voice_categories = set()
+    selected_person_voice_count = 0
     for item in eligible:
         attribution = item.get("source_attribution") if isinstance(item.get("source_attribution"), dict) else {}
         person_voice = attribution.get("person_voice_context") if isinstance(attribution.get("person_voice_context"), dict) else {}
-        category = str(person_voice.get("category") or "")
         if (
             person_voice.get("source_kind") == "direct_expression"
-            and category not in selected_person_voice_categories
             and item["source_ref"] not in selected_refs
             and len(selected) < 20
         ):
             selected.append(item)
             selected_refs.add(item["source_ref"])
-            selected_person_voice_categories.add(category)
-            if len(selected_person_voice_categories) >= 2:
+            selected_person_voice_count += 1
+            if selected_person_voice_count >= 2:
                 break
     selected.extend(
         item for item in eligible
@@ -2748,22 +2746,20 @@ def _generate_grounded_handoff(
         required_source_refs.add(conflict["source_ref"])
         required_source_refs.update(item["source_ref"] for item in linked_assertions)
     considered_refs = {item["source_ref"] for item in considered}
-    selected_person_voice_categories = set()
+    selected_person_voice_count = 0
     for item in eligible:
         attribution = item.get("source_attribution") if isinstance(item.get("source_attribution"), dict) else {}
         person_voice = attribution.get("person_voice_context") if isinstance(attribution.get("person_voice_context"), dict) else {}
-        category = str(person_voice.get("category") or "")
         if (
             person_voice.get("source_kind") == "direct_expression"
-            and category not in selected_person_voice_categories
             and item["source_ref"] not in considered_refs
             and len(considered) < MAX_QWEN_HANDOFF_SOURCES
         ):
             considered.append(item)
             considered_refs.add(item["source_ref"])
             required_source_refs.add(item["source_ref"])
-            selected_person_voice_categories.add(category)
-            if len(selected_person_voice_categories) >= 2:
+            selected_person_voice_count += 1
+            if selected_person_voice_count >= 2:
                 break
     considered.extend(
         item for item in eligible
