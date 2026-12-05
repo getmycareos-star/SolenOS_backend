@@ -43,34 +43,29 @@ router = APIRouter(prefix="/change", tags=["change"])
 
 
 def _require_person_scope(request: Request, db: Session, person_id: str) -> AnonymousSession:
-    """Require a live server-issued bearer session scoped to the requested care record."""
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS care session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
-    session = (
-        db.query(AnonymousSession)
-        .filter(
-            AnonymousSession.token_hash == token_hash,
-            AnonymousSession.revoked_at.is_(None),
-        )
-        .first()
-    )
-    if session is None:
-        raise HTTPException(status_code=401, detail="The SolenOS care session is invalid or expired")
-    # SQLite returns timezone-naive datetimes for DateTime(timezone=True). Normalize
-    # the loaded value before expiry comparison so the API and tests use the same
-    # absolute-time semantics as PostgreSQL rather than relying on dialect-specific
-    # SQL string comparison for timestamps.
-    expires_at = session.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    if expires_at <= datetime.now(timezone.utc):
-        raise HTTPException(status_code=401, detail="The SolenOS care session is invalid or expired")
-    if session.person_id != person_id:
+    """Require the active bearer grant and explicit LCR read permission."""
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    if str(person_id) != str(scoped_person_id):
         raise HTTPException(status_code=403, detail="This session cannot access the requested care record")
-    return session
+    require_caregiver_permission(
+        db, scoped_person_id, caregiver_id, "view_lcr",
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return db.query(AnonymousSession).filter(
+        AnonymousSession.person_id == str(scoped_person_id),
+        AnonymousSession.caregiver_id == str(caregiver_id),
+        AnonymousSession.revoked_at.is_(None),
+    ).order_by(AnonymousSession.created_at.desc()).first()
+
+
+def _require_change_permission(request: Request, db: Session, person_id: str, permission: str) -> None:
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    if str(person_id) != str(scoped_person_id):
+        raise HTTPException(status_code=403, detail="This session cannot access the requested care record")
+    require_caregiver_permission(
+        db, scoped_person_id, caregiver_id, permission,
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 
@@ -340,6 +335,7 @@ def detect_changes(
 
 @router.post("/changes/reassess", response_model=List[ChangeSchema])
 def reassess_changes(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_change_permission(request, db, person_id, "add_evidence")
     """Reconcile change assessments from this person's persisted care events only."""
     session = _require_person_scope(request, db, person_id)
     try:
@@ -407,6 +403,7 @@ def transition_change_confirmation(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    _require_change_permission(request, db, person_id, "correct_records")
     """Record an audited caregiver confirmation decision without rewriting source evidence."""
     session = _require_person_scope(request, db, person_id)
     allowed_statuses = {"awaiting_confirmation", "confirmed", "accepted", "corrected", "rejected", "inconclusive", "resolved"}
@@ -1563,6 +1560,7 @@ def transition_situation_state(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    _require_change_permission(request, db, person_id, "correct_records")
     session = _require_person_scope(request, db, person_id)
     if not session.caregiver_id:
         raise HTTPException(status_code=403, detail="A caregiver session is required to update a situation")
@@ -1737,6 +1735,7 @@ def update_situations_endpoint(
     reference_time: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_change_permission(request, db, person_id, "add_evidence")
     _require_person_scope(request, db, person_id)
     event = db.query(CareEvent).filter(CareEvent.id == event_id, CareEvent.person_id == person_id).first()
     if not event:
@@ -1791,6 +1790,7 @@ def _coverage_record_out(row) -> dict:
 def record_observation_coverage(
     payload: ObservationCoverageCreate, request: Request, db: Session = Depends(get_db),
 ):
+    _require_change_permission(request, db, person_id, "add_evidence")
     session = _require_person_scope(request, db, payload.person_id)
     if payload.window_end > datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Coverage windows cannot end in the future")
