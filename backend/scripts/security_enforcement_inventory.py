@@ -26,6 +26,10 @@ AUTH_HELPERS = {
     "require_current_caregiver",
     "require_authenticated_caregiver",
     "authorize_resource_access",
+    "_scope",
+    "_caregiver_preferences_scope",
+    "_privacy_reviewer",
+    "_privacy_deletion_reviewer",
 }
 SCOPE_MARKERS = {
     "scoped_person_id",
@@ -67,18 +71,18 @@ def _call_name(node: ast.AST) -> str | None:
 def _source_evidence(endpoint: Any) -> tuple[list[str], list[str]]:
     """Return statically detected helper calls and scope markers for one endpoint."""
     try:
-        source_file = inspect.getsourcefile(endpoint)
-        if not source_file:
-            return [], []
-        tree = ast.parse(Path(source_file).read_text(encoding="utf-8"))
-    except (OSError, SyntaxError, TypeError):
+        # inspect.getsource resolves the actual function object by code location.
+        # Parsing the entire module and selecting by name can silently inspect a
+        # different handler when modules contain repeated function names.
+        source = inspect.getsource(endpoint)
+        tree = ast.parse(source)
+    except (OSError, SyntaxError, TypeError, IndentationError):
         return [], []
 
     target = next(
         (
-            node for node in ast.walk(tree)
+            node for node in tree.body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name == getattr(endpoint, "__name__", None)
         ),
         None,
     )
