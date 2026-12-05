@@ -101,7 +101,11 @@ def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, pr
         and str(context.get("category") or "") == payload.category
         and str(context.get("source_kind") or "") == payload.source_kind
         and str(context.get("contributor_label") or "") == str(payload.contributor_label or "").strip()
-        and str(context.get("communication_method") or "") == str(payload.communication_method or "")
+        and str(context.get("communication_method") or "") == str(
+            payload.communication_method
+            if payload.communication_method not in (None, "not_recorded")
+            else ""
+        )
         and str(context.get("support_used") or "") == str(payload.support_used or "").strip()
         and str(existing.event_time_text or "") == str(payload.event_time_text or "")
         and str(context.get("correction_reason") or "") == payload.correction_reason.strip()
