@@ -433,9 +433,10 @@ def test_caregiver_intelligence_specialized_reads_require_resource_permissions()
 
 def test_caregiver_context_listing_excludes_other_caregivers_private_rows():
     import inspect
-    from app.api.caregiver_intelligence import list_contexts
+    from app.api.caregiver_intelligence import list_contexts, list_scoped_contexts
 
-    source = inspect.getsource(list_contexts)
-    assert "CaregiverContextModel.caregiver_id.is_(None)" in source
-    assert "CaregiverContextModel.caregiver_id == current_profile.id" in source
-    assert "CaregiverContextModel.person_id == scoped_person_id" in source
+    for handler in (list_contexts, list_scoped_contexts):
+        source = inspect.getsource(handler)
+        assert "CaregiverContextModel.caregiver_id.is_(None)" in source
+        assert "CaregiverContextModel.caregiver_id == current_profile.id" in source
+        assert "CaregiverContextModel.person_id ==" in source
