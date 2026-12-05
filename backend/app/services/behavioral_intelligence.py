@@ -184,6 +184,8 @@ def _source_id(row: dict[str, Any]) -> str:
 def _source_reference(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "observation_id": str(row.get("id") or ""),
+        "source_record_id": str(row.get("source_record_id") or row.get("id") or ""),
+        "source_record_type": str(row.get("source_record_type") or "evidence_observation"),
         "evidence_id": str(row.get("evidence_id") or ""),
         "observer_label": row.get("observer_label"),
         "observer_caregiver_id": row.get("observer_caregiver_id"),
@@ -303,7 +305,8 @@ def build_behavioral_intelligence(
         rows = _distinct(raw_rows)
         dates = {r["_occurred"].date().isoformat() for r in rows}
         recurring = len(rows) >= MIN_EPISODES and len(dates) >= MIN_DAYS
-        ids = sorted({_source_id(r) for r in rows})
+        ids = sorted({str(r.get("evidence_id")) for r in rows if r.get("evidence_id")})
+        source_record_ids = sorted({_source_id(r) for r in rows if _source_id(r)})
         first_observed = min(r["_occurred"] for r in rows)
         last_observed = max(r["_occurred"] for r in rows)
         observed_span_days = max(0, (last_observed.date() - first_observed.date()).days)
@@ -322,6 +325,7 @@ def build_behavioral_intelligence(
                 "interpretation": "This describes the available recorded history for this behaviour. It is not a complete or stable personal baseline because observation coverage is unknown.",
             },
             "evidence_ids": ids,
+            "source_record_ids": source_record_ids,
             "source_references": [_source_reference(r) for r in rows],
             "recorded_frequency_context": {
                 "current_14_day_observation_count": sum(1 for r in rows if r["_occurred"] >= now - timedelta(days=14)),
@@ -354,7 +358,8 @@ def build_behavioral_intelligence(
                 "behaviour_category": category, "context_dimension": key,
                 "context_value": value, "association_status": "suspected_association",
                 "observation_count": len(unique), **_source_diversity(unique), "distinct_observation_days": len(days),
-                "evidence_ids": sorted({_source_id(r) for r in unique}),
+                "evidence_ids": sorted({str(r.get("evidence_id")) for r in unique if r.get("evidence_id")}),
+                "source_record_ids": sorted({_source_id(r) for r in unique if _source_id(r)}),
                 "source_references": [_source_reference(r) for r in unique],
                 "statement": f"{category.replace('_', ' ')} has repeatedly been reported alongside {key.replace('_', ' ')}: {value}. This is an association to review, not an established cause.",
                 "alternative_explanations": ["Other unrecorded circumstances may contribute.", "The association may be coincidental or reflect recording patterns.", "A physical or medical contributor may be present."],
@@ -363,7 +368,8 @@ def build_behavioral_intelligence(
             responses.append({
                 "behaviour_category": category, "intervention": intervention,
                 "recorded_response": response, "observation_count": len(matched), **_source_diversity(matched),
-                "evidence_ids": sorted({_source_id(r) for r in matched}),
+                "evidence_ids": sorted({str(r.get("evidence_id")) for r in matched if r.get("evidence_id")}),
+                "source_record_ids": sorted({_source_id(r) for r in matched if _source_id(r)}),
                 "source_references": [_source_reference(r) for r in matched],
                 "interpretation": "Recorded response history only; sequence does not establish that the intervention caused the outcome.",
             })
@@ -403,13 +409,15 @@ def build_behavioral_intelligence(
             if possible or cross_domain or (sudden and category in {"confusion_disorientation", "agitation", "distress"}):
                 contributors = sorted(set(possible + [item["possible_contributor"] for item in cross_domain]))
                 source_refs = [_source_reference(row)] + [item["source_reference"] for item in cross_domain[:5]]
-                evidence_ids = sorted({str(value) for value in [_source_id(row)] + [item["evidence_id"] for item in cross_domain] if value})
+                evidence_ids = sorted({str(value) for value in [row.get("evidence_id")] + [item.get("evidence_id") for item in cross_domain] if value})
+                source_record_ids = sorted({str(value) for value in [_source_id(row)] + [item.get("evidence_id") for item in cross_domain] if value})
                 medical_flags.append({
                     "behaviour_category": category,
                     "possible_contributors": contributors,
                     "temporally_associated_observations": cross_domain[:5],
                     "sudden_change_language_present": sudden,
                     "evidence_ids": evidence_ids,
+                    "source_record_ids": source_record_ids,
                     "source_references": source_refs,
                     "interpretation": "Physical or medical observations near a behavioural event are possible contributors to review only; temporal proximity does not establish a cause.",
                     "guidance": "If this behaviour change is new, sudden, marked or worsening, seek prompt professional assessment because physical or medical causes may contribute. Seek urgent help if the person is acutely unwell or in immediate danger. SolenOS cannot determine the cause.",
