@@ -1753,7 +1753,7 @@ def _accepted_companion_behavioral_row(
         "negated": None,
         "hedge_marker": None,
         "ambiguity_note": None,
-        "observer_label": "Caregiver",
+        "observer_label": str(item.get("source_label") or "Caregiver")[:80],
         "observer_caregiver_id": item.get("created_by_caregiver_id"),
         "created_by_caregiver_id": item.get("created_by_caregiver_id"),
     }
