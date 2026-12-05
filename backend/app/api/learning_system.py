@@ -20,6 +20,7 @@ from app.models.privacy_delivery import AuditLogEvent
 from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.improvement_learning import redact_improvement_text
+from app.services.continuous_learning import refresh_learning_aggregates
 
 router = APIRouter(prefix="/learning", tags=["continuous-learning"])
 WORKFLOWS = {"daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"}
@@ -307,6 +308,7 @@ def withdraw_feedback(feedback_id: str, request: Request, db: Session = Depends(
         ProductFeedback.caregiver_id == caregiver_id, ProductFeedback.withdrawn_at.is_(None)).with_for_update().first()
     if row is None: raise HTTPException(status_code=404, detail="Feedback was not found.")
     row.detail = None; row.status = "withdrawn"; row.withdrawn_at = datetime.now(timezone.utc)
+    refresh_learning_aggregates(db)
     db.commit()
     return None
 
