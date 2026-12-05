@@ -4031,9 +4031,31 @@ def test_appointment_retrieval_keeps_older_person_voice_outside_recent_assertion
             created_by_caregiver_id=caregiver_id,
             recorded_at=now - timedelta(days=180),
         )
+        second_person_voice = CareAssertion(
+            person_id=person_id,
+            subject_type="person",
+            subject_id=person_id,
+            field="persons_voice.personal_priorities",
+            assertion_kind="current_state",
+            asserted_value="I want to keep choosing which music I listen to.",
+            source_label="Person's Voice",
+            source_text="I want to keep choosing which music I listen to.",
+            source_context={
+                "kind": "persons_voice",
+                "category": "personal_priorities",
+                "source_kind": "direct_expression",
+                "contributor_label": "Daughter",
+            },
+            assertion_status="reported",
+            epistemic_state="reported",
+            created_by_caregiver_id=caregiver_id,
+            recorded_at=now - timedelta(days=181),
+        )
         db.add(person_voice)
+        db.add(second_person_voice)
         db.commit()
         person_voice_id = str(person_voice.id)
+        second_person_voice_id = str(second_person_voice.id)
     finally:
         db.close()
 
@@ -4043,8 +4065,13 @@ def test_appointment_retrieval_keeps_older_person_voice_outside_recent_assertion
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert any(item["source_id"] == person_voice_id for item in body["assertions"])
+    returned_person_voice_ids = {
+        item["source_id"] for item in body["assertions"]
+        if item["source_context_kind"] == "persons_voice"
+    }
+    assert person_voice_id in returned_person_voice_ids
+    assert second_person_voice_id in returned_person_voice_ids
     assert body["source_completeness"]["person_voice"]["status"] == "available"
-    assert body["source_completeness"]["person_voice"]["returned_count"] == 1
+    assert body["source_completeness"]["person_voice"]["returned_count"] == 2
     assert body["source_completeness"]["person_voice"]["retrieval_complete"] is True
     assert body["source_completeness"]["care_assertions"]["has_more"] is True
