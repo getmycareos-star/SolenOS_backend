@@ -290,6 +290,26 @@ def test_refresh_rotates_token_without_changing_record_scope():
         db.close()
 
 
+def test_rotated_anonymous_token_cannot_be_replayed_for_another_refresh():
+    client = TestClient(app)
+    created = create_session(client, "Refresh replay recipient")
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+
+    first_refresh = client.post("/api/v1/sessions/refresh", headers=headers)
+    assert first_refresh.status_code == 200, first_refresh.text
+    rotated = first_refresh.json()
+
+    replay = client.post("/api/v1/sessions/refresh", headers=headers)
+    assert replay.status_code == 401, replay.text
+
+    current_refresh = client.post(
+        "/api/v1/sessions/refresh",
+        headers={"Authorization": f"Bearer {rotated['access_token']}"},
+    )
+    assert current_refresh.status_code == 200, current_refresh.text
+    assert current_refresh.json()["access_token"] != rotated["access_token"]
+
+
 def test_session_revocation_is_audited_and_old_token_is_denied():
     client = TestClient(app)
     created = create_session(client, "Revocation recipient")
