@@ -401,3 +401,29 @@ def test_document_action_extraction_requires_both_document_read_and_evidence_wri
     assert 'permission="add_evidence"' in create_source
     assert 'permission="view_documents"' in create_source
     assert 'source_evidence.type == "document"' in create_source
+
+
+def test_caregiver_intelligence_specialized_reads_require_resource_permissions():
+    import inspect
+    from app.api import caregiver_intelligence
+
+    expected = {
+        "list_caregiver_profiles": "manage_responsibilities",
+        "get_caregiver_profile": "manage_responsibilities",
+        "list_caregiver_roles": "manage_responsibilities",
+        "list_responsibilities": "manage_responsibilities",
+        "get_responsibility_history": "manage_responsibilities",
+        "list_handoffs": "manage_handoffs",
+        "list_activities": "manage_responsibilities",
+        "list_communications": "view_communications",
+        "list_network_relationships": "manage_responsibilities",
+        "list_responsibility_gaps": "manage_responsibilities",
+        "get_scoped_care_network_state": "manage_responsibilities",
+        "get_care_network_state": "manage_responsibilities",
+        "get_caregiver_by_email": "manage_members",
+        "get_caregivers_by_name": "manage_members",
+    }
+    for name, permission in expected.items():
+        source = inspect.getsource(getattr(caregiver_intelligence, name))
+        assert "_require_caregiver_intelligence_permission" in source, name
+        assert f'"{permission}"' in source, name
