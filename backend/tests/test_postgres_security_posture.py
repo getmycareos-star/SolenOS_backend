@@ -123,6 +123,7 @@ def test_posture_report_detects_unforced_tenant_tables_and_privileged_role():
         {
             "schema_name": "public",
             "table_name": "care_events",
+            "has_person_id": True,
             "table_owner": "solenos_admin",
             "rls_enabled": True,
             "rls_forced": False,
@@ -132,6 +133,7 @@ def test_posture_report_detects_unforced_tenant_tables_and_privileged_role():
         {
             "schema_name": "public",
             "table_name": "evidence",
+            "has_person_id": True,
             "table_owner": "solenos_admin",
             "rls_enabled": False,
             "rls_forced": False,
@@ -143,6 +145,7 @@ def test_posture_report_detects_unforced_tenant_tables_and_privileged_role():
         {
             "schema_name": "public",
             "table_name": "care_events",
+            "has_person_id": True,
             "policy_name": "care_events_person_scope",
             "permissive": "PERMISSIVE",
             "roles": ["solenos_app"],
@@ -168,6 +171,7 @@ def test_posture_report_does_not_confuse_policy_presence_with_rls_enforcement():
     tables = [{
         "schema_name": "public",
         "table_name": "care_events",
+            "has_person_id": True,
         "table_owner": "migration_owner",
         "rls_enabled": True,
         "rls_forced": True,
@@ -177,6 +181,7 @@ def test_posture_report_does_not_confuse_policy_presence_with_rls_enforcement():
     policies = [{
         "schema_name": "public",
         "table_name": "care_events",
+            "has_person_id": True,
         "policy_name": "care_events_person_scope",
         "permissive": "PERMISSIVE",
         "roles": ["solenos_app"],
@@ -241,6 +246,7 @@ def test_posture_report_rejects_runtime_schema_and_table_ddl_privileges():
     tables = [{
         "schema_name": "public",
         "table_name": "care_events",
+            "has_person_id": True,
         "table_owner": "migration_owner",
         "rls_enabled": False,
         "rls_forced": False,
@@ -275,6 +281,7 @@ def test_posture_report_requires_forced_rls_and_policy_for_coverage():
     tables = [{
         "schema_name": "public",
         "table_name": "care_events",
+            "has_person_id": True,
         "table_owner": "migration_owner",
         "rls_enabled": True,
         "rls_forced": True,
@@ -284,6 +291,7 @@ def test_posture_report_requires_forced_rls_and_policy_for_coverage():
     policies = [{
         "schema_name": "public",
         "table_name": "care_events",
+            "has_person_id": True,
         "policy_name": "care_events_person_scope",
         "permissive": "PERMISSIVE",
         "roles": ["solenos_app"],
