@@ -424,6 +424,7 @@ def test_caregiver_intelligence_specialized_reads_require_resource_permissions()
         "get_scoped_multi_caregiver_summary": "manage_responsibilities",
         "get_caregiver_by_email": "manage_members",
         "get_caregivers_by_name": "manage_members",
+        "list_duplicate_actions": "manage_responsibilities",
     }
     for name, permission in expected.items():
         source = inspect.getsource(getattr(caregiver_intelligence, name))
