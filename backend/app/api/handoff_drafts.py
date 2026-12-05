@@ -2374,6 +2374,20 @@ def _verified_medication_source(db: Session, request: Request) -> tuple[dict, li
         }, []
 
 
+def _safe_person_voice_source_context(raw_context: Any) -> dict:
+    """Keep only bounded, explicit Person's Voice attribution fields for handoffs."""
+    if not isinstance(raw_context, dict) or raw_context.get("kind") != "persons_voice":
+        return {}
+    return {
+        key: value
+        for key in (
+            "kind", "category", "source_kind", "contributor_label",
+            "communication_method", "support_used",
+        )
+        if (value := _detail_value(raw_context.get(key))) is not None
+    }
+
+
 def _handoff_source_attribution(item: dict) -> dict | None:
     """Return bounded, explicit attribution metadata without inferring a speaker."""
     details = item.get("details") if isinstance(item.get("details"), dict) else {}
@@ -3355,13 +3369,10 @@ def prepare_handoff_draft(
                 if table_name == "care_assertions" and isinstance(row.get("source_context"), dict):
                     raw_context = row["source_context"]
                     safe_context = {
-                        key: value for key in (
-                            "kind", "authority", "source_attribution", "conditionality",
-                            "category", "source_kind", "contributor_label",
-                            "communication_method", "support_used",
-                        )
+                        key: value for key in ("kind", "authority", "source_attribution", "conditionality")
                         if (value := _detail_value(raw_context.get(key))) is not None
                     }
+                    safe_context.update(_safe_person_voice_source_context(raw_context))
                     document_candidate = raw_context.get("document_candidate")
                     if isinstance(document_candidate, dict):
                         safe_candidate = {
