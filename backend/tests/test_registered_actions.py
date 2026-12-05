@@ -920,3 +920,33 @@ def test_registered_action_status_reconciliation_uses_persisted_action_source(mo
         "source_action_id": approved.json()["id"],
     }]
 
+
+
+def test_registered_action_assignment_requires_manage_responsibilities_permission():
+    from app.models.caregiver_access import CaregiverAccessGrant
+
+    client = TestClient(app)
+    session = create_session(client, "Restricted action assigner")
+    evidence = create_evidence(client, session)
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=session["person"]["id"],
+            caregiver_id=session["caregiver"]["id"],
+        ).one()
+        grant.role = "family"
+        grant.can_manage_members = False
+        grant.permissions = ["add_evidence"]
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/registered-actions/{session['person']['id']}/approve",
+        headers=headers(session),
+        json=approval_payload(
+            evidence["id"],
+            responsible_caregiver_id="another-caregiver-id",
+        ),
+    )
+    assert response.status_code == 403, response.text
