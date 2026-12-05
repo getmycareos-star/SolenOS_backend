@@ -1070,19 +1070,33 @@ def fulfil_approved_deletion(
     # population before deleting this subject's raw events. Aggregates that no
     # longer meet k=5 are removed with their dependent improvement proposals.
     if inspector.has_table("learning_aggregates") and inspector.has_table("product_usage_events"):
-        from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent
+        from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent, ProductFeedback
         aggregate_rows = db.query(LearningAggregate).all()
         for aggregate in aggregate_rows:
-            event_count, distinct_people = db.query(
-                func.count(ProductUsageEvent.id),
-                func.count(func.distinct(ProductUsageEvent.person_id)),
-            ).filter(
-                ProductUsageEvent.workflow == aggregate.workflow,
-                ProductUsageEvent.event_name == aggregate.event_name,
-                ProductUsageEvent.occurred_at >= aggregate.window_start,
-                ProductUsageEvent.occurred_at <= aggregate.window_end,
-                ProductUsageEvent.person_id != person_id,
-            ).one()
+            if aggregate.event_name.startswith("feedback_"):
+                category = aggregate.event_name[len("feedback_"):]
+                event_count, distinct_people = db.query(
+                    func.count(ProductFeedback.id),
+                    func.count(func.distinct(ProductFeedback.person_id)),
+                ).filter(
+                    ProductFeedback.workflow == aggregate.workflow,
+                    ProductFeedback.category == category,
+                    ProductFeedback.withdrawn_at.is_(None),
+                    ProductFeedback.created_at >= aggregate.window_start,
+                    ProductFeedback.created_at <= aggregate.window_end,
+                    ProductFeedback.person_id != person_id,
+                ).one()
+            else:
+                event_count, distinct_people = db.query(
+                    func.count(ProductUsageEvent.id),
+                    func.count(func.distinct(ProductUsageEvent.person_id)),
+                ).filter(
+                    ProductUsageEvent.workflow == aggregate.workflow,
+                    ProductUsageEvent.event_name == aggregate.event_name,
+                    ProductUsageEvent.occurred_at >= aggregate.window_start,
+                    ProductUsageEvent.occurred_at <= aggregate.window_end,
+                    ProductUsageEvent.person_id != person_id,
+                ).one()
             if int(distinct_people or 0) < 5:
                 db.query(LearningImprovement).filter(
                     LearningImprovement.aggregate_id == aggregate.id
