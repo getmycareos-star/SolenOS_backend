@@ -1657,3 +1657,34 @@ def test_deletion_retry_completes_after_interruption_following_destructive_commi
         assert receipt.request_status == "fulfilled"
     finally:
         retry_db.close()
+
+
+def test_documents_only_delegated_member_can_manage_own_privacy_request():
+    from app.models.caregiver_access import CaregiverAccessGrant
+
+    client = TestClient(app)
+    session = create_session(client, "Delegated privacy requester")
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=session["person"]["id"],
+            caregiver_id=session["caregiver"]["id"],
+        ).one()
+        grant.role = "family"
+        grant.can_manage_members = False
+        grant.access_scope = "documents_only"
+        grant.permissions = []
+        db.commit()
+    finally:
+        db.close()
+
+    submitted = client.post(
+        "/api/v1/privacy/requests",
+        headers=headers,
+        json={"request_type": "access", "authority_basis": "self", "authority_attested": True},
+    )
+    assert submitted.status_code == 201, submitted.text
+    listed = client.get("/api/v1/privacy/requests", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()["requests"]] == [submitted.json()["id"]]
