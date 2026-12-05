@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -276,7 +277,17 @@ def create_invitation(payload: InvitationCreate, request: Request, db: Session =
         expires_at=datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days),
     )
     db.add(invitation)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        if constraint_name == "uq_caregiver_invitation_pending_recipient":
+            raise HTTPException(
+                status_code=409,
+                detail="An active invitation already exists for this email address.",
+            ) from exc
+        raise
     db.add(_audit_event(actor_id, person_id, "caregiver.invitation.created", "caregiver_invitation", invitation.id, {"recipient_email": email, "expires_at": invitation.expires_at.isoformat()}))
     db.commit()
     db.refresh(invitation)
