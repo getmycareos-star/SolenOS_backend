@@ -94,14 +94,45 @@ def _context(value: Any) -> dict[str, Any]:
     return {}
 
 
+def _sentence_has_unnegated_term(text: str, terms: tuple[str, ...]) -> bool:
+    """Require at least one non-negated occurrence; one negated sentence must not erase a separate positive event."""
+    negation = re.compile(
+        r"\\b(?:no|not|never|without|denies|denied|deny|doesn['’]t|didn['’]t|"
+        r"isn['’]t|wasn['’]t|weren['’]t|hasn['’]t|hadn['’]t|"
+        r"free\\s+of|absence\\s+of)\\b",
+        re.IGNORECASE,
+    )
+    sentences = re.split(r"(?<=[.!?;])\\s+|\\n+", text)
+    for sentence in sentences:
+        for term in terms:
+            match = re.search(r"\\b" + re.escape(term) + r"\\w*\\b", sentence, re.IGNORECASE)
+            if not match:
+                continue
+            prefix = sentence[max(0, match.start() - 72):match.start()]
+            # Negation is local to the relevant assertion; do not scan across a
+            # complete sentence or treat a later positive clause as negated.
+            if negation.search(prefix):
+                continue
+            return True
+    return False
+
+
 def _categories(row: dict[str, Any]) -> list[str]:
     attribute = _text(row.get("attribute") or row.get("event_type") or row.get("observation_category"))
     source = _text(" ".join(str(row.get(k) or "") for k in ("source_passage", "value_text", "normalized_value", "title", "description")))
-    combined = attribute + " " + source
-    return [
-        category for category, terms in BEHAVIOURS.items()
-        if any(term in combined for term in terms) or category.replace("_", " ") in attribute
-    ]
+    result = []
+    for category, terms in BEHAVIOURS.items():
+        source_mentions_category = any(
+            re.search(r"\\b" + re.escape(term) + r"\\w*\\b", source)
+            for term in terms
+        )
+        if source_mentions_category:
+            if _sentence_has_unnegated_term(source, terms):
+                result.append(category)
+            continue
+        if any(term in attribute for term in terms) or category.replace("_", " ") in attribute:
+            result.append(category)
+    return result
 
 
 def _explicit_context(row: dict[str, Any]) -> dict[str, str]:
