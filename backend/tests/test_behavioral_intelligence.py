@@ -113,3 +113,27 @@ def test_source_quoted_context_marker_is_read_from_legacy_text_context():
     assert {item["context_dimension"] for item in result["suspected_context_associations"]} == {
         "activity", "environment",
     }
+
+
+
+def test_temporally_nearby_physical_observation_is_a_possible_contributor_not_a_cause():
+    behaviour = row(1, day=2, category="distress")
+    physical = row(2, day=1, category="distress")
+    physical["attribute"] = "pain"
+    physical["source_passage"] = "Mum said her hip hurts when standing."
+    result = build_behavioral_intelligence([behaviour, physical], person_id=PERSON, as_of=NOW)
+    flags = result["possible_physical_or_medical_contributors"]
+    assert flags
+    flag = flags[0]
+    assert "possible_pain_or_discomfort" in flag["possible_contributors"]
+    assert flag["temporally_associated_observations"][0]["relationship_status"] == "temporal_association_only"
+    assert "does not establish a cause" in flag["interpretation"]
+
+
+def test_physical_observation_outside_temporal_window_is_not_linked():
+    behaviour = row(1, day=2, category="distress")
+    physical = row(2, day=10, category="distress")
+    physical["attribute"] = "pain"
+    physical["source_passage"] = "Mum reported hip pain."
+    result = build_behavioral_intelligence([behaviour, physical], person_id=PERSON, as_of=NOW)
+    assert result["possible_physical_or_medical_contributors"] == []
