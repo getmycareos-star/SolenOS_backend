@@ -3572,15 +3572,21 @@ def build_lcr_context(
                 "created_by_caregiver_id": item.get("created_by_caregiver_id"),
             })
 
+        def _behavioural_sort_datetime(value):
+            if isinstance(value, datetime):
+                parsed = value
+            elif isinstance(value, str) and value.strip():
+                try:
+                    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+                except ValueError:
+                    return None
+            else:
+                return None
+            return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
         def _behavioural_row_order(item):
-            occurred = item.get("occurred_at")
-            recorded = item.get("recorded_at")
-            occurred_at = occurred if isinstance(occurred, datetime) else (
-                _parse_reference_time(str(occurred)) if occurred else None
-            )
-            recorded_at = recorded if isinstance(recorded, datetime) else (
-                _parse_reference_time(str(recorded)) if recorded else None
-            )
+            occurred_at = _behavioural_sort_datetime(item.get("occurred_at"))
+            recorded_at = _behavioural_sort_datetime(item.get("recorded_at"))
             return (
                 occurred_at or datetime.min.replace(tzinfo=timezone.utc),
                 recorded_at or datetime.min.replace(tzinfo=timezone.utc),
