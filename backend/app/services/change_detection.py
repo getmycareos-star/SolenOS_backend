@@ -10,6 +10,8 @@ from app.models.care import CareEvent, Evidence, Correction
 from app.models.change import Baseline, Change
 from app.models.significance import SignificanceAssessment
 from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord
+from app.models.collaboration import ConversationMessage, ConversationSession
+from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.capture_analysis import DocumentReviewEvent
 from app.models.uncertainty import Contradiction, ContradictionResolutionEvent
 from app.services.observation_coverage import assess_observation_coverage
@@ -927,10 +929,53 @@ def _assertion_dependency_snapshots(
     lineage is still eligible. A missing/withdrawn evidence or missing source
     event cannot continue supporting an active transition.
     """
-    event_ids = sorted({
+    proposal_ids = sorted({
+        str(row.source_proposal_id)
+        for row in assertions if row.source_proposal_id
+    })
+    proposals = {
+        str(row.id): row
+        for row in db.query(AIOutputLCRProposal).filter(
+            AIOutputLCRProposal.person_id == person_id,
+            AIOutputLCRProposal.id.in_(proposal_ids),
+        ).all()
+    } if proposal_ids else {}
+
+    event_ids = {
         str(row.source_event_id)
         for row in assertions if row.source_event_id
-    })
+    }
+    evidence_ids = {
+        str(value)
+        for row in assertions
+        for value in (row.evidence_ids or [])
+        if value
+    }
+    message_ids = {
+        str(row.source_message_id)
+        for row in assertions if row.source_message_id
+    }
+    for proposal in proposals.values():
+        proposal_events = proposal.source_event_ids_json or []
+        proposal_evidence = proposal.source_evidence_ids_json or []
+        if isinstance(proposal_events, str):
+            try:
+                proposal_events = json.loads(proposal_events)
+            except (TypeError, ValueError):
+                proposal_events = []
+        if isinstance(proposal_evidence, str):
+            try:
+                proposal_evidence = json.loads(proposal_evidence)
+            except (TypeError, ValueError):
+                proposal_evidence = []
+        if isinstance(proposal_events, (list, tuple, set)):
+            event_ids.update(str(value) for value in proposal_events if value)
+        if isinstance(proposal_evidence, (list, tuple, set)):
+            evidence_ids.update(str(value) for value in proposal_evidence if value)
+        if proposal.source_message_id:
+            message_ids.add(str(proposal.source_message_id))
+
+    event_ids = sorted(event_ids)
     events = {
         str(row.id): row
         for row in db.query(CareEvent).filter(
@@ -939,14 +984,26 @@ def _assertion_dependency_snapshots(
         ).all()
     } if event_ids else {}
 
-    evidence_ids = {
-        str(value)
-        for row in assertions
-        for value in (row.evidence_ids or [])
-        if value
+    evidence_ids = {str(value) for value in evidence_ids if value}
+    evidence = {
+        str(row.id): row
+        for row in db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(sorted(evidence_ids)),
+        ).all()
+    } if evidence_ids else {}
+
+    message_rows = db.query(ConversationMessage, ConversationSession).join(
+        ConversationSession,
+        ConversationSession.id == ConversationMessage.session_id,
+    ).filter(
+        ConversationSession.person_id == person_id,
+        ConversationMessage.id.in_(sorted(message_ids or {"__none__"})),
+    ).all() if message_ids else []
+    messages = {
+        str(message.id): (message, conversation)
+        for message, conversation in message_rows
     }
-    for event in events.values():
-        evidence_ids.update(str(value) for value in (event.evidence_ids or []) if value)
     evidence = {
         str(row.id): row
         for row in db.query(Evidence).filter(
@@ -1174,6 +1231,72 @@ def _assertion_dependency_snapshots(
             and str(getattr(evidence[evidence_id], "evidence_status", "") or "").lower()
                 not in RETIRED_EVIDENCE_STATUSES
         }
+        proposal = proposals.get(str(assertion.source_proposal_id)) if assertion.source_proposal_id else None
+        proposal_event_ids = []
+        proposal_evidence_ids = []
+        proposal_message_id = None
+        proposal_conversation_id = None
+        proposal_source_valid = True
+        if assertion.source_proposal_id:
+            if proposal is None or str(proposal.status or "").casefold() != "accepted":
+                proposal_source_valid = False
+            else:
+                proposal_event_ids = [
+                    str(value) for value in (proposal.source_event_ids_json or []) if value
+                ]
+                proposal_evidence_ids = [
+                    str(value) for value in (proposal.source_evidence_ids_json or []) if value
+                ]
+                proposal_message_id = str(proposal.source_message_id or "")
+                proposal_conversation_id = str(proposal.source_conversation_id or "")
+                if (
+                    proposal_message_id
+                    and (
+                        str(assertion.source_message_id or "") != proposal_message_id
+                        or str(assertion.source_conversation_id or "") != proposal_conversation_id
+                    )
+                ):
+                    proposal_source_valid = False
+                if any(
+                    event_id not in events
+                    or str(getattr(events[event_id], "status", "") or "").casefold() in {
+                        "invalidated", "superseded", "unparsed_raw", "rejected",
+                        "withdrawn", "deleted_by_caregiver",
+                    }
+                    for event_id in proposal_event_ids
+                ):
+                    proposal_source_valid = False
+                if any(
+                    evidence_id not in evidence
+                    or str(getattr(evidence.get(evidence_id), "evidence_status", "") or "").casefold()
+                        in RETIRED_EVIDENCE_STATUSES
+                    for evidence_id in proposal_evidence_ids
+                ):
+                    proposal_source_valid = False
+
+        source_message = None
+        if assertion.source_message_id:
+            source_message = messages.get(str(assertion.source_message_id))
+        elif proposal_message_id:
+            source_message = messages.get(proposal_message_id)
+        message_source_valid = True
+        if assertion.source_message_id or proposal_message_id:
+            if source_message is None:
+                message_source_valid = False
+            else:
+                message, conversation = source_message
+                expected_source_caregiver_id = (
+                    str(proposal.caregiver_id)
+                    if proposal is not None
+                    else str(assertion.created_by_caregiver_id or "")
+                )
+                message_source_valid = bool(
+                    message.role == "user"
+                    and str(message.session_id) == str(assertion.source_conversation_id or proposal_conversation_id or "")
+                    and str(conversation.person_id) == str(person_id)
+                    and str(conversation.caregiver_id) == expected_source_caregiver_id
+                )
+
         lineage_valid = (
             (not assertion.source_event_id or (
                 source_event is not None
@@ -1183,6 +1306,8 @@ def _assertion_dependency_snapshots(
                 }
             ))
             and (not linked_ids or bool(eligible_linked_ids))
+            and proposal_source_valid
+            and message_source_valid
         )
         latest_reliability_reviews = [
             latest_evidence_reviews[(evidence_id, "reliability")]
@@ -1283,6 +1408,26 @@ def _assertion_dependency_snapshots(
                 }
                 for evidence_id in sorted(linked_ids) if evidence_id in evidence
             ],
+            "source_message": ({
+                "id": str(source_message[0].id),
+                "role": source_message[0].role,
+                "session_id": str(source_message[0].session_id),
+                "conversation_id": str(source_message[1].id),
+                "person_id": str(source_message[1].person_id),
+                "caregiver_id": str(source_message[1].caregiver_id),
+                "content_sha256": _canonical_digest(source_message[0].content or ""),
+            } if source_message is not None else None),
+            "source_proposal": ({
+                "id": str(proposal.id),
+                "proposal_type": proposal.proposal_type,
+                "status": proposal.status,
+                "proposal_version": proposal.proposal_version,
+                "source_event_ids": sorted(proposal_event_ids),
+                "source_evidence_ids": sorted(proposal_evidence_ids),
+                "source_message_id": proposal_message_id,
+                "source_conversation_id": proposal_conversation_id,
+                "caregiver_id": str(proposal.caregiver_id),
+            } if proposal is not None else None),
             "lineage_valid": lineage_valid,
         }
     return snapshots, eligible
