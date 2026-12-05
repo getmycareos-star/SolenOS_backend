@@ -420,6 +420,8 @@ def test_caregiver_intelligence_specialized_reads_require_resource_permissions()
         "list_responsibility_gaps": "manage_responsibilities",
         "get_scoped_care_network_state": "manage_responsibilities",
         "get_care_network_state": "manage_responsibilities",
+        "get_multi_caregiver_summary": "manage_responsibilities",
+        "get_scoped_multi_caregiver_summary": "manage_responsibilities",
         "get_caregiver_by_email": "manage_members",
         "get_caregivers_by_name": "manage_members",
     }
