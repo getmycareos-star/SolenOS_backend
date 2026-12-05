@@ -116,15 +116,15 @@ def collect_postgres_security_posture(bind):
 
         security_definer_functions = [dict(row) for row in connection.execute(text("""
             SELECT namespace.nspname AS schema_name,
-                   procedure.proname AS function_name,
-                   pg_get_userbyid(procedure.proowner) AS function_owner,
-                   procedure.proconfig AS function_settings,
-                   has_function_privilege(current_user, procedure.oid, 'EXECUTE') AS executable_by_current_role
-            FROM pg_proc AS procedure
-            JOIN pg_namespace AS namespace ON namespace.oid = procedure.pronamespace
-            WHERE procedure.prosecdef
+                   p.proname AS function_name,
+                   pg_get_userbyid(p.proowner) AS function_owner,
+                   p.proconfig AS function_settings,
+                   has_function_privilege(current_user, p.oid, 'EXECUTE') AS executable_by_current_role
+            FROM pg_proc AS p
+            JOIN pg_namespace AS namespace ON namespace.oid = p.pronamespace
+            WHERE p.prosecdef
               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
-            ORDER BY namespace.nspname, procedure.proname
+            ORDER BY namespace.nspname, p.proname
         """)).mappings().all()]
 
         policies = [dict(row) for row in connection.execute(text("""
