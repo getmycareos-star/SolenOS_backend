@@ -3470,7 +3470,7 @@ def build_lcr_context(
             evidence_id = str(item.get("evidence_id") or "")
             if not observation_id or observation_id in superseded_observation_ids:
                 continue
-            if evidence_id in evidence_status and evidence_status[evidence_id] in RETIRED_EVIDENCE_STATUSES:
+            if evidence_id not in evidence_status or evidence_status[evidence_id] in RETIRED_EVIDENCE_STATUSES:
                 continue
             behavioural_rows.append({**item, "person_id": str(person_id)})
         from app.services.behavioral_intelligence import build_behavioral_intelligence
@@ -3609,6 +3609,88 @@ def _fit_prompt_record_line(line: str, max_chars: int) -> tuple[str, bool]:
                         truncated_fields.append("retrieved_source_passages[0].text")
                     continue
         return line, False
+
+
+def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
+    """Keep the behavioural projection small and preserve its uncertainty labels."""
+    if not isinstance(value, dict):
+        return {"status": "unavailable", "coverage_and_uncertainty": {"observation_coverage": "unknown", "missing_data_is_not_absence": True, "causal_claims_permitted": False}}
+    findings = []
+    for item in value.get("behavioural_findings", [])[:5]:
+        if not isinstance(item, dict):
+            continue
+        findings.append({
+            "category": item.get("category"),
+            "observation_count": item.get("observation_count"),
+            "distinct_observation_days": item.get("distinct_observation_days"),
+            "first_observed_at": item.get("first_observed_at"),
+            "last_observed_at": item.get("last_observed_at"),
+            "pattern_status": item.get("pattern_status"),
+            "interpretation": str(item.get("interpretation") or "")[:300],
+            "evidence_ids": item.get("evidence_ids", [])[:5],
+            "source_references": [
+                {key: ref.get(key) for key in ("evidence_id", "observer_label", "occurred_at", "recorded_at", "epistemic_status")}
+                for ref in item.get("source_references", [])[:3]
+                if isinstance(ref, dict)
+            ],
+            "recorded_frequency_context": item.get("recorded_frequency_context"),
+            "limitations": item.get("limitations", [])[:2],
+        })
+    associations = []
+    for item in value.get("suspected_context_associations", [])[:5]:
+        if not isinstance(item, dict):
+            continue
+        associations.append({
+            "behaviour_category": item.get("behaviour_category"),
+            "context_dimension": item.get("context_dimension"),
+            "context_value": str(item.get("context_value") or "")[:120],
+            "association_status": item.get("association_status"),
+            "observation_count": item.get("observation_count"),
+            "distinct_observation_days": item.get("distinct_observation_days"),
+            "statement": str(item.get("statement") or "")[:320],
+            "evidence_ids": item.get("evidence_ids", [])[:5],
+            "alternative_explanations": item.get("alternative_explanations", [])[:2],
+        })
+    interventions = []
+    for item in value.get("intervention_response_history", [])[:5]:
+        if not isinstance(item, dict):
+            continue
+        interventions.append({
+            "behaviour_category": item.get("behaviour_category"),
+            "intervention": str(item.get("intervention") or "")[:120],
+            "recorded_response": item.get("recorded_response"),
+            "observation_count": item.get("observation_count"),
+            "evidence_ids": item.get("evidence_ids", [])[:5],
+            "interpretation": str(item.get("interpretation") or "")[:260],
+        })
+    medical = []
+    for item in value.get("possible_physical_or_medical_contributors", [])[:3]:
+        if not isinstance(item, dict):
+            continue
+        medical.append({
+            "behaviour_category": item.get("behaviour_category"),
+            "possible_contributors": item.get("possible_contributors", [])[:6],
+            "sudden_change_language_present": item.get("sudden_change_language_present"),
+            "evidence_ids": item.get("evidence_ids", [])[:3],
+            "guidance": str(item.get("guidance") or "")[:360],
+        })
+    coverage = value.get("coverage_and_uncertainty") if isinstance(value.get("coverage_and_uncertainty"), dict) else {}
+    return {
+        "schema_version": value.get("schema_version"),
+        "status": value.get("status"),
+        "baseline": value.get("baseline"),
+        "behavioural_findings": findings,
+        "suspected_context_associations": associations,
+        "intervention_response_history": interventions,
+        "possible_physical_or_medical_contributors": medical,
+        "coverage_and_uncertainty": {
+            "observation_coverage": coverage.get("observation_coverage", "unknown"),
+            "missing_data_is_not_absence": coverage.get("missing_data_is_not_absence", True),
+            "causal_claims_permitted": False,
+            "source_scan_truncated": coverage.get("source_scan_truncated", False),
+            "limitations": coverage.get("limitations", [])[:3],
+        },
+    }
 
 
 def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 14000) -> str:
@@ -3760,15 +3842,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:6],
                 "interpretation_boundary": (context.get("historical_understanding") or {}).get("interpretation_boundary"),
             },
-            "behavioural_intelligence": {
-                "status": (context.get("behavioral_intelligence") or {}).get("status", "unavailable"),
-                "baseline": (context.get("behavioral_intelligence") or {}).get("baseline"),
-                "behavioural_findings": (context.get("behavioral_intelligence") or {}).get("behavioural_findings", [])[:5],
-                "suspected_context_associations": (context.get("behavioral_intelligence") or {}).get("suspected_context_associations", [])[:5],
-                "intervention_response_history": (context.get("behavioral_intelligence") or {}).get("intervention_response_history", [])[:5],
-                "possible_physical_or_medical_contributors": (context.get("behavioral_intelligence") or {}).get("possible_physical_or_medical_contributors", [])[:3],
-                "coverage_and_uncertainty": (context.get("behavioral_intelligence") or {}).get("coverage_and_uncertainty"),
-            },
+            "behavioural_intelligence": _prompt_safe_behavioral_intelligence(context.get("behavioral_intelligence")),
         }, ensure_ascii=False, separators=(",", ":"))
     )
 
