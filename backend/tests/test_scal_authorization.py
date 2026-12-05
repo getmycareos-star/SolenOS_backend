@@ -48,6 +48,26 @@ def test_postgres_transaction_identity_is_reapplied_after_each_transaction():
     }
 
 
+def test_request_bound_database_session_cannot_switch_person_scope(monkeypatch):
+    import app.services.caregiver_permissions as mod
+    captured = {}
+    monkeypatch.setattr(mod, "persist_policy_decision", lambda db, **kw: captured.update(kw))
+
+    class DB:
+        info = {
+            "scal_person_id": "person-session-bound",
+            "scal_caregiver_id": "caregiver-session-bound",
+            "scal_request_bound": True,
+        }
+        def query(self, model):
+            raise AssertionError("A mismatched scope must be denied before membership lookup")
+
+    with pytest.raises(HTTPException) as exc:
+        require_caregiver_permission(DB(), "different-person", "caregiver-session-bound", "view_lcr")
+    assert exc.value.status_code == 403
+    assert captured["reason_code"] == "request_scope_mismatch"
+
+
 def test_default_family_permissions_include_explicit_record_correction():
     from app.services.caregiver_permissions import DEFAULT_FAMILY_PERMISSIONS
     from app.models.caregiver_access import CaregiverAccessGrant
