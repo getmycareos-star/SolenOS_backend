@@ -333,3 +333,30 @@ def test_full_privacy_export_download_requires_document_access_too():
     assert '"view_lcr"' in source
     assert '"view_documents"' in source
     assert source.index('"view_lcr"') < source.index('"view_documents"')
+
+
+def test_inventory_traces_authorization_helpers_inside_nested_fastapi_dependencies():
+    from scripts.security_enforcement_inventory import build_inventory
+
+    def scoped_dependency():
+        from app.services.caregiver_permissions import require_caregiver_permission
+        require_caregiver_permission(None, "person", "caregiver", "view_lcr")
+
+    def endpoint():
+        return None
+
+    route = SimpleNamespace(
+        path="/api/v1/nested-dependency-test",
+        methods={"GET"},
+        endpoint=endpoint,
+        dependant=SimpleNamespace(
+            call=endpoint,
+            dependencies=[
+                SimpleNamespace(call=scoped_dependency, dependencies=[])
+            ],
+        ),
+    )
+    report = build_inventory(SimpleNamespace(routes=[route]))
+    item = report["routes"][0]
+    assert "require_caregiver_permission" in item["authorization_helpers_detected"]
+    assert item["classification"] == "route_level_authorization_detected_scope_review_required"
