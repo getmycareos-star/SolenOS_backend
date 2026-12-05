@@ -3394,3 +3394,84 @@ def test_snapshot_omitted_sources_are_deduplicated_and_fail_closed_when_truncate
         "generation_evidence_scope": {"model_sources_omitted_count": 0}
     }) == []
     assert _snapshot_omitted_model_source_refs({}) == []
+
+
+
+def test_handoff_preserves_person_voice_attribution_and_communication_support():
+    from app.api.handoff_drafts import _handoff_source_attribution, _source_only_handoff_fallback
+
+    direct_expression = {
+        "source_type": "care_assertion",
+        "source_table": "care_assertions",
+        "source_id": "person-voice-handoff-1",
+        "epistemic_status": "reported",
+        "record_status": "reported",
+        "event_at": None,
+        "recorded_at": "2026-12-05T10:00:00+00:00",
+        "stale_warning": False,
+        "details": {
+            "source_label": "Person's Voice",
+            "assertion_status": "reported",
+            "epistemic_state": "reported",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "communication",
+                "source_kind": "direct_expression",
+                "contributor_label": "Daughter",
+                "communication_method": "supported_communication",
+                "support_used": "One question at a time and extra response time.",
+            },
+        },
+        "text": "I need one question at a time and more time to answer.",
+    }
+
+    attribution = _handoff_source_attribution(direct_expression)
+    assert attribution["source_context_kind"] == "persons_voice"
+    assert attribution["person_voice_context"] == {
+        "category": "communication",
+        "source_kind": "direct_expression",
+        "attribution_status": "caregiver_recorded_person_expression",
+        "contributor_label": "Daughter",
+        "communication_method": "supported_communication",
+        "support_used": "One question at a time and extra response time.",
+        "currentness": "not_established",
+        "wording_status": "not_verified_verbatim",
+    }
+
+    fallback = _source_only_handoff_fallback([direct_expression], "qwen_unavailable")
+    section = fallback["sections"][0]
+    assert section["section"] == "Person's perspective and wishes"
+    assert section["source_attribution"]["person_voice_context"]["currentness"] == "not_established"
+    assert section["source_attribution"]["person_voice_context"]["wording_status"] == "not_verified_verbatim"
+
+
+def test_handoff_does_not_label_caregiver_interpretation_as_person_voice():
+    from app.api.handoff_drafts import _handoff_source_attribution, _source_only_handoff_fallback
+
+    interpretation = {
+        "source_type": "care_assertion",
+        "source_table": "care_assertions",
+        "source_id": "person-voice-handoff-interpretation",
+        "epistemic_status": "uncertain",
+        "record_status": "reported",
+        "event_at": None,
+        "recorded_at": "2026-12-05T10:00:00+00:00",
+        "stale_warning": False,
+        "details": {
+            "source_label": "Person's Voice",
+            "assertion_status": "reported",
+            "epistemic_state": "uncertain",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "expressed_wishes",
+                "source_kind": "caregiver_interpretation",
+                "contributor_label": "Daughter",
+            },
+        },
+        "text": "May prefer to remain at home.",
+    }
+
+    attribution = _handoff_source_attribution(interpretation)
+    assert attribution["person_voice_context"]["attribution_status"] == "caregiver_interpretation_not_person_expression"
+    fallback = _source_only_handoff_fallback([interpretation], "qwen_unavailable")
+    assert fallback["sections"][0]["section"] == "Conflicting or uncertain information"
