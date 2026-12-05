@@ -49,9 +49,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep only the newest main-branch validation queued; obsolete revisions
-  # must not starve verification of the current source.
-  group: backend-validation-${{ github.workflow }}-${{ github.ref }}
+  # Preserve validation evidence independently for every exact source revision.
+  group: backend-validation-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
