@@ -122,6 +122,10 @@ def correct_person_voice_entry(
     """Atomically supersede a Person's Voice assertion and persist its replacement."""
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    if not payload.asserted_value.strip():
+        raise HTTPException(status_code=422, detail="Enter the corrected wording before saving.")
+    if len(payload.correction_reason.strip()) < 8:
+        raise HTTPException(status_code=422, detail="Explain what needed correcting in at least eight characters.")
 
     try:
         if not inspect(db.connection()).has_table("care_assertion_revisions"):
