@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
+from app.models.collaboration import ConsentRecord
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement
 from app.services.caregiver_permissions import require_caregiver_permission
@@ -72,7 +73,7 @@ class FeedbackInput(BaseModel):
     @field_validator("category")
     @classmethod
     def check_category(cls, value):
-        allowed = {"confusing", "difficult", "missing_feature", "incorrect_ai", "missing_context", "too_many_questions", "document_problem", "positive", "other"}
+        allowed = {"confusing", "difficult", "missing_feature", "incorrect_ai", "missing_context", "too_many_questions", "document_problem", "positive", "other", "help_improve", "human_validation"}
         value = value.strip().lower()
         if value not in allowed: raise ValueError("Unsupported feedback category")
         return value
@@ -269,6 +270,13 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
 @router.post("/feedback", status_code=201)
 def submit_feedback(payload: FeedbackInput, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
+    consent = db.query(ConsentRecord).filter_by(person_id=person_id, caregiver_id=caregiver_id).first()
+    if not (
+        consent and consent.revoked_at is None and consent.data_improvement_consent is True
+        and consent.medical_disclaimer_acknowledged and consent.privacy_model_acknowledged
+        and consent.multi_caregiver_acknowledged and consent.no_advertising_acknowledged
+    ):
+        raise HTTPException(status_code=403, detail="Optional improvement feedback requires verified privacy acknowledgements and explicit opt-in.")
     detail = redact_improvement_text(payload.detail or "")[:4000] or None
     row = ProductFeedback(person_id=person_id, caregiver_id=caregiver_id, category=payload.category,
         workflow=payload.workflow, rating=payload.rating, detail=detail, status="received")
