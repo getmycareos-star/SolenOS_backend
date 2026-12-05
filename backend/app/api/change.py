@@ -1929,6 +1929,74 @@ def get_behavioral_intelligence(
         }
         for observation, evidence in rows
     ]
+
+    # Companion care observations are accepted into the LCR as CareAssertion
+    # records, not EvidenceObservation rows. Include only caregiver-reviewed,
+    # source-attributed time-bound observations; never include pending AI
+    # proposals or AI-generated summary assertions.
+    assertion_rows = (
+        db.query(CareAssertion)
+        .filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.field == "care_observation",
+            CareAssertion.assertion_kind == "time_bound_observation",
+            CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+            CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+        )
+        .order_by(
+            CareAssertion.observed_at.desc().nullslast(),
+            CareAssertion.recorded_at.desc(),
+            CareAssertion.id.asc(),
+        )
+        .limit(limit + 1)
+        .all()
+    )
+    assertions_truncated = len(assertion_rows) > limit
+    assertion_source_rows = []
+    for assertion in assertion_rows[:limit]:
+        source_context = assertion.source_context if isinstance(assertion.source_context, dict) else {}
+        behavioural_context = source_context.get("behavioral_context")
+        assertion_evidence_ids = [
+            str(value) for value in (assertion.evidence_ids or []) if value
+        ]
+        assertion_source_rows.append({
+            "id": assertion.id,
+            "source_record_id": assertion.id,
+            "source_record_type": "care_assertion",
+            "source_id": assertion.id,
+            "person_id": assertion.person_id,
+            "evidence_id": assertion_evidence_ids[0] if assertion_evidence_ids else None,
+            "epistemic_status": assertion.epistemic_state,
+            "attribute": assertion.field,
+            "value_text": assertion.asserted_value,
+            "normalized_value": None,
+            "context": behavioural_context if isinstance(behavioural_context, dict) else {},
+            "occurred_at": assertion.observed_at,
+            "occurred_at_precision": "exact" if assertion.observed_at is not None else "unknown",
+            "occurred_at_timezone": None,
+            "observed_at": assertion.observed_at,
+            "recorded_at": assertion.recorded_at,
+            "source_passage": assertion.source_text or assertion.asserted_value,
+            "negated": None,
+            "hedge_marker": None,
+            "ambiguity_note": None,
+            "observer_label": "Caregiver",
+            "observer_caregiver_id": assertion.created_by_caregiver_id,
+            "created_by_caregiver_id": assertion.created_by_caregiver_id,
+        })
+
+    source_rows.extend(assertion_source_rows)
+
+    def _behavioural_source_sort_key(item):
+        occurred = item.get("occurred_at")
+        recorded = item.get("recorded_at")
+        occurred_at = _parse_reference_time(occurred.isoformat() if isinstance(occurred, datetime) else str(occurred or "")) or datetime.min.replace(tzinfo=timezone.utc)
+        recorded_at = _parse_reference_time(recorded.isoformat() if isinstance(recorded, datetime) else str(recorded or "")) or datetime.min.replace(tzinfo=timezone.utc)
+        return occurred_at, recorded_at, str(item.get("id") or "")
+
+    source_rows.sort(key=_behavioural_source_sort_key, reverse=True)
+    truncated = bool(truncated or assertions_truncated or len(source_rows) > limit)
+    source_rows = source_rows[:limit]
     intelligence = build_behavioral_intelligence(
         source_rows, person_id=person_id, as_of=reference_time, truncated=truncated,
     )
