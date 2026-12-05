@@ -66,7 +66,7 @@ FUNCTIONAL_EVENT_DOMAINS = {
     "reduced_social_engagement": "social_engagement",
 }
 FUNCTIONAL_EVENT_TYPES = frozenset(FUNCTIONAL_EVENT_DOMAINS)
-FUNCTIONAL_DOMAIN_REGISTRY_VERSION = "functional-care-domains-v1"
+FUNCTIONAL_DOMAIN_REGISTRY_VERSION = "functional-care-domains-v2"
 
 # Canonical functional domain vocabulary shared by event-based significance
 # and structured Quick Check-In capture. Domains are not interchangeable with
