@@ -144,6 +144,7 @@ import app.models.privacy_request  # noqa: E402, F401
 import app.models.privacy_export  # noqa: E402, F401
 import app.models.dementia_knowledge  # noqa: E402, F401
 import app.models.access_policy_decision  # noqa: E402, F401
+import app.models.learning_system  # noqa: E402, F401
 
 
 def get_db(request: Request = None):
