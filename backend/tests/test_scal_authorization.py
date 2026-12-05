@@ -19,7 +19,11 @@ def test_invalid_membership_or_grant_fails_closed(g):
 
 def test_default_family_permissions_include_explicit_record_correction():
     from app.services.caregiver_permissions import DEFAULT_FAMILY_PERMISSIONS
+    from app.models.caregiver_access import CaregiverAccessGrant
+
     assert "correct_records" in DEFAULT_FAMILY_PERMISSIONS
+    orm_default = CaregiverAccessGrant.__table__.c.permissions.default.arg()
+    assert "correct_records" in orm_default
 
 
 def test_documents_only_is_hard_scope_ceiling():
