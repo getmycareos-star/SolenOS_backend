@@ -40,3 +40,46 @@ No model prompt is an authorization boundary. Qwen must receive only backend-aut
 ### Data-subject request exception
 
 SCAL grants every active membership the narrow `manage_own_privacy_requests` capability. It permits a caregiver to submit and read only their own privacy-request metadata, regardless of care-record scope. It does not permit access to the care record itself. Full privacy exports remain protected by `view_lcr`; a `documents_only` member cannot download a full-record export.
+
+
+## Expanded security enforcement matrix
+
+This matrix is an implementation and verification ledger, not a declaration that the controls are complete. A middleware session check or a detected helper call is not sufficient evidence that every object query is correctly scoped.
+
+| Surface | Existing evidence on current main | Required proof before marking complete | Current status |
+|---|---|---|---|
+| HTTP route perimeter | `/api/v1` bearer-session middleware; explicit public endpoint list; separate reviewer credential path | Inventory every mounted method/path, every bypass and legacy route; test path, query, body and child-resource IDs | Partial |
+| Operation authorization | Central SCAL catalog/evaluator and compatibility facade | Map each operation to the least-privilege permission; verify the exact loaded object belongs to the authorized care space | Partial |
+| Anonymous sessions | Token digest storage, expiry, revocation, refresh rotation and lifecycle audit | Replay, concurrent refresh, device revocation, recovery and stale-session tests on PostgreSQL | Partial |
+| Database isolation | Person-scoped ORM query patterns and PostgreSQL integration tests | RLS policies, FORCE RLS where justified, non-owner/non-BYPASSRLS runtime role, transaction-local context and pool-reuse tests | Not established |
+| Companion/Qwen | Session-scoped context builders and durable Qwen job records | Trace all workflows, retrieval, conversation history, caches, summaries and proposal acceptance; test cross-person adversarial inputs | Partial |
+| Documents/OCR | Document lifecycle, binary storage, extraction and page provenance paths | Independently verify upload, metadata, bytes, OCR, extraction, temporary files, sharing, deletion and foreign resource IDs | Partial |
+| Background jobs | Qwen worker and recovery loops | Revalidate session, membership, permission and source ownership at claim, execution and commit; reject stale jobs after revocation | Not established |
+| Caches/derived data | LCR, document and Companion derived-context paths | Enumerate every cache/embedding/summary/export and inherit source scope and revocation semantics | Not established |
+| Appointments/handoffs | Draft/review workflows and evidence-linked records | Verify sender permission, recipient identity and active grant at both draft and delivery time | Partial |
+| Notifications | In-app notification models and preferences | Prove payloads/previews/read receipts never disclose content to an unauthorized recipient | Not established |
+| Export/deletion | Privacy request workflows and export-expiry worker | Step-up authorization, download revalidation, complete derived-data deletion, and backup-retention evidence | Partial |
+| Audit/monitoring | Append-only audit structures and SCAL decision records | Prove DB privilege separation, alerting, retention, redaction and failure behavior | Partial |
+| API/infrastructure | Body-size limits, CORS allowlist, validation and safe error boundary | Rate limiting, SSRF review, dependency audit, security headers, secret rotation and production configuration review | Partial |
+
+### Route inventory requirements
+
+The next route inventory must be generated from the mounted FastAPI application, not from a hand-maintained list of router files. It must include method, resolved path, handler, dependency chain, detected authorization helper, person/caregiver scope evidence and explicit public-boundary classification. It must label all rows as requiring human review: static analysis cannot prove query correctness or indirect-path safety.
+
+Every route must be tested for:
+- missing, expired and revoked bearer sessions;
+- inactive/revoked membership and documents-only scope;
+- a caller-supplied person/caregiver ID that conflicts with server identity;
+- foreign child-resource IDs for every applicable resource type;
+- authorization changes concurrent with reads/writes;
+- generic denial responses that do not reveal foreign resource existence.
+
+Workers, caches, model context builders, object storage, exports and notifications must be separately inventoried; they are not covered by an HTTP route table.
+
+### Session refresh race control
+
+The refresh handler now revalidates the presented bearer digest inside the transaction while holding a row lock on the session. This is required because middleware authentication occurs before the refresh handler's transaction: a concurrent refresh may rotate the token after middleware has authenticated the request. The handler must reject the stale digest rather than rotate the session a second time. PostgreSQL row-lock behavior remains subject to the current-main CI result; SQLite does not establish this concurrency property.
+
+### Release gate
+
+Security completion requires a reviewed route and indirect-path inventory, PostgreSQL runtime-role/RLS evidence or an explicit documented exception, adversarial cross-care-space tests, successful exact-SHA CI, and independent review. No production deployment is authorized by this work.
