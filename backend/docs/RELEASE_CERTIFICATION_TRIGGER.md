@@ -10,6 +10,8 @@ Certification refresh after request-bound PostgreSQL session and SCAL identity-i
 
 Benchmark gate enabled: the messy-care longitudinal PostgreSQL benchmark is included in the exact-commit release certification.
 
+Exact-commit refresh: include SCAL authorization, request-bound PostgreSQL tenant context, caregiver identity isolation, and all dependent persistence regressions.
+
 A commit that changes this file causes the following main-branch verification workflows to run against the same backend commit:
 
 - Backend validation and full backend regression suite
