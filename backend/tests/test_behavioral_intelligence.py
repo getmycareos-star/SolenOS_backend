@@ -266,3 +266,19 @@ def test_negated_sudden_change_does_not_escalate_cide_candidate():
         flag["sudden_change_language_present"]
         for flag in result["possible_physical_or_medical_contributors"]
     )
+
+
+
+def test_negated_source_overrides_structured_pain_attribute():
+    item = row(1, category="distress", passage="She became distressed but reported no pain.")
+    item["attribute"] = "pain"
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["possible_physical_or_medical_contributors"] == []
+
+
+def test_negated_physical_observation_is_not_linked_to_nearby_behaviour():
+    behaviour = row(1, day=2, category="distress")
+    physical = row(2, day=1, category="distress", passage="Mum reported no hip pain.")
+    physical["attribute"] = "pain"
+    result = build_behavioral_intelligence([behaviour, physical], person_id=PERSON, as_of=NOW)
+    assert result["possible_physical_or_medical_contributors"] == []
