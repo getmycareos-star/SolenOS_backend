@@ -23,6 +23,10 @@ from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.cide import CareDecision, CareDecisionOutcome
 from app.models.significance import SignificanceAssessment
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
+from app.services.cide_contextual_evidence import (
+    load_cide_context_records,
+    select_cide_context_for_findings,
+)
 
 CIDE_ENGINE_VERSION = "cide.v1"
 RETIRED = {"invalidated", "superseded", "unparsed_raw", "rejected", "withdrawn", "deleted_by_caregiver"}
@@ -663,7 +667,7 @@ def evaluate_cide_for_person(db: Session, person_id: str,
         Situation.person_id == person_id, Situation.is_active.is_(True)
     ).order_by(Situation.created_at.desc(), Situation.id.asc()).limit(200).all()
     change_ids = [str(row.id) for row in changes]
-    contextual_source_records = load_cide_context_records(db, person_id)
+    contextual_source_records = load_cide_context_records(db, person_id) if (changes or situations) else []
     assessments = db.query(SignificanceAssessment).filter(
         SignificanceAssessment.person_id == person_id,
         SignificanceAssessment.is_active.is_(True),
