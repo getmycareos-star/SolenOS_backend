@@ -31,16 +31,16 @@ def test_scal_ledger_has_one_enabled_statement_truncate_trigger():
             dialect = connection.dialect.name
             assert dialect == "postgresql", "SCAL trigger verification requires PostgreSQL"
             rows = connection.execute(text("""
-                SELECT trigger.tgname, procedure.proname, trigger.tgtype,
-                       trigger.tgenabled
-                FROM pg_trigger AS trigger
-                JOIN pg_class AS relation ON relation.oid = trigger.tgrelid
+                SELECT t.tgname, p.proname, t.tgtype,
+                       t.tgenabled
+                FROM pg_trigger AS t
+                JOIN pg_class AS relation ON relation.oid = t.tgrelid
                 JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-                JOIN pg_proc AS procedure ON procedure.oid = trigger.tgfoid
+                JOIN pg_proc AS p ON procedure.oid = t.tgfoid
                 WHERE namespace.nspname = current_schema()
                   AND relation.relname = 'access_policy_decisions'
-                  AND NOT trigger.tgisinternal
-                  AND trigger.tgname = 'trg_access_policy_decisions_no_truncate'
+                  AND NOT t.tgisinternal
+                  AND t.tgname = 'trg_access_policy_decisions_no_truncate'
             """)).mappings().all()
             assert len(rows) == 1, f"expected exactly one SCAL TRUNCATE trigger, got {rows}"
             trigger = rows[0]
@@ -52,13 +52,13 @@ def test_scal_ledger_has_one_enabled_statement_truncate_trigger():
             assert trigger["tgenabled"] == "O", f"trigger must be enabled for origin sessions: {trigger}"
 
             row_trigger = connection.execute(text("""
-                SELECT trigger.tgname, procedure.proname, trigger.tgtype, trigger.tgenabled
-                FROM pg_trigger AS trigger
-                JOIN pg_class AS relation ON relation.oid = trigger.tgrelid
-                JOIN pg_proc AS procedure ON procedure.oid = trigger.tgfoid
+                SELECT t.tgname, p.proname, t.tgtype, t.tgenabled
+                FROM pg_trigger AS t
+                JOIN pg_class AS relation ON relation.oid = t.tgrelid
+                JOIN pg_proc AS p ON procedure.oid = t.tgfoid
                 WHERE relation.relname = 'access_policy_decisions'
-                  AND NOT trigger.tgisinternal
-                  AND trigger.tgname = 'trg_access_policy_decisions_append_only'
+                  AND NOT t.tgisinternal
+                  AND t.tgname = 'trg_access_policy_decisions_append_only'
             """)).mappings().all()
             assert len(row_trigger) == 1, f"expected exactly one row-mutation trigger, got {row_trigger}"
             assert row_trigger[0]["proname"] == "reject_access_policy_decision_mutation"
