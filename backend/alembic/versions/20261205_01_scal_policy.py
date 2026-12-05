@@ -18,8 +18,8 @@ def upgrade():
         op.create_table(
             TABLE,
             sa.Column("id", sa.String(36), primary_key=True),
-            sa.Column("person_id", sa.String(36), nullable=True),
-            sa.Column("actor_caregiver_id", sa.String(36), nullable=True),
+            sa.Column("person_id", sa.String(255), nullable=True),
+            sa.Column("actor_caregiver_id", sa.String(255), nullable=True),
             sa.Column("permission_key", sa.String(80), nullable=False),
             sa.Column("resource_type", sa.String(80), nullable=False),
             sa.Column("decision", sa.String(16), nullable=False),
