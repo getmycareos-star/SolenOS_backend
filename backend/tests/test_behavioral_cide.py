@@ -55,3 +55,23 @@ def test_no_observations_does_not_claim_behaviour_absent():
     assert candidate["priority"] == "informational"
     assert "does not mean no behavioural concern exists" in candidate["prohibited_inference"]
     assert any("truncated" in item for item in result["limitations"])
+
+
+
+def test_non_sudden_physical_observation_is_routine_review_not_automatic_urgent_escalation():
+    result = evaluate_behavioral_intelligence({
+        "person_id": "p1",
+        "baseline": {"status": "not_established"},
+        "behavioural_findings": [],
+        "suspected_context_associations": [],
+        "possible_physical_or_medical_contributors": [{
+            "sudden_change_language_present": False,
+            "possible_contributors": ["possible_pain_or_discomfort"],
+            "temporally_associated_observations": [],
+            "evidence_ids": ["e1"],
+        }],
+        "coverage_and_uncertainty": {"observation_coverage": "unknown"},
+    })
+    candidate = result["decision_candidates"][0]
+    assert candidate["priority"] == "routine_review"
+    assert candidate["title"] == "Consider physical or medical factors"
