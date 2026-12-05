@@ -1021,7 +1021,7 @@ def extract_review_candidates(
             "preceding_activity", "environment", "noise", "lighting", "temperature",
             "location", "people_present", "caregiver_approach", "communication",
             "routine_change", "intervention", "outcome", "possible_discomfort",
-            "duration", "intensity",
+            "duration", "intensity", "caregiver_impact", "supervision_requirement", "care_task_difficulty",
         }
         if isinstance(raw_context, dict):
             for key in allowed_context_keys:
@@ -1140,7 +1140,7 @@ def extract_companion_care_candidates(source_text: str, *, audit_context: dict |
                     "Do not classify greetings, ordinary conversation, general questions, advice requests, "
                     "hypotheticals, or discussion of a medical topic without a personal care observation. "
                     "Return JSON only in this exact shape: "
-                    '{"observations":[{"source_quote":"exact verbatim substring from the caregiver message","event_time_quote":"exact verbatim time phrase from that quotation or empty string","behavioral_context":{"preceding_activity":"exact phrase or empty string","environment":"exact phrase or empty string","noise":"exact phrase or empty string","lighting":"exact phrase or empty string","temperature":"exact phrase or empty string","location":"exact phrase or empty string","people_present":"exact phrase or empty string","caregiver_approach":"exact phrase or empty string","communication":"exact phrase or empty string","routine_change":"exact phrase or empty string","intervention":"exact phrase or empty string","outcome":"exact phrase or empty string","possible_discomfort":"exact phrase or empty string","duration":"exact phrase or empty string","intensity":"exact phrase or empty string"}}]}. '
+                    '{"observations":[{"source_quote":"exact verbatim substring from the caregiver message","event_time_quote":"exact verbatim time phrase from that quotation or empty string","behavioral_context":{"preceding_activity":"exact phrase or empty string","environment":"exact phrase or empty string","noise":"exact phrase or empty string","lighting":"exact phrase or empty string","temperature":"exact phrase or empty string","location":"exact phrase or empty string","people_present":"exact phrase or empty string","caregiver_approach":"exact phrase or empty string","communication":"exact phrase or empty string","routine_change":"exact phrase or empty string","intervention":"exact phrase or empty string","outcome":"exact phrase or empty string","possible_discomfort":"exact phrase or empty string","duration":"exact phrase or empty string","intensity":"exact phrase or empty string","caregiver_impact":"exact phrase or empty string","supervision_requirement":"exact phrase or empty string","care_task_difficulty":"exact phrase or empty string"}}]}. '
                     "Every source_quote and non-empty event_time_quote must be copied character-for-character from the message. "
                     "Do not paraphrase, summarize, infer, diagnose, infer causes, add dates or quantities, "
                     "or create clinical conclusions. For behaviour reports, also return only explicitly stated context fields "
@@ -1183,7 +1183,7 @@ def extract_companion_care_candidates(source_text: str, *, audit_context: dict |
             "preceding_activity", "environment", "noise", "lighting", "temperature",
             "location", "people_present", "caregiver_approach", "communication",
             "routine_change", "intervention", "outcome", "possible_discomfort",
-            "duration", "intensity",
+            "duration", "intensity", "caregiver_impact", "supervision_requirement", "care_task_difficulty",
         }
         if isinstance(raw_context, dict):
             for key in allowed_context_keys:
