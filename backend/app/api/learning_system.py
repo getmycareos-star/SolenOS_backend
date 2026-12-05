@@ -426,6 +426,42 @@ def compute_learning_aggregates(
         )
         db.execute(statement)
         updated += 1
+    feedback_groups = db.query(
+        func.coalesce(ProductFeedback.workflow, "settings").label("workflow"),
+        ProductFeedback.category,
+        func.count(ProductFeedback.id).label("event_count"),
+        func.count(func.distinct(ProductFeedback.person_id)).label("distinct_people"),
+    ).filter(
+        ProductFeedback.created_at >= window_start,
+        ProductFeedback.created_at <= window_end,
+        ProductFeedback.withdrawn_at.is_(None),
+    ).group_by(
+        func.coalesce(ProductFeedback.workflow, "settings"),
+        ProductFeedback.category,
+    ).having(
+        func.count(func.distinct(ProductFeedback.person_id)) >= 5,
+    ).all()
+    for workflow, category, event_count, distinct_people in feedback_groups:
+        event_name = f"feedback_{category}"
+        fingerprint = hashlib.sha256(
+            f"{workflow}:{event_name}:{window_end.date().isoformat()}".encode()
+        ).hexdigest()
+        statement = pg_insert(LearningAggregate.__table__).values(
+            id=str(uuid.uuid4()), workflow=workflow, event_name=event_name,
+            event_count=int(event_count), distinct_people=int(distinct_people),
+            minimum_subject_threshold=5, fingerprint=fingerprint,
+            window_start=window_start, window_end=window_end, status="needs_review",
+        ).on_conflict_do_update(
+            constraint="uq_learning_aggregate_fingerprint",
+            set_={
+                "event_count": int(event_count),
+                "distinct_people": int(distinct_people),
+                "window_start": window_start,
+                "window_end": window_end,
+            },
+        )
+        db.execute(statement)
+        updated += 1
     _audit_learning_review(db, reviewer_id, "learning.aggregates_computed", "learning_aggregate",
         window_end.date().isoformat(), {"window_days": 30, "minimum_distinct_people": 5, "aggregate_count": updated})
     db.commit()
