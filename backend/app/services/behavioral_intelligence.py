@@ -18,17 +18,17 @@ MIN_EPISODES = 3
 MIN_DAYS = 2
 
 BEHAVIOURS = {
-    "agitation": ("agitat", "irritable", "irritab", "pacing", "shout", "yell"),
-    "anxiety_fear": ("anxious", "anxiety", "afraid", "fearful", "frightened", "worried", "panic"),
-    "distress": ("distress", "upset", "crying", "tearful", "resist", "refus"),
-    "confusion_disorientation": ("confus", "disorient", "lost", "does not know where", "doesn't know where", "not recognise", "not recognize"),
-    "wandering": ("wander", "walked away", "tried to leave", "exit seeking", "getting lost", "got lost"),
-    "repetitive_questions": ("repeated question", "asked again", "asking again", "same question", "keeps asking"),
-    "sleep_behaviour": ("woke", "waking", "awake at night", "night-time", "nighttime", "sleep disrupted", "could not sleep", "couldn't sleep", "restless overnight"),
-    "social_withdrawal_or_change": ("withdrew", "withdrawn", "avoided people", "stopped talking", "unusually quiet"),
-    "personal_care_resistance": ("resisted care", "resisted bathing", "resisted a bath", "refused bathing", "refused a bath", "refused shower", "refused to get dressed", "resisted dressing", "resisted washing", "difficulty with personal care"),
+    "agitation": ("agitat", "irritable", "irritab", "pacing", "shout", "yell", "struck out", "became aggressive"),
+    "anxiety_fear": ("anxious", "anxiety", "afraid", "fearful", "frightened", "worried", "panic", "nervous", "nervousness", "uneasy"),
+    "distress": ("distress", "upset", "crying", "tearful", "resist", "refus", "sobbing"),
+    "confusion_disorientation": ("confus", "disorient", "lost", "does not know where", "doesn't know where", "not recognise", "not recognize", "did not recognise", "did not recognize", "misidentified"),
+    "wandering": ("wander", "walked away", "tried to leave", "exit seeking", "exit-seeking", "getting lost", "got lost", "left the house", "tried to get out", "walked out"),
+    "repetitive_questions": ("repeated question", "repeated questions", "repeatedly asked", "asked again", "asking again", "same question", "asked the same thing", "keeps asking", "repeated the question"),
+    "sleep_behaviour": ("woke", "waking", "awake at night", "up all night", "night-time", "nighttime", "sleep disrupted", "could not sleep", "couldn't sleep", "restless overnight", "sleeping during the day", "daytime sleeping", "reversed sleep", "sleep-wake reversal"),
+    "social_withdrawal_or_change": ("withdrew", "withdrawn", "avoided people", "avoided conversation", "stopped talking", "stopped joining", "less sociable", "unusually quiet"),
+    "personal_care_resistance": ("resisted care", "resisted bathing", "resisted a bath", "refused bathing", "refused a bath", "refused shower", "resisted showering", "refused to get dressed", "refused dressing", "resisted dressing", "resisted washing", "difficulty with personal care"),
     "restlessness": ("restless", "unable to sit still", "pacing back and forth", "kept moving around"),
-    "unusual_behaviour": ("unusual behaviour", "unusual behavior", "out of character", "not like herself", "not like himself", "acting differently"),
+    "unusual_behaviour": ("unusual behaviour", "unusual behavior", "out of character", "not like herself", "not like himself", "acting differently", "behaving differently"),
 }
 MEDICAL_TERMS = {
     "possible_pain_or_discomfort": ("pain", "hurts", "aching", "sore", "discomfort", "grimacing"),
