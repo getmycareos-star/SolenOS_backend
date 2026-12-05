@@ -311,3 +311,15 @@ def test_caregiver_facing_safety_routes_require_central_scal_permissions():
     helper_source = inspect.getsource(safety._require_safety_permission)
     assert "_scoped_identity(request, db)" in helper_source
     assert "require_caregiver_permission" in helper_source
+
+
+def test_lcr_orientation_retrieval_is_caregiver_scoped_and_authorized():
+    import inspect
+    from app.main import generate_lcr_orientation, update_situation_display_name
+
+    orientation = inspect.getsource(generate_lcr_orientation)
+    assert '"view_lcr"' in orientation
+    assert "caregiver_id=str(authorized_session.caregiver_id)" in orientation
+    display_name = inspect.getsource(update_situation_display_name)
+    assert '"view_lcr"' in display_name
+    assert '"correct_records"' in display_name
