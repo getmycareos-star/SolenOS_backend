@@ -11,6 +11,7 @@ on:
       - "backend/alembic/**"
       - "backend/alembic.ini"
       - ".github/workflows/pattern-postgres-integration.yml"
+      - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
   workflow_dispatch:
 
 permissions:
