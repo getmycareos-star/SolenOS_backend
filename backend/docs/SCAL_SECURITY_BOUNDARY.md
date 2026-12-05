@@ -112,3 +112,8 @@ Primary caregiver membership administration is not blanket authority over care d
 It does not enable RLS, alter roles, grant privileges or modify application data. CI runs it against its disposable PostgreSQL database and uploads the report. The CI service role is deliberately privileged for migrations and is not evidence of a safe Railway runtime role. A production-role certification must run this report using the actual application connection identity and must pass `--require-restricted-role`.
 
 **Current limitation:** the report is evidence collection, not RLS implementation. No care table should be switched to FORCE ROW LEVEL SECURITY until its access paths, worker identities, migration ownership, transaction-local identity setup and cross-care-space tests have been reviewed. A policy that exists but is bypassed by the runtime role is not a security boundary.
+
+
+## SCAL audit ledger mutation boundary
+
+The PostgreSQL ledger now rejects row-level UPDATE and DELETE and statement-level TRUNCATE through database triggers. CI exercises all three against a rollback-only probe row. This is stronger than an application convention, but it is not tamper-proof against a PostgreSQL superuser, table owner able to disable triggers, or migration administrator. Production separation still requires a runtime role without ownership, superuser, BYPASSRLS, DDL, trigger-disable or audit-ledger mutation privileges, with a separately controlled migration role. Until those grants are verified on the actual Railway database, describe the ledger as database-trigger-protected—not immutable against privileged operators.
