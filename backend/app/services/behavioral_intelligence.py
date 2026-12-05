@@ -208,19 +208,19 @@ def _textual_hedge_marker(row: dict[str, Any]) -> str | None:
         for term in terms
     ] or [term for terms in BEHAVIOURS.values() for term in terms]
     behaviour_pattern = re.compile(
-        r"\\b(?:" + "|".join(
-            re.escape(term).replace(r"\\ ", r"\\s+")
+        r"\b(?:" + "|".join(
+            re.escape(term).replace(r"\ ", r"\s+")
             for term in sorted(set(relevant_terms), key=len, reverse=True)
-        ) + r")\\w*\\b",
+        ) + r")\w*\b",
         re.IGNORECASE,
     )
     hedge_pattern = re.compile(
-        r"\\b(?:maybe|perhaps|possibly|might(?:\\s+have|\\s+be)?|may\\s+(?:have|be)|"
-        r"could(?:\\s+be|\\s+have)?|seems?|seemed|appears?|appeared|apparently|"
-        r"not\\s+sure|i\\s+think|i\\s+thought|as\\s+if)\\b",
+        r"\b(?:maybe|perhaps|possibly|might(?:\s+have|\s+be)?|may\s+(?:have|be)|"
+        r"could(?:\s+be|\s+have)?|seems?|seemed|appears?|appeared|apparently|"
+        r"not\s+sure|i\s+think|i\s+thought|as\s+if)\b",
         re.IGNORECASE,
     )
-    for sentence in re.split(r"(?<=[.!?;])\\s+|\\n+", source):
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", source):
         behaviour_matches = list(behaviour_pattern.finditer(sentence))
         if not behaviour_matches:
             continue
@@ -234,7 +234,7 @@ def _textual_hedge_marker(row: dict[str, Any]) -> str | None:
             # phrase after the behaviour ("maybe because of pain") does not.
             trailing = sentence[behaviour_matches[-1].end():hedge.start()]
             if hedge.start() > behaviour_matches[-1].end() and re.search(
-                r"\\b(?:i\\s+think|i\\s+thought|not\\s+sure|seems?|apparently)\\b",
+                r"\b(?:i\s+think|i\s+thought|not\s+sure|seems?|apparently)\b",
                 sentence[behaviour_matches[-1].end():],
                 re.IGNORECASE,
             ):
