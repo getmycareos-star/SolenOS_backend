@@ -72,6 +72,13 @@ def _lock_caregiver_permissions(
     *permissions: str,
 ) -> CaregiverAccessGrant:
     """Lock the active grant while a Companion proposal or decision is committed."""
+    # Route-level permission checks must pass through the central SCAL
+    # evaluator so allow/deny decisions are consistently audited and request-
+    # bound SQLAlchemy identity cannot be bypassed by this locking helper.
+    # Keep the row lock and repeat the permission check below: it closes the
+    # revocation race between the central decision and the protected write.
+    for permission in permissions:
+        require_caregiver_permission(db, person_id, caregiver_id, permission)
     grant = db.query(CaregiverAccessGrant).filter(
         CaregiverAccessGrant.person_id == person_id,
         CaregiverAccessGrant.caregiver_id == caregiver_id,
