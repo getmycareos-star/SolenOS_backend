@@ -227,3 +227,71 @@ def test_person_voice_correction_rolls_back_both_records_when_reconciliation_fai
         assert revision_count == []
     finally:
         db.close()
+
+
+
+def test_generic_person_voice_create_rejects_fake_supersession_metadata():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice fake supersession recipient")
+    person_id = session["person"]["id"]
+    response = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            "subject_type": "person",
+            "subject_id": person_id,
+            "field": "persons_voice.personal_preferences",
+            "assertion_kind": "current_state",
+            "asserted_value": "She prefers breakfast after dressing.",
+            "source_label": "Person's Voice",
+            "source_text": "She prefers breakfast after dressing.",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "personal_preferences",
+                "source_kind": "direct_expression",
+                "supersedes_assertion_id": "arbitrary-old-id",
+            },
+            "epistemic_state": "reported",
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert "atomic correction workflow" in response.text
+
+
+def test_person_voice_accepts_new_person_centred_categories_and_communication_provenance():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice communication recipient")
+    person_id = session["person"]["id"]
+    response = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            "subject_type": "person",
+            "subject_id": person_id,
+            "field": "persons_voice.daily_routines",
+            "assertion_kind": "current_state",
+            "asserted_value": "I prefer a quiet pause before morning activities.",
+            "source_label": "Person's Voice",
+            "source_text": "I prefer a quiet pause before morning activities.",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "daily_routines",
+                "source_kind": "direct_expression",
+                "communication_method": "gesture_or_sign",
+                "support_used": "The caregiver offered the person's usual picture choices.",
+            },
+            "epistemic_state": "reported",
+        },
+    )
+    assert response.status_code == 201, response.text
+    db = TestingSessionLocal()
+    try:
+        saved = db.query(CareAssertion).filter_by(
+            person_id=person_id,
+            field="persons_voice.daily_routines",
+        ).one()
+        assert saved.source_context["category"] == "daily_routines"
+        assert saved.source_context["communication_method"] == "gesture_or_sign"
+        assert saved.source_context["support_used"] == "The caregiver offered the person's usual picture choices."
+    finally:
+        db.close()
