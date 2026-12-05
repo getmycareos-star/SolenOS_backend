@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.collaboration import _companion_scope
 from app.core.database import get_db
-from app.services.caregiver_permissions import caregiver_has_permission, require_caregiver_permission
+from app.services.caregiver_permissions import require_caregiver_permission
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
 from app.models.care import CareEvent, Evidence
@@ -71,26 +71,16 @@ def _lock_caregiver_permissions(
     caregiver_id: str,
     *permissions: str,
 ) -> CaregiverAccessGrant:
-    """Lock the active grant while a Companion proposal or decision is committed."""
-    # Route-level permission checks must pass through the central SCAL
-    # evaluator so allow/deny decisions are consistently audited and request-
-    # bound SQLAlchemy identity cannot be bypassed by this locking helper.
-    # Keep the row lock and repeat the permission check below: it closes the
-    # revocation race between the central decision and the protected write.
+    """Hold SCAL's shared grant lock through the protected Companion write."""
+    grant = None
     for permission in permissions:
-        require_caregiver_permission(db, person_id, caregiver_id, permission)
-    grant = db.query(CaregiverAccessGrant).filter(
-        CaregiverAccessGrant.person_id == person_id,
-        CaregiverAccessGrant.caregiver_id == caregiver_id,
-        CaregiverAccessGrant.status == "active",
-        CaregiverAccessGrant.revoked_at.is_(None),
-    ).with_for_update().first()
-    for permission in permissions:
-        if not caregiver_has_permission(grant, permission):
-            raise HTTPException(
-                status_code=403,
-                detail=f"This caregiver does not have permission to {permission.replace('_', ' ')}.",
-            )
+        # The central evaluator audits the decision and takes a PostgreSQL
+        # FOR SHARE lock on the active grant. That lock prevents concurrent
+        # revocation until this transaction commits, without upgrading a
+        # shared lock to FOR UPDATE (which can deadlock under concurrent turns).
+        grant = require_caregiver_permission(db, person_id, caregiver_id, permission)
+    if grant is None:
+        raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
     return grant
 
 
