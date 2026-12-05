@@ -156,6 +156,14 @@ def test_person_voice_correction_supersedes_old_entry_and_preserves_revision():
         assert len(revisions) == 1
         assert revisions[0]["previous_payload"]["assertion_status"] == "reported"
         assert revisions[0]["current_payload"]["assertion_status"] == "superseded"
+        replacement_revisions = db.execute(
+            Base.metadata.tables["care_assertion_revisions"].select().where(
+                Base.metadata.tables["care_assertion_revisions"].c.assertion_id == replacement["id"]
+            )
+        ).mappings().all()
+        assert len(replacement_revisions) == 1
+        assert replacement_revisions[0]["previous_payload"] is None
+        assert replacement_revisions[0]["current_payload"]["asserted_value"] == replacement["asserted_value"]
     finally:
         db.close()
 
