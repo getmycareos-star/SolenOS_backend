@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -107,6 +107,19 @@ def _source_id(row: dict[str, Any]) -> str:
     return str(row.get("evidence_id") or row.get("source_id") or row.get("id") or "")
 
 
+def _source_reference(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "observation_id": str(row.get("id") or ""),
+        "evidence_id": str(row.get("evidence_id") or ""),
+        "observer_label": row.get("observer_label"),
+        "observer_caregiver_id": row.get("observer_caregiver_id"),
+        "occurred_at": row.get("occurred_at") or row.get("observed_at"),
+        "recorded_at": row.get("recorded_at"),
+        "occurred_at_precision": row.get("occurred_at_precision"),
+        "epistemic_status": row.get("epistemic_status"),
+    }
+
+
 def _distinct(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     seen: set[str] = set()
     result = []
@@ -181,6 +194,15 @@ def build_behavioral_intelligence(
             "first_observed_at": min(r["_occurred"] for r in rows).isoformat(),
             "last_observed_at": max(r["_occurred"] for r in rows).isoformat(),
             "evidence_ids": ids,
+            "source_references": [_source_reference(r) for r in rows],
+            "recorded_frequency_context": {
+                "current_14_day_observation_count": sum(1 for r in rows if r["_occurred"] >= now - timedelta(days=14)),
+                "previous_14_day_observation_count": sum(1 for r in rows if now - timedelta(days=28) <= r["_occurred"] < now - timedelta(days=14)),
+                "comparison_status": "descriptive_counts_only_coverage_unknown",
+                "interpretation": "These are recorded counts, not rates. A change in reporting frequency or missing observation coverage may explain the difference.",
+            },
+            "reported_intensity_values": sorted({str(r["_context"].get("intensity")) for r in rows if r["_context"].get("intensity")}),
+            "reported_duration_values": sorted({str(r["_context"].get("duration")) for r in rows if r["_context"].get("duration")}),
             "pattern_status": "recurring_observations" if recurring else "limited_observations",
             "interpretation": "Repeated source-linked reports are present." if recurring else "There are not yet enough distinct observations to describe a recurring pattern.",
             "limitations": ["Counts describe recorded reports, not the true rate of behaviour.", "Unknown observation coverage means silence cannot be interpreted as absence."],
@@ -205,6 +227,7 @@ def build_behavioral_intelligence(
                 "context_value": value, "association_status": "suspected_association",
                 "observation_count": len(unique), "distinct_observation_days": len(days),
                 "evidence_ids": sorted({_source_id(r) for r in unique}),
+                "source_references": [_source_reference(r) for r in unique],
                 "statement": f"{category.replace('_', ' ')} has repeatedly been reported alongside {key.replace('_', ' ')}: {value}. This is an association to review, not an established cause.",
                 "alternative_explanations": ["Other unrecorded circumstances may contribute.", "The association may be coincidental or reflect recording patterns.", "A physical or medical contributor may be present."],
             })
@@ -213,16 +236,18 @@ def build_behavioral_intelligence(
                 "behaviour_category": category, "intervention": intervention,
                 "recorded_response": response, "observation_count": len(matched),
                 "evidence_ids": sorted({_source_id(r) for r in matched}),
+                "source_references": [_source_reference(r) for r in matched],
                 "interpretation": "Recorded response history only; sequence does not establish that the intervention caused the outcome.",
             })
         for row in rows:
-            source = _text(row.get("source_passage"))
+            source = _text(row.get("source_passage")) + " " + " ".join(_text(v) for k, v in row["_context"].items() if k == "possible_discomfort")
             possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(term in source for term in terms)]
             sudden = any(term in source for term in ("sudden", "suddenly", "new confusion", "acute change", "rapid change", "much more confused"))
             if possible or (sudden and category in {"confusion_disorientation", "agitation", "distress"}):
                 medical_flags.append({
                     "behaviour_category": category, "possible_contributors": possible,
                     "sudden_change_language_present": sudden, "evidence_ids": [_source_id(row)],
+                    "source_references": [_source_reference(row)],
                     "guidance": "A new or sudden marked change in behaviour or confusion can have physical or medical causes. Seek prompt professional assessment; seek urgent help if the person is acutely unwell or in immediate danger. SolenOS cannot determine the cause.",
                 })
 
