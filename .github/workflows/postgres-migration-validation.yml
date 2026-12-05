@@ -77,13 +77,18 @@ jobs:
 
       - name: Export every route registered by the running FastAPI application
         working-directory: backend
-        run: python scripts/export_registered_routes.py --output ../artifacts/registered-routes.json
+        run: |
+          mkdir -p ../artifacts
+          python scripts/export_registered_routes.py --output ../artifacts/registered-routes.json
+          python scripts/security_enforcement_inventory.py --output ../artifacts/security-enforcement-inventory.json
 
-      - name: Upload runtime endpoint inventory
+      - name: Upload runtime endpoint and security enforcement inventories
         uses: actions/upload-artifact@v4
         with:
-          name: solenos-registered-route-inventory
-          path: artifacts/registered-routes.json
+          name: solenos-runtime-security-inventories
+          path: |
+            artifacts/registered-routes.json
+            artifacts/security-enforcement-inventory.json
           if-no-files-found: error
           retention-days: 30
 
