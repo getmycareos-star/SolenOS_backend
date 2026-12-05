@@ -9,6 +9,7 @@ on:
       - "backend/tests/**"
       - "backend/scripts/**"
       - ".github/workflows/postgres-migration-validation.yml"
+      - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
       - ".github/workflows/backend-tests.yml"
       - ".github/workflows/backup-recovery.yml"
       - ".github/workflows/backend-validation.yml"
@@ -21,6 +22,7 @@ on:
       - "backend/tests/**"
       - "backend/scripts/**"
       - ".github/workflows/postgres-migration-validation.yml"
+      - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
       - ".github/workflows/backend-tests.yml"
       - ".github/workflows/backup-recovery.yml"
 
