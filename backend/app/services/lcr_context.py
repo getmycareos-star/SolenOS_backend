@@ -3683,6 +3683,7 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "pattern_status": item.get("pattern_status"),
             "interpretation": str(item.get("interpretation") or "")[:300],
             "evidence_ids": item.get("evidence_ids", [])[:5],
+            "source_record_ids": item.get("source_record_ids", [])[:5],
             "source_references": [
                 {key: ref.get(key) for key in ("evidence_id", "observer_label", "occurred_at", "recorded_at", "epistemic_status")}
                 for ref in item.get("source_references", [])[:3]
@@ -3707,6 +3708,7 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "distinct_observation_days": item.get("distinct_observation_days"),
             "statement": str(item.get("statement") or "")[:320],
             "evidence_ids": item.get("evidence_ids", [])[:5],
+            "source_record_ids": item.get("source_record_ids", [])[:5],
             "alternative_explanations": item.get("alternative_explanations", [])[:2],
         })
     interventions = []
@@ -3722,6 +3724,7 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "distinct_reporter_count": item.get("distinct_reporter_count"),
             "corroboration_status": item.get("corroboration_status"),
             "evidence_ids": item.get("evidence_ids", [])[:5],
+            "source_record_ids": item.get("source_record_ids", [])[:5],
             "interpretation": str(item.get("interpretation") or "")[:260],
         })
     medical = []
@@ -3739,6 +3742,7 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "interpretation": str(item.get("interpretation") or "")[:300],
             "sudden_change_language_present": item.get("sudden_change_language_present"),
             "evidence_ids": item.get("evidence_ids", [])[:3],
+            "source_record_ids": item.get("source_record_ids", [])[:3],
             "guidance": str(item.get("guidance") or "")[:360],
         })
     coverage = value.get("coverage_and_uncertainty") if isinstance(value.get("coverage_and_uncertainty"), dict) else {}
@@ -3755,6 +3759,7 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "title": str(item.get("title") or "")[:120],
             "reason": str(item.get("reason") or "")[:360],
             "evidence_ids": item.get("evidence_ids", [])[:5],
+            "source_record_ids": item.get("source_record_ids", [])[:5],
             "required_human_action": str(item.get("required_human_action") or "")[:360],
             "prohibited_inference": str(item.get("prohibited_inference") or "")[:300],
         })
