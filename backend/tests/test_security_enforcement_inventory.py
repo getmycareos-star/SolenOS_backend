@@ -54,3 +54,15 @@ def test_source_inspection_is_conservative_for_unavailable_source():
     helpers, scope = _source_evidence(len)
     assert helpers == []
     assert scope == []
+
+
+def test_mounted_application_inventory_includes_legacy_and_v1_routes():
+    from app.main import app
+
+    report = build_inventory(app)
+    assert report["route_count"] > 50
+    assert report["routes"]
+    assert all(item["review_required"] is True for item in report["routes"])
+    assert all(item["verified_secure"] is False for item in report["routes"])
+    assert any(item["path"] == "/api/v1/sessions/refresh" for item in report["routes"])
+    assert any(item["path"] == "/api/extract" for item in report["routes"])
