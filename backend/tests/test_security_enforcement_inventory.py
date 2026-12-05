@@ -455,7 +455,7 @@ def test_caregiver_intelligence_writes_use_operation_specific_permissions():
         "complete_handoff": "manage_handoffs",
         "create_communication": "add_evidence",
         "resolve_perspective_conflict": "correct_records",
-        "create_duplicate_action": "add_evidence",
+        "create_duplicate_action": "manage_responsibilities",
     }
     for name, permission in expected.items():
         source = inspect.getsource(getattr(caregiver_intelligence, name))
