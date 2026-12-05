@@ -1,6 +1,6 @@
 """Append-only, content-minimal authorization decision records."""
 import uuid
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String
+from sqlalchemy import Column, DateTime, Index, String
 from sqlalchemy.sql import func
 from app.core.database import Base
 
@@ -12,8 +12,8 @@ class AccessPolicyDecision(Base):
         Index("ix_access_policy_decisions_request_id", "request_id"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    person_id = Column(String(36), ForeignKey("persons.id", ondelete="SET NULL"), nullable=True)
-    actor_caregiver_id = Column(String(36), ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
+    person_id = Column(String(36), nullable=True)
+    actor_caregiver_id = Column(String(36), nullable=True)
     permission_key = Column(String(80), nullable=False)
     resource_type = Column(String(80), nullable=False)
     decision = Column(String(16), nullable=False)
