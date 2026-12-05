@@ -1423,3 +1423,76 @@ jobs:
           fi
 
 
+
+      - name: Write PostgreSQL migration and care-continuity verification manifest
+        working-directory: backend
+        run: |
+          set -Eeuo pipefail
+          mkdir -p reports
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          from sqlalchemy import create_engine, text
+
+          engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+          with engine.connect() as connection:
+              dialect = connection.dialect.name
+              database, server_version = connection.execute(
+                  text("SELECT current_database(), version()")
+              ).one()
+              applied_heads = [
+                  row[0] for row in connection.execute(
+                      text("SELECT version_num FROM alembic_version ORDER BY version_num")
+                  ).all()
+              ]
+          expected_head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          if dialect != "postgresql" or not applied_heads or applied_heads != [expected_head]:
+              raise SystemExit(
+                  f"Migration certification failed: dialect={dialect}, "
+                  f"applied={applied_heads}, expected={[expected_head]}"
+              )
+          manifest = {
+              "schema_version": 1,
+              "suite": "postgresql-migration-and-care-continuity",
+              "event": os.environ.get("GITHUB_EVENT_NAME"),
+              "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+              "commit_sha": os.environ.get("GITHUB_SHA"),
+              "database": {
+                  "engine": dialect,
+                  "database": database,
+                  "server_version": server_version,
+                  "applied_alembic_heads": applied_heads,
+                  "expected_alembic_head": expected_head,
+                  "production_database_access": False,
+              },
+              "checks": {
+                  "migration_chain_and_single_head": "passed",
+                  "orm_postgresql_schema_contract": "passed",
+                  "baseline_comparison_source_isolation": "passed",
+                  "significance_evidence_lineage_and_historical_integrity": "passed",
+                  "daily_care_review_and_correction": "passed",
+                  "daily_care_to_lcr_to_companion_postgresql": "passed",
+                  "unified_companion_retrieval_and_temporal_scope": "passed",
+                  "appointment_workspace_and_lcr_acceptance": "passed",
+                  "correction_retry_and_idempotency": "passed",
+                  "caregiver_access_and_revocation": "passed",
+                  "privacy_request_review": "passed",
+              },
+              "production_migration": False,
+              "production_deployment": False,
+              "result": "passed",
+          }
+          Path("reports/postgresql-migration-verification.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+      - name: Upload PostgreSQL migration verification manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgresql-migration-verification
+          path: backend/reports/postgresql-migration-verification.json
+          if-no-files-found: error
+          retention-days: 30
