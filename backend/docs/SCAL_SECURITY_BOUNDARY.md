@@ -114,6 +114,17 @@ It does not enable RLS, alter roles, grant privileges or modify application data
 **Current limitation:** the report is evidence collection, not RLS implementation. No care table should be switched to FORCE ROW LEVEL SECURITY until its access paths, worker identities, migration ownership, transaction-local identity setup and cross-care-space tests have been reviewed. A policy that exists but is bypassed by the runtime role is not a security boundary.
 
 
+## Request-bound PostgreSQL tenant context
+
+- The request database dependency independently resolves the bearer token digest and active caregiver membership on its own SQLAlchemy session before binding `app.current_person_id` and `app.current_caregiver_id`.
+- The request-bound identity is stored in SQLAlchemy `Session.info`; an `after_begin` hook reapplies it with transaction-local `set_config(..., true)` after every commit/rollback boundary.
+- A request-bound SQLAlchemy session cannot switch to another person/caregiver identity through a later permission check. A mismatch is denied and audited before the membership lookup.
+- The authorization bootstrap tables (`anonymous_sessions` and `caregiver_access_grants`) must remain readable before tenant context is established. They are not protected by the proposed tenant RLS migration yet; their route/service access must remain explicitly reviewed.
+- Background sessions that are not bound to an HTTP bearer request acquire context only through successful SCAL permission checks. Long-running workers must use one care-record scope per unit of work or explicitly clear session identity before processing another care record.
+- `backend/scripts/mounted_route_authorization_inventory.py` enumerates actual mounted FastAPI routes, HTTP methods, handlers and dependency call graphs. Its output deliberately marks every route for human review; source markers are not proof of correct authorization.
+
+This is transaction-context plumbing, not RLS enforcement. The RLS migration remains blocked until the complete table inventory, bootstrap exclusions, worker context lifecycle, and actual runtime-role privileges are verified. No claim of database-enforced tenant isolation is made.
+
 ## SCAL audit ledger mutation boundary
 
 The PostgreSQL ledger now rejects row-level UPDATE and DELETE and statement-level TRUNCATE through database triggers. CI exercises all three against a rollback-only probe row. This is stronger than an application convention, but it is not tamper-proof against a PostgreSQL superuser, table owner able to disable triggers, or migration administrator. Production separation still requires a runtime role without ownership, superuser, BYPASSRLS, DDL, trigger-disable or audit-ledger mutation privileges, with a separately controlled migration role. Until those grants are verified on the actual Railway database, describe the ledger as database-trigger-protected—not immutable against privileged operators.
