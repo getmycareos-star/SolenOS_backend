@@ -2002,7 +2002,7 @@ def get_behavioral_intelligence(
             "negated": None,
             "hedge_marker": None,
             "ambiguity_note": None,
-            "observer_label": "Caregiver",
+            "observer_label": str(assertion.source_label or "Caregiver")[:80],
             "observer_caregiver_id": assertion.created_by_caregiver_id,
             "created_by_caregiver_id": assertion.created_by_caregiver_id,
         })
