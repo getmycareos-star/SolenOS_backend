@@ -3959,7 +3959,7 @@ def test_appointment_preparation_preserves_person_voice_source_and_communication
         )
         db.add(entry)
         db.commit()
-        entry_id = entry.id
+        entry_id = str(entry.id)
     finally:
         db.close()
 
