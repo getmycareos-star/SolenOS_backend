@@ -25,6 +25,13 @@ SCAL centralizes the backend authorization decision for caregiver resource opera
 ## Known perimeter design
 The global /api/v1 middleware proves bearer-session and active-membership scope. It does not replace operation-level checks. Route-specific handlers must still enforce the exact capability for their resource and operation. The legacy extractor has a separate explicit handler boundary.
 
+### Asynchronous disclosure revalidation
+
+- Reminder delivery re-evaluates the assigned recipient's current SCAL permission immediately before creating an in-app notification. An active membership row alone is insufficient; assigned reminders require `complete_assigned_reminders`, while creator-owned reminders require `manage_reminders`.
+- Open-loop due notifications re-evaluate `complete_assigned_reminders` for the responsible caregiver before creating or updating a notification. A stale caregiver assignment does not preserve notification access after revocation or permission narrowing.
+- These worker checks are fail-closed: denied or unavailable authorization does not create the notification. The underlying reminder/open loop remains persisted and is not silently reassigned.
+- SCAL decision audit identity columns are widened to 255 characters to accommodate existing non-UUID identity keys. The authorization decision primary key remains UUID-sized. Audit persistence remains fail-closed.
+
 ## Explicitly not claimed complete
 This is an incremental enforcement foundation, not proof that all routes and data pathways are fully covered. Remaining release gates:
 - Exhaustive route-to-permission mapping including background jobs, object storage, exports and generated artifacts.
