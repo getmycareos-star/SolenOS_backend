@@ -65,7 +65,6 @@ def upgrade():
     """), {"index_name": INDEX}).mappings().first()
 
     if existing:
-        definition = (existing["definition"] or "").lower()
         predicate = re.sub(
             r"[()\\s]", "", (existing["predicate"] or "").lower()
         ).replace("::text", "").replace("::character varying", "")
