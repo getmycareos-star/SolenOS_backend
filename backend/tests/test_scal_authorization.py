@@ -322,3 +322,36 @@ def test_postgres_request_binder_resolves_only_live_bearer_and_active_grant(monk
     database._bind_request_rls_identity(revoked, request)
     assert revoked.info == {}
     assert revoked.statements == []
+
+
+def test_lcr_retrieval_cannot_switch_established_request_identity():
+    from app.services.lcr_context import build_lcr_context
+
+    class DB:
+        info = {
+            "scal_request_bound": True,
+            "scal_person_id": "person-bound",
+            "scal_caregiver_id": "caregiver-bound",
+        }
+        def get_bind(self):
+            raise AssertionError("Scope mismatch must fail before retrieval touches the database")
+
+    with pytest.raises(PermissionError, match="SCAL LCR retrieval scope"):
+        build_lcr_context(
+            DB(), "different-person", caregiver_id="caregiver-bound"
+        )
+
+
+def test_lcr_retrieval_requires_caregiver_scope_when_database_session_is_pinned():
+    from app.services.lcr_context import build_lcr_context
+
+    class DB:
+        info = {
+            "scal_person_id": "person-bound",
+            "scal_caregiver_id": "caregiver-bound",
+        }
+        def get_bind(self):
+            raise AssertionError("Missing caregiver scope must fail before retrieval")
+
+    with pytest.raises(PermissionError, match="SCAL LCR retrieval scope"):
+        build_lcr_context(DB(), "person-bound")
