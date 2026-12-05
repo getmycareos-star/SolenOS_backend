@@ -2655,28 +2655,142 @@ def build_lcr_context(
                         "interpretation_limit": "Claim source relationships could not be checked. Retrieved claim assessments must not be treated as current.",
                     })
         else:
-            # A missing dependency table is not proof that no dependencies
-            # exist. Legacy or partially migrated schemas must not silently
-            # upgrade dependent claims and historical assessments to current.
+            # The transitive claim-dependency table is auxiliary. Its absence
+            # must not erase independently verifiable direct source lineage.
+            # Check every declared evidence/event/message reference that is
+            # available in this schema; keep only claims whose direct source
+            # chain is demonstrably current. Claims requiring unrepresented
+            # claim-to-claim dependencies remain unknown.
+            evidence_table = metadata.tables.get("evidence")
+            event_table = metadata.tables.get("care_events")
+            message_table = metadata.tables.get("conversation_messages")
+            conversation_table = metadata.tables.get("conversation_sessions")
+            evidence_schema_ready = (
+                evidence_table is not None
+                and {"id", "person_id", "evidence_status", "epistemic_status"}.issubset(evidence_table.c.keys())
+            )
+            event_schema_ready = (
+                event_table is not None
+                and {"id", "person_id", "status"}.issubset(event_table.c.keys())
+            )
+            message_schema_ready = (
+                message_table is not None
+                and conversation_table is not None
+                and {"id", "session_id", "role"}.issubset(message_table.c.keys())
+                and {"id", "person_id", "caregiver_id"}.issubset(conversation_table.c.keys())
+            )
+            evidence_ids = set()
+            event_ids = set()
+            message_ids = set()
             for item in assertion_items:
-                item["dependency_currentness"] = "unknown"
+                raw_ids = item.get("evidence_ids") or []
+                if isinstance(raw_ids, str):
+                    try:
+                        raw_ids = json.loads(raw_ids)
+                    except (TypeError, ValueError):
+                        raw_ids = []
+                if isinstance(raw_ids, (list, tuple, set)):
+                    evidence_ids.update(str(value) for value in raw_ids if value)
+                if item.get("source_event_id"):
+                    event_ids.add(str(item["source_event_id"]))
+                if item.get("source_message_id"):
+                    message_ids.add(str(item["source_message_id"]))
+
+            evidence_rows = []
+            if evidence_schema_ready and evidence_ids:
+                evidence_rows = [dict(row) for row in db.execute(
+                    select(
+                        evidence_table.c.id,
+                        evidence_table.c.person_id,
+                        evidence_table.c.evidence_status,
+                        evidence_table.c.epistemic_status,
+                    ).where(
+                        evidence_table.c.person_id == str(person_id),
+                        evidence_table.c.id.in_(sorted(evidence_ids)),
+                    )
+                ).mappings().all()]
+            event_rows = []
+            if event_schema_ready and event_ids:
+                event_rows = [dict(row) for row in db.execute(
+                    select(event_table.c.id, event_table.c.person_id, event_table.c.status).where(
+                        event_table.c.person_id == str(person_id),
+                        event_table.c.id.in_(sorted(event_ids)),
+                    )
+                ).mappings().all()]
+            message_rows = []
+            if message_schema_ready and message_ids:
+                message_rows = [dict(row) for row in db.execute(
+                    select(
+                        message_table.c.id,
+                        message_table.c.session_id,
+                        message_table.c.role,
+                        conversation_table.c.caregiver_id,
+                    ).select_from(
+                        message_table.join(
+                            conversation_table,
+                            conversation_table.c.id == message_table.c.session_id,
+                        )
+                    ).where(
+                        conversation_table.c.person_id == str(person_id),
+                        message_table.c.id.in_(sorted(message_ids)),
+                    )
+                ).mappings().all()]
+
+            source_states, source_blockers = _claim_source_lifecycle(
+                assertion_items,
+                evidence_rows,
+                event_rows,
+                evidence_schema_ready=evidence_schema_ready,
+                event_schema_ready=event_schema_ready,
+                message_rows=message_rows,
+                message_schema_ready=message_schema_ready,
+            )
+            terminal_assertion_statuses = {"rejected", "superseded", "retracted", "withdrawn"}
+            for item in assertion_items:
+                claim_id = str(item.get("id") or "")
+                if str(item.get("assertion_status") or "").casefold() in terminal_assertion_statuses:
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "assertions", item
+                    )
+                    continue
+                direct_state = source_states.get(claim_id, "unknown")
+                item["dependency_currentness"] = direct_state
+                if source_blockers.get(claim_id):
+                    item["dependency_unchecked_claim_ids"] = source_blockers[claim_id]
                 item["information_status"], item["interpretation_limit"] = _information_status(
                     "assertions", item
                 )
+                item["dependency_history_limit"] = (
+                    "Direct evidence, event, and message references were checked. "
+                    "Transitive claim-to-claim dependency history is unavailable in this schema."
+                )
+            assertion_currentness = {
+                str(item.get("id")): str(item.get("dependency_currentness") or "unknown")
+                for item in assertion_items if item.get("id")
+            }
             for item in assessment_items:
-                item["dependency_currentness"] = "unknown"
+                claim_id = str(item.get("claim_id") or "")
+                item["dependency_currentness"] = assertion_currentness.get(claim_id, "unknown")
                 item["information_status"], item["interpretation_limit"] = _information_status(
                     "claim_assessments", item
+                )
+                item["dependency_history_limit"] = (
+                    "The linked claim's direct source references were checked where available. "
+                    "Transitive claim-to-claim dependency history is unavailable in this schema."
                 )
             for source in (assertion_source, assessment_source):
                 if source is not None:
                     source.update({
                         "status": "partial",
-                        "enrichment_status": "unavailable",
+                        "enrichment_status": "partial",
                         "error_code": "claim_dependency_schema_unavailable",
                         "candidate_scan_complete": False,
                         "returned_history_complete": False,
-                        "interpretation_limit": "Claim dependency history is unavailable in this schema. Retrieved claims and assessments must not be treated as current.",
+                        "interpretation_limit": (
+                            "Transitive claim-to-claim dependency history is unavailable. "
+                            "Directly source-linked reports are current only when their own "
+                            "evidence, event, or original caregiver message was verified."
+                        ),
                     })
 
     # Attach append-only correction lineage to retrieved original events.
