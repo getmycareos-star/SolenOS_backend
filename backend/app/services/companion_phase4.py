@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from datetime import date, datetime
 from typing import Any
@@ -16,6 +17,8 @@ from app.models.significance import SignificanceAssessment, SignificanceAssessme
 from app.models.capture_analysis import DocumentReviewEvent
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.uncertainty import ContradictionResolutionEvent
+
+logger = logging.getLogger(__name__)
 
 
 _INTENT_PATTERNS = (
@@ -1220,6 +1223,7 @@ def _augment_person_voice_context_from_database(
         })
     except Exception:
         db.rollback()
+        logger.exception("Person's Voice retrieval failed; falling back to bounded shared LCR context")
         # Preserve whatever the shared LCR slice supplied, but mark it partial.
         assertion_source.update({
             "items": base_items,
