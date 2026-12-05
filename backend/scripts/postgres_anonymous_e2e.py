@@ -632,6 +632,15 @@ def main():
             status in {403, 404},
             f"Foreign anonymous identity created evidence for another person's care record: {status}: {spoofed_anonymous_evidence}",
         )
+        with SessionLocal() as db:
+            spoofed_rows = db.query(Evidence).filter_by(
+                person_id=person_a,
+                ingestion_key="postgres-anonymous-cross-person-spoof-001",
+            ).count()
+            require(
+                spoofed_rows == 0,
+                "Rejected cross-person anonymous evidence request left a persisted row",
+            )
 
         # Evidence-review idempotency must hold on real PostgreSQL, including
         # an independent history read and a changed-payload key conflict.
