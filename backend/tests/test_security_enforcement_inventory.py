@@ -43,6 +43,10 @@ def test_reviewer_routes_are_not_misclassified_as_anonymous_public_routes():
 def test_security_helper_catalog_contains_scoped_authorization_helpers():
     assert "require_caregiver_permission" in AUTH_HELPERS
     assert "_session_scope" in AUTH_HELPERS
+    assert "_require_causal_permission" in AUTH_HELPERS
+    assert "_require_uncertainty_permission" in AUTH_HELPERS
+    assert "_require_change_permission" in AUTH_HELPERS
+    assert "_require_safety_permission" in AUTH_HELPERS
 
 
 def test_call_name_resolves_direct_and_attribute_calls():
