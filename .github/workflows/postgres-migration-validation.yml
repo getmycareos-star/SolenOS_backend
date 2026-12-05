@@ -12,6 +12,7 @@ on:
       - ".github/workflows/backend-tests.yml"
       - ".github/workflows/backup-recovery.yml"
       - ".github/workflows/backend-validation.yml"
+      - ".github/workflows/document-lifecycle-postgres.yml"
   push:
     branches: [main]
     paths:
