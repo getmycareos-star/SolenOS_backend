@@ -28,6 +28,7 @@ from app.models.privacy_delivery import AuditLogEvent
 from app.schemas.action import ActionCandidate
 from app.services.action_normalization import ActionNormalizationService
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(tags=["registered care actions"])
 
@@ -215,6 +216,10 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
     if person_id != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     responsible_caregiver_id = payload.responsible_caregiver_id or caregiver_id
+    if responsible_caregiver_id != caregiver_id:
+        require_caregiver_permission(db, scoped_person_id, caregiver_id, "manage_responsibilities")
+    if payload.create_reminder:
+        require_caregiver_permission(db, scoped_person_id, caregiver_id, "manage_reminders")
     _require_active_responsible_caregiver(db, scoped_person_id, responsible_caregiver_id)
     if payload.create_reminder and payload.reminder_due_at is None:
         raise HTTPException(status_code=422, detail="Select an explicit due date to create a reminder")
