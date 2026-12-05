@@ -146,8 +146,8 @@ permissions:
 # A new care-critical commit supersedes any older in-progress benchmark for
 # the same branch. The final main commit must receive the complete gate.
 concurrency:
-  # Keep the persisted messy-care benchmark result for each exact main commit.
-  group: messy-care-benchmark-${{ github.ref }}
+  # Preserve the persisted messy-care benchmark result for every exact commit.
+  group: messy-care-benchmark-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
