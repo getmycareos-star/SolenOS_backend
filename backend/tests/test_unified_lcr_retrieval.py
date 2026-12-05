@@ -913,7 +913,10 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
             item["information_status"] == "caregiver_reviewed_report"
             and item["epistemic_state"] == "reported"
             for item in active_reviewed_assertions
-        ), "caregiver acceptance/review must not upgrade a reported assertion to verified"
+        ), (
+            "caregiver acceptance/review must not upgrade a reported assertion to verified; "
+            f"actual={[(item.get('id'), item.get('information_status'), item.get('epistemic_state'), item.get('dependency_currentness'), item.get('assertion_status')) for item in active_reviewed_assertions]}"
+        )
         accepted_document = next(row for row in active_reviewed_assertions if row["id"] == "accepted-assertion")
         assert accepted_document["source_context"]["authority"] == "caregiver_reviewed_report_not_independently_verified"
         assert accepted_document["source_context"]["document_candidate"]["negation_status"] == "explicitly_negated"
