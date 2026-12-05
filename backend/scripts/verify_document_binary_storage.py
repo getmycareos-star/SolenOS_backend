@@ -1,7 +1,10 @@
-"""Read-only verification of persisted original document binaries.
+"""Read-only, bounded-connection verification of persisted document binaries.
 
-Run from the backend project environment with DATABASE_URL configured. When
-DOCUMENT_STORAGE_BACKEND=s3, this reads each S3 object without repairing, creating, deleting, or overwriting it.
+The scan reads a bounded page of PostgreSQL metadata, closes its database
+session, and only then performs object-storage I/O. It never repairs, creates,
+deletes, or overwrites objects. The high-water mark prevents uploads created
+after the scan starts from extending the run indefinitely; this is not a
+transactionally consistent snapshot of rows modified during the scan.
 """
 from __future__ import annotations
 
@@ -9,28 +12,97 @@ import argparse
 import json
 from datetime import datetime, timezone
 
+from sqlalchemy import and_, or_
+
 from app.core.database import SessionLocal
 from app.models.collaboration import EvidenceUpload
 from app.services.document_binary_storage import verify_document_binary
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--limit", type=int, default=0, help="Optional maximum number of rows to verify")
-    args = parser.parse_args()
-
+def _load_page(*, after, through, page_size: int):
+    """Load and detach one keyset page; return it after releasing the DB session."""
     db = SessionLocal()
-    checked = 0
-    failures = []
-    counts = {"postgres": 0, "s3": 0, "unknown": 0}
     try:
         query = db.query(EvidenceUpload).order_by(
             EvidenceUpload.created_at.asc(),
             EvidenceUpload.evidence_id.asc(),
         )
-        if args.limit > 0:
-            query = query.limit(args.limit)
-        for upload in query.yield_per(100):
+        if after is not None:
+            last_created_at, last_evidence_id = after
+            query = query.filter(or_(
+                EvidenceUpload.created_at > last_created_at,
+                and_(
+                    EvidenceUpload.created_at == last_created_at,
+                    EvidenceUpload.evidence_id > last_evidence_id,
+                ),
+            ))
+        through_created_at, through_evidence_id = through
+        query = query.filter(or_(
+            EvidenceUpload.created_at < through_created_at,
+            and_(
+                EvidenceUpload.created_at == through_created_at,
+                EvidenceUpload.evidence_id <= through_evidence_id,
+            ),
+        ))
+        rows = query.limit(page_size).all()
+        for row in rows:
+            db.expunge(row)
+        return rows
+    finally:
+        db.close()
+
+
+def _high_water_mark():
+    """Capture the final row key before scanning, without reading document bytes."""
+    db = SessionLocal()
+    try:
+        row = db.query(
+            EvidenceUpload.created_at,
+            EvidenceUpload.evidence_id,
+        ).order_by(
+            EvidenceUpload.created_at.desc(),
+            EvidenceUpload.evidence_id.desc(),
+        ).first()
+        return (row[0], row[1]) if row else None
+    finally:
+        db.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--limit", type=int, default=0,
+        help="Optional maximum number of rows to verify (0 means all)",
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=50,
+        help="Rows loaded per database session before object-storage checks (1-500)",
+    )
+    args = parser.parse_args()
+    if args.limit < 0:
+        parser.error("--limit cannot be negative")
+    if not 1 <= args.batch_size <= 500:
+        parser.error("--batch-size must be between 1 and 500")
+
+    started_at = datetime.now(timezone.utc)
+    through = _high_water_mark()
+    checked = 0
+    failures = []
+    counts = {"postgres": 0, "s3": 0, "unknown": 0}
+    cursor = None
+
+    while through is not None and (args.limit == 0 or checked < args.limit):
+        page_size = args.batch_size
+        if args.limit:
+            page_size = min(page_size, args.limit - checked)
+        rows = _load_page(after=cursor, through=through, page_size=page_size)
+        if not rows:
+            break
+        next_cursor = (rows[-1].created_at, rows[-1].evidence_id)
+
+        # The page is detached and its SQLAlchemy session is closed here.
+        # S3 calls therefore cannot pin a PostgreSQL connection for their duration.
+        for upload in rows:
             checked += 1
             backend = (upload.storage_backend or "postgres").strip().lower()
             counts[backend if backend in {"postgres", "s3"} else "unknown"] += 1
@@ -40,18 +112,21 @@ def main() -> int:
                 failures.append({
                     "evidence_id": str(upload.evidence_id),
                     "storage_backend": upload.storage_backend or "postgres",
+                    "error_type": type(exc).__name__,
                     "error": str(exc)[:300],
                 })
-    finally:
-        db.close()
+        cursor = next_cursor
 
     report = {
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "started_at": started_at.isoformat(),
+        "finished_at": datetime.now(timezone.utc).isoformat(),
         "checked": checked,
         "failed": len(failures),
         "verified_by_backend": counts,
         "failures": failures,
         "read_only": True,
+        "scan_consistency": "bounded_high_water_mark_not_transactional_snapshot",
+        "high_water_mark_present": through is not None,
         "ok": not failures,
     }
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
