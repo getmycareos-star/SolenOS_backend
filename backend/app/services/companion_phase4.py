@@ -121,7 +121,8 @@ def _source_is_currently_usable(current_status: str, assessment_status: str) -> 
     )
 _VOICE_TOPIC = re.compile(
     r"\b(prefer(?:ence|ences)?|wish(?:es)?|value(?:s)?|comfort|communication|"
-    r"routine choice|personal goal|what matters|dislike(?:s)?)\b",
+    r"routine(?:s)?|priority|priorities|decision|participation|choice|"
+    r"personal goal|what matters|dislike(?:s)?)\b",
     re.I,
 )
 
@@ -142,7 +143,7 @@ def _iso(value: Any) -> str | None:
 
 
 def _explicit_person_speaker(record: dict[str, Any]) -> tuple[bool, str | None]:
-    """Require explicit person attribution, including structured document-candidate provenance."""
+    """Require explicit person attribution, including structured Person's Voice provenance."""
     candidates = [
         ("source_speaker", record.get("source_speaker")),
         ("speaker_role", record.get("speaker_role")),
@@ -155,6 +156,22 @@ def _explicit_person_speaker(record: dict[str, Any]) -> tuple[bool, str | None]:
     ]
     source_context = record.get("source_context")
     if isinstance(source_context, dict):
+        # Person's Voice entries are caregiver-recorded reports about what the
+        # person directly expressed. Only the explicit direct-expression source
+        # kind qualifies; observations and interpretations must not be promoted
+        # into the person's own voice.
+        if source_context.get("kind") == "persons_voice":
+            if source_context.get("source_kind") != "direct_expression":
+                return False, None
+            candidates = [
+                (key, value) for key, value in candidates
+                if not (
+                    key == "source_label"
+                    and re.sub(r"[^a-z0-9_]+", "_", str(value or "").casefold()).strip("_")
+                    in {"person_s_voice", "persons_voice"}
+                )
+            ]
+            candidates.append(("source_context.source_kind", "person"))
         candidates.append(("source_context.source_attribution", source_context.get("source_attribution")))
         document_candidate = source_context.get("document_candidate")
         if isinstance(document_candidate, dict):
@@ -281,6 +298,11 @@ def extract_explicit_person_voice_records(
             record["source_context_kind"] = source_context.get("kind")
             record["source_context_authority"] = source_context.get("authority")
             record["person_voice_attribution"] = "explicit_person_speaker_field:" + str(speaker_field)
+            record["person_voice_category"] = source_context.get("category")
+            record["person_voice_source_kind"] = source_context.get("source_kind")
+            record["person_voice_contributor_label"] = source_context.get("contributor_label")
+            record["person_voice_communication_method"] = source_context.get("communication_method")
+            record["person_voice_support_used"] = source_context.get("support_used")
             record["person_voice_expression"] = expression.strip()[:700]
             record["person_voice_expression_form"] = (
                 "explicitly_marked_verbatim"
