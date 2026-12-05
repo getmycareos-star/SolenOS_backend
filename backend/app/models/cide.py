@@ -103,7 +103,13 @@ def _prevent_cide_decision_deletion(mapper, connection, target):
 @event.listens_for(Session, "before_flush")
 def _prevent_cide_outcome_mutation(session, flush_context, instances):
     model = CareDecisionOutcome
-    if any(isinstance(item, model) for item in session.dirty):
-        raise ValueError("Decision outcomes are append-only")
-    if any(isinstance(item, model) for item in session.deleted):
-        raise ValueError("Decision outcomes cannot be deleted")
+    if any(
+        isinstance(item, model) and (item.event_type is not None or item.idempotency_key is not None)
+        for item in session.dirty
+    ):
+        raise ValueError("CIDE decision outcomes are append-only")
+    if any(
+        isinstance(item, model) and (item.event_type is not None or item.idempotency_key is not None)
+        for item in session.deleted
+    ):
+        raise ValueError("CIDE decision outcomes cannot be deleted")
