@@ -56,7 +56,7 @@ def test_intervention_response_and_medical_differential_are_not_diagnoses():
     rows = [
         row(i, day=i, category="confusion_disorientation",
             context={"intervention": "familiar music", "outcome": "settled"},
-            passage="Suddenly much more confused; possible fever and urinary infection. Familiar music helped her settle.")
+            passage="Suddenly much more confused; possible fever and urinary infection. Familiar music helped her settle and she settled.")
         for i in range(3)
     ]
     result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
