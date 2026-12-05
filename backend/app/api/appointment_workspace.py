@@ -1824,6 +1824,7 @@ def _parse_appointment_event_time(value: Optional[str]):
 def create_appointment_outcome_proposals(record_id: str, request: Request, db: Session = Depends(get_db)):
     """Create idempotent, review-required LCR candidates from an immutable workspace revision."""
     person_id, caregiver_id = _scope(request, db)
+    _require_appointment_permission(request, db, person_id, caregiver_id, "view_lcr", read_only=True)
     _require_appointment_permission(request, db, person_id, caregiver_id, "add_evidence", read_only=False)
     row = db.query(AppointmentWorkspaceRecord).filter(
         AppointmentWorkspaceRecord.id == record_id,
@@ -1951,6 +1952,7 @@ def review_appointment_outcome_proposal(
     db: Session = Depends(get_db),
 ):
     person_id, caregiver_id = _scope(request, db)
+    _require_appointment_permission(request, db, person_id, caregiver_id, "view_lcr", read_only=True)
     _require_appointment_permission(request, db, person_id, caregiver_id, "add_evidence", read_only=False)
     decision = (payload.decision or "").strip().lower()
     if decision not in {"accept", "correct", "reject"}:
