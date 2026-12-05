@@ -603,6 +603,40 @@ jobs:
           engine.dispose()
           PY
 
+      - name: Verify SCAL authorization ledger rejects UPDATE, DELETE and TRUNCATE
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          from sqlalchemy import text
+          from sqlalchemy.exc import DBAPIError
+          from app.core.database import engine
+
+          with engine.connect() as connection:
+              for statement in (
+                  "UPDATE access_policy_decisions SET reason_code = reason_code",
+                  "DELETE FROM access_policy_decisions",
+                  "TRUNCATE access_policy_decisions",
+              ):
+                  outer = connection.begin()
+                  nested = connection.begin_nested()
+                  rejected = False
+                  try:
+                      connection.execute(text(statement))
+                  except DBAPIError as exc:
+                      rejected = "append-only" in str(exc).lower()
+                  finally:
+                      if nested.is_active:
+                          nested.rollback()
+                      if outer.is_active:
+                          outer.rollback()
+                  if not rejected:
+                      raise SystemExit(
+                          "SCAL audit ledger accepted a forbidden mutation: "
+                          + statement.split()[0]
+                      )
+          print("SCAL_AUDIT_APPEND_ONLY_UPDATE_DELETE_TRUNCATE=PASS")
+          PY
+
       - name: Verify freshness append-only triggers reject direct SQL mutation
         working-directory: backend
         run: |
