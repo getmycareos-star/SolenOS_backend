@@ -2584,7 +2584,7 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
                 FROM pg_trigger AS t
                 JOIN pg_class AS relation ON relation.oid = t.tgrelid
                 JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-                JOIN pg_proc AS p ON p.oid = trigger.tgfoid
+                JOIN pg_proc AS p ON p.oid = t.tgfoid
                 WHERE namespace.nspname = 'public'
                   AND relation.relname = 'access_policy_decisions'
                   AND NOT t.tgisinternal
