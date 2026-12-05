@@ -141,14 +141,50 @@ def _source_reference(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _distinct(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    seen: set[str] = set()
+    """Collapse duplicate extraction of one episode, not separate episodes in one source.
+
+    Evidence IDs represent source documents, not episode identity. Several dated
+    observations may legitimately come from one caregiver note or document.
+    """
+    seen: set[tuple[str, str, str, str]] = set()
     result = []
-    for row in sorted(rows, key=lambda r: (_time(r.get("occurred_at") or r.get("observed_at")) or datetime.max.replace(tzinfo=timezone.utc), str(r.get("id") or ""))):
+    for row in sorted(
+        rows,
+        key=lambda r: (
+            _time(r.get("occurred_at") or r.get("observed_at"))
+            or datetime.max.replace(tzinfo=timezone.utc),
+            str(r.get("id") or ""),
+        ),
+    ):
         source_id = _source_id(row)
-        if source_id and source_id not in seen:
-            seen.add(source_id)
+        occurred = _time(row.get("occurred_at") or row.get("observed_at"))
+        identity = (
+            source_id,
+            occurred.isoformat() if occurred else "unknown",
+            _text(row.get("attribute")),
+            _text(row.get("source_passage") or row.get("value_text")),
+        )
+        if source_id and identity not in seen:
+            seen.add(identity)
             result.append(row)
     return result
+
+
+def _source_diversity(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    evidence_sources = {_source_id(row) for row in rows if _source_id(row)}
+    reporters = {
+        str(row.get("observer_caregiver_id") or row.get("observer_label") or "").strip().casefold()
+        for row in rows
+        if str(row.get("observer_caregiver_id") or row.get("observer_label") or "").strip()
+    }
+    return {
+        "distinct_source_count": len(evidence_sources),
+        "distinct_reporter_count": len(reporters),
+        "corroboration_status": (
+            "multiple_reporters_recorded" if len(reporters) > 1
+            else "single_reporter_or_reporter_unknown"
+        ),
+    }
 
 
 def _response(row: dict[str, Any], context: dict[str, str]) -> str:
@@ -250,7 +286,7 @@ def build_behavioral_intelligence(
             associations.append({
                 "behaviour_category": category, "context_dimension": key,
                 "context_value": value, "association_status": "suspected_association",
-                "observation_count": len(unique), "distinct_observation_days": len(days),
+                "observation_count": len(unique), **_source_diversity(unique), "distinct_observation_days": len(days),
                 "evidence_ids": sorted({_source_id(r) for r in unique}),
                 "source_references": [_source_reference(r) for r in unique],
                 "statement": f"{category.replace('_', ' ')} has repeatedly been reported alongside {key.replace('_', ' ')}: {value}. This is an association to review, not an established cause.",
@@ -259,7 +295,7 @@ def build_behavioral_intelligence(
         for (intervention, response), matched in intervention_groups.items():
             responses.append({
                 "behaviour_category": category, "intervention": intervention,
-                "recorded_response": response, "observation_count": len(matched),
+                "recorded_response": response, "observation_count": len(matched), **_source_diversity(matched),
                 "evidence_ids": sorted({_source_id(r) for r in matched}),
                 "source_references": [_source_reference(r) for r in matched],
                 "interpretation": "Recorded response history only; sequence does not establish that the intervention caused the outcome.",
