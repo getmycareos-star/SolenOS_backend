@@ -28,9 +28,22 @@ def test_relationship_and_member_flag_do_not_grant_family_permissions():
     assert caregiver_has_permission(g, "view_documents")
     assert not caregiver_has_permission(g, "view_lcr")
 
-def test_primary_authority_requires_both_persisted_attributes():
-    assert evaluate_caregiver_grant(grant(role="primary", can_manage_members=True, permissions=[]), "view_lcr").allowed
-    assert not evaluate_caregiver_grant(grant(role="primary", can_manage_members=False, permissions=[]), "view_lcr").allowed
+def test_primary_membership_admin_does_not_receive_implicit_care_data_permissions():
+    primary_admin = grant(role="primary", can_manage_members=True, permissions=[])
+    assert evaluate_caregiver_grant(primary_admin, "manage_members").allowed
+    assert not evaluate_caregiver_grant(primary_admin, "view_lcr").allowed
+    assert not evaluate_caregiver_grant(primary_admin, "view_documents").allowed
+
+    explicitly_granted_primary = grant(
+        role="primary", can_manage_members=True, permissions=["view_lcr"]
+    )
+    assert evaluate_caregiver_grant(explicitly_granted_primary, "view_lcr").allowed
+    assert not evaluate_caregiver_grant(explicitly_granted_primary, "view_documents").allowed
+
+    family_with_admin_flag = grant(
+        role="family", can_manage_members=True, permissions=["view_lcr"]
+    )
+    assert not evaluate_caregiver_grant(family_with_admin_flag, "manage_members").allowed
 
 def test_denied_operation_is_generic_and_audited(monkeypatch):
     import app.services.caregiver_permissions as mod
