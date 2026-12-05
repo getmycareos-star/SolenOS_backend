@@ -1296,3 +1296,118 @@ def test_document_review_dependency_can_use_latest_candidate_decision():
     lineage = result[0]["record"]["evidence_lineage"][0]
     assert lineage["lineage_validation"] == "person_scoped_latest_document_candidate_review_event"
     assert lineage["current_source_status"] == "latest_append_only_review_decision:accept"
+
+
+
+def test_structured_person_voice_direct_expression_reaches_companion_with_caregiver_provenance():
+    context = {
+        "sources": {
+            "assertions": {
+                "items": [
+                    {
+                        "id": "person-voice-direct",
+                        "field": "persons_voice.personal_preferences",
+                        "subject_type": "person",
+                        "assertion_kind": "current_state",
+                        "asserted_value": "I prefer breakfast after getting dressed.",
+                        "source_label": "Person's Voice",
+                        "source_context": {
+                            "kind": "persons_voice",
+                            "category": "personal_preferences",
+                            "source_kind": "direct_expression",
+                            "contributor_label": "Daughter",
+                            "communication_method": "supported_communication",
+                            "support_used": "Picture choices and extra time.",
+                        },
+                        "created_by_caregiver_id": "caregiver-1",
+                        "assertion_status": "reported",
+                        "epistemic_state": "reported",
+                        "recorded_at": "2026-12-05T10:00:00+00:00",
+                    },
+                    {
+                        "id": "person-voice-observation",
+                        "field": "persons_voice.comfort_distress",
+                        "asserted_value": "Seems calmer with music.",
+                        "source_label": "Person's Voice",
+                        "source_context": {
+                            "kind": "persons_voice",
+                            "category": "comfort_distress",
+                            "source_kind": "caregiver_observation",
+                        },
+                        "source_speaker": "person",
+                        "assertion_status": "reported",
+                    },
+                    {
+                        "id": "person-voice-interpretation",
+                        "field": "persons_voice.expressed_wishes",
+                        "asserted_value": "May want to stay at home.",
+                        "source_label": "Person's Voice",
+                        "source_context": {
+                            "kind": "persons_voice",
+                            "category": "expressed_wishes",
+                            "source_kind": "caregiver_interpretation",
+                        },
+                        "source_speaker": "person",
+                        "assertion_status": "reported",
+                        "epistemic_state": "uncertain",
+                    },
+                    {
+                        "id": "person-voice-conflicting-speaker",
+                        "field": "persons_voice.expressed_wishes",
+                        "asserted_value": "I want to stay at home.",
+                        "source_label": "Person's Voice",
+                        "source_speaker": "daughter",
+                        "source_context": {
+                            "kind": "persons_voice",
+                            "category": "expressed_wishes",
+                            "source_kind": "direct_expression",
+                        },
+                        "assertion_status": "reported",
+                        "epistemic_state": "reported",
+                    },
+                ]
+            }
+        }
+    }
+
+    result = extract_explicit_person_voice_records(context)
+    assert [item["source_id"] for item in result] == ["person-voice-direct"]
+    record = result[0]["record"]
+    assert record["person_voice_attribution"] == "explicit_person_speaker_field:source_context.source_kind"
+    assert record["person_voice_status"] == "caregiver_recorded_person_expression"
+    assert record["person_voice_expression_form"] == "recorded_wording_not_verified_verbatim"
+    assert record["person_voice_category"] == "personal_preferences"
+    assert record["person_voice_contributor_label"] == "Daughter"
+    assert record["person_voice_communication_method"] == "supported_communication"
+    assert record["person_voice_support_used"] == "Picture choices and extra time."
+    assert record["preference_currentness"] == "currentness_not_established"
+
+
+def test_person_voice_topic_filter_includes_daily_routines_priorities_and_decision_participation():
+    categories = [
+        ("daily_routines", "I prefer a quiet pause before morning activities."),
+        ("personal_priorities", "Spending time with family matters most to me."),
+        ("decision_participation", "I want to choose which activities I take part in."),
+    ]
+    items = []
+    for index, (category, value) in enumerate(categories):
+        items.append({
+            "id": f"person-voice-category-{index}",
+            "field": f"persons_voice.{category}",
+            "asserted_value": value,
+            "source_label": "Person's Voice",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": category,
+                "source_kind": "direct_expression",
+            },
+            "created_by_caregiver_id": "caregiver-1",
+            "assertion_status": "reported",
+            "epistemic_state": "reported",
+        })
+    result = extract_explicit_person_voice_records({"sources": {"assertions": {"items": items}}})
+    assert [item["source_id"] for item in result] == [
+        "person-voice-category-0",
+        "person-voice-category-1",
+        "person-voice-category-2",
+    ]
