@@ -371,3 +371,15 @@ def test_transparency_access_uses_central_scal_audit_for_lcr_or_document_scope()
     assert '"view_lcr"' in source
     assert '"view_documents"' in source
     assert "caregiver_has_permission" not in source
+
+
+def test_identity_security_routes_revalidate_bearer_and_active_membership():
+    import inspect
+    from app.api import identity_security
+
+    source = inspect.getsource(identity_security._scope)
+    assert "authorization.partition" in source
+    assert "AnonymousSession.token_hash" in source
+    assert "AnonymousSession.expires_at" in source
+    assert "CaregiverAccessGrant.status == \"active\"" in source
+    assert "CaregiverAccessGrant.revoked_at.is_(None)" in source
