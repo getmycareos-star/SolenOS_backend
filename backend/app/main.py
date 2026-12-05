@@ -54,6 +54,7 @@ from app.services.care_continuity import (
 from app.core.config import get_settings
 from app.core.database import Base, database_schema_differences, get_db, SessionLocal
 from app.core.runtime_role_certification import collect_runtime_role_certification
+from app.core.database_config import migration_database_identity_is_separate
 from app.services.caregiver_permissions import require_caregiver_permission, require_request_caregiver_permission
 from app.api.open_loops import router as open_loops_router, open_loop_maintenance_loop
 from app.request_metrics import RequestMetricsMiddleware
@@ -2655,8 +2656,9 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
             }
             try:
                 runtime_role_certification = collect_runtime_role_certification(db.connection())
-                migration_identity_separation_configured = bool(
-                    os.getenv("SOLENOS_MIGRATION_DATABASE_URL", "").strip()
+                migration_identity_separation_configured = migration_database_identity_is_separate(
+                    os.getenv("DATABASE_URL", ""),
+                    os.getenv("SOLENOS_MIGRATION_DATABASE_URL", ""),
                 )
                 runtime_role_certification["checks"]["migration_identity_separation_configured"] = (
                     migration_identity_separation_configured
