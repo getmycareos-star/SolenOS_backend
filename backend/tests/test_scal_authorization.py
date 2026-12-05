@@ -17,6 +17,11 @@ def test_closed_catalog_denies_unknown_permission():
 def test_invalid_membership_or_grant_fails_closed(g):
     assert not evaluate_caregiver_grant(g, "view_lcr").allowed
 
+def test_default_family_permissions_include_explicit_record_correction():
+    from app.services.caregiver_permissions import DEFAULT_FAMILY_PERMISSIONS
+    assert "correct_records" in DEFAULT_FAMILY_PERMISSIONS
+
+
 def test_documents_only_is_hard_scope_ceiling():
     g = grant(access_scope="documents_only", permissions=["view_documents", "view_lcr"])
     assert evaluate_caregiver_grant(g, "view_documents").allowed
