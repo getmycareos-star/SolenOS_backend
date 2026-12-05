@@ -66,7 +66,7 @@ def upgrade():
 
     if existing:
         predicate = re.sub(
-            r"[()\\s]", "", (existing["predicate"] or "").lower()
+            r"[()\s]", "", (existing["predicate"] or "").lower()
         ).replace("::text", "").replace("::character varying", "")
         if (
             not existing["is_unique"]
