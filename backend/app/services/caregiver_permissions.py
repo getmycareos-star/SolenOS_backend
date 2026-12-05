@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.services.scal_authorization import SCAL_PERMISSION_KEYS, evaluate_caregiver_grant, persist_policy_decision
 
-CAREGIVER_PERMISSION_KEYS = SCAL_PERMISSION_KEYS
+CAREGIVER_PERMISSION_KEYS = frozenset(key for key in SCAL_PERMISSION_KEYS if key != "manage_members")
 DEFAULT_FAMILY_PERMISSIONS = frozenset({
     "view_lcr", "view_conversations", "add_evidence", "manage_responsibilities",
     "manage_reminders", "complete_assigned_reminders", "manage_handoffs",
