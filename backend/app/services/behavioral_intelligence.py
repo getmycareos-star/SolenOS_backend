@@ -264,9 +264,9 @@ def _response(row: dict[str, Any], context: dict[str, str]) -> str:
     value = _text(context.get("outcome") or context.get("response"))
     source = _text(row.get("source_passage"))
     combined = value + " " + source
-    if any(term in combined for term in WORSENING):
+    if any(_contains_unnegated_term(combined, term) for term in WORSENING):
         return "reported_worsening"
-    if any(term in combined for term in IMPROVEMENT):
+    if any(_contains_unnegated_term(combined, term) for term in IMPROVEMENT):
         return "reported_improvement"
     return "reported_mixed_or_unclear" if value else "outcome_not_recorded"
 
