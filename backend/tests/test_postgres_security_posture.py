@@ -127,6 +127,7 @@ def test_posture_report_does_not_confuse_policy_presence_with_rls_enforcement():
         _Bind(_Connection(identity, tables, policies))
     )
     assert report["role_is_restricted"] is True
+    assert report["rls_coverage_complete"] is False
     assert report["tenant_tables_missing_forced_rls_or_policy"][0]["table_name"] == "care_events"
 
 
@@ -139,3 +140,39 @@ def test_non_postgres_database_is_rejected():
     import pytest
     with pytest.raises(RuntimeError, match="PostgreSQL is required"):
         collect_postgres_security_posture(SQLiteBind())
+
+
+def test_posture_report_requires_forced_rls_and_policy_for_coverage():
+    identity = {
+        "current_role": "solenos_app",
+        "session_role": "solenos_app",
+        "current_role_is_superuser": False,
+        "current_role_bypasses_rls": False,
+        "session_role_is_superuser": False,
+        "session_role_bypasses_rls": False,
+    }
+    tables = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "table_owner": "migration_owner",
+        "rls_enabled": True,
+        "rls_forced": True,
+    }]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "policy_name": "care_events_person_scope",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": "person_id = current_setting('app.current_person_id', true)",
+        "check_expression": "person_id = current_setting('app.current_person_id', true)",
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    assert report["role_is_restricted"] is True
+    assert report["rls_coverage_complete"] is True
+    assert report["tenant_tables_missing_forced_rls_or_policy"] == []
+
+
