@@ -187,3 +187,32 @@ def test_medical_pain_match_does_not_fire_inside_unrelated_word():
     item = row(1, category="distress", passage="She was distressed while painting a picture.")
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     assert result["possible_physical_or_medical_contributors"] == []
+
+
+
+def test_explicitly_negated_behaviour_is_not_counted_as_an_episode():
+    rows = [
+        row(1, passage="She was not agitated and showed no signs of distress."),
+        row(2, passage="She never wandered and was without anxiety."),
+        row(3, passage="She denied feeling frightened and did not pace."),
+    ]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["behavioural_findings"] == []
+    assert result["coverage_and_uncertainty"]["eligible_behaviour_observation_count"] == 0
+
+
+def test_positive_behaviour_in_a_separate_sentence_survives_prior_negated_sentence():
+    item = row(
+        1,
+        passage="There was no agitation earlier. Later she became agitated and paced for ten minutes.",
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    categories = {finding["category"] for finding in result["behavioural_findings"]}
+    assert "agitation" in categories
+
+
+def test_negated_structured_behaviour_category_is_overruled_by_source_wording():
+    item = row(1, passage="No distress was observed during the visit.")
+    item["attribute"] = "distress"
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["behavioural_findings"] == []
