@@ -113,7 +113,8 @@ def _explicit_context(row: dict[str, Any]) -> dict[str, str]:
     }
     occurred = _time(row.get("occurred_at") or row.get("observed_at"))
     zone = row.get("occurred_at_timezone")
-    if occurred and zone:
+    precision = _text(row.get("occurred_at_precision"))
+    if occurred and zone and precision == "exact":
         try:
             hour = occurred.astimezone(ZoneInfo(str(zone))).hour
             result.setdefault("time_of_day", "morning" if 5 <= hour < 12 else "afternoon" if 12 <= hour < 17 else "evening" if 17 <= hour < 22 else "overnight")
