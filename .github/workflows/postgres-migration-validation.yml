@@ -612,12 +612,22 @@ jobs:
           from app.core.database import engine
 
           with engine.connect() as connection:
+              outer = connection.begin()
+              connection.execute(text("""
+                  INSERT INTO access_policy_decisions
+                      (id, permission_key, resource_type, decision, reason_code,
+                       policy_version, occurred_at)
+                  VALUES
+                      ('ci-scal-append-only-probe', 'view_lcr', 'living_care_record',
+                       'deny', 'ci_probe', 'ci-probe', now())
+              """))
               for statement in (
-                  "UPDATE access_policy_decisions SET reason_code = reason_code",
-                  "DELETE FROM access_policy_decisions",
+                  "UPDATE access_policy_decisions SET reason_code = reason_code "
+                  "WHERE id = 'ci-scal-append-only-probe'",
+                  "DELETE FROM access_policy_decisions "
+                  "WHERE id = 'ci-scal-append-only-probe'",
                   "TRUNCATE access_policy_decisions",
               ):
-                  outer = connection.begin()
                   nested = connection.begin_nested()
                   rejected = False
                   try:
@@ -627,13 +637,13 @@ jobs:
                   finally:
                       if nested.is_active:
                           nested.rollback()
-                      if outer.is_active:
-                          outer.rollback()
                   if not rejected:
+                      outer.rollback()
                       raise SystemExit(
                           "SCAL audit ledger accepted a forbidden mutation: "
                           + statement.split()[0]
                       )
+              outer.rollback()
           print("SCAL_AUDIT_APPEND_ONLY_UPDATE_DELETE_TRUNCATE=PASS")
           PY
 
