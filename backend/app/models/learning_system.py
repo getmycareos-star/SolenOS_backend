@@ -36,6 +36,9 @@ class ProductFeedback(Base):
     status = Column(String(24), nullable=False, default="received", server_default="received")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     withdrawn_at = Column(DateTime(timezone=True), nullable=True)
+    resolution_note = Column(Text, nullable=True)
+    reviewer_id = Column(String(120), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
 
 class LearningSignal(Base):
     __tablename__ = "learning_signals"
@@ -53,3 +56,46 @@ class LearningSignal(Base):
     evidence_event_ids = Column(JSON, nullable=False, default=list)
     status = Column(String(24), nullable=False, default="needs_review", server_default="needs_review")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class LearningAggregate(Base):
+    """K-anonymous cross-caregiver usage patterns; contains no subject identifiers."""
+    __tablename__ = "learning_aggregates"
+    __table_args__ = (
+        UniqueConstraint("fingerprint", name="uq_learning_aggregate_fingerprint"),
+        Index("ix_learning_aggregates_window", "window_end"),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    workflow = Column(String(48), nullable=False)
+    event_name = Column(String(64), nullable=False)
+    event_count = Column(Integer, nullable=False, default=0)
+    distinct_people = Column(Integer, nullable=False, default=0)
+    minimum_subject_threshold = Column(Integer, nullable=False, default=5)
+    fingerprint = Column(String(64), nullable=False)
+    window_start = Column(DateTime(timezone=True), nullable=False)
+    window_end = Column(DateTime(timezone=True), nullable=False)
+    status = Column(String(24), nullable=False, default="needs_review", server_default="needs_review")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class LearningImprovement(Base):
+    """Human-governed product improvement with measurable before/after evidence."""
+    __tablename__ = "learning_improvements"
+    __table_args__ = (
+        Index("ix_learning_improvements_status", "status"),
+        Index("ix_learning_improvements_aggregate", "aggregate_id"),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    aggregate_id = Column(String(36), ForeignKey("learning_aggregates.id", ondelete="RESTRICT"), nullable=False)
+    title = Column(String(180), nullable=False)
+    hypothesis = Column(Text, nullable=False)
+    status = Column(String(24), nullable=False, default="proposed", server_default="proposed")
+    success_criteria = Column(JSON, nullable=False, default=dict)
+    baseline_metrics = Column(JSON, nullable=False, default=dict)
+    result_metrics = Column(JSON, nullable=False, default=dict)
+    reviewer_id = Column(String(120), nullable=False)
+    verification_note = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    verified_at = Column(DateTime(timezone=True), nullable=True)
