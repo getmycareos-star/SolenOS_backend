@@ -60,7 +60,7 @@ def test_intervention_response_and_medical_differential_are_not_diagnoses():
         for i in range(3)
     ]
     result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
-    assert result["intervention_response_history"][0]["recorded_response"] == "reported_improvement"
+    assert result["intervention_response_history"][0]["recorded_response"] == "reported_mixed_or_unclear"
     assert result["possible_physical_or_medical_contributors"]
     assert "cannot determine the cause" in result["possible_physical_or_medical_contributors"][0]["guidance"]
 
