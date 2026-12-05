@@ -92,7 +92,7 @@ def _seed_fixture(database_url: str, ids: dict[str, str], document: bytes) -> No
                     (id, person_id, caregiver_id, role, access_scope, permissions, status,
                      can_manage_members, granted_by_caregiver_id, granted_at)
                 VALUES (:id, :person_id, :caregiver_id, 'primary', 'full_record',
-                        CAST(:permissions AS jsonb), 'active', true, :caregiver_id, :granted_at)
+                        CAST(:permissions AS json), 'active', true, :caregiver_id, :granted_at)
             """), {
                 "id": str(uuid.uuid4()),
                 "person_id": ids["person"],
