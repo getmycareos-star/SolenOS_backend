@@ -69,13 +69,17 @@ def reconcile_care_event(payload: CareDeltaReconcileRequest, request: Request, d
     if str(payload.person_id) != str(scoped_person_id):
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
-    # Reconciliation reads the LCR for comparison; persisting a run is a
-    # separate operation and requires the caregiver's explicit evidence-write
-    # capability. A view-only caregiver may request no durable mutation.
+    # Both persisted and non-persisted reconciliation read the LCR. The
+    # persist flag controls mutation only; it must never bypass read authority.
+    request_id = getattr(request.state, "request_id", None)
+    require_caregiver_permission(
+        db, scoped_person_id, scoped_caregiver_id, "view_lcr",
+        request_id=request_id,
+    )
     if payload.persist:
         require_caregiver_permission(
             db, scoped_person_id, scoped_caregiver_id, "add_evidence",
-            request_id=getattr(request.state, "request_id", None),
+            request_id=request_id,
         )
     return reconcile_event(
         db, person_id=scoped_person_id, event_date=payload.event_date, source=payload.source,
@@ -88,9 +92,13 @@ def reconcile_care_event(payload: CareDeltaReconcileRequest, request: Request, d
 
 @router.get("/runs/{person_id}")
 def list_delta_runs(person_id: str, request: Request, limit: int = 25, offset: int = 0, db: Session = Depends(get_db)):
-    scoped_person_id, _ = _scoped_identity(request, db)
+    scoped_person_id, scoped_caregiver_id = _scoped_identity(request, db)
     if str(person_id) != str(scoped_person_id):
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+    require_caregiver_permission(
+        db, scoped_person_id, scoped_caregiver_id, "view_lcr",
+        request_id=getattr(request.state, "request_id", None),
+    )
     rows = db.query(CareDeltaRun).filter(
         CareDeltaRun.person_id == scoped_person_id
     ).order_by(CareDeltaRun.created_at.desc(), CareDeltaRun.id.desc()).offset(max(0, offset)).limit(max(1, min(limit, 100))).all()
