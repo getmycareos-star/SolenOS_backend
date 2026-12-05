@@ -2655,6 +2655,15 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
             }
             try:
                 runtime_role_certification = collect_runtime_role_certification(db.connection())
+                migration_identity_separation_configured = bool(
+                    os.getenv("SOLENOS_MIGRATION_DATABASE_URL", "").strip()
+                )
+                runtime_role_certification["checks"]["migration_identity_separation_configured"] = (
+                    migration_identity_separation_configured
+                )
+                if not migration_identity_separation_configured:
+                    runtime_role_certification["restricted"] = False
+                    runtime_role_certification["status"] = "blocked"
             except Exception as exc:
                 runtime_role_certification = {
                     "status": "unavailable",
