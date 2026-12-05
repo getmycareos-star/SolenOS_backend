@@ -1716,6 +1716,7 @@ def test_recovery_retries_pending_situation_capture_from_persisted_sources(monke
         _Query([pending]),
         _Query([]),
         _Query(event),
+        _Query([("evidence-recovery",)]),
     ])
     db.query.side_effect = lambda model: next(queries)
     execution_call = Mock(return_value={
