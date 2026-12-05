@@ -57,7 +57,7 @@ def _contains_term(text: str, term: str) -> bool:
     """Match medical phrases on word boundaries; '*' denotes a word prefix."""
     prefix = term.endswith("*")
     token = term[:-1] if prefix else term
-    pattern = r"\\b" + re.escape(token).replace(r"\\ ", r"\\s+") + (r"\\w*" if prefix else r"\\b")
+    pattern = r"\b" + re.escape(token).replace(r"\ ", r"\s+") + (r"\w*" if prefix else r"\b")
     return re.search(pattern, text) is not None
 
 
