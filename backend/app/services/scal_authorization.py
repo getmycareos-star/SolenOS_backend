@@ -4,11 +4,11 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session, sessionmaker
-from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.access_policy_decision import AccessPolicyDecision
+from app.models.caregiver_access import CaregiverAccessGrant
 
 logger = logging.getLogger(__name__)
-SCAL_POLICY_VERSION = "scal-2026-12-05.1"
+SCAL_POLICY_VERSION = "scal-2026-12-05.2"
 SCAL_PERMISSION_CATALOG = {
     "view_lcr": ("living_care_record", "read"),
     "view_conversations": ("companion_conversation", "read"),
@@ -32,6 +32,7 @@ class SCALDecision:
     policy_version: str = SCAL_POLICY_VERSION
 
 def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str) -> SCALDecision:
+    """Pure policy evaluation. Identity labels and family relationships grant nothing."""
     if not isinstance(permission, str) or permission not in SCAL_PERMISSION_CATALOG:
         return SCALDecision(False, "unknown_permission")
     if grant is None:
@@ -52,9 +53,11 @@ def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str
         return SCALDecision(False, "permission_not_granted")
     return SCALDecision(True, "explicit_permission_grant")
 
-def persist_denied_decision(db: Session, *, person_id: str | None, caregiver_id: str | None,
-                            permission: str, reason_code: str, request_id: str | None = None) -> None:
-    """Write minimal denial telemetry in an independent PostgreSQL transaction."""
+def persist_policy_decision(db: Session, *, person_id: str | None, caregiver_id: str | None,
+                            permission: str, decision: str, reason_code: str, request_id: str | None = None) -> None:
+    """Persist minimal allow/deny telemetry in a separate PostgreSQL transaction."""
+    if decision not in {"allow", "deny"}:
+        raise ValueError("SCAL decision must be allow or deny")
     try:
         bind = db.get_bind()
         if bind.dialect.name != "postgresql":
@@ -62,11 +65,11 @@ def persist_denied_decision(db: Session, *, person_id: str | None, caregiver_id:
         factory = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
         audit_db = factory()
         try:
-            resource, _ = SCAL_PERMISSION_CATALOG.get(permission, ("unknown", "unknown"))
+            resource, _operation = SCAL_PERMISSION_CATALOG.get(permission, ("unknown", "unknown"))
             audit_db.add(AccessPolicyDecision(
                 person_id=person_id, actor_caregiver_id=caregiver_id,
                 permission_key=(permission if isinstance(permission, str) else "invalid")[:80],
-                resource_type=resource[:80], decision="deny", reason_code=reason_code[:80],
+                resource_type=resource[:80], decision=decision, reason_code=reason_code[:80],
                 policy_version=SCAL_POLICY_VERSION,
                 request_id=request_id[:128] if isinstance(request_id, str) else None,
                 occurred_at=datetime.now(timezone.utc),
@@ -78,4 +81,4 @@ def persist_denied_decision(db: Session, *, person_id: str | None, caregiver_id:
         finally:
             audit_db.close()
     except Exception:
-        logger.exception("SCAL denial audit persistence failed; protected request remains denied")
+        logger.exception("SCAL policy audit persistence failed; authorization outcome is unchanged")
