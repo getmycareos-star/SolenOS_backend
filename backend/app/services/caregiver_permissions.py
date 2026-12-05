@@ -10,6 +10,26 @@ from app.services.scal_authorization import (
 )
 
 CAREGIVER_PERMISSION_KEYS = frozenset(key for key in SCAL_PERMISSION_KEYS if key not in {"manage_members", "manage_own_privacy_requests"})
+
+def _set_transaction_identity(db: Session, person_id: str, caregiver_id: str) -> None:
+    """Set PostgreSQL transaction-local identity context for future RLS policies.
+
+    This does not itself enforce row isolation. It expires at transaction end
+    and is never stored in connection-global state.
+    """
+    if not hasattr(db, "get_bind"):
+        return
+    bind = db.get_bind()
+    if bind.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+    db.execute(
+        text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ),
+        {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
+    )
 DEFAULT_FAMILY_PERMISSIONS = frozenset({
     "view_lcr", "view_conversations", "add_evidence", "manage_responsibilities",
     "manage_reminders", "complete_assigned_reminders", "manage_handoffs",
@@ -49,6 +69,7 @@ def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str,
             ) from None
     if not policy.allowed:
         raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
+    _set_transaction_identity(db, str(person_id), str(caregiver_id))
     return grant
 
 
