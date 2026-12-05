@@ -95,6 +95,8 @@ def _serialize(assertion: CareAssertion) -> dict:
 
 def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, prior_id: str) -> bool:
     context = _voice_context(existing)
+    if existing.assertion_status not in {"reported", "review_required", "accepted", "caregiver_reviewed"}:
+        return False
     return (
         str(context.get("supersedes_assertion_id") or "") == prior_id
         and str(existing.asserted_value or "") == payload.asserted_value.strip()
