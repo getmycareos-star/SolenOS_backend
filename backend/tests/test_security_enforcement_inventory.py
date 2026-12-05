@@ -99,3 +99,55 @@ def test_source_inspection_uses_actual_function_definition_when_names_repeat():
 def test_scope_helpers_are_counted_as_authorization_evidence():
     assert "_scope" in AUTH_HELPERS
     assert "_caregiver_preferences_scope" in AUTH_HELPERS
+
+
+def test_care_continuity_read_routes_require_explicit_lcr_permission():
+    import inspect
+    from app.api import care_continuity
+
+    protected_reads = (
+        "get_evidence_source_integrity",
+        "list_claim_assessments",
+        "get_claim_assessment_impact",
+        "list_claim_dependencies",
+        "read_lcr_context",
+        "current_medication_records",
+        "current_care_projection",
+        "list_observation_coverage",
+        "get_observation_coverage_assessment",
+        "get_situation_understanding",
+        "situation_understanding_history",
+        "get_situation_understanding_snapshot",
+        "continuity_summary",
+        "list_record_versions",
+        "list_record_snapshots",
+        "reconstruct_record_snapshot_as_of",
+        "list_record_revisions",
+        "list_person_assertions",
+        "list_person_revisions",
+        "list_person_outcomes",
+        "list_person_contradictions",
+        "list_person_assertion_freshness",
+        "list_persisted_next_questions",
+        "list_resource",
+        "get_fact_evidence_integrity",
+        "list_evidence_source_relationships",
+        "list_evidence_observations",
+        "list_evidence_freshness_policies",
+        "list_evidence_freshness_assessments",
+        "list_evidence_completeness_policies",
+        "list_evidence_completeness_assessments",
+    )
+    for name in protected_reads:
+        source = inspect.getsource(getattr(care_continuity, name))
+        assert "require_caregiver_permission" in source, name
+        assert '"view_lcr"' in source, name
+
+
+def test_situation_reassessment_requires_explicit_correction_permission():
+    import inspect
+    from app.api.care_continuity import reassess_situation_understanding
+
+    source = inspect.getsource(reassess_situation_understanding)
+    assert "require_caregiver_permission" in source
+    assert '"correct_records"' in source
