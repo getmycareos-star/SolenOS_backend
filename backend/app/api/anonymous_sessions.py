@@ -127,37 +127,29 @@ def create_anonymous_session(payload: AnonymousSessionCreate, db: Session = Depe
 def refresh_anonymous_session(request: Request, db: Session = Depends(get_db)):
     """Rotate a still-valid anonymous capability without changing record ownership."""
     session_id = getattr(request.state, "anonymous_session_id", None)
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
+    presented_token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
+
+    # Lock the session row and compare the presented capability again inside
+    # the transaction. Middleware authentication alone is not sufficient:
+    # another refresh may have rotated this token while this request waited.
+    # Under PostgreSQL READ COMMITTED, concurrent refreshes serialize here;
+    # only the request presenting the currently stored digest can rotate it.
+    query = db.query(AnonymousSession).filter(
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > now,
+    )
     if session_id:
-        session = (
-            db.query(AnonymousSession)
-            .filter(
-                AnonymousSession.id == session_id,
-                AnonymousSession.revoked_at.is_(None),
-                AnonymousSession.expires_at > now,
-            )
-            .first()
-        )
+        query = query.filter(AnonymousSession.id == session_id)
     else:
-        # Resolve the bearer capability directly as a defensive fallback. The
-        # refresh route must not depend exclusively on ASGI request.state being
-        # propagated through middleware/test-client boundaries.
-        authorization = request.headers.get("authorization", "")
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-        token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
-        session = (
-            db.query(AnonymousSession)
-            .filter(
-                AnonymousSession.token_hash == token_hash,
-                AnonymousSession.revoked_at.is_(None),
-                AnonymousSession.expires_at > now,
-            )
-            .first()
-        )
-    if not session:
-        raise HTTPException(status_code=401, detail="Anonymous session is invalid")
+        query = query.filter(AnonymousSession.token_hash == presented_token_hash)
+    session = query.with_for_update().first()
+    if not session or not secrets.compare_digest(session.token_hash, presented_token_hash):
+        raise HTTPException(status_code=401, detail="Anonymous session is invalid or has already been refreshed")
     caregiver_profile = ensure_caregiver_profile_for_session(
         db, person_id=session.person_id, session_caregiver_id=session.caregiver_id
     )
