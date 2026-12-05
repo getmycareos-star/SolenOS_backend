@@ -14,7 +14,8 @@ SCAL centralizes the backend authorization decision for caregiver resource opera
 - Closed permission catalog; unknown permission keys deny.
 - Central policy evaluator validates membership state, revocation, scope and explicit permission values.
 - documents_only is a hard ceiling and cannot inherit LCR, conversation, handoff or care-management permissions.
-- Primary administrator elevation follows the persisted primary-role and member-management attributes already used by the existing product.
+- Membership administration is a named SCAL permission and requires both full-record scope and the persisted primary-role/member-management attributes. Relationship labels and a generic family role do not qualify.
+- Primary administrator elevation for existing care-record permissions follows the persisted primary-role and member-management attributes already used by the existing product.
 - Malformed permission JSON denies.
 - Existing require_caregiver_permission call sites use this evaluator.
 - Every operation that passes through require_caregiver_permission records a minimal allow or deny decision in PostgreSQL through an independent transaction.
