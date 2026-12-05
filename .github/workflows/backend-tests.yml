@@ -24,6 +24,7 @@ on:
       - ".github/workflows/companion-live-inference.yml"
       - ".github/workflows/delta-engine-live-acceptance.yml"
       - ".github/workflows/postgres-migration-validation.yml"
+      - ".github/workflows/backend-validation.yml"
       - ".github/workflows/backup-recovery.yml"
   pull_request:
     paths:
