@@ -1632,3 +1632,28 @@ def test_shared_coordinator_preserves_related_evidence_status_without_promoting_
     finally:
         monkeypatch.undo()
 
+def test_full_person_reassessment_is_valid_without_arbitrary_source_reference(monkeypatch):
+    person = SimpleNamespace(id="person-full-reassessment")
+    db = _session({Person: person})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+    reference_time = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        person.id,
+        workflow="explicit_change_reassessment",
+        source_caregiver_id="caregiver-full-reassessment",
+        reference_time=reference_time,
+    )
+
+    assert result["workflow"] == "explicit_change_reassessment"
+    assert result["source_event_ids"] == []
+    assert result["source_evidence_ids"] == []
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
+    reconciled.assert_called_once_with(
+        db, person.id, reference_time, protected_assertion_ids=None,
+    )
+    db.commit.assert_not_called()
+    db.rollback.assert_not_called()
+
