@@ -64,6 +64,7 @@ def collect_postgres_security_posture(bind):
         "purpose":"Read-only evidence collection; no schema or role changes are made.",
         "database_dialect":"postgresql", "role":identity,
         "role_is_restricted":not unsafe and not owned,
+        "rls_coverage_complete":not incomplete,
         "tenant_table_count":len(tables),
         "tenant_tables_owned_by_current_role":owned,
         "tenant_tables_missing_forced_rls_or_policy":incomplete,
@@ -75,6 +76,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output")
     parser.add_argument("--require-restricted-role",action="store_true")
+    parser.add_argument("--require-rls-coverage",action="store_true", help="Fail unless every discovered person_id table has RLS enabled, forced, and at least one policy.")
     args=parser.parse_args()
     report=collect_postgres_security_posture(engine)
     rendered=json.dumps(report,indent=2,sort_keys=True,default=str)+"\n"
@@ -85,6 +87,10 @@ def main():
         print("POSTGRES_RUNTIME_ROLE_CERTIFICATION=FAIL",file=sys.stderr)
         return 2
     if args.require_restricted_role: print("POSTGRES_RUNTIME_ROLE_CERTIFICATION=PASS")
+    if args.require_rls_coverage and not report["rls_coverage_complete"]:
+        print("POSTGRES_RLS_COVERAGE_CERTIFICATION=FAIL",file=sys.stderr)
+        return 3
+    if args.require_rls_coverage: print("POSTGRES_RLS_COVERAGE_CERTIFICATION=PASS")
     return 0
 
 if __name__=="__main__": raise SystemExit(main())
