@@ -100,7 +100,7 @@ def _properties(value):
         if key not in PROPERTIES: raise HTTPException(status_code=422, detail="Unsupported usage event property.")
         if isinstance(item, bool): result[key] = item
         elif isinstance(item, int) and -100000 <= item <= 100000: result[key] = item
-        elif isinstance(item, str) and len(item) <= 64 and not re.search(r"[@/\\]", item): result[key] = item
+        elif isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", item): result[key] = item
         else: raise HTTPException(status_code=422, detail="Usage event property value is invalid.")
     return result
 
@@ -145,7 +145,7 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
                 person_id=person_id, caregiver_id=caregiver_id, idempotency_key=item.idempotency_key,
                 event_name=item.event_name, workflow=item.workflow, outcome=item.outcome,
                 properties=_properties(item.properties),
-                occurred_at=item.occurred_at.astimezone(timezone.utc) if item.occurred_at.tzinfo else item.occurred_at.replace(tzinfo=timezone.utc))
+                occurred_at=occurred)
             db.add(event)
             db.flush()
             accepted += 1
