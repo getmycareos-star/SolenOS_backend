@@ -17,7 +17,7 @@ import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import Caregiver, Evidence, Person
-from app.models.care_continuity import EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation
 
 
 pytestmark = pytest.mark.session_security
@@ -136,6 +136,28 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                 extraction_version="behavioural-context-test-v1",
                 created_by_caregiver_id=caregiver_id,
             ))
+            companion_assertion = CareAssertion(
+                id=f"behaviour-companion-assertion-{suffix}",
+                person_id=person_id, subject_type="person", subject_id=person_id,
+                field="care_observation", assertion_kind="time_bound_observation",
+                asserted_value="Mum became distressed while bathing in a noisy bathroom.",
+                source_label="Caregiver-reviewed Companion conversation",
+                source_text=passage,
+                source_context={
+                    "behavioral_context": {
+                        "preceding_activity": "bathing",
+                        "environment": "noisy bathroom",
+                        "intervention": "familiar music",
+                        "outcome": "she settled",
+                    },
+                    "behavioral_context_status": "caregiver_reported_source_quoted",
+                },
+                evidence_ids=[], assertion_status="caregiver_reviewed",
+                epistemic_state="reported", observed_at=now - timedelta(days=8),
+                created_by_caregiver_id=caregiver_id,
+                updated_by_caregiver_id=caregiver_id,
+            )
+            db.add(companion_assertion)
             db.add(AnonymousSession(
                 id=f"behaviour-session-{suffix}", person_id=person_id,
                 caregiver_id=caregiver_id,
@@ -168,6 +190,11 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                 assert body["coverage_and_uncertainty"]["causal_claims_permitted"] is False
                 finding = next(x for x in body["behavioural_findings"] if x["category"] == "distress")
                 assert finding["pattern_status"] == "recurring_observations"
+                assert "behaviour-companion-assertion-" + suffix in finding["source_record_ids"]
+                assert any(
+                    ref["source_record_type"] == "care_assertion"
+                    for ref in finding["source_references"]
+                )
                 assert not any(x["category"] == "agitation" for x in body["behavioural_findings"])
                 medical = body["possible_physical_or_medical_contributors"]
                 assert any(
