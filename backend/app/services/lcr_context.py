@@ -546,8 +546,13 @@ def _safe_value(value: Any, key: str | None = None) -> Any:
                 return _safe_value(parsed, key)
         except (TypeError, json.JSONDecodeError):
             pass
-    if isinstance(value, str) and key in TEXT_FIELDS and len(value) > MAX_TEXT_CHARS:
-        return value[:MAX_TEXT_CHARS] + "… [truncated]"
+    if isinstance(value, str) and key in TEXT_FIELDS:
+        # Preserve longer verbatim source quotations for the prompt serializer.
+        # The final prompt budget, not an early generic 2,400-character field
+        # cap, decides how much of an exact source passage can be carried.
+        field_limit = 8000 if key == "source_text" else MAX_TEXT_CHARS
+        if len(value) > field_limit:
+            return value[:field_limit] + "… [truncated]"
     return value
 
 
@@ -3217,7 +3222,17 @@ def _fit_prompt_record_line(line: str, max_chars: int) -> tuple[str, bool]:
             and len(value.removesuffix(marker)) > 48
         ]
         if candidates:
-            key = max(candidates, key=lambda candidate: len(record[candidate]))
+            # Keep exact source quotations intact as long as possible. Trim
+            # explanatory/derived fields first; source_text is the last text
+            # field shortened because it is the primary provenance payload.
+            non_source_candidates = [
+                candidate for candidate in candidates
+                if candidate not in {"source_text", "source_passage", "original_expression"}
+            ]
+            key = max(
+                non_source_candidates or candidates,
+                key=lambda candidate: len(record[candidate]),
+            )
             value = record[key].removesuffix(marker)
             excess = len(rendered) - available
             keep = max(48, len(value) - excess - len(marker) - 4)
@@ -3556,7 +3571,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 first_record_shares[id(source)] = share
             remaining_budget = max(0, remaining_budget - share * len(document_sources))
         if assertion_sources:
-            pool = min(remaining_budget, int(item_budget * (0.25 if document_sources else 0.55)))
+            pool = min(remaining_budget, int(item_budget * (0.25 if document_sources else 0.72)))
             share = max(1, pool // len(assertion_sources))
             for source in assertion_sources:
                 first_record_shares[id(source)] = share
