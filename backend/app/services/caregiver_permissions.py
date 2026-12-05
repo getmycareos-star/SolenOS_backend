@@ -54,9 +54,13 @@ def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str,
     # through the first successful SCAL decision and must use one care space
     # per unit of work.
     session_info = getattr(db, "info", {})
-    if session_info.get("scal_request_bound"):
-        bound_person_id = session_info.get("scal_person_id")
-        bound_caregiver_id = session_info.get("scal_caregiver_id")
+    bound_person_id = session_info.get("scal_person_id")
+    bound_caregiver_id = session_info.get("scal_caregiver_id")
+    if (
+        session_info.get("scal_request_bound")
+        or bound_person_id is not None
+        or bound_caregiver_id is not None
+    ):
         if (
             not bound_person_id
             or not bound_caregiver_id
