@@ -99,3 +99,20 @@ def test_runtime_role_certification_is_not_applicable_outside_postgresql():
 
     report = collect_runtime_role_certification(SQLiteConnection())
     assert report == {"status": "not_applicable", "restricted": False, "checks": {}}
+
+def test_runtime_role_certification_blocks_executable_security_definer_functions():
+    checks = {
+        "identity_matches": True,
+        "role_flags_restricted": True,
+        "no_elevated_memberships": True,
+        "no_application_table_ownership": True,
+        "no_database_or_schema_ddl": True,
+        "no_application_table_ddl": True,
+        "scal_ledger_present": True,
+        "no_scal_ledger_mutation_privilege": True,
+        "no_executable_security_definer_functions": False,
+    }
+    report = collect_runtime_role_certification(_Connection(checks))
+    assert report["status"] == "blocked"
+    assert report["restricted"] is False
+
