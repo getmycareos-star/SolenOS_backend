@@ -1212,7 +1212,7 @@ def _augment_person_voice_context_from_database(
             "has_more": combined_has_more,
             "candidate_scan_complete": not combined_has_more,
             "returned_history_complete": not combined_has_more,
-            "candidate_count": len(items),
+            "candidate_count": len(database_items),
             "limit": max(1, int(limit)),
             "person_voice_database_scan": {
                 "status": "available" if database_items else "empty",
@@ -1231,6 +1231,7 @@ def _augment_person_voice_context_from_database(
             "has_more": True,
             "candidate_scan_complete": False,
             "returned_history_complete": False,
+            "candidate_count": 0,
             "person_voice_database_scan": {
                 "status": "failed",
                 "returned_count": 0,
