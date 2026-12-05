@@ -492,17 +492,20 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                 app.dependency_overrides.pop(get_db, None)
 
             denied = False
-            try:
-                review_capture_candidate(
-                    analysis_id,
-                    CaptureCandidateReview(candidate_index=0, decision="accept", expected_source_quote=original_text, expected_subject="sleep", expected_observation=original_observation, expected_corrected_observation=corrected_observation),
-                    _request(other_person_id, other_caregiver_id),
-                    db,
-                )
-            except HTTPException as exc:
-                denied = exc.status_code == 404
+            # A real second HTTP request receives a fresh SQLAlchemy session.
+            # Reusing the first request's DB session must remain scope-bound.
+            with SessionFactory() as foreign_db:
+                try:
+                    review_capture_candidate(
+                        analysis_id,
+                        CaptureCandidateReview(candidate_index=0, decision="accept", expected_source_quote=original_text, expected_subject="sleep", expected_observation=original_observation, expected_corrected_observation=corrected_observation),
+                        _request(other_person_id, other_caregiver_id),
+                        foreign_db,
+                    )
+                except HTTPException as exc:
+                    denied = exc.status_code == 404
+                assert foreign_db.query(CareAssertion).filter_by(person_id=other_person_id).count() == 0
             assert denied, "another care recipient must not read or review this analysis"
-            assert db.query(CareAssertion).filter_by(person_id=other_person_id).count() == 0
     finally:
         engine.dispose()
 
@@ -841,6 +844,17 @@ def test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time
                 name="Family caregiver",
                 relationship="family",
                 person_id=person_id,
+            ))
+            db.flush()
+            # The asynchronous Delta Engine must prove a live membership and
+            # the exact operation permission before deriving care-state data.
+            db.add(CaregiverAccessGrant(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                role="family",
+                access_scope="full_record",
+                status="active",
+                permissions=["add_evidence"],
             ))
             db.flush()
             db.add(Evidence(
