@@ -42,9 +42,11 @@ def test_companion_lcr_context_includes_bounded_behavioural_intelligence_and_unc
                 "category": "distress",
                 "observation_count": 3,
                 "pattern_status": "recurring_observations",
+                "personal_history_reference": {"status": "descriptive_only", "stable_personal_baseline_established": False},
                 "interpretation": "Repeated reports are present.",
                 "evidence_ids": ["e1", "e2", "e3"],
-                "source_references": [{"evidence_id": "e1", "observer_label": "Daughter", "occurred_at": "2026-12-01", "epistemic_status": "reported"}],
+                "source_record_ids": ["obs-1", "assertion-1"],
+                "source_references": [{"evidence_id": "e1", "source_record_id": "assertion-1", "source_record_type": "care_assertion", "observer_label": "Daughter", "occurred_at": "2026-12-01", "epistemic_status": "reported"}],
             }],
             "suspected_context_associations": [{
                 "behaviour_category": "distress",
@@ -79,6 +81,9 @@ def test_companion_lcr_context_includes_bounded_behavioural_intelligence_and_unc
     assert '"causal_claims_permitted":false' in prompt
     assert '"observation_coverage":"unknown"' in prompt
     assert '"observer_label":"Daughter"' in prompt
+    assert '"source_record_ids":["obs-1","assertion-1"]' in prompt
+    assert '"source_record_type":"care_assertion"' in prompt
+    assert '"personal_history_reference"' in prompt
     assert '"candidate_type":"caregiver_context_review"' in prompt
     assert '"decision_authority":"advisory_only"' in prompt
     assert '"automatic_actions_taken":[]' in prompt
