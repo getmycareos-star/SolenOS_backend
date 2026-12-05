@@ -12,8 +12,8 @@ class AccessPolicyDecision(Base):
         Index("ix_access_policy_decisions_request_id", "request_id"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    person_id = Column(String(36), nullable=True)
-    actor_caregiver_id = Column(String(36), nullable=True)
+    person_id = Column(String(255), nullable=True)
+    actor_caregiver_id = Column(String(255), nullable=True)
     permission_key = Column(String(80), nullable=False)
     resource_type = Column(String(80), nullable=False)
     decision = Column(String(16), nullable=False)
