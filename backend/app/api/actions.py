@@ -62,7 +62,7 @@ def _get_action_or_404(db: Session, action_id: str, person_id: str) -> ActionMod
     return action
 
 
-def _require_same_person_references(db: Session, person_id: str, action: ActionCreate) -> None:
+def _require_same_person_references(db: Session, person_id: str, action: ActionCreate) -> EvidenceModel:
     source = db.query(EvidenceModel).filter(
         EvidenceModel.id == action.source_evidence_id,
         EvidenceModel.person_id == person_id,
@@ -96,26 +96,32 @@ def _require_same_person_references(db: Session, person_id: str, action: ActionC
         ActionModel.id == action.superseded_by_action_id, ActionModel.person_id == person_id
     ).first() is None:
         raise HTTPException(status_code=422, detail="Replacement action must belong to this care record")
+    source_text = " ".join((source.source_text or "").split())
+    source_passage = " ".join((action.source_passage or "").split())
+    if not source_text or not source_passage or source_passage not in source_text:
+        raise HTTPException(status_code=422, detail="Action source passage must be present in the saved evidence")
+    return source
 
 
 @router.post("/documents/{document_id}/extract-actions", response_model=List[ActionSchema])
 def extract_actions_from_document(
     document_id: str,
+    request: Request,
     document_text: str,
     source_document_type: Optional[str] = None,
     source_authority: str = "unknown",
     reference_date: Optional[str] = None,
     caregiver_id: str = None,
-    request: Request = None,
     db: Session = Depends(get_db),
 ):
-    if request is None:
-        raise HTTPException(status_code=401, detail="A verified caregiver session is required")
     person_id, session_caregiver_id = _require_action_scope(request, db, permission="add_evidence")
     if caregiver_id and str(caregiver_id) != session_caregiver_id:
         raise HTTPException(status_code=403, detail="Caregiver attribution must match the authenticated session")
     source_evidence = db.query(EvidenceModel).filter(
-        EvidenceModel.id == document_id, EvidenceModel.person_id == person_id
+        EvidenceModel.id == document_id,
+        EvidenceModel.person_id == person_id,
+        EvidenceModel.type == "document",
+        EvidenceModel.evidence_status.is_(None) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
     ).first()
     if not source_evidence:
         raise HTTPException(status_code=404, detail="Source evidence not found")
@@ -191,7 +197,7 @@ def create_action(action: ActionCreate, request: Request, db: Session = Depends(
     person_id, caregiver_id = _require_action_scope(request, db, permission="add_evidence", person_id=action.person_id)
     if action.created_by_caregiver_id != caregiver_id:
         raise HTTPException(status_code=403, detail="Action attribution must match the authenticated caregiver")
-    _require_same_person_references(db, person_id, action)
+    source_evidence = _require_same_person_references(db, person_id, action)
 
     candidate = ActionCandidate(
         source_evidence_id=action.source_evidence_id,
