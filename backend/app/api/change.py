@@ -311,6 +311,7 @@ def detect_changes(
     reference_time: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_change_permission(request, db, person_id, "add_evidence")
     _require_person_scope(request, db, person_id)
     ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
     # This legacy endpoint historically wrote only event-derived changes,
@@ -1097,6 +1098,7 @@ def detect_patterns_endpoint(
     reference_time: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_change_permission(request, db, person_id, "add_evidence")
     _require_person_scope(request, db, person_id)
     from app.services.pattern_detection import detect_patterns as _detect_patterns
     ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
@@ -1241,6 +1243,7 @@ def detect_situations_endpoint(
     reference_time: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_change_permission(request, db, person_id, "add_evidence")
     _require_person_scope(request, db, person_id)
     ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
     # Situation detection is a write operation. Run the same full reconciliation
