@@ -200,12 +200,14 @@ def collect_postgres_security_posture(bind):
         schema["can_create"] for schema in schemas
     )
     table_ddl = any(table["can_truncate"] or table["can_create_triggers"] for table in tables)
+    scal_ledger_present = scal_ledger_privileges is not None
     scal_mutation = bool(scal_ledger_privileges and any(
         scal_ledger_privileges[key]
         for key in ("can_update", "can_delete", "can_truncate", "can_create_triggers")
     ))
     role_is_restricted = (
-        not unsafe_role_flags
+        scal_ledger_present
+        and not unsafe_role_flags
         and identity["current_role"] == identity["session_role"]
         and not elevated_memberships
         and not owners
@@ -239,6 +241,7 @@ def collect_postgres_security_posture(bind):
             "tenant_tables_owned_or_settable_by_runtime": owners,
             "database_or_schema_create_privilege": schema_ddl,
             "tenant_table_truncate_or_trigger_privilege": table_ddl,
+            "scal_ledger_missing": not scal_ledger_present,
             "scal_ledger_mutation_privilege": scal_mutation,
         },
         "scal_ledger_privileges": scal_ledger_privileges,
