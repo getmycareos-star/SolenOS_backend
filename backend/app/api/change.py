@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from typing import Any, List, Optional
 from datetime import datetime, timezone
 from app.core.database import get_db
+from app.api.care_delta import _scoped_identity
+from app.services.caregiver_permissions import require_caregiver_permission
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Evidence, Correction
 from app.models.care_continuity import CareAssertion, EvidenceObservation, CareRecordRelationship
