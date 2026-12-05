@@ -112,28 +112,29 @@ def _properties(value):
         else: raise HTTPException(status_code=422, detail="Usage event property value is invalid.")
     return result
 
-def _update_signal(db, person_id, workflow, event_name):
+def _update_signal(db, person_id, caregiver_id, workflow, event_name):
     if event_name not in FAILURES:
         return
     since = datetime.now(timezone.utc) - timedelta(days=30)
     rows = db.query(ProductUsageEvent).filter(
         ProductUsageEvent.person_id == person_id,
+        ProductUsageEvent.caregiver_id == caregiver_id,
         ProductUsageEvent.workflow == workflow,
         ProductUsageEvent.event_name == event_name,
         ProductUsageEvent.occurred_at >= since,
     ).order_by(ProductUsageEvent.occurred_at.desc()).limit(20).all()
     if len(rows) < 3:
         return
-    fingerprint = hashlib.sha256(f"{person_id}:{workflow}:{event_name}".encode()).hexdigest()
+    fingerprint = hashlib.sha256(f"{person_id}:{caregiver_id}:{workflow}:{event_name}".encode()).hexdigest()
     evidence = [row.id for row in rows]
     # No calibrated probability model exists; keep confidence at zero and use the observed count only.
     confidence = 0.0
     statement = pg_insert(LearningSignal.__table__).values(
-        id=str(uuid.uuid4()), person_id=person_id, signal_type=event_name,
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id, signal_type=event_name,
         workflow=workflow, fingerprint=fingerprint, evidence_count=len(rows),
         confidence=confidence, evidence_event_ids=evidence, status="needs_review",
     ).on_conflict_do_update(
-        constraint="uq_learning_signal_person_fingerprint",
+        constraint="uq_learning_signal_person_caregiver_fingerprint",
         set_={
             "evidence_count": len(rows),
             "confidence": confidence,
@@ -260,7 +261,7 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             db.add(event)
             db.flush()
             accepted += 1
-            _update_signal(db, person_id, item.workflow, item.event_name)
+            _update_signal(db, person_id, caregiver_id, item.workflow, item.event_name)
         db.commit()
     except HTTPException:
         db.rollback()
@@ -325,7 +326,7 @@ def learning_summary(request: Request, db: Session = Depends(get_db)):
         ProductFeedback.person_id == person_id, ProductFeedback.caregiver_id == caregiver_id,
         ProductFeedback.withdrawn_at.is_(None)).scalar() or 0
     signals = db.query(func.count(LearningSignal.id)).filter(
-        LearningSignal.person_id == person_id, LearningSignal.status == "needs_review").scalar() or 0
+        LearningSignal.person_id == person_id, LearningSignal.caregiver_id == caregiver_id, LearningSignal.status == "needs_review").scalar() or 0
     return {"window_days": 30, "usage_events": {name: count for name, count in rows},
         "feedback_submissions": feedback, "unreviewed_signals": signals,
         "interpretation": "Observed interaction counts are not proof of caregiver intent or clinical facts."}
