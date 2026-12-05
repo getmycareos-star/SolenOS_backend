@@ -94,28 +94,34 @@ def _context(value: Any) -> dict[str, Any]:
     return {}
 
 
+_NEGATION_PATTERN = re.compile(
+    r"\b(?:no|not(?!\s+only)|never|without|denies|denied|deny|doesn['’]t|didn['’]t|"
+    r"isn['’]t|wasn['’]t|weren['’]t|hasn['’]t|hadn['’]t|"
+    r"free\s+of|absence\s+of)\b",
+    re.IGNORECASE,
+)
+
+
 def _sentence_has_unnegated_term(text: str, terms: tuple[str, ...]) -> bool:
     """Require a non-negated occurrence without letting negation cross clause boundaries."""
-    negation = re.compile(
-        r"\b(?:no|not(?!\s+only)|never|without|denies|denied|deny|doesn['’]t|didn['’]t|"
-        r"isn['’]t|wasn['’]t|weren['’]t|hasn['’]t|hadn['’]t|"
-        r"free\s+of|absence\s+of)\b",
-        re.IGNORECASE,
+    return any(_contains_unnegated_term(text, term) for term in terms)
+
+
+def _contains_unnegated_term(text: str, term: str) -> bool:
+    """Match a phrase/prefix only when that occurrence is not explicitly negated."""
+    prefix_match = term.endswith("*")
+    token = term[:-1] if prefix_match else term
+    pattern = r"\b" + re.escape(token).replace(r"\ ", r"\s+") + (
+        r"\w*" if prefix_match else r"\b"
     )
     sentences = re.split(r"(?<=[.!?;])\s+|\n+", text)
     for sentence in sentences:
-        # Contrastive clauses often reverse the polarity ("no agitation earlier,
-        # but she became agitated later"). Evaluate each clause independently.
         clauses = re.split(r"\b(?:but|however|although|yet|then)\b", sentence)
         for clause in clauses:
-            for term in terms:
-                match = re.search(r"\b" + re.escape(term) + r"\w*\b", clause, re.IGNORECASE)
-                if not match:
-                    continue
+            for match in re.finditer(pattern, clause, re.IGNORECASE):
                 prefix = clause[max(0, match.start() - 72):match.start()]
-                if negation.search(prefix):
-                    continue
-                return True
+                if not _NEGATION_PATTERN.search(prefix):
+                    return True
     return False
 
 
@@ -344,14 +350,14 @@ def build_behavioral_intelligence(
             })
         for row in rows:
             source = _text(row.get("attribute")) + " " + _text(row.get("source_passage")) + " " + " ".join(_text(v) for k, v in row["_context"].items() if k == "possible_discomfort")
-            possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_term(source, term) for term in terms)]
-            sudden = any(term in source for term in ("sudden", "suddenly", "new confusion", "acute change", "rapid change", "much more confused"))
+            possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_unnegated_term(source, term) for term in terms)]
+            sudden = any(_contains_unnegated_term(source, term) for term in ("sudden", "suddenly", "new confusion", "acute change", "rapid change", "much more confused", "newly confused", "marked change today", "worsening over hours"))
             cross_domain = []
             for other in valid_rows:
                 if other is row:
                     continue
                 other_text = _text(other.get("attribute")) + " " + _text(other.get("source_passage"))
-                other_flags = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_term(other_text, term) for term in terms)]
+                other_flags = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_unnegated_term(other_text, term) for term in terms)]
                 if not other_flags:
                     continue
                 delta_hours = abs((other["_occurred"] - row["_occurred"]).total_seconds()) / 3600
