@@ -198,15 +198,17 @@ def test_revoking_improvement_consent_erases_product_learning_not_the_care_recor
     person_id = created["person"]["id"]
     caregiver_id = created["caregiver"]["id"]
 
-    event = {
+    events = [{
         "idempotency_key": uuid.uuid4().hex,
         "event_name": "api_write_failed",
         "workflow": "documents",
         "outcome": "failure",
         "occurred_at": datetime.now(timezone.utc).isoformat(),
         "properties": {"surface": "browser_api", "failure_code": "http_5xx"},
-    }
-    assert client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]}).status_code == 200
+    } for _ in range(3)]
+    assert client.post("/api/v1/learning/usage-events", headers=headers, json={"events": events}).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(LearningSignal).filter_by(person_id=person_id, caregiver_id=caregiver_id).count() == 1
     feedback = client.post("/api/v1/learning/feedback", headers=headers, json={
         "category": "document_problem", "workflow": "documents", "rating": 1,
         "detail": "The document review flow was difficult."
