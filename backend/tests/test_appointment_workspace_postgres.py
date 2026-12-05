@@ -985,3 +985,145 @@ def test_postgres_appointment_continuity_is_shared_and_linked_across_authorised_
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
+
+
+
+def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entries(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models.care_continuity import CareAssertion
+
+    database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def override_db():
+        db = test_session_local()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_db
+    monkeypatch.setattr(main_module, "SessionLocal", test_session_local)
+    try:
+        with TestClient(app) as client:
+            owner = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": "PostgreSQL Person Voice appointment owner"},
+            )
+            other = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": "PostgreSQL Person Voice appointment other"},
+            )
+            assert owner.status_code == 201, owner.text
+            assert other.status_code == 201, other.text
+            headers = {"Authorization": "Bearer " + owner.json()["access_token"]}
+            other_headers = {"Authorization": "Bearer " + other.json()["access_token"]}
+            person_id = owner.json()["person"]["id"]
+            caregiver_id = owner.json()["caregiver"]["id"]
+            now = datetime.now(timezone.utc)
+
+            db = test_session_local()
+            try:
+                for index in range(45):
+                    db.add(CareAssertion(
+                        person_id=person_id,
+                        subject_type="person",
+                        subject_id=person_id,
+                        field=f"caregiver_report.note_{index}",
+                        assertion_kind="current_state",
+                        asserted_value=f"Recent caregiver report {index}.",
+                        source_label="Caregiver report",
+                        source_text=f"Recent caregiver report {index}.",
+                        source_context={"kind": "caregiver_report"},
+                        assertion_status="reported",
+                        epistemic_state="reported",
+                        created_by_caregiver_id=caregiver_id,
+                        recorded_at=now - timedelta(minutes=index),
+                    ))
+                first = CareAssertion(
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field="persons_voice.personal_priorities",
+                    assertion_kind="current_state",
+                    asserted_value="I want to keep choosing which music I listen to.",
+                    source_label="Person's Voice",
+                    source_text="I want to keep choosing which music I listen to.",
+                    source_context={
+                        "kind": "persons_voice",
+                        "category": "personal_priorities",
+                        "source_kind": "direct_expression",
+                        "contributor_label": "Daughter",
+                        "communication_method": "supported_communication",
+                        "support_used": "One question at a time and extra response time.",
+                    },
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    created_by_caregiver_id=caregiver_id,
+                    recorded_at=now - timedelta(days=180),
+                )
+                second = CareAssertion(
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field="persons_voice.personal_priorities",
+                    assertion_kind="current_state",
+                    asserted_value="I want to choose the music when family visits.",
+                    source_label="Person's Voice",
+                    source_text="I want to choose the music when family visits.",
+                    source_context={
+                        "kind": "persons_voice",
+                        "category": "personal_priorities",
+                        "source_kind": "direct_expression",
+                        "contributor_label": "Daughter",
+                        "communication_method": "spoken",
+                    },
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    created_by_caregiver_id=caregiver_id,
+                    recorded_at=now - timedelta(days=181),
+                )
+                db.add_all([first, second])
+                db.commit()
+                first_id, second_id = str(first.id), str(second.id)
+            finally:
+                db.close()
+
+            brief = client.get(
+                "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
+                headers=headers,
+            )
+            assert brief.status_code == 200, brief.text
+            body = brief.json()
+            assert body["person_id"] == person_id
+            person_voice_entries = [
+                item for item in body["assertions"]
+                if item.get("source_context_kind") == "persons_voice"
+            ]
+            returned_ids = {item["source_id"] for item in person_voice_entries}
+            assert first_id in returned_ids
+            assert second_id in returned_ids
+            assert body["source_completeness"]["person_voice"]["status"] == "available"
+            assert body["source_completeness"]["person_voice"]["returned_count"] == 2
+            assert body["source_completeness"]["person_voice"]["has_more"] is False
+
+            first_entry = next(item for item in person_voice_entries if item["source_id"] == first_id)
+            assert first_entry["person_voice_context"]["source_kind"] == "direct_expression"
+            assert first_entry["person_voice_context"]["communication_method"] == "supported_communication"
+            assert first_entry["person_voice_context"]["support_used"] == "One question at a time and extra response time."
+            assert "current wish or preference is not established" in first_entry["interpretation_limit"]
+
+            other_brief = client.get(
+                "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
+                headers=other_headers,
+            )
+            assert other_brief.status_code == 200, other_brief.text
+            assert other_brief.json()["person_id"] == other.json()["person"]["id"]
+            assert all(
+                item["source_id"] not in {first_id, second_id}
+                for item in other_brief.json()["assertions"]
+            )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
