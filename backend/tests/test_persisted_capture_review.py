@@ -18,6 +18,7 @@ from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.capture_review import (
     normalize_source_grounded_care_detail,
+    normalize_source_grounded_functional_detail,
     persist_source_grounded_daily_observations,
 )
 from app.models.uncertainty import OpenQuestion
@@ -1154,3 +1155,37 @@ def test_assertion_acceptance_fails_closed_when_revision_history_is_unavailable(
         assert persisted.assertion_status == "reported"
     finally:
         db.close()
+
+
+
+def test_functional_extraction_requires_explicit_activity_and_assistance():
+    result = normalize_source_grounded_functional_detail(
+        source_text="Mum needs verbal prompts to get dressed.",
+        observation_text="Mum needs verbal prompts to get dressed.",
+    )
+    assert result is not None
+    assert result["attribute"] == "dressing.assistance_level"
+    assert result["normalized_value"] == "verbal_prompting"
+    assert json.loads(result["context"])["assistance_required"] == "verbal_prompting"
+
+
+def test_functional_extraction_does_not_infer_assistance_severity_from_generic_help():
+    result = normalize_source_grounded_functional_detail(
+        source_text="I helped her bathe this morning.",
+        observation_text="I helped her bathe this morning.",
+    )
+    assert result is not None
+    assert result["attribute"] == "bathing.assistance_received"
+    assert result["normalized_value"] == "assistance_unspecified"
+    assert "assistance_required" not in json.loads(result["context"])
+
+
+def test_functional_extraction_does_not_treat_refusal_or_nonperformance_as_inability():
+    for statement in (
+        "She refused to bathe today.",
+        "She did not get dressed this morning.",
+        "She skipped breakfast.",
+    ):
+        assert normalize_source_grounded_functional_detail(
+            source_text=statement, observation_text=statement,
+        ) is None

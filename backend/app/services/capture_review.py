@@ -199,6 +199,99 @@ def supplement_source_grounded_daily_observations(
     return result
 
 
+def normalize_source_grounded_functional_detail(
+    *,
+    source_text: str,
+    observation_text: str,
+) -> dict[str, Any] | None:
+    """Extract only explicit activity/assistance statements from an exact source span.
+
+    This is intentionally conservative: non-performance, refusal, diagnosis,
+    or generic mentions of an activity do not establish functional ability.
+    """
+    source = " ".join(str(source_text or "").split())
+    observation = " ".join(str(observation_text or "").split())
+    if not source or not observation or re.search(re.escape(observation), source, re.IGNORECASE) is None:
+        return None
+
+    activities = {
+        "bathing": r"\b(?:bathing|bathe|bath|showering|shower|washing|wash herself|wash himself|personal hygiene)\b",
+        "dressing": r"\b(?:dressing|dress herself|dress himself|get dressed|get herself dressed|get himself dressed|getting dressed|put on (?:her|his|their) clothes)\b",
+        "eating": r"\b(?:eating|eat|feeding|feed herself|feed himself|using utensils|use utensils|swallowing)\b",
+        "mobility": r"\b(?:walking|walk|standing|stand|transferring|transfer|getting out of bed|getting up|moving around|stairs)\b",
+        "communication": r"\b(?:communicating|communication|speaking|speak|understanding instructions|expressing (?:her|his|their) needs)\b",
+        "toileting": r"\b(?:toileting|toilet|using the bathroom|use the bathroom|continence)\b",
+        "familiar_activities": r"\b(?:folding laundry|preparing tea|making tea|cooking|familiar household activity|household task)\b",
+        "daily_routines": r"\b(?:daily routine|routine|sequencing|following the steps|remembering the steps)\b",
+        "medication_management": r"\b(?:medication|medicine|pills|tablets)\b",
+        "safety_awareness": r"\b(?:safety awareness|hazard awareness|recognising danger|recognizing danger)\b",
+    }
+    activity = next(
+        (name for name, pattern in activities.items() if re.search(pattern, observation, re.IGNORECASE)),
+        None,
+    )
+    if activity is None:
+        return None
+
+    text = observation.casefold()
+    functional_context: dict[str, str] = {}
+    attribute_suffix = None
+    normalized_value = None
+
+    # Explicit statements about the person's ability take precedence over
+    # assistance supplied by a caregiver. They are retained as separate fields.
+    if re.search(r"\b(?:independent(?:ly)? with difficulty|with difficulty but (?:did it|completed it) (?:alone|independently))\b", text):
+        attribute_suffix = "ability"
+        normalized_value = "independent_with_difficulty"
+        functional_context["demonstrated_ability"] = normalized_value
+    elif re.search(r"\b(?:independent(?:ly)?|without (?:any )?(?:help|assistance)|does not need help|doesn't need help|no assistance required)\b", text):
+        attribute_suffix = "ability"
+        normalized_value = "independent"
+        functional_context["demonstrated_ability"] = normalized_value
+    else:
+        required_patterns = (
+            ("fully_dependent", r"\b(?:fully dependent|totally dependent|requires total assistance|needs total assistance)\b"),
+            ("substantial_assistance", r"\b(?:needs substantial assistance|requires substantial assistance|caregiver does most of the|caregiver performs most of the)\b"),
+            ("partial_physical_assistance", r"\b(?:needs physical help|requires physical assistance|needs hands-on help|requires hands-on assistance|needs help with (?:some|part of) the steps)\b"),
+            ("supervision", r"\b(?:needs supervision|requires supervision|must be supervised|needs someone to stay with (?:her|him|them))\b"),
+            ("verbal_prompting", r"\b(?:needs reminders|requires reminders|needs prompting|requires prompting|needs verbal prompts|requires verbal prompts|must be reminded)\b"),
+            ("assistance_unspecified", r"\b(?:needs help|needed help|requires help|requires assistance|needed assistance|had to help|helped (?:her|him|them)|assisted (?:her|him|them)|guided (?:her|him|them) through)\b"),
+        )
+        required = next(
+            (level for level, pattern in required_patterns if re.search(pattern, text)),
+            None,
+        )
+        if required:
+            attribute_suffix = "assistance_level"
+            normalized_value = required
+            functional_context["assistance_required"] = required
+        elif re.search(r"\b(?:reminded|prompted) (?:her|him|them)\b", text):
+            attribute_suffix = "assistance_received"
+            normalized_value = "verbal_prompting"
+            functional_context["assistance_received"] = normalized_value
+        elif re.search(r"\b(?:supervised|stayed with) (?:her|him|them)\b", text):
+            attribute_suffix = "assistance_received"
+            normalized_value = "supervision"
+            functional_context["assistance_received"] = normalized_value
+        elif re.search(r"\b(?:helped|assisted|guided) (?:her|him|them)\b", text):
+            attribute_suffix = "assistance_received"
+            normalized_value = "assistance_unspecified"
+            functional_context["assistance_received"] = normalized_value
+
+    if not attribute_suffix:
+        return None
+    hedge = _source_hedge_for_observation(source, observation)
+    return {
+        "attribute": f"{activity}.{attribute_suffix}",
+        "normalized_value": normalized_value,
+        "context": json.dumps(functional_context, ensure_ascii=False, sort_keys=True),
+        "epistemic_status": "uncertain" if hedge else "reported",
+        "hedge_marker": hedge.group(0) if hedge else None,
+        "negated": False,
+        "ambiguity_note": None,
+    }
+
+
 def normalize_source_grounded_care_detail(
     *,
     source_text: str,
@@ -349,10 +442,15 @@ def persist_source_grounded_daily_observations(
         if existing:
             continue
 
-        normalized_detail = normalize_source_grounded_care_detail(
+        weight_detail = normalize_source_grounded_care_detail(
             source_text=quote,
             observation_text=observation_text,
         )
+        functional_detail = normalize_source_grounded_functional_detail(
+            source_text=quote,
+            observation_text=observation_text,
+        )
+        normalized_detail = weight_detail or functional_detail
         if normalized_detail is not None and db.query(EvidenceObservation.id).filter(
             EvidenceObservation.person_id == person_id,
             EvidenceObservation.evidence_id == evidence_id,
@@ -403,7 +501,11 @@ def persist_source_grounded_daily_observations(
             attribute=normalized_detail["attribute"] if normalized_detail else "caregiver_reported_observation",
             value_text=observation_text[:2000],
             normalized_value=normalized_detail["normalized_value"] if normalized_detail else None,
-            context=" ".join(context_parts),
+            context=(
+                functional_detail["context"]
+                if functional_detail is not None and weight_detail is None
+                else " ".join(context_parts)
+            ),
             ambiguity_note=(
                 normalized_detail["ambiguity_note"]
                 if normalized_detail and normalized_detail["ambiguity_note"]

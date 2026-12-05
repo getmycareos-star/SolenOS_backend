@@ -46,6 +46,7 @@ LEVEL_ALIASES = {
     "hands on assistance": "partial_physical_assistance", "hands-on assistance": "partial_physical_assistance",
     "substantial assistance": "substantial_assistance", "most steps performed by caregiver": "substantial_assistance",
     "fully dependent": "fully_dependent", "dependent": "fully_dependent", "total assistance": "fully_dependent",
+    "assistance unspecified": "assistance_unspecified",
 }
 LEVEL_LABELS = {
     "independent": "Independent",
@@ -55,6 +56,7 @@ LEVEL_LABELS = {
     "partial_physical_assistance": "Needs partial physical assistance",
     "substantial_assistance": "Needs substantial assistance",
     "fully_dependent": "Fully dependent",
+    "assistance_unspecified": "Assistance reported; amount or type not specified",
 }
 LEVEL_ALIASES.update({key.replace("_", " "): key for key in LEVELS})
 
