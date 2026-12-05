@@ -155,6 +155,10 @@ def test_postgres_companion_review_commit_failure_rolls_back_without_false_succe
         failed = {"value": False}
 
         def fail_review_commit_once(db):
+            # SCAL's independent audit commit must succeed; inject failure only
+            # into the care-write transaction whose rollback this test covers.
+            if db.info.get("scal_audit_transaction"):
+                return original_commit(db)
             if not failed["value"]:
                 failed["value"] = True
                 raise RuntimeError("simulated PostgreSQL commit failure")
