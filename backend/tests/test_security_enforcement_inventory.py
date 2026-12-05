@@ -360,3 +360,14 @@ def test_inventory_traces_authorization_helpers_inside_nested_fastapi_dependenci
     item = report["routes"][0]
     assert "require_caregiver_permission" in item["authorization_helpers_detected"]
     assert item["classification"] == "route_level_authorization_detected_scope_review_required"
+
+
+def test_transparency_access_uses_central_scal_audit_for_lcr_or_document_scope():
+    import inspect
+    from app.api.transparency import get_transparency_evidence
+
+    source = inspect.getsource(get_transparency_evidence)
+    assert "require_caregiver_permission" in source
+    assert '"view_lcr"' in source
+    assert '"view_documents"' in source
+    assert "caregiver_has_permission" not in source
