@@ -2270,19 +2270,19 @@ def record_cide_decision_outcome(
     if existing is not None:
         if (existing.response_payload or {}) != response_payload:
             raise HTTPException(status_code=409, detail="This idempotency key was already used for a different outcome")
-        return _cide_outcome_payload(existing)
-
-    row = CareDecisionOutcome(
-        person_id=person_id, decision_id=decision_id,
-        outcome_status=payload.outcome_status,
-        observed_at=payload.observed_at.astimezone(timezone.utc) if payload.observed_at else None,
-        description=payload.description, evidence_ids=evidence_ids,
-        is_intended_outcome=False,
-        created_by_caregiver_id=session.caregiver_id,
-        event_type=payload.event_type, idempotency_key=key,
-        response_payload=response_payload, source_event_id=payload.source_event_id,
-    )
-    db.add(row)
+        row = existing
+    else:
+        row = CareDecisionOutcome(
+            person_id=person_id, decision_id=decision_id,
+            outcome_status=payload.outcome_status,
+            observed_at=payload.observed_at.astimezone(timezone.utc) if payload.observed_at else None,
+            description=payload.description, evidence_ids=evidence_ids,
+            is_intended_outcome=False,
+            created_by_caregiver_id=session.caregiver_id,
+            event_type=payload.event_type, idempotency_key=key,
+            response_payload=response_payload, source_event_id=payload.source_event_id,
+        )
+        db.add(row)
     try:
         # Persist the caregiver's outcome independently of downstream decision
         # reevaluation. A CIDE failure must not erase the reported response.
