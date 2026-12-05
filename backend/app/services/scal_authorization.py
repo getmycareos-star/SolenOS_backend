@@ -22,6 +22,7 @@ SCAL_PERMISSION_CATALOG = {
     "share_observations": ("care_observation", "share"),
     "view_documents": ("care_document", "read"),
     "view_communications": ("care_communication", "read"),
+    "manage_members": ("caregiver_membership", "manage"),
 }
 SCAL_PERMISSION_KEYS = frozenset(SCAL_PERMISSION_CATALOG)
 
@@ -44,6 +45,10 @@ def evaluate_caregiver_grant(grant: CaregiverAccessGrant | None, permission: str
         return SCALDecision(False, "invalid_access_scope")
     if scope == "documents_only" and permission != "view_documents":
         return SCALDecision(False, "scope_restricted")
+    if permission == "manage_members":
+        if scope == "full_record" and getattr(grant, "role", None) == "primary" and getattr(grant, "can_manage_members", False) is True:
+            return SCALDecision(True, "primary_membership_administrator")
+        return SCALDecision(False, "primary_membership_administrator_required")
     if scope == "full_record" and getattr(grant, "role", None) == "primary" and getattr(grant, "can_manage_members", False) is True:
         return SCALDecision(True, "primary_administrator_grant")
     permissions = getattr(grant, "permissions", None)
