@@ -1714,6 +1714,7 @@ def _accepted_companion_behavioral_row(
         or item.get("assertion_kind") != "time_bound_observation"
         or item.get("assertion_status") not in {"accepted", "caregiver_reviewed"}
         or item.get("epistemic_state") not in {"reported", "observed", "verified"}
+        or not str(item.get("source_text") or "").strip()
     ):
         return None
     assertion_id = str(item.get("id") or "")
