@@ -3475,3 +3475,58 @@ def test_handoff_does_not_label_caregiver_interpretation_as_person_voice():
     assert attribution["person_voice_context"]["attribution_status"] == "caregiver_interpretation_not_person_expression"
     fallback = _source_only_handoff_fallback([interpretation], "qwen_unavailable")
     assert fallback["sections"][0]["section"] == "Conflicting or uncertain information"
+
+
+
+def test_handoff_source_only_fallback_reserves_space_for_person_expression():
+    from datetime import datetime, timedelta, timezone
+    from app.api.handoff_drafts import _source_only_handoff_fallback
+
+    now = datetime.now(timezone.utc)
+    records = []
+    for index in range(24):
+        records.append({
+            "source_type": "care_assertion",
+            "source_table": "care_assertions",
+            "source_id": f"recent-assertion-{index}",
+            "epistemic_status": "reported",
+            "record_status": "reported",
+            "event_at": None,
+            "recorded_at": (now - timedelta(minutes=index)).isoformat(),
+            "stale_warning": False,
+            "details": {
+                "source_label": "Caregiver report",
+                "source_context": {"kind": "caregiver_report"},
+            },
+            "text": f"Recent caregiver observation {index}.",
+        })
+    records.append({
+        "source_type": "care_assertion",
+        "source_table": "care_assertions",
+        "source_id": "older-person-expression",
+        "epistemic_status": "reported",
+        "record_status": "reported",
+        "event_at": None,
+        "recorded_at": (now - timedelta(days=180)).isoformat(),
+        "stale_warning": False,
+        "details": {
+            "source_label": "Person's Voice",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "personal_priorities",
+                "source_kind": "direct_expression",
+                "contributor_label": "Son",
+            },
+        },
+        "text": "Spending time with family matters most to me.",
+    })
+
+    fallback = _source_only_handoff_fallback(records, "qwen_unavailable")
+    refs = {item["source_ref"] for item in fallback["sections"]}
+    assert "care_assertions:older-person-expression" in refs
+    person_section = next(
+        item for item in fallback["sections"]
+        if item["source_ref"] == "care_assertions:older-person-expression"
+    )
+    assert person_section["section"] == "Person's perspective and wishes"
+    assert person_section["source_attribution"]["person_voice_context"]["currentness"] == "not_established"
