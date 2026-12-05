@@ -818,7 +818,7 @@ def _latest_assertion_review_at(db: Session, assertion: CareAssertion) -> Option
 def _append_assertion_revision(
     db: Session,
     assertion: CareAssertion,
-    previous_payload: dict,
+    previous_payload: dict | None,
     reason: str,
     changed_by_caregiver_id: Optional[str],
 ) -> Optional[datetime]:
