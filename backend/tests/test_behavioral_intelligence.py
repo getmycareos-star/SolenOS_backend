@@ -1,0 +1,73 @@
+from datetime import datetime, timedelta, timezone
+
+from app.services.behavioral_intelligence import build_behavioral_intelligence
+
+PERSON = "person-a"
+NOW = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+
+
+def row(i, *, day=0, category="distress", context=None, passage=None, **extra):
+    text = {
+        "distress": "She became distressed and upset",
+        "confusion_disorientation": "She became confused and disoriented",
+        "wandering": "She started wandering and tried to leave",
+        "agitation": "She was agitated and pacing",
+    }[category]
+    return {
+        "id": f"observation-{i}", "person_id": PERSON,
+        "evidence_id": f"evidence-{i}", "epistemic_status": "reported",
+        "attribute": category, "source_passage": passage or text,
+        "context": context or {},
+        "occurred_at": (NOW - timedelta(days=day)).isoformat(),
+        **extra,
+    }
+
+
+def test_recurring_context_is_only_a_suspected_association():
+    rows = [row(i, day=i * 2, context={"activity": "evening bathing"}) for i in range(3)]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["behavioural_findings"][0]["pattern_status"] == "recurring_observations"
+    assert result["suspected_context_associations"]
+    assert all(x["association_status"] == "suspected_association" for x in result["suspected_context_associations"])
+    assert all("not an established cause" in x["statement"] for x in result["suspected_context_associations"])
+    assert result["coverage_and_uncertainty"]["causal_claims_permitted"] is False
+
+
+def test_duplicate_source_is_not_independent_corroboration():
+    first = row(1, day=4)
+    duplicate = row(2, day=4)
+    duplicate["evidence_id"] = first["evidence_id"]
+    result = build_behavioral_intelligence([first, duplicate], person_id=PERSON, as_of=NOW)
+    assert result["behavioural_findings"][0]["observation_count"] == 1
+
+
+def test_uncertain_negated_untimed_and_cross_person_rows_are_excluded():
+    rows = [
+        row(1, hedge_marker="maybe"), row(2, negated=True),
+        row(3, occurred_at=None), row(4, epistemic_status="inferred"),
+        row(5, person_id="person-b"),
+    ]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["behavioural_findings"] == []
+    assert result["coverage_and_uncertainty"]["eligible_behaviour_observation_count"] == 0
+
+
+def test_intervention_response_and_medical_differential_are_not_diagnoses():
+    rows = [
+        row(i, day=i, category="confusion_disorientation",
+            context={"intervention": "familiar music", "outcome": "settled"},
+            passage="Suddenly much more confused; possible fever and urinary infection. Familiar music helped her settle.")
+        for i in range(3)
+    ]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["intervention_response_history"][0]["recorded_response"] == "reported_improvement"
+    assert result["possible_physical_or_medical_contributors"]
+    assert "cannot determine the cause" in result["possible_physical_or_medical_contributors"][0]["guidance"]
+
+
+def test_unknown_coverage_prevents_claiming_a_stable_baseline():
+    rows = [row(i, day=i * 3) for i in range(6)]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["baseline"]["status"] == "provisional_only"
+    assert result["baseline"]["observation_coverage"] == "unknown"
+    assert "without explicit subject-specific observation coverage" in result["baseline"]["reason"]

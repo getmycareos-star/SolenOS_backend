@@ -1,0 +1,257 @@
+"""Deterministic, evidence-grounded behavioural intelligence.
+
+This is a read-only projection over source-attributed LCR observations. It never
+writes accepted facts, diagnoses, establishes causation, or treats silence as absence.
+"""
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from datetime import datetime, timezone
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+VERSION = "behavioural-intelligence.v1"
+MAX_OBSERVATIONS = 1000
+MIN_EPISODES = 3
+MIN_DAYS = 2
+
+BEHAVIOURS = {
+    "agitation": ("agitat", "irritable", "irritab", "pacing", "shout", "yell"),
+    "anxiety_fear": ("anxious", "anxiety", "afraid", "fearful", "frightened", "worried", "panic"),
+    "distress": ("distress", "upset", "crying", "tearful", "resist", "refus"),
+    "confusion_disorientation": ("confus", "disorient", "lost", "does not know where", "doesn't know where", "not recognise", "not recognize"),
+    "wandering": ("wander", "walked away", "tried to leave", "exit seeking", "getting lost", "got lost"),
+    "repetitive_questions": ("repeated question", "asked again", "asking again", "same question", "keeps asking"),
+    "sleep_behaviour": ("woke", "waking", "awake at night", "night-time", "nighttime", "sleep disrupted", "could not sleep", "couldn't sleep", "restless overnight"),
+    "social_withdrawal_or_change": ("withdrew", "withdrawn", "avoided people", "stopped talking", "unusually quiet"),
+    "personal_care_resistance": ("bathing", "bath", "shower", "dressing", "getting dressed", "personal care", "washing", "resisted care"),
+    "unusual_behaviour": ("unusual behaviour", "unusual behavior", "out of character", "not like herself", "not like himself", "acting differently"),
+}
+MEDICAL_TERMS = {
+    "possible_pain_or_discomfort": ("pain", "hurts", "aching", "sore", "discomfort", "grimacing"),
+    "possible_infection_or_acute_illness": ("fever", "infection", "uti", "urinary infection", "chills", "unwell", "illness", "vomiting"),
+    "possible_dehydration_or_reduced_intake": ("dehydrated", "not drinking", "reduced fluids", "poor intake"),
+    "possible_constipation_or_toileting_issue": ("constipat", "not passed stool", "urinary retention", "unable to urinate"),
+    "possible_medication_related_change": ("medication change", "new medication", "dose changed", "missed dose", "medicine changed", "side effect"),
+    "possible_sleep_disruption": ("sleep deprived", "no sleep", "hardly slept", "sleep disruption"),
+}
+IMPROVEMENT = ("settled", "calmed", "calmer", "less distressed", "improved", "reduced", "eased")
+WORSENING = ("worsened", "more distressed", "became more upset", "increased agitation", "made it worse", "escalated")
+CONTEXT_KEYS = (
+    "preceding_activity", "activity", "environment", "noise", "lighting", "temperature",
+    "location", "people_present", "caregiver_approach", "communication", "routine_change",
+    "time_of_day", "possible_discomfort", "intervention", "response", "outcome",
+    "duration", "intensity",
+)
+
+
+def _text(value: Any) -> str:
+    return " ".join(str(value or "").casefold().split())
+
+
+def _time(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+def _context(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+    return {}
+
+
+def _categories(row: dict[str, Any]) -> list[str]:
+    attribute = _text(row.get("attribute") or row.get("event_type") or row.get("observation_category"))
+    source = _text(" ".join(str(row.get(k) or "") for k in ("source_passage", "value_text", "normalized_value", "title", "description")))
+    combined = attribute + " " + source
+    return [
+        category for category, terms in BEHAVIOURS.items()
+        if any(term in combined for term in terms) or category.replace("_", " ") in attribute
+    ]
+
+
+def _explicit_context(row: dict[str, Any]) -> dict[str, str]:
+    raw = _context(row.get("context"))
+    result = {
+        key: str(raw[key]).strip()[:240]
+        for key in CONTEXT_KEYS
+        if raw.get(key) is not None and str(raw[key]).strip()
+    }
+    occurred = _time(row.get("occurred_at") or row.get("observed_at"))
+    zone = row.get("occurred_at_timezone")
+    if occurred and zone:
+        try:
+            hour = occurred.astimezone(ZoneInfo(str(zone))).hour
+            result.setdefault("time_of_day", "morning" if 5 <= hour < 12 else "afternoon" if 12 <= hour < 17 else "evening" if 17 <= hour < 22 else "overnight")
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    return result
+
+
+def _source_id(row: dict[str, Any]) -> str:
+    return str(row.get("evidence_id") or row.get("source_id") or row.get("id") or "")
+
+
+def _distinct(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    result = []
+    for row in sorted(rows, key=lambda r: (_time(r.get("occurred_at") or r.get("observed_at")) or datetime.max.replace(tzinfo=timezone.utc), str(r.get("id") or ""))):
+        source_id = _source_id(row)
+        if source_id and source_id not in seen:
+            seen.add(source_id)
+            result.append(row)
+    return result
+
+
+def _response(row: dict[str, Any], context: dict[str, str]) -> str:
+    value = _text(context.get("outcome") or context.get("response"))
+    source = _text(row.get("source_passage"))
+    combined = value + " " + source
+    if any(term in combined for term in WORSENING):
+        return "reported_worsening"
+    if any(term in combined for term in IMPROVEMENT):
+        return "reported_improvement"
+    return "reported_mixed_or_unclear" if value else "outcome_not_recorded"
+
+
+def build_behavioral_intelligence(
+    observations: list[dict[str, Any]],
+    *,
+    person_id: str,
+    as_of: datetime | None = None,
+    truncated: bool = False,
+) -> dict[str, Any]:
+    now = _time(as_of) or datetime.now(timezone.utc)
+    eligible: list[dict[str, Any]] = []
+    excluded = {"missing_event_time": 0, "uncertain_or_inferred": 0, "negated_or_ambiguous": 0, "missing_source": 0}
+    for raw in observations[:MAX_OBSERVATIONS]:
+        row = dict(raw)
+        if str(row.get("person_id") or "") != str(person_id):
+            continue
+        if _text(row.get("epistemic_status")) not in {"reported", "observed", "verified"}:
+            excluded["uncertain_or_inferred"] += 1
+            continue
+        if row.get("negated") is True or row.get("hedge_marker") or row.get("ambiguity_note"):
+            excluded["negated_or_ambiguous"] += 1
+            continue
+        if not _source_id(row):
+            excluded["missing_source"] += 1
+            continue
+        occurred = _time(row.get("occurred_at") or row.get("observed_at"))
+        if occurred is None:
+            excluded["missing_event_time"] += 1
+            continue
+        if occurred > now:
+            continue
+        row["_occurred"] = occurred
+        row["_categories"] = _categories(row)
+        row["_context"] = _explicit_context(row)
+        if row["_categories"]:
+            eligible.append(row)
+
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in eligible:
+        for category in row["_categories"]:
+            grouped[category].append(row)
+
+    findings, associations, responses, medical_flags = [], [], [], []
+    for category, raw_rows in sorted(grouped.items()):
+        rows = _distinct(raw_rows)
+        dates = {r["_occurred"].date().isoformat() for r in rows}
+        recurring = len(rows) >= MIN_EPISODES and len(dates) >= MIN_DAYS
+        ids = sorted({_source_id(r) for r in rows})
+        findings.append({
+            "category": category, "observation_count": len(rows),
+            "distinct_observation_days": len(dates),
+            "first_observed_at": min(r["_occurred"] for r in rows).isoformat(),
+            "last_observed_at": max(r["_occurred"] for r in rows).isoformat(),
+            "evidence_ids": ids,
+            "pattern_status": "recurring_observations" if recurring else "limited_observations",
+            "interpretation": "Repeated source-linked reports are present." if recurring else "There are not yet enough distinct observations to describe a recurring pattern.",
+            "limitations": ["Counts describe recorded reports, not the true rate of behaviour.", "Unknown observation coverage means silence cannot be interpreted as absence."],
+        })
+        context_groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        intervention_groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            ctx = row["_context"]
+            for key, value in ctx.items():
+                if key not in {"intervention", "response", "outcome", "duration", "intensity"}:
+                    context_groups[(key, _text(value))].append(row)
+            intervention = _text(ctx.get("intervention"))
+            if intervention:
+                intervention_groups[(intervention, _response(row, ctx))].append(row)
+        for (key, value), matched in context_groups.items():
+            unique = _distinct(matched)
+            days = {r["_occurred"].date().isoformat() for r in unique}
+            if len(unique) < MIN_EPISODES or len(days) < MIN_DAYS:
+                continue
+            associations.append({
+                "behaviour_category": category, "context_dimension": key,
+                "context_value": value, "association_status": "suspected_association",
+                "observation_count": len(unique), "distinct_observation_days": len(days),
+                "evidence_ids": sorted({_source_id(r) for r in unique}),
+                "statement": f"{category.replace('_', ' ')} has repeatedly been reported alongside {key.replace('_', ' ')}: {value}. This is an association to review, not an established cause.",
+                "alternative_explanations": ["Other unrecorded circumstances may contribute.", "The association may be coincidental or reflect recording patterns.", "A physical or medical contributor may be present."],
+            })
+        for (intervention, response), matched in intervention_groups.items():
+            responses.append({
+                "behaviour_category": category, "intervention": intervention,
+                "recorded_response": response, "observation_count": len(matched),
+                "evidence_ids": sorted({_source_id(r) for r in matched}),
+                "interpretation": "Recorded response history only; sequence does not establish that the intervention caused the outcome.",
+            })
+        for row in rows:
+            source = _text(row.get("source_passage"))
+            possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(term in source for term in terms)]
+            sudden = any(term in source for term in ("sudden", "suddenly", "new confusion", "acute change", "rapid change", "much more confused"))
+            if possible or (sudden and category in {"confusion_disorientation", "agitation", "distress"}):
+                medical_flags.append({
+                    "behaviour_category": category, "possible_contributors": possible,
+                    "sudden_change_language_present": sudden, "evidence_ids": [_source_id(row)],
+                    "guidance": "A new or sudden marked change in behaviour or confusion can have physical or medical causes. Seek prompt professional assessment; seek urgent help if the person is acutely unwell or in immediate danger. SolenOS cannot determine the cause.",
+                })
+
+    observed_days = {r["_occurred"].date() for r in eligible}
+    baseline = {
+        "status": "provisional_only" if len(eligible) >= 5 and len(observed_days) >= 14 else "not_established",
+        "observation_coverage": "unknown",
+        "reason": "Recorded observations do not establish a stable personal baseline without explicit subject-specific observation coverage. Any provisional baseline must remain qualified.",
+    }
+    return {
+        "schema_version": VERSION, "person_id": str(person_id),
+        "as_of": now.isoformat(), "status": "evidence_bounded_assessment",
+        "baseline": baseline, "behavioural_findings": findings,
+        "suspected_context_associations": associations,
+        "intervention_response_history": responses,
+        "possible_physical_or_medical_contributors": medical_flags,
+        "coverage_and_uncertainty": {
+            "source_observation_count": len(observations),
+            "eligible_behaviour_observation_count": len(eligible),
+            "excluded_observations": excluded,
+            "source_scan_truncated": bool(truncated or len(observations) > MAX_OBSERVATIONS),
+            "observation_coverage": "unknown", "missing_data_is_not_absence": True,
+            "causal_claims_permitted": False,
+            "limitations": [
+                "This deterministic analysis is not a diagnosis or clinical assessment.",
+                "A suspected context association is not an established trigger or cause.",
+                "Recorded frequency is not a true rate without observation coverage.",
+                "Reported, observed and verified evidence remain distinct.",
+                "One evidence source is not counted more than once as independent corroboration.",
+            ],
+        },
+    }
