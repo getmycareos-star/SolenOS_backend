@@ -117,6 +117,10 @@ jobs:
         working-directory: backend
         run: python -m alembic upgrade head
 
+      - name: Test PostgreSQL security posture evidence collector
+        working-directory: backend
+        run: python -m pytest tests/test_postgres_security_posture.py -q
+
       - name: Capture PostgreSQL tenant-table and RLS posture (CI role is not production certification)
         working-directory: backend
         run: |
