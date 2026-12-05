@@ -3355,7 +3355,11 @@ def prepare_handoff_draft(
                 if table_name == "care_assertions" and isinstance(row.get("source_context"), dict):
                     raw_context = row["source_context"]
                     safe_context = {
-                        key: value for key in ("kind", "authority", "source_attribution", "conditionality")
+                        key: value for key in (
+                            "kind", "authority", "source_attribution", "conditionality",
+                            "category", "source_kind", "contributor_label",
+                            "communication_method", "support_used",
+                        )
                         if (value := _detail_value(raw_context.get(key))) is not None
                     }
                     document_candidate = raw_context.get("document_candidate")
