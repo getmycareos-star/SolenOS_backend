@@ -234,3 +234,35 @@ def test_not_only_is_not_treated_as_a_negated_behaviour():
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     categories = {finding["category"] for finding in result["behavioural_findings"]}
     assert "restlessness" in categories
+
+
+
+def test_negated_medical_symptoms_do_not_become_possible_contributors():
+    item = row(
+        1,
+        passage="She became distressed, but reported no pain, no fever and no sudden change.",
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["possible_physical_or_medical_contributors"] == []
+
+
+def test_positive_medical_symptom_after_contrastive_negation_is_retained():
+    item = row(
+        1,
+        passage="She had no pain earlier, but later said her hip hurts and became distressed.",
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["possible_physical_or_medical_contributors"]
+    assert "possible_pain_or_discomfort" in result["possible_physical_or_medical_contributors"][0]["possible_contributors"]
+
+
+def test_negated_sudden_change_does_not_escalate_cide_candidate():
+    item = row(
+        1,
+        passage="She became distressed, but there was no sudden or acute change.",
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert not any(
+        flag["sudden_change_language_present"]
+        for flag in result["possible_physical_or_medical_contributors"]
+    )
