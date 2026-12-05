@@ -1147,11 +1147,13 @@ def _augment_person_voice_context_from_database(
     sources = dict(context.get("sources")) if isinstance(context.get("sources"), dict) else {}
     assertion_source = dict(sources.get("assertions")) if isinstance(sources.get("assertions"), dict) else {}
     base_items = list(assertion_source.get("items")) if isinstance(assertion_source.get("items"), list) else []
+    base_status = str(assertion_source.get("status") or "unavailable").casefold()
     base_has_more = (
         assertion_source.get("has_more") is True
         or assertion_source.get("candidate_scan_complete") is False
         or assertion_source.get("returned_history_complete") is False
     )
+    base_incomplete = base_has_more or base_status in {"failed", "unavailable", "partial"}
     try:
         fetched = (
             db.query(CareAssertion)
@@ -1206,10 +1208,14 @@ def _augment_person_voice_context_from_database(
             key=lambda item: str(item.get("recorded_at") or item.get("created_at") or ""),
             reverse=True,
         )
-        combined_has_more = bool(has_more or base_has_more)
+        combined_has_more = bool(has_more or base_incomplete)
+        combined_status = (
+            "partial" if base_incomplete or has_more
+            else "available" if items else "empty"
+        )
         assertion_source.update({
             "items": items,
-            "status": "available" if items else "empty",
+            "status": combined_status,
             "has_more": combined_has_more,
             "candidate_scan_complete": not combined_has_more,
             "returned_history_complete": not combined_has_more,
