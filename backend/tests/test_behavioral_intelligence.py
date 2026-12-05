@@ -24,7 +24,7 @@ def row(i, *, day=0, category="distress", context=None, passage=None, **extra):
 
 
 def test_recurring_context_is_only_a_suspected_association():
-    rows = [row(i, day=i * 2, context={"activity": "evening bathing"}) for i in range(3)]
+    rows = [row(i, day=i * 2, context={"activity": "evening bathing"}, passage="She became distressed and upset during evening bathing") for i in range(3)]
     result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
     assert result["behavioural_findings"][0]["pattern_status"] == "recurring_observations"
     assert result["suspected_context_associations"]
@@ -105,6 +105,7 @@ def test_source_quoted_context_marker_is_read_from_legacy_text_context():
                 "Source-grounded caregiver extraction. Behavioural context (source quoted): "
                 + '{"activity":"bathing","environment":"noisy bathroom"}'
             ),
+            passage="She became distressed while bathing in a noisy bathroom.",
         )
         for i in range(3)
     ]
@@ -137,3 +138,20 @@ def test_physical_observation_outside_temporal_window_is_not_linked():
     physical["source_passage"] = "Mum reported hip pain."
     result = build_behavioral_intelligence([behaviour, physical], person_id=PERSON, as_of=NOW)
     assert result["possible_physical_or_medical_contributors"] == []
+
+
+
+def test_unquoted_context_metadata_is_not_used_as_a_suspected_association():
+    rows = [
+        row(i, day=i * 2, context={"activity": "evening bathing"})
+        for i in range(3)
+    ]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["suspected_context_associations"] == []
+
+
+def test_ordinary_bathing_is_not_misclassified_as_personal_care_resistance():
+    item = row(1, category="distress", passage="She was calm while bathing this morning.")
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    categories = {finding["category"] for finding in result["behavioural_findings"]}
+    assert "personal_care_resistance" not in categories
