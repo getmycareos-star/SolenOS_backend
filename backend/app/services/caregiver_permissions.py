@@ -47,6 +47,35 @@ def caregiver_has_permission(grant: CaregiverAccessGrant | None, permission: str
 
 
 def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str, permission: str, *, request_id: str | None = None) -> CaregiverAccessGrant:
+    # A request-bound SQLAlchemy session represents exactly one bearer-session
+    # identity. Never let a later route/helper call replace that identity with
+    # caller-supplied or indirectly derived person/caregiver identifiers.
+    # Background sessions without request binding may establish their scope
+    # through the first successful SCAL decision and must use one care space
+    # per unit of work.
+    session_info = getattr(db, "info", {})
+    if session_info.get("scal_request_bound"):
+        bound_person_id = session_info.get("scal_person_id")
+        bound_caregiver_id = session_info.get("scal_caregiver_id")
+        if (
+            not bound_person_id
+            or not bound_caregiver_id
+            or str(person_id) != str(bound_person_id)
+            or str(caregiver_id) != str(bound_caregiver_id)
+        ):
+            persist_policy_decision(
+                db,
+                person_id=str(bound_person_id) if bound_person_id else None,
+                caregiver_id=str(bound_caregiver_id) if bound_caregiver_id else None,
+                permission=permission,
+                decision="deny",
+                reason_code="request_scope_mismatch",
+                request_id=request_id,
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="This caregiver is not authorized to perform this operation.",
+            )
     if not person_id or not caregiver_id:
         persist_policy_decision(db, person_id=None, caregiver_id=None, permission=permission, decision="deny", reason_code="missing_subject_scope", request_id=request_id)
         raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
