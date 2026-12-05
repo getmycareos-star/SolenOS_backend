@@ -171,3 +171,25 @@ def test_companion_locked_permission_helper_uses_central_scal_evaluator():
     assert "require_caregiver_permission(db, person_id, caregiver_id, permission)" in source
     assert "FOR SHARE" in source
     assert ".with_for_update()" not in source
+
+
+def test_companion_permission_helper_audits_each_capability_via_central_evaluator(monkeypatch):
+    from app.api import companion_review
+
+    grant = object()
+    calls = []
+
+    def evaluate(db, person_id, caregiver_id, permission):
+        calls.append((db, person_id, caregiver_id, permission))
+        return grant
+
+    monkeypatch.setattr(companion_review, "require_caregiver_permission", evaluate)
+    result = companion_review._lock_caregiver_permissions(
+        "db-session", "person-1", "caregiver-1",
+        "view_conversations", "add_evidence",
+    )
+    assert result is grant
+    assert calls == [
+        ("db-session", "person-1", "caregiver-1", "view_conversations"),
+        ("db-session", "person-1", "caregiver-1", "add_evidence"),
+    ]
