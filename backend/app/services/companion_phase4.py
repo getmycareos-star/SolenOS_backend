@@ -208,10 +208,11 @@ def extract_explicit_person_voice_records(
     *,
     limit: int = 8,
 ) -> list[dict[str, Any]]:
-    """Extract current, explicitly person-attributed preference/wish records.
+    """Extract explicitly person-attributed preference/wish records.
 
-    Caregiver-authored observations, caregiver perspectives and inferred
-    behaviour are not promoted into the person's own voice.
+    Currentness is not inferred from an active assertion status. Caregiver-authored
+    observations, caregiver interpretations and inferred behaviour are not promoted
+    into the person's own voice.
     """
     context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
