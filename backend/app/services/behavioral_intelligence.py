@@ -167,6 +167,9 @@ def build_behavioral_intelligence(
             excluded["missing_source"] += 1
             continue
         occurred = _time(row.get("occurred_at") or row.get("observed_at"))
+        precision = _text(row.get("occurred_at_precision"))
+        if row.get("occurred_at") is not None and precision in {"unknown", "legacy_unverified", "unverified", "not_recorded"}:
+            occurred = _time(row.get("observed_at"))
         if occurred is None:
             excluded["missing_event_time"] += 1
             continue
@@ -249,7 +252,7 @@ def build_behavioral_intelligence(
                     "behaviour_category": category, "possible_contributors": possible,
                     "sudden_change_language_present": sudden, "evidence_ids": [_source_id(row)],
                     "source_references": [_source_reference(row)],
-                    "guidance": "A new or sudden marked change in behaviour or confusion can have physical or medical causes. Seek prompt professional assessment; seek urgent help if the person is acutely unwell or in immediate danger. SolenOS cannot determine the cause.",
+                    "guidance": "If this behaviour change is new, sudden, marked or worsening, seek prompt professional assessment because physical or medical causes may contribute. Seek urgent help if the person is acutely unwell or in immediate danger. SolenOS cannot determine the cause.",
                 })
 
     observed_days = {r["_occurred"].date() for r in eligible}

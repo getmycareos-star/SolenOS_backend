@@ -1879,8 +1879,8 @@ def get_behavioral_intelligence(
             ~EvidenceObservation.id.in_(superseded_ids),
         )
         .order_by(
-            EvidenceObservation.occurred_at.asc().nullslast(),
-            EvidenceObservation.recorded_at.asc(),
+            EvidenceObservation.occurred_at.desc().nullslast(),
+            EvidenceObservation.recorded_at.desc(),
             EvidenceObservation.id.asc(),
         )
     )

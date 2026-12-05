@@ -85,3 +85,11 @@ def test_source_attribution_and_frequency_counts_remain_explicitly_qualified():
     assert {ref["observer_label"] for ref in finding["source_references"]} == {"Daughter", "Son"}
     assert finding["recorded_frequency_context"]["comparison_status"] == "descriptive_counts_only_coverage_unknown"
     assert "not rates" in finding["recorded_frequency_context"]["interpretation"]
+
+
+
+def test_unverified_legacy_event_time_is_not_used_for_pattern_timing():
+    item = row(1, occurred_at_precision="legacy_unverified")
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["behavioural_findings"] == []
+    assert result["coverage_and_uncertainty"]["excluded_observations"]["missing_event_time"] == 1
