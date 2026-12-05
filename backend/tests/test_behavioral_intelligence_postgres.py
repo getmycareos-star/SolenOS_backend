@@ -206,9 +206,9 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                     for item in medical
                     for related in item["temporally_associated_observations"]
                 )
-                assert {x["observer_label"] for x in finding["source_references"]} == {"Daughter"}
+                assert {x["observer_label"] for x in finding["source_references"]} == {"Daughter", "Caregiver"}
                 associations = body["suspected_context_associations"]
-                assert {x["context_dimension"] for x in associations} >= {"activity", "environment"}
+                assert {x["context_dimension"] for x in associations} >= {"preceding_activity", "environment"}
                 assert all(x["association_status"] == "suspected_association" for x in associations)
                 assert body["intervention_response_history"][0]["recorded_response"] == "reported_improvement"
                 cide = body["cide_assessment"]
