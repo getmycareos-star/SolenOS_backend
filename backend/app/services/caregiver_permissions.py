@@ -9,7 +9,7 @@ from app.services.scal_authorization import (
     persist_policy_decision,
 )
 
-CAREGIVER_PERMISSION_KEYS = frozenset(key for key in SCAL_PERMISSION_KEYS if key != "manage_members")
+CAREGIVER_PERMISSION_KEYS = frozenset(key for key in SCAL_PERMISSION_KEYS if key not in {"manage_members", "manage_own_privacy_requests"})
 DEFAULT_FAMILY_PERMISSIONS = frozenset({
     "view_lcr", "view_conversations", "add_evidence", "manage_responsibilities",
     "manage_reminders", "complete_assigned_reminders", "manage_handoffs",
