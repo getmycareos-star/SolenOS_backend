@@ -353,12 +353,16 @@ def test_postgres_replacement_source_supersedes_assessment_without_rewriting_his
 
     try:
         with Session() as db:
+            # Flush the parent care-space row before its caregiver FK.
+            # Relying on add_all ordering is not a valid PostgreSQL fixture.
             person = Person(id=person_id, name="Replacement lineage recipient")
+            db.add(person)
+            db.flush()
             caregiver = Caregiver(
                 id=caregiver_id, name="Replacement caregiver",
                 relationship="Family", person_id=person_id,
             )
-            db.add_all([person, caregiver])
+            db.add(caregiver)
             db.flush()
             db.add_all([
                 Evidence(
