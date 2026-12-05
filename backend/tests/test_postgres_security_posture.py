@@ -110,8 +110,8 @@ def test_posture_report_does_not_confuse_policy_presence_with_rls_enforcement():
         "schema_name": "public",
         "table_name": "care_events",
         "table_owner": "migration_owner",
-        "rls_enabled": False,
-        "rls_forced": False,
+        "rls_enabled": True,
+        "rls_forced": True,
     }]
     policies = [{
         "schema_name": "public",
@@ -128,6 +128,7 @@ def test_posture_report_does_not_confuse_policy_presence_with_rls_enforcement():
     )
     assert report["role_is_restricted"] is True
     assert report["rls_coverage_complete"] is False
+    assert report["tenant_tables"][0]["has_tenant_context_policy_signal"] is False
     assert report["tenant_tables_missing_forced_rls_or_policy"][0]["table_name"] == "care_events"
 
 
@@ -173,6 +174,7 @@ def test_posture_report_requires_forced_rls_and_policy_for_coverage():
     )
     assert report["role_is_restricted"] is True
     assert report["rls_coverage_complete"] is True
+    assert report["tenant_tables"][0]["has_tenant_context_policy_signal"] is True
     assert report["tenant_tables_missing_forced_rls_or_policy"] == []
 
 
