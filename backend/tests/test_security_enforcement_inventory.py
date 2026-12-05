@@ -1,0 +1,56 @@
+import ast
+from types import SimpleNamespace
+
+from scripts.security_enforcement_inventory import (
+    AUTH_HELPERS,
+    PUBLIC_ROUTE_SET,
+    _call_name,
+    _classify,
+    _source_evidence,
+    build_inventory,
+)
+
+
+def test_inventory_never_marks_a_route_as_verified_secure():
+    endpoint = lambda: None
+    endpoint.__name__ = "unprotected"
+    endpoint.__module__ = "tests.fixture"
+    route = SimpleNamespace(
+        path="/api/v1/example",
+        methods={"GET"},
+        endpoint=endpoint,
+        dependant=SimpleNamespace(call=endpoint, dependencies=[]),
+    )
+    report = build_inventory(SimpleNamespace(routes=[route]))
+    assert report["route_count"] == 1
+    assert report["routes"][0]["verified_secure"] is False
+    assert report["routes"][0]["review_required"] is True
+    assert report["routes"][0]["classification"] == "session_perimeter_only_route_review_required"
+
+
+def test_public_route_allowlist_is_explicit_and_bootstrap_is_narrow():
+    assert ("/api/v1/assistant/status", "GET") in PUBLIC_ROUTE_SET
+    assert ("/api/v1/sessions/anonymous", "POST") in PUBLIC_ROUTE_SET
+    assert ("/api/v1/persons/{person_id}", "GET") not in PUBLIC_ROUTE_SET
+
+
+def test_reviewer_routes_are_not_misclassified_as_anonymous_public_routes():
+    assert _classify("/api/v1/privacy/requests/reviewer/pending", "GET", []) == (
+        "separate_reviewer_credential_review_required"
+    )
+
+
+def test_security_helper_catalog_contains_scoped_authorization_helpers():
+    assert "require_caregiver_permission" in AUTH_HELPERS
+    assert "_session_scope" in AUTH_HELPERS
+
+
+def test_call_name_resolves_direct_and_attribute_calls():
+    assert _call_name(ast.parse("require_caregiver_permission(db)").body[0].value) == "require_caregiver_permission"
+    assert _call_name(ast.parse("security.require_current_caregiver()").body[0].value) == "require_current_caregiver"
+
+
+def test_source_inspection_is_conservative_for_unavailable_source():
+    helpers, scope = _source_evidence(len)
+    assert helpers == []
+    assert scope == []
