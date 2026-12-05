@@ -1241,19 +1241,34 @@ def _assertion_dependency_snapshots(
             if proposal is None or str(proposal.status or "").casefold() != "accepted":
                 proposal_source_valid = False
             else:
+                raw_proposal_event_ids = proposal.source_event_ids_json or []
+                raw_proposal_evidence_ids = proposal.source_evidence_ids_json or []
+                if isinstance(raw_proposal_event_ids, str):
+                    try:
+                        raw_proposal_event_ids = json.loads(raw_proposal_event_ids)
+                    except (TypeError, ValueError):
+                        raw_proposal_event_ids = []
+                if isinstance(raw_proposal_evidence_ids, str):
+                    try:
+                        raw_proposal_evidence_ids = json.loads(raw_proposal_evidence_ids)
+                    except (TypeError, ValueError):
+                        raw_proposal_evidence_ids = []
                 proposal_event_ids = [
-                    str(value) for value in (proposal.source_event_ids_json or []) if value
-                ]
+                    str(value) for value in raw_proposal_event_ids if value
+                ] if isinstance(raw_proposal_event_ids, (list, tuple, set)) else []
                 proposal_evidence_ids = [
-                    str(value) for value in (proposal.source_evidence_ids_json or []) if value
-                ]
+                    str(value) for value in raw_proposal_evidence_ids if value
+                ] if isinstance(raw_proposal_evidence_ids, (list, tuple, set)) else []
                 proposal_message_id = str(proposal.source_message_id or "")
                 proposal_conversation_id = str(proposal.source_conversation_id or "")
-                if (
-                    proposal_message_id
-                    and (
-                        str(assertion.source_message_id or "") != proposal_message_id
-                        or str(assertion.source_conversation_id or "") != proposal_conversation_id
+                if proposal_message_id and (
+                    (
+                        assertion.source_message_id
+                        and str(assertion.source_message_id) != proposal_message_id
+                    )
+                    or (
+                        assertion.source_conversation_id
+                        and str(assertion.source_conversation_id) != proposal_conversation_id
                     )
                 ):
                     proposal_source_valid = False
