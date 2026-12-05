@@ -114,7 +114,10 @@ def test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_exist
                 person_id=person_id, caregiver_id=primary_caregiver_id
             ).one()
             original_primary_permissions = list(primary_grant.permissions or [])
-            assert set(stale_invite.get("permissions", original_primary_permissions)).issubset(
+            stored_stale_invite = db.query(CaregiverInvitation).filter_by(
+                id=stale_invite["invitation_id"]
+            ).one()
+            assert set(stored_stale_invite.permissions or []).issubset(
                 set(original_primary_permissions)
             )
             primary_grant.permissions = [
