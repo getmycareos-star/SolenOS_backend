@@ -208,6 +208,14 @@ def _require_full_record_access(request: Request) -> None:
         )
 
 
+def _require_bound_session_scope(request: Request, db: Session) -> AnonymousSession:
+    """Revalidate the bearer token against its own bound person before ID lookup."""
+    person_id = getattr(request.state, "scoped_person_id", None)
+    if not isinstance(person_id, str) or not person_id:
+        raise HTTPException(status_code=401, detail="A verified care-record session is required")
+    return _require_session_scope(request, db, person_id)
+
+
 def _require_person_scoped_temporal_references(
     db: Session,
     person_id: str,
@@ -3031,10 +3039,13 @@ def create_temporal_fact_endpoint(fact: TemporalFactCreate, request: Request, db
 
 @router.patch("/temporal/facts/{fact_id}", response_model=TemporalFactSchema)
 def update_temporal_fact_endpoint(fact_id: str, update: TemporalFactUpdate, request: Request, db: Session = Depends(get_db)):
-    existing = db.query(TemporalFactModel).filter(TemporalFactModel.id == fact_id).first()
+    session = _require_bound_session_scope(request, db)
+    existing = db.query(TemporalFactModel).filter(
+        TemporalFactModel.id == fact_id,
+        TemporalFactModel.person_id == str(session.person_id),
+    ).first()
     if existing is None:
         raise HTTPException(status_code=404, detail="Temporal fact not found")
-    session = _require_session_scope(request, db, existing.person_id)
 
     _require_full_record_access(request)
     require_caregiver_permission(db, existing.person_id, session.caregiver_id, "correct_records")
@@ -3050,11 +3061,17 @@ def update_temporal_fact_endpoint(fact_id: str, update: TemporalFactUpdate, requ
 
 @router.post("/temporal/facts/{fact_id}/supersede")
 def supersede_temporal_fact_endpoint(fact_id: str, new_fact_id: str, request: Request, db: Session = Depends(get_db)):
-    existing = db.query(TemporalFactModel).filter(TemporalFactModel.id == fact_id).first()
-    replacement = db.query(TemporalFactModel).filter(TemporalFactModel.id == new_fact_id).first()
-    if existing is None or replacement is None or existing.person_id != replacement.person_id:
+    session = _require_bound_session_scope(request, db)
+    existing = db.query(TemporalFactModel).filter(
+        TemporalFactModel.id == fact_id,
+        TemporalFactModel.person_id == str(session.person_id),
+    ).first()
+    replacement = db.query(TemporalFactModel).filter(
+        TemporalFactModel.id == new_fact_id,
+        TemporalFactModel.person_id == str(session.person_id),
+    ).first()
+    if existing is None or replacement is None:
         raise HTTPException(status_code=404, detail="Temporal fact not found")
-    session = _require_session_scope(request, db, existing.person_id)
 
     _require_full_record_access(request)
     require_caregiver_permission(db, existing.person_id, session.caregiver_id, "correct_records")
@@ -3131,11 +3148,17 @@ def resolve_relative_time_endpoint(person_id: str, expression: str, request: Req
 
 @router.post("/temporal/infer-relation")
 def infer_relation_endpoint(fact_a_id: str, fact_b_id: str, request: Request, db: Session = Depends(get_db)):
-    fact_a = db.query(TemporalFactModel).filter(TemporalFactModel.id == fact_a_id).first()
-    fact_b = db.query(TemporalFactModel).filter(TemporalFactModel.id == fact_b_id).first()
-    if fact_a is None or fact_b is None or fact_a.person_id != fact_b.person_id:
+    session = _require_bound_session_scope(request, db)
+    fact_a = db.query(TemporalFactModel).filter(
+        TemporalFactModel.id == fact_a_id,
+        TemporalFactModel.person_id == str(session.person_id),
+    ).first()
+    fact_b = db.query(TemporalFactModel).filter(
+        TemporalFactModel.id == fact_b_id,
+        TemporalFactModel.person_id == str(session.person_id),
+    ).first()
+    if fact_a is None or fact_b is None:
         raise HTTPException(status_code=404, detail="Temporal facts not found")
-    _require_session_scope(request, db, fact_a.person_id)
 
     _require_full_record_access(request)
     result = infer_temporal_relation(db, fact_a_id, fact_b_id)
@@ -3232,10 +3255,13 @@ def get_subject_temporal_view_endpoint(person_id: str, subject_type: str, subjec
 
 @router.get("/temporal/duration/{fact_id}")
 def get_duration_endpoint(fact_id: str, request: Request, db: Session = Depends(get_db)):
-    fact_scope = db.query(TemporalFactModel).filter(TemporalFactModel.id == fact_id).first()
+    session = _require_bound_session_scope(request, db)
+    fact_scope = db.query(TemporalFactModel).filter(
+        TemporalFactModel.id == fact_id,
+        TemporalFactModel.person_id == str(session.person_id),
+    ).first()
     if fact_scope is None:
         raise HTTPException(status_code=404, detail="Temporal fact not found")
-    _require_session_scope(request, db, fact_scope.person_id)
 
     _require_full_record_access(request)
     result = calculate_duration(db, fact_id)
@@ -3246,10 +3272,13 @@ def get_duration_endpoint(fact_id: str, request: Request, db: Session = Depends(
 
 @router.get("/temporal/status/{fact_id}")
 def get_temporal_status_endpoint(fact_id: str, request: Request, reference_time: Optional[str] = None, db: Session = Depends(get_db)):
-    fact = db.query(TemporalFactModel).filter(TemporalFactModel.id == fact_id).first()
+    session = _require_bound_session_scope(request, db)
+    fact = db.query(TemporalFactModel).filter(
+        TemporalFactModel.id == fact_id,
+        TemporalFactModel.person_id == str(session.person_id),
+    ).first()
     if not fact:
         raise HTTPException(status_code=404, detail="Temporal fact not found")
-    _require_session_scope(request, db, fact.person_id)
 
     _require_full_record_access(request)
     ref = datetime.fromisoformat(reference_time.replace("Z", "+00:00")) if reference_time else None

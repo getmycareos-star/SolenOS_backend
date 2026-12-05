@@ -72,8 +72,6 @@ def persist_policy_decision(db: Session, *, person_id: str | None, caregiver_id:
         raise ValueError("SCAL decision must be allow or deny")
     try:
         bind = db.get_bind()
-        if bind.dialect.name != "postgresql":
-            return
         factory = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
         audit_db = factory()
         try:

@@ -1903,3 +1903,43 @@ def test_direct_event_write_uses_shared_reconciliation_with_persisted_lineage(mo
     assert calls[0]["source_event_id"] == response.json()["id"]
     assert calls[0]["source_evidence_ids"] == [evidence_id]
     assert calls[0]["reference_time"].isoformat() == "2026-11-20T10:15:00+00:00"
+
+
+def test_temporal_identifier_routes_never_resolve_foreign_facts_before_session_scope():
+    client = TestClient(app)
+    owner = create_session(client, "Temporal identifier owner")
+    other = create_session(client, "Temporal identifier foreign owner")
+
+    def create_fact(session, subject):
+        response = client.post(
+            "/api/v1/temporal/facts",
+            headers={"Authorization": f"Bearer {session['access_token']}"},
+            json={
+                "person_id": session["person"]["id"],
+                "subject_type": "care_event",
+                "subject_id": subject,
+                "evidence_ids": [],
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    owner_fact = create_fact(owner, "owner-fact")
+    foreign_fact = create_fact(other, "foreign-fact")
+    foreign_headers = {"Authorization": f"Bearer {other['access_token']}"}
+
+    # A foreign resource ID must be indistinguishable from a missing ID.
+    for method, path, kwargs in [
+        ("patch", f"/api/v1/temporal/facts/{owner_fact}", {"json": {"evidence_ids": []}}),
+        ("post", f"/api/v1/temporal/facts/{owner_fact}/supersede", {"params": {"new_fact_id": foreign_fact}}),
+        ("get", "/api/v1/temporal/check-conflict", {"params": {"fact_a_id": owner_fact, "fact_b_id": foreign_fact}}),
+        ("get", f"/api/v1/temporal/duration/{owner_fact}", {}),
+        ("get", f"/api/v1/temporal/status/{owner_fact}", {}),
+    ]:
+        response = getattr(client, method)(path, headers=foreign_headers, **kwargs)
+        assert response.status_code == 404, f"{method.upper()} {path}: {response.status_code} {response.text}"
+
+    # The owning caregiver retains access after the identifier-first paths are scoped.
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    response = client.get(f"/api/v1/temporal/status/{owner_fact}", headers=owner_headers)
+    assert response.status_code == 200, response.text
