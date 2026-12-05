@@ -445,7 +445,8 @@ def list_evidence_reviews(evidence_id: str, request: Request, db: Session = Depe
 @router.get("/evidence/{evidence_id}/integrity")
 def get_evidence_source_integrity(evidence_id: str, request: Request, db: Session = Depends(get_db)):
     """Compare the stored source-text hash with the current persisted text, within session scope."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     evidence = _active_evidence_query(db, person_id).filter(Evidence.id == evidence_id).first()
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence not found")
@@ -755,7 +756,8 @@ def list_claim_assessments(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     claim = db.query(CareAssertion.id).filter(
         CareAssertion.id == claim_id,
         CareAssertion.person_id == person_id,
@@ -785,7 +787,8 @@ def get_claim_assessment_impact(
     rewrite an assessment. It compares the current claim/evidence links with the
     latest persisted assessment and checks declared prerequisite assessments.
     """
-    person_id, _caregiver_id = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     claim = db.query(CareAssertion).filter(
         CareAssertion.id == claim_id,
         CareAssertion.person_id == person_id,
@@ -1143,7 +1146,8 @@ def list_claim_dependencies(
     db: Session = Depends(get_db),
 ):
     """Return incoming and outgoing edges for one claim, without leaking other care records."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     claim = db.query(CareAssertion.id).filter(
         CareAssertion.id == claim_id,
         CareAssertion.person_id == person_id,
@@ -1758,6 +1762,7 @@ def read_lcr_context(
 ):
     """Read person-scoped LCR context, with explicit full-history paging when requested."""
     person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     source_offsets: dict[str, int] = {}
     if source_offsets_json:
         try:
@@ -1798,7 +1803,8 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
     subject_id; both a name and an explicit active status are required. Pending
     reports remain visibly pending and are never promoted to reviewed current medication.
     """
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     rows = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
         func.lower(CareAssertion.subject_type).in_(("medication", "medications")),
@@ -2207,6 +2213,7 @@ def current_care_projection(
     the newest report is necessarily correct.
     """
     person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if source is not None and source not in SOURCE_SPECS:
         raise HTTPException(status_code=422, detail="Unknown care-history source")
     context = build_lcr_context(
@@ -2873,7 +2880,8 @@ def list_observation_coverage(
     db: Session = Depends(get_db),
 ):
     """List only the authenticated person's recorded observation-coverage intervals."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if not inspect(db.connection()).has_table("observation_coverage"):
         raise HTTPException(status_code=503, detail="Observation coverage storage is not available until schema migration completes")
     query = db.query(ObservationCoverage).filter(ObservationCoverage.person_id == person_id)
@@ -2910,7 +2918,8 @@ def get_observation_coverage_assessment(
     db: Session = Depends(get_db),
 ):
     """Assess recorded coverage; never infer that no event occurred during an unobserved interval."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if not inspect(db.connection()).has_table("observation_coverage"):
         raise HTTPException(status_code=503, detail="Observation coverage storage is not available until schema migration completes")
     try:
@@ -4189,7 +4198,8 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
 @router.get("/situation-understanding")
 def get_situation_understanding(request: Request, db: Session = Depends(get_db)):
     """Return the latest persisted assessment for the session-scoped person."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if not inspect(db.connection()).has_table("care_delta_runs"):
         raise HTTPException(status_code=503, detail="Care-continuity assessment storage is unavailable")
     table = _table(db, "care_delta_runs")
@@ -4255,7 +4265,8 @@ def situation_understanding_history(
     db: Session = Depends(get_db),
 ):
     """Return immutable, person-scoped assessment snapshots newest first."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if not inspect(db.connection()).has_table("care_delta_runs"):
         raise HTTPException(status_code=503, detail="Care-continuity assessment storage is unavailable")
     table = _table(db, "care_delta_runs")
@@ -4286,7 +4297,8 @@ def get_situation_understanding_snapshot(
     db: Session = Depends(get_db),
 ):
     """Read one immutable snapshot only when it belongs to the session-scoped person."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if not inspect(db.connection()).has_table("care_delta_runs"):
         raise HTTPException(status_code=503, detail="Care-continuity assessment storage is unavailable")
     table = _table(db, "care_delta_runs")
@@ -4315,6 +4327,7 @@ def get_situation_understanding_snapshot(
 def reassess_situation_understanding(request: Request, db: Session = Depends(get_db)):
     """Persist an evidence-derived snapshot; repeated identical assessments are deduplicated."""
     person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
     if not inspect(db.connection()).has_table("care_delta_runs"):
         raise HTTPException(status_code=503, detail="Care-continuity assessment storage is unavailable")
     table = _table(db, "care_delta_runs")
@@ -4435,7 +4448,8 @@ def reassess_situation_understanding(request: Request, db: Session = Depends(get
 
 @router.get("/summary")
 def continuity_summary(request: Request, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     result = {"person_id": person_id, "sources": "existing evidence/events/changes/situations are reused",
               "resources": {}}
     # Reflect the inventory in bulk, then count in SQL. The old implementation
@@ -4482,7 +4496,8 @@ def continuity_summary(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/record-versions")
 def list_record_versions(request: Request, limit: int = 50, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     versions = _table(db, "care_record_versions")
     records = _table(db, "living_care_records")
     query = (
@@ -4497,7 +4512,8 @@ def list_record_versions(request: Request, limit: int = 50, db: Session = Depend
 
 @router.get("/record-snapshots")
 def list_record_snapshots(request: Request, limit: int = 50, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     snapshots = _table(db, "care_record_snapshots")
     records = _table(db, "living_care_records")
     query = (
@@ -4521,7 +4537,8 @@ def reconstruct_record_snapshot_as_of(
     This endpoint returns only an explicitly saved snapshot. It does not fill gaps
     from current tables or claim that snapshots were captured after every write.
     """
-    person_id, _caregiver_id = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     as_of = as_of.replace(tzinfo=timezone.utc) if as_of.tzinfo is None else as_of.astimezone(timezone.utc)
     snapshots = _table(db, "care_record_snapshots")
     records = _table(db, "living_care_records")
@@ -4582,7 +4599,8 @@ def reconstruct_record_snapshot_as_of(
 
 @router.get("/record-revisions")
 def list_record_revisions(request: Request, limit: int = 50, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     revision_specs = (
         ("care_fact_revisions", "care_fact_id"),
         ("care_assertion_revisions", "assertion_id"),
@@ -4992,7 +5010,8 @@ def list_person_assertions(
     before_id: str | None = Query(default=None, max_length=128),
     db: Session = Depends(get_db),
 ):
-    scoped_person_id, _ = _scoped_identity(request, db)
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
     if str(person_id) != str(scoped_person_id):
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     rows = _person_scoped_rows(
@@ -5043,6 +5062,10 @@ def list_person_assertions(
 
 @router.get("/revisions/{person_id}")
 def list_person_revisions(person_id: str, request: Request, limit: int = 100, db: Session = Depends(get_db)):
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    if str(person_id) != str(scoped_person_id):
+        raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+    require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
     return _person_scoped_rows("state-revisions", person_id, request, db, limit)
 
 
@@ -5627,6 +5650,10 @@ def list_person_outcomes(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    if str(person_id) != str(scoped_person_id):
+        raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+    require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
     return _person_scoped_rows(
         "action-outcomes", person_id, request, db, limit, offset, stable_ascending=True,
     )
@@ -5634,11 +5661,19 @@ def list_person_outcomes(
 
 @router.get("/contradictions/{person_id}")
 def list_person_contradictions(person_id: str, request: Request, limit: int = 100, db: Session = Depends(get_db)):
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    if str(person_id) != str(scoped_person_id):
+        raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+    require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
     return _person_scoped_rows("contradictions", person_id, request, db, limit)
 
 
 @router.get("/freshness/{person_id}")
 def list_person_assertion_freshness(person_id: str, request: Request, limit: int = 100, db: Session = Depends(get_db)):
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    if str(person_id) != str(scoped_person_id):
+        raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+    require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
     rows = _person_scoped_rows("assertions", person_id, request, db, limit)
     now = datetime.now(timezone.utc)
     output = []
@@ -5686,7 +5721,8 @@ def list_person_assertion_freshness(person_id: str, request: Request, limit: int
 
 @router.post("/next-questions/{person_id}")
 def list_persisted_next_questions(person_id: str, request: Request, db: Session = Depends(get_db)):
-    scoped_person_id, _ = _scoped_identity(request, db)
+    scoped_person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
     if str(person_id) != str(scoped_person_id):
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
 
@@ -6035,7 +6071,8 @@ def list_resource(
 ):
     if resource not in RESOURCES:
         raise HTTPException(status_code=404, detail="Unknown care-continuity resource")
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     table = _table(db, RESOURCES[resource])
     query = select(table).where(table.c.person_id == person_id)
     ordering = []
@@ -6070,7 +6107,8 @@ def list_resource(
 @router.get("/facts/{fact_id}/evidence-integrity")
 def get_fact_evidence_integrity(fact_id: str, request: Request, db: Session = Depends(get_db)):
     """Return persisted claim links and duplicate-content candidates without claiming independence."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     facts = _table(db, "care_facts")
     fact = db.execute(
         select(facts.c.id).where(facts.c.id == fact_id, facts.c.person_id == person_id)
@@ -7022,7 +7060,8 @@ def create_evidence_source_relationship(
 @router.get("/evidence/{evidence_id}/relationships")
 def list_evidence_source_relationships(evidence_id: str, request: Request, db: Session = Depends(get_db)):
     """Return only relationships for evidence visible within the authorized care record."""
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     evidence = _active_evidence_query(db, person_id).with_entities(Evidence.id).filter(Evidence.id == evidence_id).first()
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence item not found")
@@ -7360,7 +7399,8 @@ def _evidence_observation_response(row):
 
 @router.get("/evidence/{evidence_id}/observations")
 def list_evidence_observations(evidence_id: str, request: Request, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     evidence = _active_evidence_query(db, person_id).with_entities(Evidence.id).filter(Evidence.id == evidence_id).first()
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence not found")
@@ -7445,7 +7485,8 @@ def create_evidence_freshness_policy(payload: dict[str, Any], request: Request, 
 
 @router.get("/evidence-freshness/policies")
 def list_evidence_freshness_policies(request: Request, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     rows = db.query(EvidenceFreshnessPolicy).filter(
         EvidenceFreshnessPolicy.person_id == person_id,
     ).order_by(EvidenceFreshnessPolicy.domain_key.asc(), EvidenceFreshnessPolicy.created_at.asc()).limit(500).all()
@@ -7541,7 +7582,8 @@ def assess_evidence_freshness(payload: dict[str, Any], request: Request, db: Ses
 
 @router.get("/evidence-freshness/assessments/{evidence_id}")
 def list_evidence_freshness_assessments(evidence_id: str, request: Request, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     evidence = _active_evidence_query(db, person_id).with_entities(Evidence.id).filter(Evidence.id == evidence_id).first()
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence not found")
@@ -7644,7 +7686,8 @@ def create_evidence_completeness_policy(payload: dict[str, Any], request: Reques
 
 @router.get("/evidence-completeness/policies")
 def list_evidence_completeness_policies(request: Request, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     rows = db.query(EvidenceCompletenessPolicy).filter(
         EvidenceCompletenessPolicy.person_id == person_id,
     ).order_by(
@@ -7775,7 +7818,8 @@ def assess_evidence_completeness(payload: dict[str, Any], request: Request, db: 
 
 @router.get("/evidence-completeness/assessments/{subject_type}/{subject_id}")
 def list_evidence_completeness_assessments(subject_type: str, subject_id: str, request: Request, db: Session = Depends(get_db)):
-    person_id, _ = _scoped_identity(request, db)
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     rows = db.query(EvidenceCompletenessAssessment).filter(
         EvidenceCompletenessAssessment.person_id == person_id,
         EvidenceCompletenessAssessment.subject_type == subject_type,
