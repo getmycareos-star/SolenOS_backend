@@ -621,6 +621,28 @@ def review_companion_care_update(
             # Keep it reported even though the review proposal provides lineage.
             assertion.epistemic_state = "reported"
             assertion.assertion_status = "caregiver_reviewed"
+            raw_behavioural_context = original.get("behavioral_context")
+            allowed_behavioural_context = {
+                "preceding_activity", "environment", "noise", "lighting", "temperature",
+                "location", "people_present", "caregiver_approach", "communication",
+                "routine_change", "intervention", "outcome", "possible_discomfort",
+                "duration", "intensity",
+            }
+            source_quoted_context = {
+                key: value.strip()[:240]
+                for key, value in (raw_behavioural_context.items() if isinstance(raw_behavioural_context, dict) else [])
+                if key in allowed_behavioural_context
+                and isinstance(value, str)
+                and value.strip()
+                and value.strip() in source_quote
+            }
+            if source_quoted_context:
+                existing_context = assertion.source_context if isinstance(assertion.source_context, dict) else {}
+                assertion.source_context = {
+                    **existing_context,
+                    "behavioral_context": source_quoted_context,
+                    "behavioral_context_status": "caregiver_reported_source_quoted",
+                }
             assertion_id = assertion.id
         else:
             expected_source_text = source_quote + (("\nCaregiver-supplied correction context: " + correction_context) if correction_context else "")
