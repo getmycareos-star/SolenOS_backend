@@ -13,6 +13,7 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.care import Caregiver, Person
 from app.models.privacy_delivery import AuditLogEvent
 from app.services.caregiver_profile_identity import ensure_caregiver_profile_for_session
+from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(prefix="/sessions", tags=["anonymous sessions"])
 SESSION_TTL_DAYS = 365
@@ -150,6 +151,15 @@ def refresh_anonymous_session(request: Request, db: Session = Depends(get_db)):
     session = query.with_for_update().first()
     if not session or not secrets.compare_digest(session.token_hash, presented_token_hash):
         raise HTTPException(status_code=401, detail="Anonymous session is invalid or has already been refreshed")
+    # A still-unexpired bearer token is not sufficient after membership
+    # revocation. Revalidate the grant before rotating credentials; documents-
+    # only members retain their narrow self-session capability.
+    require_caregiver_permission(
+        db,
+        str(session.person_id),
+        str(session.caregiver_id),
+        "manage_own_privacy_requests",
+    )
     caregiver_profile = ensure_caregiver_profile_for_session(
         db, person_id=session.person_id, session_caregiver_id=session.caregiver_id
     )
