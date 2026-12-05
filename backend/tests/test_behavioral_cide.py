@@ -75,3 +75,30 @@ def test_non_sudden_physical_observation_is_routine_review_not_automatic_urgent_
     candidate = result["decision_candidates"][0]
     assert candidate["priority"] == "routine_review"
     assert candidate["title"] == "Consider physical or medical factors"
+
+
+
+def test_repeated_caregiver_impact_context_creates_support_review_not_a_burnout_diagnosis():
+    result = evaluate_behavioral_intelligence({
+        "person_id": "p1",
+        "baseline": {"status": "not_established"},
+        "behavioural_findings": [],
+        "suspected_context_associations": [{
+            "association_status": "suspected_association",
+            "context_dimension": "supervision_requirement",
+            "observation_count": 3,
+            "evidence_ids": ["e1", "e2", "e3"],
+            "source_record_ids": ["a1", "a2", "a3"],
+        }],
+        "possible_physical_or_medical_contributors": [],
+        "coverage_and_uncertainty": {"observation_coverage": "unknown"},
+    })
+    candidate = next(
+        item for item in result["decision_candidates"]
+        if item["candidate_type"] == "caregiver_support_review"
+    )
+    assert candidate["priority"] == "routine_review"
+    assert candidate["evidence_ids"] == ["e1", "e2", "e3"]
+    assert candidate["source_record_ids"] == ["a1", "a2", "a3"]
+    assert "do not diagnose caregiver stress or burnout" in candidate["prohibited_inference"]
+    assert result["automatic_actions_taken"] == []
