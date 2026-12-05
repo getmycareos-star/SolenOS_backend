@@ -6399,6 +6399,11 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
             support_used = person_voice_context.get("support_used")
             if category not in allowed_categories or source_kind not in allowed_sources:
                 raise HTTPException(status_code=422, detail="Person’s Voice category or source type is not supported")
+            if person_voice_context.get("supersedes_assertion_id"):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Person’s Voice corrections must use the atomic correction workflow.",
+                )
             if communication_method is not None and communication_method not in allowed_communication_methods:
                 raise HTTPException(status_code=422, detail="Person’s Voice communication method is not supported")
             if source_kind != "direct_expression" and (communication_method or support_used):
