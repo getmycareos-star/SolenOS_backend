@@ -1688,3 +1688,8 @@ def test_documents_only_delegated_member_can_manage_own_privacy_request():
     listed = client.get("/api/v1/privacy/requests", headers=headers)
     assert listed.status_code == 200, listed.text
     assert [item["id"] for item in listed.json()["requests"]] == [submitted.json()["id"]]
+    blocked_export = client.get(
+        f"/api/v1/privacy/requests/{submitted.json()['id']}/export",
+        headers=headers,
+    )
+    assert blocked_export.status_code == 403, blocked_export.text

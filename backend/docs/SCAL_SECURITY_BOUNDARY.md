@@ -36,3 +36,7 @@ This is an incremental enforcement foundation, not proof that all routes and dat
 - Full review of all direct database retrieval paths and all calls into Qwen context construction.
 
 No model prompt is an authorization boundary. Qwen must receive only backend-authorized context; AI remains propose-only and the LCR remains the source of truth.
+
+### Data-subject request exception
+
+SCAL grants every active membership the narrow `manage_own_privacy_requests` capability. It permits a caregiver to submit and read only their own privacy-request metadata, regardless of care-record scope. It does not permit access to the care record itself. Full privacy exports remain protected by `view_lcr`; a `documents_only` member cannot download a full-record export.

@@ -122,3 +122,15 @@ def test_denial_remains_denied_when_decision_audit_is_unavailable(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         require_caregiver_permission(DB(), "person-1", "caregiver-1", "view_lcr")
     assert exc.value.status_code == 403
+
+
+def test_own_privacy_request_permission_is_independent_of_record_scope():
+    documents_only = grant(
+        role="family",
+        access_scope="documents_only",
+        can_manage_members=False,
+        permissions=[],
+    )
+    assert evaluate_caregiver_grant(documents_only, "manage_own_privacy_requests").allowed
+    assert not evaluate_caregiver_grant(documents_only, "view_lcr").allowed
+    assert not evaluate_caregiver_grant(documents_only, "correct_records").allowed
