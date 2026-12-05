@@ -4030,7 +4030,7 @@ def test_appointment_retrieval_keeps_older_person_voice_outside_recent_assertion
         )
         db.add(person_voice)
         db.commit()
-        person_voice_id = person_voice.id
+        person_voice_id = str(person_voice.id)
     finally:
         db.close()
 
