@@ -103,13 +103,16 @@ Primary caregiver membership administration is not blanket authority over care d
 
 ## PostgreSQL posture evidence (read-only)
 
-`backend/scripts/postgres_security_posture.py` reports:
-- the connected current and session roles and their superuser / BYPASSRLS attributes;
-- every public-schema or application-schema table containing `person_id`;
-- table ownership, RLS enabled/forced flags and attached policies;
-- tenant tables that remain unprotected or owned by the connected current role.
+`backend/scripts/postgres_security_posture.py` now reports:
+- authenticated and effective role flags, including superuser, BYPASSRLS, CREATEROLE, CREATEDB and replication;
+- inherited privileged-role memberships, database/schema creation rights and ownership across all application tables;
+- table-level SELECT/INSERT/UPDATE/DELETE/TRUNCATE/TRIGGER privileges;
+- SCAL ledger mutation privileges and executable SECURITY DEFINER functions;
+- every tenant table, RLS enabled/forced state, and attached policies.
 
-It does not enable RLS, alter roles, grant privileges or modify application data. CI runs it against its disposable PostgreSQL database and uploads the report. The CI service role is deliberately privileged for migrations and is not evidence of a safe Railway runtime role. A production-role certification must run this report using the actual application connection identity and must pass both `--require-restricted-role` and `--require-rls-coverage`. The flags are separate: the first rejects superuser/BYPASSRLS/table-owner runtime identities; the second rejects any discovered `person_id` table without RLS enabled, forced, and a non-trivial policy for the connected role that references `app.current_person_id`. This is a static anti-placeholder signal, not proof that the policy is semantically correct or that every indirect storage path is covered.
+It does not enable RLS, alter roles, grant privileges or modify application data. CI runs it against disposable PostgreSQL; the privileged CI identity is not production evidence. The production `/ready` response now includes a boolean-only runtime-role certification computed from the actual connection used by the backend. The read-only production verification workflow requires that certification to be restricted. It also requires a separately configured `SOLENOS_MIGRATION_DATABASE_URL`; Alembic prefers that identity while the application continues to use `DATABASE_URL`. The migration URL falls back to `DATABASE_URL` only for backward compatibility, and that fallback does not certify role separation.
+
+The Railway service configuration observed on 5 December 2026 exposes `DATABASE_URL` but not `SOLENOS_MIGRATION_DATABASE_URL`. Therefore migration/runtime identity separation is not established. The actual runtime role's flags, memberships and grants have not yet been queried through the live application connection. The production role gate must remain blocked until the separate migration identity is provisioned and the deployed read-only verification reports `restricted`.
 
 **Current limitation:** the report is evidence collection, not RLS implementation. No care table should be switched to FORCE ROW LEVEL SECURITY until its access paths, worker identities, migration ownership, transaction-local identity setup and cross-care-space tests have been reviewed. A policy that exists but is bypassed by the runtime role is not a security boundary.
 
