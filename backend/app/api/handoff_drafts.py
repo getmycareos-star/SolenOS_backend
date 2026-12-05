@@ -3449,6 +3449,16 @@ def prepare_handoff_draft(
                     "evidence_ids": _explicit_evidence_ids(row),
                     "text": text,
                     "stale_warning": bool(recorded_time is not None and _iso(recorded_time) < (now - timedelta(days=30)).isoformat()),
+                    "source_attribution": _handoff_source_attribution({
+                        "source_type": spec["kind"],
+                        "source_table": table_name,
+                        "source_id": str(source_id),
+                        "details": details,
+                        "epistemic_status": str(epistemic_value) if epistemic_value is not None else "not_recorded",
+                        "record_status": str(record_status) if record_status is not None else "not_recorded",
+                        "event_at": _iso(event_time),
+                        "recorded_at": _iso(recorded_time),
+                    }),
                 })
 
 
