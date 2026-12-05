@@ -230,6 +230,9 @@ def _audit_learning_review(db: Session, reviewer_id: str, action: str, target_ty
 @router.post("/usage-events")
 def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
+    consent = db.query(ConsentRecord).filter_by(person_id=person_id, caregiver_id=caregiver_id).first()
+    if not (consent and consent.revoked_at is None and consent.data_improvement_consent is True):
+        return {"accepted": 0, "duplicates": 0, "skipped": "improvement_consent_not_granted"}
     since = datetime.now(timezone.utc) - timedelta(days=1)
     count = db.query(func.count(ProductUsageEvent.id)).filter(
         ProductUsageEvent.person_id == person_id, ProductUsageEvent.received_at >= since).scalar() or 0
