@@ -1049,6 +1049,18 @@ def test_consent_survives_database_engine_restart_and_is_visible_to_another_inst
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["verified"] is True
 
+        from app.models.learning_system import ProductFeedback
+        feedback_db = factory_a()
+        feedback_db.add(ProductFeedback(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+            category="help_improve",
+            workflow="settings",
+            status="received",
+        ))
+        feedback_db.commit()
+        feedback_db.close()
+
         # Dispose the first engine and create a separate engine, modelling a new
         # application process/worker with no shared Python objects or in-memory state.
         engine_a.dispose()
@@ -1076,6 +1088,13 @@ def test_consent_survives_database_engine_restart_and_is_visible_to_another_inst
             },
         )
         assert opted_out.status_code == 200, opted_out.text
+        check_feedback_db = factory_a()
+        try:
+            assert check_feedback_db.query(ProductFeedback).filter_by(
+                person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"]
+            ).count() == 0
+        finally:
+            check_feedback_db.close()
         active_factory["value"] = factory_a
         main_module.SessionLocal = factory_a
         from_worker_a = client.get("/api/v1/consent", headers=headers)
