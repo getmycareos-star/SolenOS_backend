@@ -61,3 +61,10 @@ def test_migration_database_url_falls_back_to_runtime_url_when_not_provisioned()
     runtime_url = "postgresql://runtime:secret@db.example:5432/solenos"
     assert resolve_migration_database_url(runtime_url, {}) == runtime_url
 
+def test_blank_migration_database_url_falls_back_to_runtime_url():
+    runtime_url = "postgresql://runtime:secret@db.example:5432/solenos"
+    assert resolve_migration_database_url(
+        runtime_url,
+        {"SOLENOS_MIGRATION_DATABASE_URL": "   "},
+    ) == runtime_url
+
