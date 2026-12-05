@@ -6,6 +6,7 @@ writes accepted facts, diagnoses, establishes causation, or treats silence as ab
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from typing import Any
@@ -25,7 +26,8 @@ BEHAVIOURS = {
     "repetitive_questions": ("repeated question", "asked again", "asking again", "same question", "keeps asking"),
     "sleep_behaviour": ("woke", "waking", "awake at night", "night-time", "nighttime", "sleep disrupted", "could not sleep", "couldn't sleep", "restless overnight"),
     "social_withdrawal_or_change": ("withdrew", "withdrawn", "avoided people", "stopped talking", "unusually quiet"),
-    "personal_care_resistance": ("bathing", "bath", "shower", "dressing", "getting dressed", "personal care", "washing", "resisted care"),
+    "personal_care_resistance": ("resisted care", "resisted bathing", "resisted a bath", "refused bathing", "refused a bath", "refused shower", "refused to get dressed", "resisted dressing", "resisted washing", "difficulty with personal care"),
+    "restlessness": ("restless", "unable to sit still", "pacing back and forth", "kept moving around"),
     "unusual_behaviour": ("unusual behaviour", "unusual behavior", "out of character", "not like herself", "not like himself", "acting differently"),
 }
 MEDICAL_TERMS = {
@@ -96,10 +98,18 @@ def _categories(row: dict[str, Any]) -> list[str]:
 
 def _explicit_context(row: dict[str, Any]) -> dict[str, str]:
     raw = _context(row.get("context"))
+    # Context metadata is not evidence by itself. Retain a value only when its
+    # normalized wording is present in the accepted source passage/value.
+    source_text = _text(" ".join(
+        str(row.get(key) or "")
+        for key in ("source_passage", "value_text", "normalized_value")
+    ))
     result = {
         key: str(raw[key]).strip()[:240]
         for key in CONTEXT_KEYS
-        if raw.get(key) is not None and str(raw[key]).strip()
+        if raw.get(key) is not None
+        and str(raw[key]).strip()
+        and _text(raw[key]) in source_text
     }
     occurred = _time(row.get("occurred_at") or row.get("observed_at"))
     zone = row.get("occurred_at_timezone")
