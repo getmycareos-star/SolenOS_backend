@@ -194,6 +194,17 @@ def _session_profile(request: Request, db: Session) -> tuple[str, str, Caregiver
     return str(person_id), str(session_caregiver_id), profile
 
 
+def _require_caregiver_intelligence_permission(
+    request: Request, db: Session, permission: str
+) -> tuple[str, str]:
+    person_id, caregiver_id = _resolve_scoped_session(request, db)
+    require_caregiver_permission(
+        db, person_id, caregiver_id, permission,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return person_id, caregiver_id
+
+
 def _assert_person_scope(request: Request, db: Session, person_id: str) -> tuple[str, str]:
     scoped_person_id, scoped_caregiver_id = _resolve_scoped_session(request, db)
     require_caregiver_permission(db, scoped_person_id, scoped_caregiver_id, "view_lcr")
@@ -520,6 +531,7 @@ def complete_first_use_orientation(request: Request, db: Session = Depends(get_d
 
 @router.get("/caregiver-profiles/{person_id}", response_model=List[CaregiverProfile])
 def list_caregiver_profiles(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     return service.list_caregiver_profiles(person_id)
@@ -527,6 +539,7 @@ def list_caregiver_profiles(person_id: str, request: Request, db: Session = Depe
 
 @router.get("/caregiver-profiles/detail/{caregiver_id}", response_model=CaregiverProfile)
 def get_caregiver_profile(caregiver_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     person_id, _session_caregiver_id, _current_profile = _session_profile(request, db)
     service = CaregiverIntelligenceService(db)
     profile = service.get_caregiver_profile(caregiver_id)
@@ -576,6 +589,7 @@ def create_caregiver_role(role: CaregiverRoleCreate, request: Request, db: Sessi
 
 @router.get("/caregiver-roles/{person_id}", response_model=List[CaregiverRole])
 def list_caregiver_roles(person_id: str, request: Request, caregiver_id: Optional[str] = None, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     if caregiver_id:
@@ -641,6 +655,7 @@ def create_responsibility(responsibility: CaregiverResponsibilityCreate, request
 
 @router.get("/caregiver-responsibilities/{person_id}", response_model=List[CaregiverResponsibility])
 def list_responsibilities(person_id: str, request: Request, caregiver_id: Optional[str] = None, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     return service.get_active_responsibilities(person_id, caregiver_id)
@@ -678,6 +693,7 @@ def end_responsibility(responsibility_id: str, request: Request, db: Session = D
 
 @router.get("/caregiver-responsibilities/history/{caregiver_id}", response_model=List[CaregiverResponsibility])
 def get_responsibility_history(caregiver_id: str, person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     _resolve_profile_target(db, caregiver_id, person_id)
     service = CaregiverIntelligenceService(db)
@@ -906,6 +922,7 @@ def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Sessi
 
 @router.get("/caregiver-handoffs/{person_id}", response_model=List[CaregiverHandoff])
 def list_handoffs(person_id: str, request: Request, caregiver_id: Optional[str] = None, status: Optional[str] = None, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_handoffs")
     scoped_person_id, _session_caregiver_id = _assert_person_scope(request, db, person_id)
     _scoped_person, _session_id, current_profile = _session_profile(request, db)
     service = CaregiverIntelligenceService(db)
@@ -936,6 +953,7 @@ def create_activity(activity: CaregiverActivityCreate, request: Request, db: Ses
 
 @router.get("/caregiver-activities/{person_id}", response_model=List[CaregiverActivity])
 def list_activities(person_id: str, request: Request, caregiver_id: Optional[str] = None, limit: int = 100, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     scoped_person_id, _session_caregiver_id = _assert_person_scope(request, db, person_id)
     _scoped_person, _session_id, current_profile = _session_profile(request, db)
     service = CaregiverIntelligenceService(db)
@@ -997,6 +1015,7 @@ def list_scoped_communications(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/caregiver-communications/{person_id}", response_model=List[CaregiverCommunication])
 def list_communications(person_id: str, request: Request, caregiver_id: Optional[str] = None, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "view_communications")
     scoped_person_id, _session_caregiver_id = _assert_person_scope(request, db, person_id)
     _scoped_person, _session_id, current_profile = _session_profile(request, db)
     communications = (
@@ -1036,6 +1055,7 @@ def create_network_relationship(relationship: CareNetworkRelationshipCreate, req
 
 @router.get("/care-network-relationships/{person_id}", response_model=List[CareNetworkRelationship])
 def list_network_relationships(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     return service.get_care_network(person_id)
@@ -1096,6 +1116,7 @@ def create_responsibility_gap(gap: ResponsibilityGapCreate, request: Request, db
 
 @router.get("/responsibility-gaps/{person_id}", response_model=List[ResponsibilityGap])
 def list_responsibility_gaps(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     return service.get_open_gaps(person_id)
@@ -1323,6 +1344,7 @@ def get_scoped_care_network_state(
     person_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     scoped_person_id, session_caregiver_id = _resolve_scoped_session(request, db)
     require_caregiver_permission(db, scoped_person_id, session_caregiver_id, "view_lcr")
     if person_id is not None and str(person_id) != str(scoped_person_id):
@@ -1333,6 +1355,7 @@ def get_scoped_care_network_state(
 
 @router.get("/care-network-state/{person_id}")
 def get_care_network_state(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_responsibilities")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     return service.get_care_network_state(person_id)
@@ -1354,6 +1377,7 @@ def record_unknown_actor_activity(person_id: str, activity_type: str, descriptio
 
 @router.get("/caregivers/by-email")
 def get_caregiver_by_email(email: str, person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_members")
     scoped_person_id, _session_caregiver_id = _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     profile = service.get_caregiver_by_email(email, person_id=scoped_person_id)
@@ -1364,6 +1388,7 @@ def get_caregiver_by_email(email: str, person_id: str, request: Request, db: Ses
 
 @router.get("/caregivers/by-name/{person_id}")
 def get_caregivers_by_name(person_id: str, name: str, request: Request, db: Session = Depends(get_db)):
+    _require_caregiver_intelligence_permission(request, db, "manage_members")
     _assert_person_scope(request, db, person_id)
     service = CaregiverIntelligenceService(db)
     profiles = service.get_caregiver_by_name(person_id, name)
