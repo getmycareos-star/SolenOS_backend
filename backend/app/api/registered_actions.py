@@ -54,7 +54,7 @@ TRANSITIONS = {
 }
 
 
-def _session_scope(request: Request, db: Session) -> tuple[str, str]:
+def _session_scope(request: Request, db: Session, *, permission: str) -> tuple[str, str]:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise HTTPException(status_code=401, detail="A valid SolenOS caregiver session is required")
@@ -81,6 +81,7 @@ def _session_scope(request: Request, db: Session) -> tuple[str, str]:
     ).first()
     if grant is None:
         raise HTTPException(status_code=403, detail="Active full care-record access is required")
+    require_caregiver_permission(db, str(session.person_id), str(session.caregiver_id), permission)
     return str(session.person_id), str(session.caregiver_id)
 
 
@@ -210,7 +211,7 @@ def _require_active_responsible_caregiver(db: Session, person_id: str, caregiver
 @router.post("/registered-actions/{person_id}/approve", response_model=RegisteredActionRead, status_code=201)
 def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Request,
                       db: Session = Depends(get_db)):
-    scoped_person_id, caregiver_id = _session_scope(request, db)
+    scoped_person_id, caregiver_id = _session_scope(request, db, permission="add_evidence")
     if person_id != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     responsible_caregiver_id = payload.responsible_caregiver_id or caregiver_id
@@ -421,7 +422,7 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
 
 @router.get("/registered-actions/{person_id}", response_model=list[RegisteredActionRead])
 def list_registered_actions(person_id: str, request: Request, db: Session = Depends(get_db)):
-    scoped_person_id, _ = _session_scope(request, db)
+    scoped_person_id, _ = _session_scope(request, db, permission="view_lcr")
     if person_id != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     rows = db.query(Action, CareReminder.due_at, CareReminder.status).outerjoin(
@@ -440,7 +441,7 @@ def list_registered_actions(person_id: str, request: Request, db: Session = Depe
 
 @router.get("/registered-actions/{action_id}/history")
 def registered_action_history(action_id: str, request: Request, db: Session = Depends(get_db)):
-    person_id, _ = _session_scope(request, db)
+    person_id, _ = _session_scope(request, db, permission="view_lcr")
     action = db.query(Action).filter(Action.id == action_id, Action.person_id == person_id).first()
     if action is None:
         raise HTTPException(status_code=404, detail="Registered action not found")
@@ -463,7 +464,7 @@ def registered_action_history(action_id: str, request: Request, db: Session = De
 @router.patch("/registered-actions/{action_id}/status", response_model=RegisteredActionRead)
 def change_registered_action_status(action_id: str, payload: ActionStatusChange,
                                     request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _session_scope(request, db)
+    person_id, caregiver_id = _session_scope(request, db, permission="correct_records")
     action = db.query(Action).filter(Action.id == action_id, Action.person_id == person_id).with_for_update().first()
     if action is None or action.status not in REGISTERED_STATUSES:
         raise HTTPException(status_code=404, detail="Registered action not found")
