@@ -254,6 +254,16 @@ def execute_care_continuity_reconciliation(
             raise CareContinuityExecutionError(
                 "The source evidence is not linked to the supplied source events"
             )
+    if events and related_evidence_rows:
+        linked_ids = {
+            str(evidence_id)
+            for event in events
+            for evidence_id in (event.evidence_ids or [])
+        }
+        if not set(related_evidence_ids).issubset(linked_ids):
+            raise CareContinuityExecutionError(
+                "Related source evidence is not linked to the supplied source events"
+            )
 
     source_action = None
     action_source_evidence_rows = []
@@ -778,7 +788,6 @@ def recover_pending_situation_captures(
             CareContinuityExecutionReceipt.created_at.asc(),
             CareContinuityExecutionReceipt.id.asc(),
         )
-        .limit(bounded_limit)
         .all()
     )
     if not pending_receipts:
@@ -792,7 +801,6 @@ def recover_pending_situation_captures(
             CareContinuityExecutionReceipt.status == "completed_in_caller_transaction",
         )
         .order_by(CareContinuityExecutionReceipt.created_at.desc())
-        .limit(1000)
         .all()
     )
     completed_event_ids = {
@@ -806,6 +814,8 @@ def recover_pending_situation_captures(
     skipped = 0
     visited: set[str] = set()
     for marker in pending_receipts:
+        if len(recovered) >= bounded_limit:
+            break
         refs = marker.source_refs if isinstance(marker.source_refs, dict) else {}
         event_ids = [
             str(value) for value in (refs.get("source_event_ids") or []) if value
@@ -834,7 +844,10 @@ def recover_pending_situation_captures(
             workflow="situation_capture",
             source_caregiver_id=refs.get("source_caregiver_id"),
             source_event_id=event_id,
-            source_evidence_ids=evidence_ids,
+            # Preserve evidence lineage even if a source was later withdrawn.
+            # The detector will exclude retired evidence while still being able
+            # to retire assessments that depended on it.
+            source_related_evidence_ids=evidence_ids,
             reference_time=getattr(event, "occurred_at", None),
         )
         recovered.append({
