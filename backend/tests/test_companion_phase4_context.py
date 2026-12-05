@@ -1467,3 +1467,68 @@ def test_companion_phase4_context_includes_caregiver_recorded_person_expression_
     assert "Caregiver-recorded report of the person's expression" in joined
     assert "not direct capture" in joined
     assert "not verified verbatim" in joined
+
+
+
+def test_companion_person_voice_database_scan_finds_older_records_outside_general_lcr_slice():
+    from types import SimpleNamespace
+
+    older_expression = SimpleNamespace(
+        id="older-person-voice",
+        person_id="person-1",
+        subject_type="person",
+        subject_id="person-1",
+        field="persons_voice.personal_preferences",
+        assertion_kind="current_state",
+        asserted_value="I prefer to take a quiet pause before morning activities.",
+        source_label="Person's Voice",
+        source_text="I prefer to take a quiet pause before morning activities.",
+        source_context={
+            "kind": "persons_voice",
+            "category": "daily_routines",
+            "source_kind": "direct_expression",
+            "contributor_label": "Son",
+            "communication_method": "spoken",
+            "support_used": None,
+        },
+        event_time_text="2026-05-01",
+        observed_at=None,
+        recorded_at=datetime(2026, 5, 1, tzinfo=timezone.utc),
+        assertion_status="reported",
+        epistemic_state="reported",
+        created_by_caregiver_id="caregiver-1",
+        updated_by_caregiver_id=None,
+        evidence_ids=[],
+        source_proposal_id=None,
+        source_conversation_id=None,
+        source_message_id=None,
+    )
+    shared_context = {
+        "sources": {
+            "assertions": {
+                "status": "available",
+                "items": [
+                    {"id": f"recent-generic-{index}", "field": "caregiver_report.note", "asserted_value": "Recent generic report"}
+                    for index in range(100)
+                ],
+                "has_more": True,
+                "candidate_scan_complete": False,
+                "returned_history_complete": False,
+                "candidate_count": 101,
+                "limit": 100,
+            }
+        }
+    }
+    db = _SignificanceDB([], [], person_voice_rows=[older_expression])
+
+    lines = build_companion_phase4_context_lines(
+        db=db,
+        person_id="person-1",
+        shared_lcr_context=shared_context,
+        question="What does the person prefer about daily routines?",
+    )
+    joined = "\n".join(lines)
+    assert "older-person-voice" in joined
+    assert "quiet pause before morning activities" in joined
+    assert "person_voice_database_scan" in joined
+    assert "potentially_incomplete" in joined
