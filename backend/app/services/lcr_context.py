@@ -3475,12 +3475,21 @@ def build_lcr_context(
     # source observations already loaded for this LCR request. Corrections and
     # retired evidence are excluded; incomplete source scans remain explicit.
     observation_source = sources.get("evidence_observations") or {}
-    if observation_source.get("status") in {"available", "empty"}:
-        observation_items = observation_source.get("items", [])
+    assertion_source = sources.get("assertions") or {}
+    observation_available = observation_source.get("status") in {"available", "empty"}
+    assertion_available = assertion_source.get("status") in {"available", "empty"}
+    if observation_available or assertion_available:
+        observation_items = observation_source.get("items", []) if observation_available else []
+        assertion_items = assertion_source.get("items", []) if assertion_available else []
         linked_evidence_ids = sorted({
             str(item.get("evidence_id"))
             for item in observation_items
             if item.get("evidence_id")
+        } | {
+            str(evidence_id)
+            for item in assertion_items
+            for evidence_id in (item.get("evidence_ids") or [])
+            if evidence_id
         })
         evidence_validation_incomplete = False
         try:
@@ -3497,7 +3506,7 @@ def build_lcr_context(
             evidence_validation_incomplete = True
         superseded_observation_ids = {
             str(item.get("supersedes_observation_id"))
-            for item in observation_source.get("items", [])
+            for item in observation_items
             if item.get("supersedes_observation_id")
         }
         behavioural_rows = []
@@ -3508,7 +3517,77 @@ def build_lcr_context(
                 continue
             if evidence_id not in evidence_status or evidence_status[evidence_id] in RETIRED_EVIDENCE_STATUSES:
                 continue
-            behavioural_rows.append({**item, "person_id": str(person_id)})
+            behavioural_rows.append({
+                **item,
+                "source_record_id": observation_id,
+                "source_record_type": "evidence_observation",
+                "person_id": str(person_id),
+            })
+        for item in assertion_items:
+            if (
+                item.get("field") != "care_observation"
+                or item.get("assertion_kind") != "time_bound_observation"
+                or item.get("assertion_status") not in {"accepted", "caregiver_reviewed"}
+                or item.get("epistemic_state") not in {"reported", "observed", "verified"}
+            ):
+                continue
+            assertion_id = str(item.get("id") or "")
+            if not assertion_id:
+                continue
+            assertion_evidence_ids = [
+                str(value) for value in (item.get("evidence_ids") or []) if value
+            ]
+            valid_assertion_evidence_ids = [
+                evidence_id for evidence_id in assertion_evidence_ids
+                if evidence_id in evidence_status
+                and evidence_status[evidence_id] not in RETIRED_EVIDENCE_STATUSES
+            ]
+            if assertion_evidence_ids and not valid_assertion_evidence_ids:
+                continue
+            source_context = item.get("source_context") if isinstance(item.get("source_context"), dict) else {}
+            behavioural_context = source_context.get("behavioral_context")
+            behavioural_rows.append({
+                "id": assertion_id,
+                "source_record_id": assertion_id,
+                "source_record_type": "care_assertion",
+                "source_id": assertion_id,
+                "person_id": str(person_id),
+                "evidence_id": valid_assertion_evidence_ids[0] if valid_assertion_evidence_ids else None,
+                "epistemic_status": item.get("epistemic_state"),
+                "attribute": item.get("field"),
+                "value_text": item.get("asserted_value"),
+                "normalized_value": None,
+                "context": behavioural_context if isinstance(behavioural_context, dict) else {},
+                "occurred_at": item.get("observed_at"),
+                "occurred_at_precision": "exact" if item.get("observed_at") else "unknown",
+                "occurred_at_timezone": None,
+                "observed_at": item.get("observed_at"),
+                "recorded_at": item.get("recorded_at"),
+                "source_passage": item.get("source_text") or item.get("asserted_value"),
+                "negated": None,
+                "hedge_marker": None,
+                "ambiguity_note": None,
+                "observer_label": "Caregiver",
+                "observer_caregiver_id": item.get("created_by_caregiver_id"),
+                "created_by_caregiver_id": item.get("created_by_caregiver_id"),
+            })
+
+        def _behavioural_row_order(item):
+            occurred = item.get("occurred_at")
+            recorded = item.get("recorded_at")
+            occurred_at = occurred if isinstance(occurred, datetime) else (
+                _parse_reference_time(str(occurred)) if occurred else None
+            )
+            recorded_at = recorded if isinstance(recorded, datetime) else (
+                _parse_reference_time(str(recorded)) if recorded else None
+            )
+            return (
+                occurred_at or datetime.min.replace(tzinfo=timezone.utc),
+                recorded_at or datetime.min.replace(tzinfo=timezone.utc),
+                str(item.get("id") or ""),
+            )
+
+        behavioural_rows.sort(key=_behavioural_row_order, reverse=True)
         from app.services.behavioral_intelligence import build_behavioral_intelligence
         result["behavioral_intelligence"] = build_behavioral_intelligence(
             behavioural_rows,
@@ -3516,8 +3595,14 @@ def build_lcr_context(
             truncated=(
                 observation_source.get("has_more", False)
                 or observation_source.get("candidate_scan_complete") is not True
+                or assertion_source.get("has_more", False)
+                or assertion_source.get("candidate_scan_complete") is not True
+                or not assertion_available
                 or evidence_validation_incomplete
-                or any(str(item.get("evidence_id") or "") not in evidence_status for item in observation_items)
+                or any(
+                    str(item.get("evidence_id") or "") not in evidence_status
+                    for item in observation_items
+                )
             ),
         )
     else:
