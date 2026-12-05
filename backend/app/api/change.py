@@ -1915,9 +1915,14 @@ def get_behavioral_intelligence(
         }
         for observation, evidence in rows
     ]
-    return build_behavioral_intelligence(
+    intelligence = build_behavioral_intelligence(
         source_rows, person_id=person_id, as_of=reference_time, truncated=truncated,
     )
+    # CIDE receives a deterministic, non-executing policy projection. It can
+    # propose review candidates only; it cannot alter LCR facts or care plans.
+    from app.services.behavioral_cide import evaluate_behavioral_intelligence
+    intelligence["cide_assessment"] = evaluate_behavioral_intelligence(intelligence)
+    return intelligence
 
 
 
