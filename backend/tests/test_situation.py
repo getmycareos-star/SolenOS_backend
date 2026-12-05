@@ -2535,7 +2535,12 @@ def test_situation_capture_reconciles_complete_dependency_graph_after_source_com
             "source_event_id": source_event_id,
             "source_evidence_ids": source_evidence_ids,
         })
-        return {"stages": {"reconciliation": "staged_in_caller_transaction"}}
+        return {"stages": {
+            "reconciliation": (
+                "pending" if workflow == "situation_capture_pending"
+                else "staged_in_caller_transaction"
+            )
+        }}
 
     try:
         from app.core.database import get_db
@@ -2560,14 +2565,17 @@ def test_situation_capture_reconciles_complete_dependency_graph_after_source_com
         )
         assert response.status_code == 200, response.text
         assert response.json()["analysis_status"] == "complete"
-        assert len(calls) == 1
-        assert calls[0]["person_id"] == created["person"]["id"]
-        assert calls[0]["event_id"] == response.json()["care_event_id"]
-        assert calls[0]["evidence_id"] == response.json()["evidence_id"]
-        assert calls[0]["observation_ids"]
-        assert calls[0]["workflow"] == "situation_capture"
-        assert calls[0]["source_caregiver_id"] == created["caregiver"]["id"]
-        assert calls[0]["source_event_id"] == response.json()["care_event_id"]
-        assert calls[0]["source_evidence_ids"] == [response.json()["evidence_id"]]
+        assert len(calls) == 2
+        assert [item["workflow"] for item in calls] == [
+            "situation_capture_pending", "situation_capture",
+        ]
+        for item in calls:
+            assert item["person_id"] == created["person"]["id"]
+            assert item["event_id"] == response.json()["care_event_id"]
+            assert item["evidence_id"] == response.json()["evidence_id"]
+            assert item["observation_ids"]
+            assert item["source_caregiver_id"] == created["caregiver"]["id"]
+            assert item["source_event_id"] == response.json()["care_event_id"]
+            assert item["source_evidence_ids"] == [response.json()["evidence_id"]]
     finally:
         teardown_db()
