@@ -93,3 +93,23 @@ def test_unverified_legacy_event_time_is_not_used_for_pattern_timing():
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     assert result["behavioural_findings"] == []
     assert result["coverage_and_uncertainty"]["excluded_observations"]["missing_event_time"] == 1
+
+
+
+def test_source_quoted_context_marker_is_read_from_legacy_text_context():
+    rows = [
+        row(
+            i,
+            day=i * 2,
+            context=(
+                "Source-grounded caregiver extraction. Behavioural context (source quoted): "
+                + '{"activity":"bathing","environment":"noisy bathroom"}'
+            ),
+        )
+        for i in range(3)
+    ]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["suspected_context_associations"]
+    assert {item["context_dimension"] for item in result["suspected_context_associations"]} == {
+        "activity", "environment",
+    }
