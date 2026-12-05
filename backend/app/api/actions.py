@@ -47,7 +47,10 @@ def _require_action_scope(request: Request, db: Session, *, permission: str, per
     bound_person_id, caregiver_id = str(session.person_id), str(session.caregiver_id)
     if person_id is not None and str(person_id) != bound_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
-    require_caregiver_permission(db, bound_person_id, caregiver_id, permission)
+    require_caregiver_permission(
+        db, bound_person_id, caregiver_id, permission,
+        request_id=getattr(request.state, "request_id", None),
+    )
     request.state.scoped_person_id = bound_person_id
     request.state.scoped_caregiver_id = caregiver_id
     return bound_person_id, caregiver_id
@@ -114,7 +117,8 @@ def extract_actions_from_document(
     caregiver_id: str = None,
     db: Session = Depends(get_db),
 ):
-    person_id, session_caregiver_id = _require_action_scope(request, db, permission="add_evidence")
+    person_id, session_caregiver_id = _require_action_scope(request, db, permission="view_documents")
+    _require_action_scope(request, db, permission="add_evidence", person_id=person_id)
     if caregiver_id and str(caregiver_id) != session_caregiver_id:
         raise HTTPException(status_code=403, detail="Caregiver attribution must match the authenticated session")
     source_evidence = db.query(EvidenceModel).filter(
@@ -198,6 +202,8 @@ def create_action(action: ActionCreate, request: Request, db: Session = Depends(
     if action.created_by_caregiver_id != caregiver_id:
         raise HTTPException(status_code=403, detail="Action attribution must match the authenticated caregiver")
     source_evidence = _require_same_person_references(db, person_id, action)
+    if source_evidence.type == "document":
+        _require_action_scope(request, db, permission="view_documents", person_id=person_id)
 
     candidate = ActionCandidate(
         source_evidence_id=action.source_evidence_id,
