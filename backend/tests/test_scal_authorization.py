@@ -17,6 +17,37 @@ def test_closed_catalog_denies_unknown_permission():
 def test_invalid_membership_or_grant_fails_closed(g):
     assert not evaluate_caregiver_grant(g, "view_lcr").allowed
 
+def test_postgres_transaction_identity_is_reapplied_after_each_transaction():
+    from app.core.database import _set_session_rls_identity
+
+    class _Dialect:
+        name = "postgresql"
+
+    class _Connection:
+        dialect = _Dialect()
+        statements = []
+
+        def execute(self, statement, params):
+            self.statements.append((str(statement), params))
+
+    class _Session:
+        info = {
+            "scal_person_id": "person-bound-to-session",
+            "scal_caregiver_id": "caregiver-bound-to-session",
+        }
+
+    connection = _Connection()
+    _set_session_rls_identity(_Session(), None, connection)
+    assert len(connection.statements) == 1
+    sql, params = connection.statements[0]
+    assert "set_config('app.current_person_id'" in sql
+    assert "set_config('app.current_caregiver_id'" in sql
+    assert params == {
+        "person_id": "person-bound-to-session",
+        "caregiver_id": "caregiver-bound-to-session",
+    }
+
+
 def test_default_family_permissions_include_explicit_record_correction():
     from app.services.caregiver_permissions import DEFAULT_FAMILY_PERMISSIONS
     from app.models.caregiver_access import CaregiverAccessGrant
