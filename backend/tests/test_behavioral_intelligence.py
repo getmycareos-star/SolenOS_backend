@@ -312,3 +312,15 @@ def test_common_dementia_behaviour_phrases_map_to_expected_domains():
         result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
         categories = {finding["category"] for finding in result["behavioural_findings"]}
         assert expected in categories, passage
+
+
+
+def test_textual_uncertainty_is_excluded_even_without_extraction_hedge_metadata():
+    rows = [
+        row(1, passage="She seemed distressed after bathing."),
+        row(2, passage="Maybe she was agitated this afternoon."),
+        row(3, passage="She might have wandered away."),
+    ]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    assert result["behavioural_findings"] == []
+    assert result["coverage_and_uncertainty"]["excluded_observations"]["uncertain_or_inferred"] == 3
