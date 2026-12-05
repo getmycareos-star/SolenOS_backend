@@ -184,9 +184,9 @@ def _textual_hedge_marker(row: dict[str, Any]) -> str | None:
         for key in ("source_passage", "value_text", "normalized_value")
     ))
     match = re.search(
-        r"\\b(?:maybe|perhaps|possibly|might(?:\\s+have|\\s+be)?|may\\s+have|"
-        r"could\\s+be|could\\s+have|seems?|seemed|appears?|appeared|apparently|"
-        r"not\\s+sure|i\\s+think|i\\s+thought|as\\s+if)\\b",
+        r"\b(?:maybe|perhaps|possibly|might(?:\s+have|\s+be)?|may\s+have|"
+        r"could\s+be|could\s+have|seems?|seemed|appears?|appeared|apparently|"
+        r"not\s+sure|i\s+think|i\s+thought|as\s+if)\b",
         source,
         re.IGNORECASE,
     )
