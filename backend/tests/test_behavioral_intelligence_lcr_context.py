@@ -145,3 +145,29 @@ def test_companion_assertion_with_retired_or_unverifiable_linked_evidence_is_exc
     assert _accepted_companion_behavioral_row(
         item, person_id="person-1", evidence_status={},
     ) is None
+
+
+
+def test_companion_behavioural_projection_requires_original_source_text_and_person_scope():
+    accepted = {
+        "id": "assertion-source-1",
+        "field": "care_observation",
+        "assertion_kind": "time_bound_observation",
+        "assertion_status": "caregiver_reviewed",
+        "epistemic_state": "reported",
+        "asserted_value": "Mum became distressed while bathing.",
+        "source_text": "Mum became distressed while bathing.",
+        "source_context": {"behavioral_context": {"preceding_activity": "bathing"}},
+        "evidence_ids": [],
+        "observed_at": "2026-12-01T09:00:00+00:00",
+        "recorded_at": "2026-12-01T10:00:00+00:00",
+    }
+    assert _accepted_companion_behavioral_row(
+        {**accepted, "source_text": None}, person_id="person-1", evidence_status={},
+    ) is None
+    assert _accepted_companion_behavioral_row(
+        {**accepted, "source_text": "   "}, person_id="person-1", evidence_status={},
+    ) is None
+    assert _accepted_companion_behavioral_row(
+        accepted, person_id="person-2", evidence_status={},
+    ) is None
