@@ -171,3 +171,79 @@ def test_companion_behavioural_projection_requires_original_source_text_and_pers
     assert _accepted_companion_behavioral_row(
         accepted, person_id="person-2", evidence_status={},
     ) is None
+
+
+from app.services.behavioral_cide import evaluate_behavioral_intelligence
+
+
+def test_cide_emits_prompt_review_for_sudden_change_without_diagnosing_or_actioning():
+    result = evaluate_behavioral_intelligence({
+        "person_id": "person-1",
+        "as_of": "2026-12-05T12:00:00+00:00",
+        "baseline": {"status": "not_established"},
+        "behavioural_findings": [],
+        "suspected_context_associations": [],
+        "possible_physical_or_medical_contributors": [{
+            "sudden_change_language_present": True,
+            "possible_contributors": [],
+            "temporally_associated_observations": [],
+            "evidence_ids": ["evidence-1"],
+            "source_record_ids": ["observation-1"],
+        }],
+        "coverage_and_uncertainty": {
+            "source_scan_truncated": False,
+            "observation_coverage": "unknown",
+        },
+    })
+    candidate = next(
+        item for item in result["decision_candidates"]
+        if item["candidate_id"] == "behavioural_medical_review"
+    )
+    assert candidate["priority"] == "prompt_review"
+    assert candidate["status"] == "advisory_not_actioned"
+    assert candidate["source_record_ids"] == ["observation-1"]
+    assert "does not identify a condition" in candidate["prohibited_inference"]
+    assert result["decision_authority"] == "advisory_only"
+    assert result["automatic_actions_taken"] == []
+    assert result["care_record_writes"] == 0
+
+
+def test_cide_does_not_upgrade_routine_temporal_associations_to_prompt_review():
+    result = evaluate_behavioral_intelligence({
+        "person_id": "person-1",
+        "baseline": {"status": "provisional_only"},
+        "behavioural_findings": [{
+            "pattern_status": "recurring_observations",
+            "evidence_ids": ["evidence-1"],
+            "source_record_ids": ["observation-1"],
+        }],
+        "suspected_context_associations": [{
+            "association_status": "suspected_association",
+            "context_dimension": "environment",
+            "evidence_ids": ["evidence-1"],
+            "source_record_ids": ["observation-1"],
+        }],
+        "possible_physical_or_medical_contributors": [{
+            "sudden_change_language_present": False,
+            "possible_contributors": ["possible_pain_or_discomfort"],
+            "temporally_associated_observations": [{
+                "relationship_status": "temporal_association_only",
+                "evidence_ids": ["evidence-2"],
+                "source_record_ids": ["observation-2"],
+            }],
+        }],
+        "coverage_and_uncertainty": {
+            "source_scan_truncated": True,
+            "observation_coverage": "unknown",
+        },
+    })
+    medical = next(
+        item for item in result["decision_candidates"]
+        if item["candidate_id"] == "behavioural_medical_review"
+    )
+    assert medical["priority"] == "routine_review"
+    assert result["source_scan_truncated"] is True
+    assert any("truncated" in item for item in result["limitations"])
+    assert all(item["status"] == "advisory_not_actioned" for item in result["decision_candidates"])
+    assert result["automatic_actions_taken"] == []
+    assert result["care_record_writes"] == 0
