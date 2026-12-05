@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.care_continuity import CareStateRevision
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.services.epistemic_contract import assertion_information_status
 
 logger = logging.getLogger(__name__)
@@ -3447,6 +3448,56 @@ def build_lcr_context(
         "sources": sources,
         "evidence_lineage": evidence_lineage,
     }
+    # Behavioural intelligence is a read-only projection over the same person-scoped
+    # source observations already loaded for this LCR request. Corrections and
+    # retired evidence are excluded; incomplete source scans remain explicit.
+    observation_source = sources.get("evidence_observations") or {}
+    evidence_source = sources.get("evidence") or {}
+    if observation_source.get("status") in {"available", "empty"}:
+        evidence_status = {
+            str(item.get("id")): str(item.get("evidence_status") or "").casefold()
+            for item in evidence_source.get("items", [])
+            if item.get("id")
+        }
+        superseded_observation_ids = {
+            str(item.get("supersedes_observation_id"))
+            for item in observation_source.get("items", [])
+            if item.get("supersedes_observation_id")
+        }
+        behavioural_rows = []
+        for item in observation_source.get("items", []):
+            observation_id = str(item.get("id") or "")
+            evidence_id = str(item.get("evidence_id") or "")
+            if not observation_id or observation_id in superseded_observation_ids:
+                continue
+            if evidence_id in evidence_status and evidence_status[evidence_id] in RETIRED_EVIDENCE_STATUSES:
+                continue
+            behavioural_rows.append({**item, "person_id": str(person_id)})
+        from app.services.behavioral_intelligence import build_behavioral_intelligence
+        result["behavioral_intelligence"] = build_behavioral_intelligence(
+            behavioural_rows,
+            person_id=str(person_id),
+            truncated=(
+                observation_source.get("has_more", False)
+                or observation_source.get("candidate_scan_complete") is not True
+            ),
+        )
+    else:
+        result["behavioral_intelligence"] = {
+            "schema_version": "behavioural-intelligence.v1",
+            "person_id": str(person_id),
+            "status": "unavailable",
+            "reason": "Person-scoped behavioural source observations were not available in this retrieval.",
+            "behavioural_findings": [],
+            "suspected_context_associations": [],
+            "intervention_response_history": [],
+            "possible_physical_or_medical_contributors": [],
+            "coverage_and_uncertainty": {
+                "observation_coverage": "unknown",
+                "missing_data_is_not_absence": True,
+                "causal_claims_permitted": False,
+            },
+        }
     from app.services.historical_understanding import build_historical_understanding
     result["historical_understanding"] = build_historical_understanding(result, query=query)
     return result
@@ -3708,6 +3759,15 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:4],
                 "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:6],
                 "interpretation_boundary": (context.get("historical_understanding") or {}).get("interpretation_boundary"),
+            },
+            "behavioural_intelligence": {
+                "status": (context.get("behavioral_intelligence") or {}).get("status", "unavailable"),
+                "baseline": (context.get("behavioral_intelligence") or {}).get("baseline"),
+                "behavioural_findings": (context.get("behavioral_intelligence") or {}).get("behavioural_findings", [])[:5],
+                "suspected_context_associations": (context.get("behavioral_intelligence") or {}).get("suspected_context_associations", [])[:5],
+                "intervention_response_history": (context.get("behavioral_intelligence") or {}).get("intervention_response_history", [])[:5],
+                "possible_physical_or_medical_contributors": (context.get("behavioral_intelligence") or {}).get("possible_physical_or_medical_contributors", [])[:3],
+                "coverage_and_uncertainty": (context.get("behavioral_intelligence") or {}).get("coverage_and_uncertainty"),
             },
         }, ensure_ascii=False, separators=(",", ":"))
     )
