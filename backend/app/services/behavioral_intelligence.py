@@ -401,7 +401,7 @@ def build_behavioral_intelligence(
                     "possible_contributor": other_flags[0],
                     "source_attribute": str(other.get("attribute") or "")[:100],
                     "evidence_id": str(other.get("evidence_id") or ""),
-                    "source_record_id": _source_id(other),
+                    "source_record_id": str(other.get("source_record_id") or other.get("id") or _source_id(other)),
                     "occurred_at": other["_occurred"].isoformat(),
                     "time_difference_hours": round(delta_hours, 1),
                     "relationship_status": "same_source_co_report" if same_source else "temporal_association_only",
