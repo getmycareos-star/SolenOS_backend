@@ -1,0 +1,98 @@
+from app.core.runtime_role_certification import collect_runtime_role_certification
+
+
+class _Result:
+    def __init__(self, row):
+        self.row = row
+
+    def mappings(self):
+        return self
+
+    def one(self):
+        return self.row
+
+
+class _Connection:
+    class _Dialect:
+        name = "postgresql"
+
+    dialect = _Dialect()
+
+    def __init__(self, checks):
+        self.checks = checks
+        self.executed = False
+
+    def execute(self, statement):
+        self.executed = True
+        sql = str(statement).lower()
+        assert "pg_has_role" in sql
+        assert "access_policy_decisions" in sql
+        assert "has_table_privilege" in sql
+        return _Result(self.checks)
+
+
+def test_runtime_role_certification_accepts_only_complete_restricted_posture():
+    checks = {
+        "identity_matches": True,
+        "role_flags_restricted": True,
+        "no_elevated_memberships": True,
+        "no_application_table_ownership": True,
+        "no_database_or_schema_ddl": True,
+        "no_application_table_ddl": True,
+        "scal_ledger_present": True,
+        "no_scal_ledger_mutation_privilege": True,
+    }
+    connection = _Connection(checks)
+    report = collect_runtime_role_certification(connection)
+    assert connection.executed is True
+    assert report == {
+        "status": "restricted",
+        "restricted": True,
+        "checks": checks,
+    }
+
+
+def test_runtime_role_certification_fails_closed_for_privileged_database_role():
+    checks = {
+        "identity_matches": True,
+        "role_flags_restricted": False,
+        "no_elevated_memberships": True,
+        "no_application_table_ownership": False,
+        "no_database_or_schema_ddl": False,
+        "no_application_table_ddl": False,
+        "scal_ledger_present": True,
+        "no_scal_ledger_mutation_privilege": False,
+    }
+    report = collect_runtime_role_certification(_Connection(checks))
+    assert report["status"] == "blocked"
+    assert report["restricted"] is False
+    assert report["checks"] == checks
+
+
+def test_runtime_role_certification_fails_closed_when_scal_ledger_is_missing():
+    checks = {
+        "identity_matches": True,
+        "role_flags_restricted": True,
+        "no_elevated_memberships": True,
+        "no_application_table_ownership": True,
+        "no_database_or_schema_ddl": True,
+        "no_application_table_ddl": True,
+        "scal_ledger_present": False,
+        "no_scal_ledger_mutation_privilege": True,
+    }
+    report = collect_runtime_role_certification(_Connection(checks))
+    assert report["status"] == "blocked"
+    assert report["restricted"] is False
+
+
+def test_runtime_role_certification_is_not_applicable_outside_postgresql():
+    class SQLiteConnection:
+        class _Dialect:
+            name = "sqlite"
+        dialect = _Dialect()
+
+        def execute(self, statement):
+            raise AssertionError("non-PostgreSQL connections must not execute role SQL")
+
+    report = collect_runtime_role_certification(SQLiteConnection())
+    assert report == {"status": "not_applicable", "restricted": False, "checks": {}}
