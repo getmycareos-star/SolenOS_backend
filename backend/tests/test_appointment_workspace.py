@@ -3981,3 +3981,67 @@ def test_appointment_preparation_preserves_person_voice_source_and_communication
     assert "Caregiver-recorded report" in entry["interpretation_limit"]
     assert "not verified verbatim" in entry["interpretation_limit"]
     assert "current preference is not established" in entry["interpretation_limit"]
+
+
+
+def test_appointment_retrieval_keeps_older_person_voice_outside_recent_assertion_window(client):
+    from datetime import datetime, timedelta, timezone
+
+    test_client, owner, _other = client
+    person_id = owner["person"]["id"]
+    caregiver_id = owner["caregiver"]["id"]
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        for index in range(45):
+            db.add(CareAssertion(
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field=f"caregiver_report.note_{index}",
+                assertion_kind="current_state",
+                asserted_value=f"Recent caregiver report {index}",
+                source_label="Caregiver report",
+                source_text=f"Recent caregiver report {index}",
+                assertion_status="reported",
+                epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+                recorded_at=now - timedelta(minutes=index),
+            ))
+        person_voice = CareAssertion(
+            person_id=person_id,
+            subject_type="person",
+            subject_id=person_id,
+            field="persons_voice.personal_priorities",
+            assertion_kind="current_state",
+            asserted_value="Spending time with family matters most to me.",
+            source_label="Person's Voice",
+            source_text="Spending time with family matters most to me.",
+            source_context={
+                "kind": "persons_voice",
+                "category": "personal_priorities",
+                "source_kind": "direct_expression",
+                "contributor_label": "Son",
+            },
+            assertion_status="reported",
+            epistemic_state="reported",
+            created_by_caregiver_id=caregiver_id,
+            recorded_at=now - timedelta(days=180),
+        )
+        db.add(person_voice)
+        db.commit()
+        person_voice_id = person_voice.id
+    finally:
+        db.close()
+
+    response = test_client.get(
+        "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
+        headers={"Authorization": f"Bearer {owner['access_token']}"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert any(item["source_id"] == person_voice_id for item in body["assertions"])
+    assert body["source_completeness"]["person_voice"]["status"] == "available"
+    assert body["source_completeness"]["person_voice"]["returned_count"] == 1
+    assert body["source_completeness"]["person_voice"]["retrieval_complete"] is True
+    assert body["source_completeness"]["care_assertions"]["has_more"] is True
