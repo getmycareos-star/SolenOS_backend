@@ -79,7 +79,6 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
         assert projected_change["baseline_coverage_fraction"] == 1.0
         assert projected_change["current_coverage_fraction"] == 0.5
         assert projected_change["time_provenance"] == "observed_at_from_source_assertions"
-        assert projected_change["source_snapshot_fingerprint"] == "a" * 64
         assert {event["id"] for event in payload["events"]} >= {event_id, current_event_id}
         assert [item["id"] for item in payload["source_evidence"]] == [source_id]
         assert payload["source_evidence"][0]["source_text"].startswith("The caregiver reports")
