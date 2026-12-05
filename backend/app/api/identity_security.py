@@ -87,7 +87,7 @@ def list_devices(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/devices", status_code=201)
 def register_device(payload: DeviceRegister, request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request)
+    person_id, caregiver_id = _scope(request, db)
     session_id = getattr(request.state, "anonymous_session_id", None)
     session = db.query(AnonymousSession).filter(
         AnonymousSession.id == session_id,
@@ -165,7 +165,7 @@ def register_device(payload: DeviceRegister, request: Request, db: Session = Dep
 
 @router.delete("/devices/{device_id}")
 def revoke_device(device_id: str, request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request)
+    person_id, caregiver_id = _scope(request, db)
     device = db.query(CaregiverDevice).filter(
         CaregiverDevice.id == device_id,
         CaregiverDevice.caregiver_id == caregiver_id,
@@ -262,7 +262,7 @@ def request_account_recovery(payload: RecoveryRequestInput, request: Request, db
 
 @router.get("/recovery-status")
 def recovery_status(request: Request, db: Session = Depends(get_db)):
-    _, caregiver_id = _scope(request)
+    _, caregiver_id = _scope(request, db)
     account = db.query(CaregiverAccount).filter(CaregiverAccount.caregiver_id == caregiver_id).first()
     if not account:
         return {"account_exists": False, "recovery_available": False, "message": "Create an optional account to enable account recovery."}
