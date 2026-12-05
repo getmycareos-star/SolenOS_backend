@@ -25,6 +25,35 @@ router = APIRouter(prefix="/caregiver-access", tags=["caregiver access"])
 SESSION_TTL_DAYS = 365
 
 
+def _delegable_invitation_permissions(inviter_grant: CaregiverAccessGrant) -> list[str]:
+    """Never delegate care-data permissions the inviting caregiver does not hold."""
+    permissions = getattr(inviter_grant, "permissions", None)
+    if not isinstance(permissions, (list, tuple, set, frozenset)) or any(
+        not isinstance(item, str) for item in permissions
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="This caregiver cannot delegate access with the current membership permissions.",
+        )
+    return sorted(set(DEFAULT_FAMILY_PERMISSIONS).intersection(permissions))
+
+
+def _invitation_permissions_remain_authorized(
+    invitation_permissions,
+    inviter_grant: CaregiverAccessGrant,
+) -> bool:
+    """An invitation cannot outlive the delegator's authority over its permissions."""
+    if not isinstance(invitation_permissions, (list, tuple, set, frozenset)):
+        return False
+    if any(not isinstance(item, str) for item in invitation_permissions):
+        return False
+    try:
+        currently_delegable = set(_delegable_invitation_permissions(inviter_grant))
+    except HTTPException:
+        return False
+    return set(invitation_permissions).issubset(currently_delegable)
+
+
 class InvitationCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     expires_in_days: int = Field(default=7, ge=1, le=7)
@@ -203,6 +232,16 @@ def create_invitation(payload: InvitationCreate, request: Request, db: Session =
     if pending:
         raise HTTPException(status_code=409, detail="An active invitation already exists for this email address.")
 
+    inviter_grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == actor_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).with_for_update().first()
+    if inviter_grant is None:
+        raise HTTPException(status_code=403, detail="An active membership is required to invite a caregiver.")
+    delegated_permissions = _delegable_invitation_permissions(inviter_grant)
+
     raw_token = secrets.token_urlsafe(32)
     invitation = CaregiverInvitation(
         person_id=person_id,
@@ -210,7 +249,7 @@ def create_invitation(payload: InvitationCreate, request: Request, db: Session =
         token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
         invited_by_caregiver_id=actor_id,
         role="family",
-        permissions=sorted(DEFAULT_FAMILY_PERMISSIONS),
+        permissions=delegated_permissions,
         status="pending",
         expires_at=datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days),
     )
@@ -260,7 +299,13 @@ def accept_invitation(payload: InvitationAccept, db: Session = Depends(get_db)):
         CaregiverAccessGrant.can_manage_members.is_(True),
         CaregiverAccessGrant.role == "primary",
     ).with_for_update().first()
-    if inviter_grant is None or not caregiver_has_permission(inviter_grant, "manage_members"):
+    if (
+        inviter_grant is None
+        or not caregiver_has_permission(inviter_grant, "manage_members")
+        or not _invitation_permissions_remain_authorized(
+            invitation.permissions, inviter_grant
+        )
+    ):
         invitation.status = "revoked"
         invitation.revoked_at = now
         db.commit()
