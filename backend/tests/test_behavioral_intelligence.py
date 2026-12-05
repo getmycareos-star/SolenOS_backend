@@ -324,3 +324,24 @@ def test_textual_uncertainty_is_excluded_even_without_extraction_hedge_metadata(
     result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
     assert result["behavioural_findings"] == []
     assert result["coverage_and_uncertainty"]["excluded_observations"]["uncertain_or_inferred"] == 3
+
+
+
+def test_negated_intervention_response_is_not_reported_as_improvement():
+    item = row(
+        1,
+        passage="Familiar music did not help. She did not settle.",
+        context={"intervention": "familiar music", "outcome": "She did not settle"},
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["intervention_response_history"][0]["recorded_response"] == "reported_mixed_or_unclear"
+
+
+def test_positive_later_response_survives_earlier_negated_response():
+    item = row(
+        1,
+        passage="Familiar music did not settle her at first, but later she calmed.",
+        context={"intervention": "familiar music", "outcome": "later she calmed"},
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["intervention_response_history"][0]["recorded_response"] == "reported_improvement"
