@@ -151,3 +151,13 @@ def test_shared_lcr_context_exposes_provenance_and_explicit_source_lineage():
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
+
+
+def test_companion_prompt_receives_cide_interpretation_boundaries():
+    from app.services.lcr_context import format_lcr_context_for_prompt
+
+    prompt_context = format_lcr_context_for_prompt({"sources": {}})
+    assert "care_decision_support_contract" in prompt_context
+    assert "not diagnoses" in prompt_context
+    assert "not a clinical triage score" in prompt_context
+    assert "caregiver-reported updates" in prompt_context
