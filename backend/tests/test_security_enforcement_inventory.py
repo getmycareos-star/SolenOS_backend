@@ -66,3 +66,17 @@ def test_mounted_application_inventory_includes_legacy_and_v1_routes():
     assert all(item["verified_secure"] is False for item in report["routes"])
     assert any(item["path"] == "/api/v1/sessions/refresh" for item in report["routes"])
     assert any(item["path"] == "/api/extract" for item in report["routes"])
+
+
+def test_sensitive_api_responses_are_not_cacheable_and_set_browser_security_headers():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    response = TestClient(app).get("/api/v1/assistant/status")
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store, private"
+    assert response.headers["pragma"] == "no-cache"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "microphone=()" in response.headers["permissions-policy"]
