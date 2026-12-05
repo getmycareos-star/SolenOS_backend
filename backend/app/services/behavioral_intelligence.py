@@ -194,19 +194,52 @@ def _explicit_context(row: dict[str, Any]) -> dict[str, str]:
 
 
 def _textual_hedge_marker(row: dict[str, Any]) -> str | None:
-    """Recognize uncertainty expressed in caregiver wording even when extraction metadata omitted it."""
+    """Exclude hedged behaviour claims, not clear behaviour with an uncertain explanation."""
     source = _text(" ".join(
         str(row.get(key) or "")
         for key in ("source_passage", "value_text", "normalized_value")
     ))
-    match = re.search(
-        r"\b(?:maybe|perhaps|possibly|might(?:\s+have|\s+be)?|may\s+have|"
-        r"could\s+be|could\s+have|seems?|seemed|appears?|appeared|apparently|"
-        r"not\s+sure|i\s+think|i\s+thought|as\s+if)\b",
-        source,
+    attribute = _text(row.get("attribute"))
+    relevant_terms = [
+        term
+        for category, terms in BEHAVIOURS.items()
+        if category.replace("_", " ") in attribute
+        or any(term in attribute for term in terms)
+        for term in terms
+    ] or [term for terms in BEHAVIOURS.values() for term in terms]
+    behaviour_pattern = re.compile(
+        r"\\b(?:" + "|".join(
+            re.escape(term).replace(r"\\ ", r"\\s+")
+            for term in sorted(set(relevant_terms), key=len, reverse=True)
+        ) + r")\\w*\\b",
         re.IGNORECASE,
     )
-    return match.group(0) if match else None
+    hedge_pattern = re.compile(
+        r"\\b(?:maybe|perhaps|possibly|might(?:\\s+have|\\s+be)?|may\\s+(?:have|be)|"
+        r"could(?:\\s+be|\\s+have)?|seems?|seemed|appears?|appeared|apparently|"
+        r"not\\s+sure|i\\s+think|i\\s+thought|as\\s+if)\\b",
+        re.IGNORECASE,
+    )
+    for sentence in re.split(r"(?<=[.!?;])\\s+|\\n+", source):
+        behaviour_matches = list(behaviour_pattern.finditer(sentence))
+        if not behaviour_matches:
+            continue
+        for hedge in hedge_pattern.finditer(sentence):
+            # A hedge before the behaviour term qualifies the behavioural claim.
+            # A hedge after a clearly stated behaviour often qualifies only the
+            # proposed explanation (e.g. "distressed, perhaps because she was tired").
+            if any(match.start() >= hedge.end() for match in behaviour_matches):
+                return hedge.group(0)
+            # "She was distressed, I think" qualifies the whole report; a causal
+            # phrase after the behaviour ("maybe because of pain") does not.
+            trailing = sentence[behaviour_matches[-1].end():hedge.start()]
+            if hedge.start() > behaviour_matches[-1].end() and re.search(
+                r"\\b(?:i\\s+think|i\\s+thought|not\\s+sure|seems?|apparently)\\b",
+                sentence[behaviour_matches[-1].end():],
+                re.IGNORECASE,
+            ):
+                return hedge.group(0)
+    return None
 
 
 def _source_id(row: dict[str, Any]) -> str:
