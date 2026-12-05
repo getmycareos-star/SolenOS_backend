@@ -284,7 +284,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
         open_question = next((row for row in records if row["source_type"] == "open_question"), None)
         person_voice = next((
             row for row in records
-            if (row.get("source_attribution") or {}).get("person_voice_context", {}).get("source_kind") == "direct_expression"
+            if (handoff_drafts._handoff_source_attribution(row) or {}).get("person_voice_context", {}).get("source_kind") == "direct_expression"
         ), None)
         if daily is None or document is None or open_question is None or person_voice is None:
             return {"status": "not_generated_no_fixture_sources", "provider": "ollama", "model": "qwen-postgres-integration-fixture", "sections": []}
@@ -336,7 +336,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
                 "event_at": person_voice["event_at"],
                 "recorded_at": person_voice["recorded_at"],
                 "stale_warning": person_voice["stale_warning"],
-                "source_attribution": person_voice["source_attribution"],
+                "source_attribution": handoff_drafts._handoff_source_attribution(person_voice),
             },
         ]
         return {
