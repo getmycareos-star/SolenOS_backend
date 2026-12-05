@@ -17,6 +17,7 @@ on:
       - "railway.json"
       - ".dockerignore"
       - ".github/workflows/document-lifecycle-postgres.yml"
+      - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
       - ".github/workflows/postgres-migration-validation.yml"
       - ".github/workflows/backend-tests.yml"
       - ".github/workflows/backend-validation.yml"
@@ -35,6 +36,7 @@ on:
       - "railway.json"
       - ".dockerignore"
       - ".github/workflows/document-lifecycle-postgres.yml"
+      - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
       - ".github/workflows/postgres-migration-validation.yml"
       - ".github/workflows/backend-tests.yml"
   workflow_dispatch:
