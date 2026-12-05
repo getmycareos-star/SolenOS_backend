@@ -96,6 +96,7 @@ class LearningImprovement(Base):
     result_metrics = Column(JSON, nullable=False, default=dict)
     reviewer_id = Column(String(120), nullable=False)
     verification_note = Column(Text, nullable=True)
+    verification_artifact_ref = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
     verified_at = Column(DateTime(timezone=True), nullable=True)
