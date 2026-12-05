@@ -454,7 +454,10 @@ def review_companion_care_update(
     required_permissions = ["view_conversations"]
     if decision == "accept":
         required_permissions.extend(["view_lcr", "add_evidence"])
-    _lock_caregiver_permissions(db, person_id, caregiver_id, *required_permissions)
+    _lock_caregiver_permissions(
+        db, person_id, caregiver_id, *required_permissions,
+        request_id=getattr(request.state, "request_id", None),
+    )
     proposal = db.query(AIOutputLCRProposal).filter(
         AIOutputLCRProposal.id == proposal_id,
         AIOutputLCRProposal.person_id == person_id,
