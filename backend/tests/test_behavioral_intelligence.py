@@ -66,7 +66,7 @@ def test_intervention_response_and_medical_differential_are_not_diagnoses():
 
 
 def test_unknown_coverage_prevents_claiming_a_stable_baseline():
-    rows = [row(i, day=i * 3) for i in range(6)]
+    rows = [row(i, day=i) for i in range(15)]
     result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
     assert result["baseline"]["status"] == "provisional_only"
     assert result["baseline"]["observation_coverage"] == "unknown"
