@@ -5,6 +5,7 @@ from app.core.database_config import (
     is_railway_runtime,
     normalize_database_url,
     resolve_migration_database_url,
+    migration_database_identity_is_separate,
 )
 
 
@@ -67,4 +68,20 @@ def test_blank_migration_database_url_falls_back_to_runtime_url():
         runtime_url,
         {"SOLENOS_MIGRATION_DATABASE_URL": "   "},
     ) == runtime_url
+
+def test_migration_identity_must_use_a_distinct_login_on_the_same_database():
+    runtime = "postgresql://solenos_runtime:runtime-secret@db.example:5432/solenos"
+    migration = "postgresql://solenos_migrator:migration-secret@db.example:5432/solenos"
+    assert migration_database_identity_is_separate(runtime, migration)
+
+
+@pytest.mark.parametrize("migration", [
+    "postgresql://solenos_runtime:other-secret@db.example:5432/solenos",
+    "postgresql://solenos_migrator:secret@other.example:5432/solenos",
+    "postgresql://solenos_migrator:secret@db.example:5432/other_database",
+    "",
+])
+def test_migration_identity_rejects_same_role_or_different_database_target(migration):
+    runtime = "postgresql://solenos_runtime:runtime-secret@db.example:5432/solenos"
+    assert not migration_database_identity_is_separate(runtime, migration)
 
