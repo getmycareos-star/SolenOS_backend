@@ -95,25 +95,27 @@ def _context(value: Any) -> dict[str, Any]:
 
 
 def _sentence_has_unnegated_term(text: str, terms: tuple[str, ...]) -> bool:
-    """Require at least one non-negated occurrence; one negated sentence must not erase a separate positive event."""
+    """Require a non-negated occurrence without letting negation cross clause boundaries."""
     negation = re.compile(
-        r"\b(?:no|not|never|without|denies|denied|deny|doesn['’]t|didn['’]t|"
+        r"\b(?:no|not(?!\s+only)|never|without|denies|denied|deny|doesn['’]t|didn['’]t|"
         r"isn['’]t|wasn['’]t|weren['’]t|hasn['’]t|hadn['’]t|"
         r"free\s+of|absence\s+of)\b",
         re.IGNORECASE,
     )
     sentences = re.split(r"(?<=[.!?;])\s+|\n+", text)
     for sentence in sentences:
-        for term in terms:
-            match = re.search(r"\b" + re.escape(term) + r"\w*\b", sentence, re.IGNORECASE)
-            if not match:
-                continue
-            prefix = sentence[max(0, match.start() - 72):match.start()]
-            # Negation is local to the relevant assertion; do not scan across a
-            # complete sentence or treat a later positive clause as negated.
-            if negation.search(prefix):
-                continue
-            return True
+        # Contrastive clauses often reverse the polarity ("no agitation earlier,
+        # but she became agitated later"). Evaluate each clause independently.
+        clauses = re.split(r"\b(?:but|however|although|yet|then)\b", sentence)
+        for clause in clauses:
+            for term in terms:
+                match = re.search(r"\b" + re.escape(term) + r"\w*\b", clause, re.IGNORECASE)
+                if not match:
+                    continue
+                prefix = clause[max(0, match.start() - 72):match.start()]
+                if negation.search(prefix):
+                    continue
+                return True
     return False
 
 
