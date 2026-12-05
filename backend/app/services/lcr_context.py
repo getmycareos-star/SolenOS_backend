@@ -3686,6 +3686,12 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
         medical.append({
             "behaviour_category": item.get("behaviour_category"),
             "possible_contributors": item.get("possible_contributors", [])[:6],
+            "temporally_associated_observations": [
+                {key: source.get(key) for key in ("possible_contributor", "source_attribute", "evidence_id", "occurred_at", "time_difference_hours", "relationship_status")}
+                for source in item.get("temporally_associated_observations", [])[:5]
+                if isinstance(source, dict)
+            ],
+            "interpretation": str(item.get("interpretation") or "")[:300],
             "sudden_change_language_present": item.get("sudden_change_language_present"),
             "evidence_ids": item.get("evidence_ids", [])[:3],
             "guidance": str(item.get("guidance") or "")[:360],
