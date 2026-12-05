@@ -1,0 +1,150 @@
+from types import SimpleNamespace
+
+from app.services.cide_decision_engine import (
+    _candidate_for_findings,
+    _decision_memory_summary,
+    detect_emergency_signals,
+)
+
+
+def _situation(state="active", situation_type="unknown"):
+    return SimpleNamespace(
+        id="situation-1", title="Mobility change", state=state,
+        situation_type=situation_type, signal_ids=["event-1"],
+        context=[], alternative_interpretations=[], change_ids=[], pattern_ids=[],
+    )
+
+
+def _empty():
+    return [], [], [], [], []
+
+
+def test_sudden_confusion_is_an_emergency_safety_signal():
+    signals = detect_emergency_signals("She became suddenly confused this morning.")
+    assert [item["code"] for item in signals] == ["sudden_confusion"]
+
+
+def test_new_one_sided_weakness_is_an_emergency_safety_signal():
+    signals = detect_emergency_signals("There is new weakness on the left side.")
+    assert "one_sided_weakness" in {item["code"] for item in signals}
+
+
+def test_breathing_difficulty_is_detected_without_a_baseline():
+    signals = detect_emergency_signals("He is having difficulty breathing.")
+    assert "breathing_difficulty" in {item["code"] for item in signals}
+
+
+def test_negated_breathing_difficulty_is_not_an_emergency_match():
+    assert detect_emergency_signals("There is no difficulty breathing.") == []
+
+
+def test_not_breathing_remains_an_emergency_match():
+    signals = detect_emergency_signals("The person is not breathing.")
+    assert "breathing_absent" in {item["code"] for item in signals}
+
+
+def test_negated_confusion_and_weakness_are_not_emergency_matches():
+    assert detect_emergency_signals("No new confusion and no weakness on one side.") == []
+
+
+def test_non_emergency_observation_is_not_escalated():
+    assert detect_emergency_signals("Appetite was lower at breakfast.") == []
+
+
+def test_worsening_situation_routes_to_professional_attention():
+    candidate = _candidate_for_findings(
+        "person-1", "situation:mobility", "Mobility change",
+        _situation("worsening", "decline_trajectory"),
+        [], [], [], [], [], [],
+    )
+    assert candidate["classification"] == "prompt_professional_attention"
+    assert candidate["urgency"] == "prompt"
+
+
+def test_improving_situation_requires_a_supporting_significance_assessment():
+    assessment = SimpleNamespace(
+        id="assessment-1", verdict="meaningful_candidate", evidence_status="reported",
+        evidence_confidence=0.8, attention_candidate=False, follow_up_candidate=True,
+        dimensions=[], explanation="Repeated reports indicate possible improvement.",
+        algorithm_version="significance.v1", evidence_fingerprint="fingerprint-1",
+        source_snapshot={}, possible_context=[],
+    )
+    candidate = _candidate_for_findings(
+        "person-1", "situation:mobility", "Mobility change",
+        _situation("improving", "recovery_trajectory"),
+        [], [], [assessment], [], [], [],
+    )
+    assert candidate["classification"] == "positive_change"
+    assert "do not declare recovery" in candidate["rationale"]
+
+
+def test_meaningful_change_only_escalates_when_existing_attention_threshold_is_met():
+    assessment = SimpleNamespace(
+        id="assessment-2", verdict="meaningful_candidate", evidence_status="reported",
+        evidence_confidence=0.8, attention_candidate=True, follow_up_candidate=True,
+        dimensions=[], explanation="Repeated mobility changes.",
+        algorithm_version="significance.v1", evidence_fingerprint="fingerprint-2",
+        source_snapshot={}, possible_context=[],
+    )
+    candidate = _candidate_for_findings(
+        "person-1", "change:mobility:person-1", "Mobility change",
+        None, [], [], [assessment], [], [], [],
+    )
+    assert candidate["classification"] == "prompt_professional_attention"
+    assert candidate["urgency"] == "prompt"
+
+
+def test_meaningful_change_below_attention_threshold_is_not_over_escalated():
+    assessment = SimpleNamespace(
+        id="assessment-3", verdict="meaningful_candidate", evidence_status="reported",
+        evidence_confidence=0.7, attention_candidate=False, follow_up_candidate=True,
+        dimensions=[], explanation="A change candidate is present.",
+        algorithm_version="significance.v1", evidence_fingerprint="fingerprint-3",
+        source_snapshot={}, possible_context=[],
+    )
+    candidate = _candidate_for_findings(
+        "person-1", "change:mobility:person-1", "Mobility change",
+        None, [], [], [assessment], [], [], [],
+    )
+    assert candidate["classification"] == "continue_monitoring"
+    assert candidate["urgency"] == "routine"
+
+
+def test_missing_evidence_routes_to_clarification():
+    change = SimpleNamespace(
+        id="change-1", subject_type="appetite", subject_id="person-1",
+        evidence_ids=["event-1"], change_type="increase", previous_state=None,
+        current_state="reduced", explanation="Reduced appetite",
+        baseline_id=None, baseline_coverage_status="unknown",
+        current_coverage_status="unknown", baseline_coverage_fraction=None,
+        current_coverage_fraction=None, comparison_window_start=None,
+        comparison_window_end=None, persistence_days=None, is_persistent=None,
+    )
+    candidate = _candidate_for_findings(
+        "person-1", "change:appetite:person-1", "Reduced appetite",
+        None, [change], [], [], [], [], [],
+    )
+    assert candidate["classification"] == "clarification_required"
+
+
+def test_conflict_is_not_collapsed_into_a_single_claim():
+    change = SimpleNamespace(
+        id="change-1", subject_type="mobility", subject_id="person-1",
+        evidence_ids=["event-1"], change_type="increase", previous_state="independent",
+        current_state="assisted", explanation="Mobility change",
+        baseline_id="baseline-1", baseline_coverage_status="covered",
+        current_coverage_status="covered", baseline_coverage_fraction=1.0,
+        current_coverage_fraction=1.0, comparison_window_start=None,
+        comparison_window_end=None, persistence_days=7, is_persistent=True,
+    )
+    conflict = SimpleNamespace(
+        id="conflict-1", subject_type="mobility", subject_id="person-1",
+        evidence_ids=["event-1"], field="walking", description="Caregivers disagree",
+        resolution_status="unresolved",
+    )
+    candidate = _candidate_for_findings(
+        "person-1", "change:mobility:person-1", "Mobility change",
+        None, [change], [], [], [conflict], [], [],
+    )
+    assert candidate["classification"] == "conflicting_evidence"
+    assert candidate["conflicting_information"][0]["id"] == "conflict-1"

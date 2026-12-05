@@ -107,14 +107,27 @@ def detect_situations(
     reference_time: Optional[datetime] = None,
 ) -> List[Situation]:
     now = _ensure_utc(reference_time) or _utc_now()
-    event_types = _get_recent_event_types(db, person_id, now)
     all_changes: List[Change] = []
     all_patterns: List[Pattern] = []
-    for event_type in event_types:
-        changes = detect_event_changes(db, person_id, event_type, None, now)
-        all_changes.extend(changes)
-        patterns = detect_patterns(db, person_id, event_type, None, now)
-        all_patterns.extend(patterns)
+    if db.info.get("cide_reuse_persisted_signals"):
+        # The shared reconciliation pipeline has already refreshed these
+        # source-linked projections in this transaction. Reuse them rather
+        # than running every temporal detector a second time.
+        all_changes = db.query(Change).filter(
+            Change.person_id == person_id,
+            Change.is_active.is_(True),
+        ).all()
+        all_patterns = db.query(Pattern).filter(
+            Pattern.person_id == person_id,
+            Pattern.is_active.is_(True),
+        ).all()
+    else:
+        event_types = _get_recent_event_types(db, person_id, now)
+        for event_type in event_types:
+            changes = detect_event_changes(db, person_id, event_type, None, now)
+            all_changes.extend(changes)
+            patterns = detect_patterns(db, person_id, event_type, None, now)
+            all_patterns.extend(patterns)
     if not all_changes and not all_patterns:
         _retire_unsupported_situations(db, person_id, now)
         return []

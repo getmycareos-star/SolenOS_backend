@@ -161,3 +161,19 @@ def test_session_scoped_care_network_summaries_require_lcr_permission():
         source = inspect.getsource(getattr(caregiver_intelligence, name))
         assert "require_caregiver_permission" in source, name
         assert '"view_lcr"' in source, name
+
+
+def test_cide_decision_routes_require_scoped_lcr_and_evidence_permissions():
+    import inspect
+    from app.api import change
+
+    required = {
+        "evaluate_cide_endpoint": "view_lcr",
+        "list_cide_decisions": "view_lcr",
+        "record_cide_decision_outcome": "add_evidence",
+    }
+    for name, permission in required.items():
+        source = inspect.getsource(getattr(change, name))
+        assert "_require_person_scope" in source, name
+        assert "require_caregiver_permission" in source, name
+        assert f'"{permission}"' in source, name
