@@ -114,11 +114,51 @@ def _is_missing_s3_object_error(exc: Exception) -> bool:
     return isinstance(exc, KeyError)
 
 
-def read_document_binary(upload: Any) -> bytes:
-    """Read and integrity-check an original binary from its recorded storage.
+def _verify_payload_integrity(upload: Any, payload: bytes) -> bytes:
+    """Verify bytes against immutable upload metadata and return the same bytes."""
+    expected_size = int(getattr(upload, "size_bytes", -1))
+    expected_hash = str(getattr(upload, "sha256", "") or "")
+    if expected_size < 0 or not expected_hash:
+        raise RuntimeError("Original document is missing persisted size or checksum metadata")
+    if len(payload) != expected_size:
+        raise RuntimeError("Original document size does not match its persisted metadata")
+    if hashlib.sha256(payload).hexdigest() != expected_hash:
+        raise RuntimeError("Original document checksum does not match its persisted metadata")
+    return payload
 
-    When an S3 object is explicitly missing, recover it from the checksum-verified
-    PostgreSQL recovery copy. Network, permission, and integrity errors fail closed.
+
+def verify_document_binary(upload: Any) -> bytes:
+    """Read and verify the persisted original without repairing or mutating storage.
+
+    This function is deliberately read-only and is suitable for audits. A missing
+    S3 object, network error, permission error, or checksum mismatch is surfaced to
+    the caller; it never recreates an object from the PostgreSQL recovery copy.
+    """
+    backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
+    if backend == "s3":
+        key = getattr(upload, "storage_key", None)
+        if not key:
+            raise RuntimeError("S3-backed document is missing its storage key")
+        response = _s3_client().get_object(Bucket=_bucket_name(), Key=key)
+        body = response["Body"]
+        try:
+            payload = body.read()
+        finally:
+            close = getattr(body, "close", None)
+            if callable(close):
+                close()
+    elif backend == "postgres":
+        payload = bytes(getattr(upload, "content", None) or b"")
+    else:
+        raise RuntimeError(f"Unsupported document storage backend: {backend}")
+    return _verify_payload_integrity(upload, payload)
+
+
+def read_document_binary(upload: Any) -> bytes:
+    """Read and integrity-check an original, repairing only an explicitly missing S3 object.
+
+    Network, permission, and integrity errors fail closed. Audits must use
+    verify_document_binary(), which never performs repair writes.
     """
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "s3":
@@ -142,14 +182,7 @@ def read_document_binary(upload: Any) -> bytes:
         payload = bytes(getattr(upload, "content", None) or b"")
     else:
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
-
-    expected_size = int(getattr(upload, "size_bytes", -1))
-    expected_hash = str(getattr(upload, "sha256", "") or "")
-    if len(payload) != expected_size:
-        raise RuntimeError("Original document size does not match its persisted metadata")
-    if hashlib.sha256(payload).hexdigest() != expected_hash:
-        raise RuntimeError("Original document checksum does not match its persisted metadata")
-    return payload
+    return _verify_payload_integrity(upload, payload)
 
 
 def restore_document_binary_from_database(upload: Any) -> bytes:
