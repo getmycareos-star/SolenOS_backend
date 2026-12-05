@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/situation-understanding-benchmark.yml"
+      - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
       - "backend/tests/conftest.py"
       - "backend/tests/test_appointment_workspace.py"
       - "backend/tests/test_situation.py"
