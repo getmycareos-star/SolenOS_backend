@@ -3460,6 +3460,7 @@ def build_lcr_context(
             for item in observation_items
             if item.get("evidence_id")
         })
+        evidence_validation_incomplete = False
         try:
             evidence_status = {
                 str(row[0]): str(row[1] or "").casefold()
@@ -3471,6 +3472,7 @@ def build_lcr_context(
         except SQLAlchemyError:
             logger.exception("Behavioural intelligence could not validate linked evidence status")
             evidence_status = {}
+            evidence_validation_incomplete = True
         superseded_observation_ids = {
             str(item.get("supersedes_observation_id"))
             for item in observation_source.get("items", [])
@@ -3492,6 +3494,8 @@ def build_lcr_context(
             truncated=(
                 observation_source.get("has_more", False)
                 or observation_source.get("candidate_scan_complete") is not True
+                or evidence_validation_incomplete
+                or any(str(item.get("evidence_id") or "") not in evidence_status for item in observation_items)
             ),
         )
     else:
