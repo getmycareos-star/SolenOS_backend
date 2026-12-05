@@ -423,7 +423,8 @@ def _candidate_for_findings(person_id: str, scope_key: str, title: str,
                             situation: Situation | None, changes: list[Change],
                             patterns: list[Pattern], assessments: list[SignificanceAssessment],
                             conflicts: list[Contradiction], questions: list[OpenQuestion],
-                            gaps: list[InformationGap]) -> dict[str, Any]:
+                            gaps: list[InformationGap],
+                            contextual_records: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     source_ids = {
         str(value) for row in changes for value in (row.evidence_ids or []) if value
     } | {
@@ -527,6 +528,8 @@ def _candidate_for_findings(person_id: str, scope_key: str, title: str,
     if situation is not None:
         contextual.extend(str(v) for v in (situation.context or []) if v)
         contextual.extend(str(v) for v in (situation.alternative_interpretations or []) if v)
+    nearby_context = contextual_records or []
+    contextual.extend(str(row.get("summary")) for row in nearby_context if row.get("summary"))
 
     missing = [
         {"type": "open_question", "id": str(row.id), "question": row.question}
@@ -546,6 +549,14 @@ def _candidate_for_findings(person_id: str, scope_key: str, title: str,
         "previous_state": row.previous_state, "current_state": row.current_state,
         "explanation": row.explanation,
     } for row in changes)
+    known.extend({
+        "type": "contextual_record",
+        "title": f"{', '.join(row.get('categories') or ['Care'])} context",
+        "explanation": row.get("summary"),
+        "source_type": row.get("source_type"),
+        "source_id": row.get("source_id"),
+        "epistemic_state": row.get("epistemic_state"),
+    } for row in nearby_context)
     snapshot = {
         "situation_refs": [{"source_type": "situation", "source_id": str(situation.id)}] if situation else [],
         "change_refs": [{"source_type": "change", "source_id": str(row.id)} for row in changes],
@@ -559,6 +570,7 @@ def _candidate_for_findings(person_id: str, scope_key: str, title: str,
         "open_question_refs": [{"source_type": "open_question", "source_id": str(row.id)} for row in local_questions],
         "information_gap_refs": [{"source_type": "information_gap", "source_id": str(row.id)} for row in local_gaps],
         "situation_state": state, "situation_type": situation_type,
+        "contextual_records": nearby_context,
     }
     return {
         "person_id": person_id, "scope_key": scope_key, "title": title,
@@ -651,6 +663,7 @@ def evaluate_cide_for_person(db: Session, person_id: str,
         Situation.person_id == person_id, Situation.is_active.is_(True)
     ).order_by(Situation.created_at.desc(), Situation.id.asc()).limit(200).all()
     change_ids = [str(row.id) for row in changes]
+    contextual_source_records = load_cide_context_records(db, person_id)
     assessments = db.query(SignificanceAssessment).filter(
         SignificanceAssessment.person_id == person_id,
         SignificanceAssessment.is_active.is_(True),
@@ -691,10 +704,13 @@ def evaluate_cide_for_person(db: Session, person_id: str,
             scope = f"situation:{_enum(situation.situation_type)}:{linked_changes[0].subject_type}:{linked_changes[0].subject_id}"
         else:
             scope = f"situation:{_enum(situation.situation_type)}:{situation.id}"
+        nearby_context = select_cide_context_for_findings(
+            contextual_source_records, linked_changes, situation, now, linked_patterns,
+        )
         candidate = _candidate_for_findings(
             person_id, scope, situation.title or "Care situation requires review",
             situation, linked_changes, linked_patterns, linked_assessments,
-            conflicts, questions, gaps,
+            conflicts, questions, gaps, nearby_context,
         )
         decision, created = _persist_decision(db, candidate, now)
         evaluated_ids.append(str(decision.id))
@@ -711,11 +727,14 @@ def evaluate_cide_for_person(db: Session, person_id: str,
             or bool({str(v) for v in (change.evidence_ids or [])}
                     & {str(v) for v in (row.event_ids or [])})
         ]
+        nearby_context = select_cide_context_for_findings(
+            contextual_source_records, [change], None, now, linked_patterns,
+        )
         candidate = _candidate_for_findings(
             person_id, f"change:{change.subject_type}:{change.subject_id}",
             change.explanation or f"Change in {change.subject_type}",
             None, [change], linked_patterns, [assessment] if assessment else [],
-            conflicts, questions, gaps,
+            conflicts, questions, gaps, nearby_context,
         )
         decision, created = _persist_decision(db, candidate, now)
         evaluated_ids.append(str(decision.id))

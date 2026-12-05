@@ -253,3 +253,54 @@ def test_caregiver_reported_improvement_does_not_hide_emergency_guidance():
     assert candidate["classification"] == "immediate_safety_concern"
     assert "Contact emergency medical services immediately" in candidate["recommended_action"]
     assert "does not replace emergency assessment" in candidate["recommended_action"]
+
+
+def test_context_classifier_recognizes_care_context_categories():
+    from app.services.cide_contextual_evidence import classify_context_categories
+
+    assert classify_context_categories("Medication dose changed") == ["medication"]
+    assert classify_context_categories("Hospital discharge and clinic appointment") == ["illness", "appointment"]
+    assert classify_context_categories("Moved to a new room after a routine change") == ["environment"]
+
+
+def test_context_selection_is_time_bounded_and_excludes_the_finding_source():
+    from datetime import datetime, timezone
+    from app.services.cide_contextual_evidence import select_cide_context_for_findings
+
+    change = SimpleNamespace(
+        comparison_window_start=datetime(2026, 11, 20, tzinfo=timezone.utc),
+        comparison_window_end=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        evidence_ids=["event-own"],
+    )
+    records = [
+        {
+            "source_type": "care_event", "source_id": "med-1",
+            "categories": ["medication"], "description": "Dose changed.",
+            "event_time": datetime(2026, 11, 25, tzinfo=timezone.utc),
+            "recorded_at": datetime(2026, 11, 25, tzinfo=timezone.utc),
+            "source_status": "active", "epistemic_state": None,
+        },
+        {
+            "source_type": "care_event", "source_id": "event-own",
+            "categories": ["illness"], "description": "The finding itself.",
+            "event_time": datetime(2026, 11, 25, tzinfo=timezone.utc),
+            "recorded_at": datetime(2026, 11, 25, tzinfo=timezone.utc),
+            "source_status": "active", "epistemic_state": None,
+        },
+        {
+            "source_type": "care_assertion", "source_id": "old-1",
+            "categories": ["appointment"], "description": "Old appointment.",
+            "event_time": datetime(2026, 9, 1, tzinfo=timezone.utc),
+            "recorded_at": datetime(2026, 9, 1, tzinfo=timezone.utc),
+            "source_status": "active", "epistemic_state": "reported",
+        },
+    ]
+
+    selected = select_cide_context_for_findings(
+        records, [change], None, datetime(2026, 11, 27, tzinfo=timezone.utc),
+    )
+
+    assert [row["source_id"] for row in selected] == ["med-1"]
+    assert selected[0]["relationship"] == "temporal_proximity_only"
+    assert "does not establish a cause" in selected[0]["interpretation"]
