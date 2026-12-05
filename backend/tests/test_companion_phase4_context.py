@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
     extract_explicit_person_voice_records,
+    build_companion_phase4_context_lines,
     phase4_intent_requires_historical_scan,
     _source_is_currently_usable,
     _retrieved_source_statuses,
@@ -1411,3 +1412,51 @@ def test_person_voice_topic_filter_includes_daily_routines_priorities_and_decisi
         "person-voice-category-1",
         "person-voice-category-2",
     ]
+
+
+
+def test_companion_phase4_context_includes_caregiver_recorded_person_expression_and_communication_support():
+    shared_context = {
+        "sources": {
+            "assertions": {
+                "status": "available",
+                "items": [{
+                    "id": "person-voice-context-record",
+                    "field": "persons_voice.communication",
+                    "asserted_value": "I need more time to answer questions.",
+                    "source_label": "Person's Voice",
+                    "source_context": {
+                        "kind": "persons_voice",
+                        "category": "communication",
+                        "source_kind": "direct_expression",
+                        "contributor_label": "Daughter",
+                        "communication_method": "supported_communication",
+                        "support_used": "One question at a time and extra response time.",
+                    },
+                    "created_by_caregiver_id": "caregiver-1",
+                    "assertion_status": "reported",
+                    "epistemic_state": "reported",
+                    "recorded_at": "2026-12-05T10:00:00+00:00",
+                }],
+                "has_more": False,
+                "candidate_scan_complete": True,
+                "returned_history_complete": True,
+                "candidate_count": 1,
+                "limit": 100,
+            }
+        }
+    }
+    db = _SignificanceDB([], [])
+
+    lines = build_companion_phase4_context_lines(
+        db=db,
+        person_id="person-1",
+        shared_lcr_context=shared_context,
+        question="What does the person prefer about communication?",
+    )
+    joined = "\n".join(lines)
+    assert "caregiver_recorded_person_expression" in joined
+    assert "supported_communication" in joined
+    assert "One question at a time and extra response time." in joined
+    assert "currentness_not_established" in joined
+    assert "not caregiver inference" in joined
