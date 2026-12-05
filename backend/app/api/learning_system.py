@@ -309,6 +309,8 @@ def reviewer_feedback(
     if status != "all":
         query = query.filter(ProductFeedback.status == status)
     rows = query.order_by(ProductFeedback.created_at.asc()).limit(limit).all()
+    _audit_learning_review(db, reviewer_id, "learning.feedback_list_accessed", "product_feedback", "list", {"returned": len(rows), "status_filter": status})
+    db.commit()
     return {
         "reviewer_id": reviewer_id,
         "feedback": [{
@@ -403,10 +405,14 @@ def list_learning_aggregates(
     reviewer_id: str = Depends(_learning_reviewer),
     db: Session = Depends(get_db),
 ):
+    recent_since = datetime.now(timezone.utc) - timedelta(days=30)
     rows = db.query(LearningAggregate).filter(
+        LearningAggregate.window_end >= recent_since,
         LearningAggregate.distinct_people >= 5,
         LearningAggregate.minimum_subject_threshold >= 5,
     ).order_by(LearningAggregate.window_end.desc()).limit(200).all()
+    _audit_learning_review(db, reviewer_id, "learning.aggregates_accessed", "learning_aggregate", "list", {"returned": len(rows), "minimum_distinct_people": 5})
+    db.commit()
     return {
         "reviewer_id": reviewer_id,
         "minimum_distinct_people": 5,
@@ -415,6 +421,26 @@ def list_learning_aggregates(
             "event_count": row.event_count, "distinct_people": row.distinct_people,
             "window_start": row.window_start, "window_end": row.window_end,
             "status": row.status,
+        } for row in rows],
+    }
+
+
+@router.get("/reviewer/improvements")
+def list_learning_improvements(
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(LearningImprovement).order_by(LearningImprovement.created_at.desc()).limit(200).all()
+    _audit_learning_review(db, reviewer_id, "learning.improvements_accessed", "learning_improvement", "list", {"returned": len(rows)})
+    db.commit()
+    return {
+        "reviewer_id": reviewer_id,
+        "improvements": [{
+            "id": row.id, "aggregate_id": row.aggregate_id, "title": row.title,
+            "hypothesis": row.hypothesis, "status": row.status,
+            "success_criteria": row.success_criteria, "baseline_metrics": row.baseline_metrics,
+            "result_metrics": row.result_metrics, "verification_note": row.verification_note,
+            "created_at": row.created_at, "verified_at": row.verified_at,
         } for row in rows],
     }
 
