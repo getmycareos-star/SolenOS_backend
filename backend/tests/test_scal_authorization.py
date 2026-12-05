@@ -258,3 +258,67 @@ def test_background_session_cannot_switch_care_space_after_establishing_scoped_i
     assert captured["person_id"] == "worker-person-one"
     assert captured["caregiver_id"] == "worker-caregiver-one"
     assert captured["reason_code"] == "request_scope_mismatch"
+
+
+def test_postgres_request_binder_resolves_only_live_bearer_and_active_grant(monkeypatch):
+    from types import SimpleNamespace
+    import app.core.database as database
+
+    class Dialect:
+        name = "postgresql"
+
+    class Bind:
+        dialect = Dialect()
+
+    class Query:
+        def __init__(self, result):
+            self.result = result
+        def filter(self, *criteria):
+            self.criteria = criteria
+            return self
+        def first(self):
+            return self.result
+
+    person_id = "request-bound-person"
+    caregiver_id = "request-bound-caregiver"
+    session_row = SimpleNamespace(person_id=person_id, caregiver_id=caregiver_id)
+    grant_row = SimpleNamespace(id="active-grant")
+
+    class DB:
+        def __init__(self, session_result, grant_result):
+            self.info = {}
+            self.session_result = session_result
+            self.grant_result = grant_result
+            self.queries = []
+            self.statements = []
+        def get_bind(self):
+            return Bind()
+        def query(self, model):
+            self.queries.append(model)
+            result = self.session_result if len(self.queries) == 1 else self.grant_result
+            return Query(result)
+        def execute(self, statement, params):
+            self.statements.append((str(statement), params))
+
+    request = SimpleNamespace(headers={"authorization": "Bearer opaque-token"})
+    db = DB(session_row, grant_row)
+    database._bind_request_rls_identity(db, request)
+
+    assert db.info == {
+        "scal_person_id": person_id,
+        "scal_caregiver_id": caregiver_id,
+        "scal_request_bound": True,
+    }
+    assert len(db.queries) == 2
+    assert len(db.statements) == 1
+    sql, params = db.statements[0]
+    assert "set_config('app.current_person_id'" in sql
+    assert "set_config('app.current_caregiver_id'" in sql
+    assert params == {"person_id": person_id, "caregiver_id": caregiver_id}
+
+    # An otherwise-valid anonymous session without an active grant must not
+    # establish a tenant identity or set transaction-local PostgreSQL context.
+    revoked = DB(session_row, None)
+    database._bind_request_rls_identity(revoked, request)
+    assert revoked.info == {}
+    assert revoked.statements == []
