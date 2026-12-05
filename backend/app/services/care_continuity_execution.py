@@ -156,7 +156,18 @@ def execute_care_continuity_reconciliation(
         [value for value in (source_assertion_ids or []) if isinstance(value, str) and value.strip()]
         + ([source_assertion_id] if source_assertion_id else [])
     ))
-    if not event_ids and not evidence_ids and not related_evidence_ids and not source_message_id and not correction_id and not source_contradiction_id and not source_action_id and not assertion_ids and not source_appointment_workspace_id and not source_handoff_draft_id:
+    # A full-person reassessment is intentionally scoped by the authenticated
+    # care record, not by one arbitrary event. It is the only workflow allowed
+    # to run without an individual source anchor; all mutation/review workflows
+    # must still prove at least one persisted source reference.
+    full_person_reassessment = workflow == "explicit_change_reassessment"
+    if (
+        not event_ids and not evidence_ids and not related_evidence_ids
+        and not source_message_id and not correction_id
+        and not source_contradiction_id and not source_action_id
+        and not assertion_ids and not source_appointment_workspace_id
+        and not source_handoff_draft_id and not full_person_reassessment
+    ):
         raise CareContinuityExecutionError("At least one persisted source reference is required")
     if source_message_id and (not source_conversation_id or not source_caregiver_id):
         raise CareContinuityExecutionError(
