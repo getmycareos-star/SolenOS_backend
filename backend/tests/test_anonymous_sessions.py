@@ -1050,7 +1050,8 @@ def test_consent_survives_database_engine_restart_and_is_visible_to_another_inst
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["verified"] is True
 
-        from app.models.learning_system import ProductFeedback
+        from app.models.learning_system import ProductFeedback, ProductUsageEvent
+        from app.models.memory import LearningEvent
         feedback_db = factory_a()
         feedback_db.add(ProductFeedback(
             person_id=created["person"]["id"],
@@ -1058,6 +1059,24 @@ def test_consent_survives_database_engine_restart_and_is_visible_to_another_inst
             category="help_improve",
             workflow="settings",
             status="received",
+        ))
+        feedback_db.add(ProductUsageEvent(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+            idempotency_key="consent-withdrawal-test-" + uuid.uuid4().hex,
+            event_name="api_write_succeeded",
+            workflow="daily_care",
+            outcome="success",
+            properties={"surface": "browser_api"},
+            occurred_at=datetime.now(timezone.utc),
+        ))
+        feedback_db.add(LearningEvent(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+            event_type="product_pipeline:daily_care_saved",
+            detail="Workflow event: daily_care_saved",
+            source_type="product_usage",
+            source_id=None,
         ))
         feedback_db.commit()
         feedback_db.close()
@@ -1093,6 +1112,13 @@ def test_consent_survives_database_engine_restart_and_is_visible_to_another_inst
         try:
             assert check_feedback_db.query(ProductFeedback).filter_by(
                 person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"]
+            ).count() == 0
+            assert check_feedback_db.query(ProductUsageEvent).filter_by(
+                person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"]
+            ).count() == 0
+            assert check_feedback_db.query(LearningEvent).filter_by(
+                person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"],
+                source_type="product_usage"
             ).count() == 0
         finally:
             check_feedback_db.close()
