@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.services.caregiver_permissions import caregiver_has_permission
+from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.transparency_evidence import build_transparency_evidence
 
 router = APIRouter(prefix="/transparency", tags=["transparency"])
@@ -32,10 +32,19 @@ def get_transparency_evidence(request: Request, db: Session = Depends(get_db)):
     if grant is None:
         raise HTTPException(status_code=403, detail="Active caregiver access is required.")
 
-    can_view_lcr = caregiver_has_permission(grant, "view_lcr")
-    can_view_documents = caregiver_has_permission(grant, "view_documents")
-    if not (can_view_lcr or can_view_documents):
-        raise HTTPException(status_code=403, detail="You do not have permission to view transparency information.")
+    request_id = getattr(request.state, "request_id", None)
+    try:
+        require_caregiver_permission(
+            db, str(person_id), str(caregiver_id), "view_lcr",
+            request_id=request_id,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        require_caregiver_permission(
+            db, str(person_id), str(caregiver_id), "view_documents",
+            request_id=request_id,
+        )
 
     return build_transparency_evidence(
         db,
