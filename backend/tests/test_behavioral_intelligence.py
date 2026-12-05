@@ -216,3 +216,21 @@ def test_negated_structured_behaviour_category_is_overruled_by_source_wording():
     item["attribute"] = "distress"
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     assert result["behavioural_findings"] == []
+
+
+
+def test_contrastive_clause_does_not_inherit_negation_from_previous_clause():
+    item = row(
+        1,
+        passage="There was no agitation earlier, but she became agitated later.",
+    )
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    categories = {finding["category"] for finding in result["behavioural_findings"]}
+    assert "agitation" in categories
+
+
+def test_not_only_is_not_treated_as_a_negated_behaviour():
+    item = row(1, passage="She was not only restless but also pacing.")
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    categories = {finding["category"] for finding in result["behavioural_findings"]}
+    assert "restlessness" in categories
