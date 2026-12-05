@@ -832,6 +832,7 @@ def recover_pending_situation_captures(
             db,
             person_id,
             workflow="situation_capture",
+            source_caregiver_id=refs.get("source_caregiver_id"),
             source_event_id=event_id,
             source_evidence_ids=evidence_ids,
             reference_time=getattr(event, "occurred_at", None),
