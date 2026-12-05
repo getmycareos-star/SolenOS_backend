@@ -30,6 +30,10 @@ AUTH_HELPERS = {
     "_caregiver_preferences_scope",
     "_privacy_reviewer",
     "_privacy_deletion_reviewer",
+    "_require_causal_permission",
+    "_require_uncertainty_permission",
+    "_require_change_permission",
+    "_require_safety_permission",
 }
 SCOPE_MARKERS = {
     "scoped_person_id",
