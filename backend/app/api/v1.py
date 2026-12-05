@@ -44,6 +44,7 @@ from app.models.care import (
     Insight as InsightModel,
     Correction as CorrectionModel,
 )
+from app.models.learning_system import ProductFeedback
 from app.models.memory import (
     ReasoningMemory as ReasoningMemoryModel,
     Observation as ObservationModel,
@@ -2381,6 +2382,33 @@ def record_feedback(
             detail=detail,
             consent=consent,
         )
+        # Route a metadata-only receipt into the product feedback review queue.
+        # Free-text and care excerpts remain in the separately consented, redacted
+        # improvement-training staging path; they are not copied into this queue.
+        feedback_metadata = {"source": "consented_feedback"}
+        parsed_detail = {}
+        try:
+            candidate = json.loads(detail) if isinstance(detail, str) else {}
+            if isinstance(candidate, dict):
+                parsed_detail = candidate
+        except (TypeError, ValueError):
+            parsed_detail = {}
+        for key in ("feedback_category", "source", "app_version", "missed"):
+            value = parsed_detail.get(key)
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", value):
+                feedback_metadata[key] = value
+        helped = parsed_detail.get("helped_understand")
+        rating = 5 if helped is True else 2 if helped is False else None
+        feedback_workflow = "companion" if category == "human_validation" else "settings" if category == "help_improve" else None
+        db.add(ProductFeedback(
+            person_id=session.person_id,
+            caregiver_id=session.caregiver_id,
+            category=(category or "other")[:48],
+            workflow=feedback_workflow,
+            rating=rating,
+            detail=json.dumps(feedback_metadata, separators=(",", ":")),
+            status="received",
+        ))
         event = LearningEventModel(
             person_id=person_id,
             event_type="feedback",
