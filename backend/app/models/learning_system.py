@@ -56,6 +56,9 @@ class LearningSignal(Base):
     confidence = Column(Float, nullable=False, default=0.0)
     evidence_event_ids = Column(JSON, nullable=False, default=list)
     status = Column(String(24), nullable=False, default="needs_review", server_default="needs_review")
+    reviewer_id = Column(String(120), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    resolution_note = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
