@@ -1,0 +1,295 @@
+"""Evidence-bounded personal functional ability intelligence.
+
+Read-only projection over accepted, source-attributed LCR observations. It does
+not infer ability from silence, diagnosis, age, uncompleted activities, or
+unstructured narrative. It never writes accepted care facts or diagnoses.
+"""
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from datetime import datetime, timezone
+from typing import Any
+
+VERSION = "functional-independence.v1"
+MAX_OBSERVATIONS = 2000
+
+# Deliberately explicit aliases. Activity classification is based on the
+# structured observation attribute, never on broad keyword scans of source text.
+ACTIVITY_ALIASES = {
+    "bathing": {"bathing", "bath", "showering", "shower", "washing", "personal_hygiene", "hygiene"},
+    "dressing": {"dressing", "getting_dressed", "clothing"},
+    "eating": {"eating", "feeding", "self_feeding", "meals", "utensil_use", "swallowing"},
+    "mobility": {"mobility", "walking", "ambulation", "transfers", "transferring", "standing", "sitting", "stairs"},
+    "communication": {"communication", "expressive_communication", "understanding", "comprehension", "speech"},
+    "toileting": {"toileting", "toilet", "continence", "toilet_hygiene"},
+    "familiar_activities": {"familiar_activities", "household_activities", "instrumental_activities", "meal_preparation", "laundry", "using_household_objects"},
+    "daily_routines": {"daily_routines", "routine", "sequencing", "task_sequencing"},
+    "medication_management": {"medication_management", "medication_routine", "medication_adherence"},
+    "safety_awareness": {"safety_awareness", "hazard_awareness", "risk_awareness"},
+}
+LEVELS = {
+    "independent": 0,
+    "independent_with_difficulty": 1,
+    "verbal_prompting": 2,
+    "supervision": 3,
+    "partial_physical_assistance": 4,
+    "substantial_assistance": 5,
+    "fully_dependent": 6,
+}
+LEVEL_ALIASES = {
+    "independent": "independent", "no assistance": "independent", "without help": "independent",
+    "independent with difficulty": "independent_with_difficulty", "with difficulty": "independent_with_difficulty",
+    "verbal prompting": "verbal_prompting", "prompting": "verbal_prompting", "reminders": "verbal_prompting",
+    "verbal cues": "verbal_prompting", "supervision": "supervision", "standby assistance": "supervision",
+    "partial physical assistance": "partial_physical_assistance", "some physical help": "partial_physical_assistance",
+    "hands on assistance": "partial_physical_assistance", "hands-on assistance": "partial_physical_assistance",
+    "substantial assistance": "substantial_assistance", "most steps performed by caregiver": "substantial_assistance",
+    "fully dependent": "fully_dependent", "dependent": "fully_dependent", "total assistance": "fully_dependent",
+}
+LEVEL_LABELS = {
+    "independent": "Independent",
+    "independent_with_difficulty": "Independent with difficulty",
+    "verbal_prompting": "Needs verbal prompting",
+    "supervision": "Needs supervision",
+    "partial_physical_assistance": "Needs partial physical assistance",
+    "substantial_assistance": "Needs substantial assistance",
+    "fully_dependent": "Fully dependent",
+}
+LEVEL_ALIASES.update({key.replace("_", " "): key for key in LEVELS})
+
+
+def _utc(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+def _mapping(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            result = json.loads(value)
+            return result if isinstance(result, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+    return {}
+
+
+def _key(value: Any) -> str:
+    return " ".join(str(value or "").casefold().replace("-", " ").replace("_", " ").split())
+
+
+def _activity(attribute: Any) -> str | None:
+    raw = str(attribute or "").casefold().replace("-", "_").replace(" ", "_")
+    parts = [part for part in raw.replace(".", "_").replace(":", "_").split("_") if part]
+    candidates = {"_".join(parts[i:j]) for i in range(len(parts)) for j in range(i + 1, len(parts) + 1)}
+    for activity, aliases in ACTIVITY_ALIASES.items():
+        if raw in aliases or any(candidate in aliases for candidate in candidates):
+            return activity
+    return None
+
+
+def _level(value: Any) -> str | None:
+    key = _key(value)
+    return LEVEL_ALIASES.get(key)
+
+
+def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
+    activity = _activity(row.get("attribute"))
+    if not activity:
+        return None
+    context = _mapping(row.get("context"))
+    attribute = _key(row.get("attribute"))
+    # Separate ability from assistance actually supplied. Never collapse these:
+    # a caregiver may help prevent risk even when the person retains ability.
+    ability = _level(context.get("demonstrated_ability") or context.get("ability_level"))
+    required = _level(
+        context.get("assistance_required") or context.get("assistance_level")
+        or context.get("support_level") or row.get("normalized_value")
+        if "assist" in attribute or "support" in attribute or context.get("assistance_required")
+        or context.get("assistance_level") or context.get("support_level")
+        else None
+    )
+    received = _level(context.get("assistance_received") or context.get("help_provided"))
+    # For explicitly named assistance attributes, value_text may contain the
+    # normalized human-readable level. Generic narrative is never searched.
+    if required is None and ("assist" in attribute or "support" in attribute):
+        required = _level(row.get("value_text"))
+    if ability is None and ("ability" in attribute or "capacity" in attribute):
+        ability = _level(row.get("normalized_value") or row.get("value_text"))
+    if required is None and ability is None and received is None:
+        return None
+    occurred = _utc(row.get("occurred_at") or row.get("observed_at"))
+    evidence_id = str(row.get("evidence_id") or "")
+    if not occurred or not evidence_id:
+        return None
+    return {
+        "observation_id": str(row.get("id") or ""),
+        "evidence_id": evidence_id,
+        "activity": activity,
+        "assistance_required": required,
+        "assistance_received": received,
+        "demonstrated_ability": ability,
+        "occurred_at": occurred.isoformat(),
+        "recorded_at": _utc(row.get("recorded_at")).isoformat() if _utc(row.get("recorded_at")) else None,
+        "observer_label": row.get("observer_label"),
+        "observer_caregiver_id": row.get("observer_caregiver_id"),
+        "epistemic_status": row.get("epistemic_status"),
+        "source_passage": row.get("source_passage"),
+        "context": {
+            key: str(context[key])[:240]
+            for key in (
+                "preceding_activity", "environment", "location", "routine_change",
+                "possible_discomfort", "pain_or_discomfort", "fatigue", "sleep",
+                "illness", "medication_change", "caregiver_approach", "intervention",
+                "response", "outcome", "duration", "safety_reason",
+            )
+            if context.get(key) is not None and str(context[key]).strip()
+        },
+    }
+
+
+def build_functional_independence_intelligence(
+    observations: list[dict[str, Any]], *, person_id: str,
+    as_of: datetime | None = None, truncated: bool = False,
+) -> dict[str, Any]:
+    """Build deterministic activity profiles without treating missing data as decline."""
+    reference = _utc(as_of) or datetime.now(timezone.utc)
+    excluded = {
+        "other_attributes": 0, "uncertain_or_inferred": 0,
+        "negated_or_ambiguous": 0, "missing_event_time_or_source": 0,
+        "future_dated": 0, "duplicate_source_occurrence": 0,
+    }
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    seen: set[tuple[str, str, str]] = set()
+    for raw in observations[:MAX_OBSERVATIONS]:
+        row = dict(raw)
+        if str(row.get("person_id") or "") != str(person_id):
+            continue
+        if str(row.get("epistemic_status") or "").casefold() not in {"reported", "observed", "verified"}:
+            excluded["uncertain_or_inferred"] += 1
+            continue
+        if row.get("negated") is True or row.get("hedge_marker") or row.get("ambiguity_note"):
+            excluded["negated_or_ambiguous"] += 1
+            continue
+        parsed = _extract(row)
+        if parsed is None:
+            if _activity(row.get("attribute")):
+                excluded["missing_event_time_or_source"] += 1
+            else:
+                excluded["other_attributes"] += 1
+            continue
+        event_time = _utc(parsed["occurred_at"])
+        if event_time and event_time > reference:
+            excluded["future_dated"] += 1
+            continue
+        identity = (parsed["evidence_id"], parsed["activity"], parsed["occurred_at"])
+        if identity in seen:
+            excluded["duplicate_source_occurrence"] += 1
+            continue
+        seen.add(identity)
+        groups[parsed["activity"]].append(parsed)
+
+    profiles = []
+    for activity, rows in sorted(groups.items()):
+        rows.sort(key=lambda item: (item["occurred_at"], item["observation_id"]))
+        explicit = [item for item in rows if item["assistance_required"] or item["demonstrated_ability"]]
+        baseline = explicit[0] if explicit else None
+        latest = explicit[-1] if explicit else None
+        baseline_field = "assistance_required" if baseline and baseline["assistance_required"] else "demonstrated_ability"
+        current_field = "assistance_required" if latest and latest["assistance_required"] else "demonstrated_ability"
+        change = "unknown"
+        previous_level = baseline.get(baseline_field) if baseline else None
+        current_level = latest.get(current_field) if latest else None
+        if baseline and latest and baseline["observation_id"] != latest["observation_id"] and previous_level and current_level:
+            delta = LEVELS[current_level] - LEVELS[previous_level]
+            change = "increased_assistance" if delta > 0 else "reduced_assistance" if delta < 0 else "no_change_observed"
+        elif len(explicit) == 1:
+            change = "insufficient_history"
+        elif not explicit:
+            change = "insufficient_structured_assistance_evidence"
+
+        # This is a first-observed reference, not proof of the person's premorbid
+        # or usual ability. It remains provisional until richer history exists.
+        profiles.append({
+            "activity": activity,
+            "activity_label": activity.replace("_", " ").title(),
+            "observation_count": len(rows),
+            "distinct_source_count": len({item["evidence_id"] for item in rows}),
+            "first_observed": rows[0]["occurred_at"],
+            "last_observed": rows[-1]["occurred_at"],
+            "baseline": {
+                "level": previous_level,
+                "label": LEVEL_LABELS.get(previous_level) if previous_level else None,
+                "basis": "earliest_explicit_observation",
+                "provisional": True,
+                "evidence_ids": [baseline["evidence_id"]] if baseline else [],
+            } if baseline else None,
+            "current": {
+                "assistance_required": latest["assistance_required"],
+                "assistance_required_label": LEVEL_LABELS.get(latest["assistance_required"]) if latest["assistance_required"] else None,
+                "demonstrated_ability": latest["demonstrated_ability"],
+                "demonstrated_ability_label": LEVEL_LABELS.get(latest["demonstrated_ability"]) if latest["demonstrated_ability"] else None,
+                "assistance_received": latest["assistance_received"],
+                "assistance_received_label": LEVEL_LABELS.get(latest["assistance_received"]) if latest["assistance_received"] else None,
+                "observed_at": latest["occurred_at"],
+                "evidence_ids": [latest["evidence_id"]],
+            } if latest else None,
+            "change": change,
+            "change_basis": "ordered_assistance_scale" if change in {"increased_assistance", "reduced_assistance", "no_change_observed"} else "not_comparable",
+            "evidence_ids": list(dict.fromkeys(item["evidence_id"] for item in rows)),
+            "reporters": list(dict.fromkeys(
+                item["observer_label"] or item["observer_caregiver_id"]
+                for item in rows if item["observer_label"] or item["observer_caregiver_id"]
+            )),
+            "context_observed": [
+                {"evidence_id": item["evidence_id"], "occurred_at": item["occurred_at"], **item["context"]}
+                for item in rows if item["context"]
+            ],
+            "limitations": [
+                "The baseline is the earliest available structured observation, not a verified historical normal.",
+                "The amount of help received does not by itself establish the person's underlying ability.",
+                "No observation during a period does not establish that the ability was absent or unchanged.",
+            ],
+        })
+
+    return {
+        "person_id": str(person_id),
+        "as_of": reference.isoformat(),
+        "version": VERSION,
+        "source": "accepted_person_scoped_lcr_observations",
+        "read_only": True,
+        "truncated": bool(truncated or len(observations) > MAX_OBSERVATIONS),
+        "observation_count_considered": min(len(observations), MAX_OBSERVATIONS),
+        "excluded_counts": excluded,
+        "profiles": profiles,
+        "overall_interpretation": {
+            "status": "evidence_available" if profiles else "insufficient_evidence",
+            "statement": (
+                "These profiles describe only activities with explicit, source-linked functional observations. "
+                "They are not a complete assessment of daily independence."
+                if profiles else
+                "There is not enough structured, source-linked functional evidence to assess daily independence. "
+                "This must not be interpreted as preserved ability or loss of independence."
+            ),
+            "unobserved_activities_are_unknown": True,
+            "causation_assessed": False,
+            "clinical_diagnosis_made": False,
+        },
+        "limitations": [
+            "This projection cannot observe care directly; it only reflects recorded source evidence.",
+            "Narrative mentions and non-performance are not treated as proof of inability.",
+            "Co-occurring context is descriptive and does not establish causation.",
+            "A sudden or material functional change requires human review and, where appropriate, clinical assessment.",
+            "Synthetic software tests do not establish clinical validity.",
+        ],
+    }

@@ -1,0 +1,103 @@
+from datetime import datetime, timedelta, timezone
+
+from app.services.functional_independence import (
+    build_functional_independence_intelligence,
+    LEVELS,
+)
+
+
+def _row(*, obs_id, evidence_id, attribute="bathing.assistance_level",
+         value="independent", occurred=None, person_id="person-1",
+         status="reported", context=None, value_text=None, negated=False):
+    now = occurred or datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return {
+        "id": obs_id, "person_id": person_id, "evidence_id": evidence_id,
+        "epistemic_status": status, "attribute": attribute,
+        "normalized_value": value, "value_text": value_text,
+        "occurred_at": now, "recorded_at": now,
+        "context": context or {}, "source_passage": "caregiver source statement",
+        "observer_label": "Family caregiver", "negated": negated,
+    }
+
+
+def test_detects_increased_assistance_against_first_observed_reference():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="o1", evidence_id="e1", occurred=start, value="independent"),
+        _row(obs_id="o2", evidence_id="e2", occurred=start + timedelta(days=30),
+             value="partial physical assistance"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["activity"] == "bathing"
+    assert profile["baseline"]["level"] == "independent"
+    assert profile["current"]["assistance_required"] == "partial_physical_assistance"
+    assert profile["change"] == "increased_assistance"
+    assert profile["evidence_ids"] == ["e1", "e2"]
+    assert profile["baseline"]["provisional"] is True
+
+
+def test_separates_demonstrated_ability_from_assistance_received():
+    row = _row(
+        obs_id="o1", evidence_id="e1", attribute="mobility",
+        value=None, context={
+            "demonstrated_ability": "independent",
+            "assistance_received": "supervision",
+        },
+    )
+    result = build_functional_independence_intelligence([row], person_id="person-1")
+    current = result["profiles"][0]["current"]
+    assert current["demonstrated_ability"] == "independent"
+    assert current["assistance_received"] == "supervision"
+    assert current["assistance_required"] is None
+
+
+def test_silence_and_unstructured_activity_mentions_do_not_mean_decline():
+    row = _row(
+        obs_id="o1", evidence_id="e1", attribute="bathing",
+        value=None, value_text="did not bathe today",
+    )
+    result = build_functional_independence_intelligence([row], person_id="person-1")
+    assert result["profiles"] == []
+    assert result["overall_interpretation"]["unobserved_activities_are_unknown"] is True
+    assert result["overall_interpretation"]["status"] == "insufficient_evidence"
+
+
+def test_excludes_inferred_negated_future_and_cross_person_records():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="i", evidence_id="ei", status="inferred", occurred=now),
+        _row(obs_id="n", evidence_id="en", negated=True, occurred=now),
+        _row(obs_id="f", evidence_id="ef", occurred=now + timedelta(days=1)),
+        _row(obs_id="x", evidence_id="ex", person_id="person-2", occurred=now),
+    ]
+    result = build_functional_independence_intelligence(
+        rows, person_id="person-1", as_of=now,
+    )
+    assert result["profiles"] == []
+    assert result["excluded_counts"]["uncertain_or_inferred"] == 1
+    assert result["excluded_counts"]["negated_or_ambiguous"] == 1
+    assert result["excluded_counts"]["future_dated"] == 1
+
+
+def test_deduplicates_same_source_occurrence_but_not_separate_events():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="o1", evidence_id="e1", occurred=now, value="independent"),
+        _row(obs_id="o2", evidence_id="e1", occurred=now, value="independent"),
+        _row(obs_id="o3", evidence_id="e1", occurred=now + timedelta(days=2), value="independent"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    assert result["profiles"][0]["observation_count"] == 2
+    assert result["excluded_counts"]["duplicate_source_occurrence"] == 1
+
+
+def test_assistance_scale_is_monotonic_and_complete():
+    assert list(LEVELS.values()) == sorted(LEVELS.values())
+    assert len(LEVELS) == 7
+
+
+def test_no_profile_claims_a_clinical_diagnosis_or_causation():
+    result = build_functional_independence_intelligence([], person_id="person-1")
+    assert result["overall_interpretation"]["causation_assessed"] is False
+    assert result["overall_interpretation"]["clinical_diagnosis_made"] is False
