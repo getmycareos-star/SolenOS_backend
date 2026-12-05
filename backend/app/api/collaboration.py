@@ -68,7 +68,8 @@ from app.models.collaboration import (
     ShareIntake,
 )
 from app.models.improvement_training_example import ImprovementTrainingExample
-from app.models.learning_system import ProductFeedback
+from app.services.continuous_learning import refresh_learning_aggregates
+from app.models.learning_system import ProductFeedback, ProductUsageEvent
 from app.models.notifications import CareNotification, CareNotificationPreference, CarePushDelivery
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
 from app.models.uncertainty import (
@@ -14362,6 +14363,10 @@ def update_consent(payload: ConsentUpdate, request: Request, db: Session = Depen
         db.query(ProductFeedback).filter_by(
             person_id=person_id, caregiver_id=caregiver_id
         ).delete(synchronize_session=False)
+        db.query(ProductUsageEvent).filter_by(
+            person_id=person_id, caregiver_id=caregiver_id
+        ).delete(synchronize_session=False)
+        refresh_learning_aggregates(db)
         _audit_consent_change(db, request, person_id, caregiver_id, "consent.revoked", record)
         db.commit()
         db.refresh(record)
@@ -14385,6 +14390,10 @@ def update_consent(payload: ConsentUpdate, request: Request, db: Session = Depen
             db.query(ProductFeedback).filter_by(
                 person_id=person_id, caregiver_id=caregiver_id
             ).delete(synchronize_session=False)
+            db.query(ProductUsageEvent).filter_by(
+                person_id=person_id, caregiver_id=caregiver_id
+            ).delete(synchronize_session=False)
+            refresh_learning_aggregates(db)
         _audit_consent_change(
             db, request, person_id, caregiver_id, "consent.data_improvement.update",
             record, {"data_improvement_consent": payload.data_improvement_consent},
