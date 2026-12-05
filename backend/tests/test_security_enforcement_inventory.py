@@ -169,5 +169,5 @@ def test_companion_locked_permission_helper_uses_central_scal_evaluator():
 
     source = inspect.getsource(_lock_caregiver_permissions)
     assert "require_caregiver_permission(db, person_id, caregiver_id, permission)" in source
-    assert "with_for_update()" in source
-    assert "caregiver_has_permission(grant, permission)" in source
+    assert "FOR SHARE" in source
+    assert ".with_for_update()" not in source
