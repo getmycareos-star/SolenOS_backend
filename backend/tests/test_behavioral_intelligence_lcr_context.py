@@ -12,6 +12,25 @@ def test_companion_lcr_context_includes_bounded_behavioural_intelligence_and_unc
         "entity_resolution": {},
         "historical_understanding": {},
         "behavioral_intelligence": {
+            "cide_assessment": {
+                "policy_version": "behavioral-cide-policy.v1",
+                "status": "review_candidates_available",
+                "decision_authority": "advisory_only",
+                "automatic_actions_taken": [],
+                "care_record_writes": 0,
+                "decision_candidates": [{
+                    "candidate_id": "behavioural_pattern_review",
+                    "candidate_type": "caregiver_context_review",
+                    "priority": "routine_review",
+                    "status": "advisory_not_actioned",
+                    "title": "Review the recurring circumstances",
+                    "reason": "Repeated reports are recorded.",
+                    "evidence_ids": ["e1", "e2"],
+                    "required_human_action": "Review source observations.",
+                    "prohibited_inference": "Association is not cause.",
+                }],
+                "limitations": ["No clinical conclusion."],
+            },
             "schema_version": "behavioural-intelligence.v1",
             "status": "evidence_bounded_assessment",
             "baseline": {
@@ -60,3 +79,6 @@ def test_companion_lcr_context_includes_bounded_behavioural_intelligence_and_unc
     assert '"causal_claims_permitted":false' in prompt
     assert '"observation_coverage":"unknown"' in prompt
     assert '"observer_label":"Daughter"' in prompt
+    assert '"candidate_type":"caregiver_context_review"' in prompt
+    assert '"decision_authority":"advisory_only"' in prompt
+    assert '"automatic_actions_taken":[]' in prompt
