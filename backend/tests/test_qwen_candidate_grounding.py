@@ -599,7 +599,7 @@ def test_behavioural_context_is_extracted_only_when_exactly_quoted(monkeypatch):
         "observations": [{
             "subject": "Mum",
             "observation": "Mum became distressed while bathing in a noisy bathroom.",
-            "source_quote": "Mum became distressed while bathing in a noisy bathroom.",
+            "source_quote": "Mum became distressed while bathing in a noisy bathroom. Her daughter turned on familiar music and she settled.",
             "behavioral_context": {
                 "preceding_activity": "bathing",
                 "environment": "noisy bathroom",
@@ -612,7 +612,11 @@ def test_behavioural_context_is_extracted_only_when_exactly_quoted(monkeypatch):
         }],
         "open_questions": [],
     }
-    monkeypatch.setattr(qwen_gateway, "qwen_chat", lambda *args, **kwargs: json.dumps(model_output))
+    captured = {}
+    def fake_qwen_chat(messages, **kwargs):
+        captured["messages"] = messages
+        return json.dumps(model_output)
+    monkeypatch.setattr(qwen_gateway, "qwen_chat", fake_qwen_chat)
     result = qwen_gateway.extract_review_candidates(
         source, source_event_id="behaviour-event", source_evidence_id="behaviour-evidence",
     )
@@ -622,8 +626,4 @@ def test_behavioural_context_is_extracted_only_when_exactly_quoted(monkeypatch):
         "environment": "noisy bathroom",
         "noise": "noisy",
     }
-    assert "not label any context as a trigger or cause" in qtf_prompt_for_assertion()
-
-
-def qtf_prompt_for_assertion():
-    return "not label any context as a trigger or cause"
+    assert "Do not label any context as a trigger or cause" in captured["messages"][0]["content"]
