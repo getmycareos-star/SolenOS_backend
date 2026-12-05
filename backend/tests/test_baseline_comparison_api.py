@@ -29,6 +29,7 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
     source_id, event_id = f"baseline-source-{suffix}", f"baseline-event-{suffix}"
     other_event_id, current_event_id = f"baseline-other-event-{suffix}", f"baseline-current-event-{suffix}"
     baseline_id, prior_baseline_id = f"baseline-active-{suffix}", f"baseline-prior-{suffix}"
+    unknown_baseline_id = f"baseline-unmapped-{suffix}"
     change_id, correction_id = f"baseline-change-{suffix}", f"baseline-correction-{suffix}"
     now = datetime.now(timezone.utc)
     db = SessionLocal()
@@ -56,6 +57,7 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
             Change(id=change_id, person_id=person_id, subject_type="mobility", subject_id="", change_type=ChangeType.INCREASE, previous_state="Earlier mobility record", current_state="More support recorded", previous_count=2, current_count=5, baseline_coverage_status="covered", current_coverage_status="partial", baseline_coverage_fraction=1.0, current_coverage_fraction=0.5, time_provenance="observed_at_from_source_assertions", source_snapshot_fingerprint="a" * 64, evidence_ids=[current_event_id], confirmation_status="awaiting_confirmation", is_active=True, attention_candidate=True),
             Baseline(id=baseline_id, person_id=person_id, subject_type="sleep", subject_id="", baseline_type=BaselineType.PERSONAL_HISTORICAL, window_start=now - timedelta(days=120), window_end=now - timedelta(days=60), event_count=1, confidence=BaselineConfidence.LOW, is_stable=False, coverage_status="unknown", history_completeness="complete", analysis_version="postgres-baseline-test", documentation_bias_flag=True, evidence_ids=[event_id], is_active=True),
             Baseline(id=prior_baseline_id, person_id=person_id, subject_type="sleep", subject_id="", baseline_type=BaselineType.PERSONAL_HISTORICAL, window_start=now - timedelta(days=180), window_end=now - timedelta(days=120), event_count=1, confidence=BaselineConfidence.LOW, is_stable=False, coverage_status="unknown", history_completeness="complete", analysis_version="postgres-baseline-test-legacy", documentation_bias_flag=True, evidence_ids=[event_id], is_active=False, superseded_by_baseline_id=baseline_id, created_at=now - timedelta(days=10)),
+            Baseline(id=unknown_baseline_id, person_id=person_id, subject_type="future_unmapped_subject", subject_id="", baseline_type=BaselineType.PERSONAL_HISTORICAL, window_start=now - timedelta(days=60), window_end=now - timedelta(days=42), event_count=1, confidence=BaselineConfidence.LOW, is_stable=False, coverage_status="unknown", history_completeness="unknown", analysis_version="postgres-baseline-test", documentation_bias_flag=False, evidence_ids=[], is_active=True),
             Correction(id=correction_id, person_id=person_id, target_type="evidence", target_id=source_id, original_text="usual bedtime around 8 pm", corrected_text="usual bedtime around 9 pm", reason="Caregiver corrected the original time", caregiver_id=caregiver_id),
         ])
         db.commit()
@@ -66,9 +68,11 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
         payload = response.json()
         assert payload["person_id"] == person_id
         assert payload["read_only"] is True
-        assert {item["id"] for item in payload["baselines"]} == {baseline_id, prior_baseline_id}
+        assert {item["id"] for item in payload["baselines"]} == {baseline_id, prior_baseline_id, unknown_baseline_id}
         sleep_baseline = next(item for item in payload["baselines"] if item["id"] == baseline_id)
         assert sleep_baseline["monitoring_dimensions"] == ["physical_condition"]
+        unknown_baseline = next(item for item in payload["baselines"] if item["id"] == unknown_baseline_id)
+        assert unknown_baseline["monitoring_dimensions"] == []
         prior = next(item for item in payload["baselines"] if item["id"] == prior_baseline_id)
         assert prior["is_active"] is False and prior["superseded_by_baseline_id"] == baseline_id
         assert change_id in {item["id"] for item in payload["changes"]}
