@@ -1,0 +1,141 @@
+"""PostgreSQL route acceptance for source-grounded behavioural intelligence."""
+import hashlib
+import json
+import os
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.database import get_db
+from app.main import app
+import app.main as main_module
+from app.models.anonymous_session import AnonymousSession
+from app.models.caregiver_access import CaregiverAccessGrant
+from app.models.care import Caregiver, Evidence, Person
+from app.models.care_continuity import EvidenceObservation
+
+
+pytestmark = pytest.mark.session_security
+
+
+def _postgres_url() -> str:
+    value = (os.environ.get("DATABASE_URL") or os.environ.get("TEST_POSTGRES_URL") or "").strip()
+    if value.startswith("postgresql+psycopg://"):
+        value = value.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    if not value.startswith(("postgresql://", "postgresql+psycopg2://")):
+        pytest.skip("Behavioural intelligence route acceptance requires PostgreSQL")
+    return value
+
+
+def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"behaviour-person-{suffix}"
+    other_person_id = f"behaviour-other-person-{suffix}"
+    caregiver_id = f"behaviour-caregiver-{suffix}"
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    passage = (
+        "Mum became distressed while bathing in a noisy bathroom. "
+        "Her daughter turned on familiar music and she settled."
+    )
+    context = "Source-grounded extraction. Behavioural context (source quoted): " + json.dumps({
+        "activity": "bathing", "environment": "noisy bathroom",
+        "intervention": "familiar music", "outcome": "she settled",
+        "people_present": "Her daughter",
+    })
+
+    try:
+        with SessionLocal() as db:
+            db.add_all([
+                Person(id=person_id, name="Behaviour recipient"),
+                Person(id=other_person_id, name="Other recipient"),
+            ])
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Behaviour caregiver",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            db.add(CaregiverAccessGrant(
+                person_id=person_id, caregiver_id=caregiver_id,
+                role="primary", access_scope="full_record", status="active",
+                can_manage_members=True, granted_by_caregiver_id=caregiver_id,
+            ))
+            for index, days_ago in enumerate((2, 4, 6), start=1):
+                evidence = Evidence(
+                    id=f"behaviour-evidence-{index}-{suffix}",
+                    person_id=person_id, type="note", source_text=passage,
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id, evidence_status="active",
+                )
+                db.add(evidence)
+                db.flush()
+                db.add(EvidenceObservation(
+                    id=f"behaviour-observation-{index}-{suffix}",
+                    person_id=person_id, evidence_id=evidence.id,
+                    observation_kind="caregiver_report", epistemic_status="reported",
+                    subject_label="Mum", attribute="distress",
+                    value_text="Mum became distressed while bathing",
+                    context=context, occurred_at=now - timedelta(days=days_ago),
+                    occurred_at_precision="exact", observer_label="Daughter",
+                    observer_caregiver_id=caregiver_id, source_passage=passage,
+                    source_span_start=0, source_span_end=len(passage),
+                    extraction_method="qwen_source_grounded",
+                    extraction_version="behavioural-context-test-v1",
+                    created_by_caregiver_id=caregiver_id,
+                ))
+            db.add(AnonymousSession(
+                id=f"behaviour-session-{suffix}", person_id=person_id,
+                caregiver_id=caregiver_id,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                expires_at=now + timedelta(hours=1),
+            ))
+            db.commit()
+
+        previous_session_local = main_module.SessionLocal
+        main_module.SessionLocal = SessionLocal
+
+        def override_get_db():
+            db = SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            with TestClient(app) as client:
+                headers = {"Authorization": f"Bearer {token}"}
+                response = client.get(
+                    f"/api/v1/change/behavioral-intelligence/{person_id}",
+                    headers=headers,
+                )
+                assert response.status_code == 200, response.text
+                body = response.json()
+                assert body["status"] == "evidence_bounded_assessment"
+                assert body["coverage_and_uncertainty"]["causal_claims_permitted"] is False
+                finding = next(x for x in body["behavioural_findings"] if x["category"] == "distress")
+                assert finding["pattern_status"] == "recurring_observations"
+                assert {x["observer_label"] for x in finding["source_references"]} == {"Daughter"}
+                associations = body["suspected_context_associations"]
+                assert {x["context_dimension"] for x in associations} >= {"activity", "environment"}
+                assert all(x["association_status"] == "suspected_association" for x in associations)
+                assert body["intervention_response_history"][0]["recorded_response"] == "reported_improvement"
+
+                cross_record = client.get(
+                    f"/api/v1/change/behavioral-intelligence/{other_person_id}",
+                    headers=headers,
+                )
+                assert cross_record.status_code == 403, cross_record.text
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+            main_module.SessionLocal = previous_session_local
+    finally:
+        engine.dispose()
