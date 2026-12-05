@@ -128,7 +128,7 @@ def test_saving_companion_care_report_requires_add_evidence_permission(monkeypat
 
 
 def test_companion_is_conversation_only_and_never_creates_lcr_proposals(monkeypatch):
-    source = "Her sleep has been worse since last Friday."
+    source = "Mum became distressed after the visitors left. Her daughter played familiar music and Mum settled."
     client = setup_client(monkeypatch, lambda text: {"observations": [{"source_quote": source}]})
     captured = []
 
@@ -440,6 +440,23 @@ def test_companion_care_report_requires_explicit_creation_and_separate_acceptanc
         assert proposal["proposed_change"]["information_status"] == "caregiver_reported_pending_review"
         assert created.json()["idempotent_replay"] is False
 
+        # Simulate source-quoted context from the behavioural extractor.
+        # The acceptance boundary must independently reject unquoted values.
+        db = TestingSessionLocal()
+        try:
+            saved_proposal = db.query(AIOutputLCRProposal).filter_by(id=proposal["id"]).one()
+            proposed = dict(saved_proposal.proposed_change_json or {})
+            proposed["behavioral_context"] = {
+                "preceding_activity": "visitors left",
+                "intervention": "familiar music",
+                "outcome": "Mum settled",
+                "possible_discomfort": "pain that was never mentioned",
+            }
+            saved_proposal.proposed_change_json = proposed
+            db.commit()
+        finally:
+            db.close()
+
         replay_create = client.post(
             f"/api/v1/companion/care-updates/from-message/{message_id}",
             headers=headers,
@@ -478,6 +495,19 @@ def test_companion_care_report_requires_explicit_creation_and_separate_acceptanc
         assert accepted_body["decision"] == "accept"
         assertion_id = accepted_body["assertion_id"]
         assert assertion_id
+
+        db = TestingSessionLocal()
+        try:
+            accepted_assertion = db.query(CareAssertion).filter_by(id=assertion_id).one()
+            context = accepted_assertion.source_context["behavioral_context"]
+            assert context == {
+                "preceding_activity": "visitors left",
+                "intervention": "familiar music",
+                "outcome": "Mum settled",
+            }
+            assert accepted_assertion.source_context["behavioral_context_status"] == "caregiver_reported_source_quoted"
+        finally:
+            db.close()
 
         replay_review = review(client, first, proposal["id"], {"decision": "accept"})
         assert replay_review.status_code == 200, replay_review.text
