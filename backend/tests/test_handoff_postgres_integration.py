@@ -119,6 +119,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     shared_analysis_id = str(uuid.uuid4())
     open_question_evidence_id = str(uuid.uuid4())
     open_question_id = str(uuid.uuid4())
+    person_voice_id = str(uuid.uuid4())
     original_document = b"Clinic letter: follow-up appointment date is 12 December."
     shared_original_document = b"Older family caregiver document: current mobility support instructions."
     document_sha = hashlib.sha256(original_document).hexdigest()
@@ -163,6 +164,30 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
                 uploaded_by_caregiver_id=owner["caregiver"]["id"],
                 reported_by_caregiver_id=owner["caregiver"]["id"],
                 reported_by_label="Family caregiver",
+            ),
+            CareAssertion(
+                id=person_voice_id,
+                person_id=owner["person"]["id"],
+                subject_type="person",
+                subject_id=owner["person"]["id"],
+                field="persons_voice.personal_priorities",
+                assertion_kind="current_state",
+                asserted_value="I want to keep choosing which music I listen to.",
+                source_label="Person's Voice",
+                source_text="I want to keep choosing which music I listen to.",
+                source_context={
+                    "kind": "persons_voice",
+                    "category": "personal_priorities",
+                    "source_kind": "direct_expression",
+                    "contributor_label": "Daughter",
+                    "communication_method": "supported_communication",
+                    "support_used": "One question at a time and extra response time.",
+                    "correction_reason": "This private correction note must not enter handoff context.",
+                },
+                assertion_status="reported",
+                epistemic_state="reported",
+                created_by_caregiver_id=owner["caregiver"]["id"],
+                recorded_at=datetime.now(timezone.utc) - timedelta(days=180),
             ),
             CareEvent(
                 id=event_id,
@@ -257,50 +282,68 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
         daily = next((row for row in records if row["source_type"] == "daily_care_observation"), None)
         document = next((row for row in records if row["source_type"] == "document_extracted_text"), None)
         open_question = next((row for row in records if row["source_type"] == "open_question"), None)
-        if daily is None or document is None or open_question is None:
+        person_voice = next((
+            row for row in records
+            if (row.get("source_attribution") or {}).get("person_voice_context", {}).get("source_kind") == "direct_expression"
+        ), None)
+        if daily is None or document is None or open_question is None or person_voice is None:
             return {"status": "not_generated_no_fixture_sources", "provider": "ollama", "model": "qwen-postgres-integration-fixture", "sections": []}
+        sections = [
+            {
+                "section": "Daily Care information",
+                "source_ref": f"{daily['source_table']}:{daily['source_id']}",
+                "summary": "A caregiver observation was recorded in Daily Care.",
+                "supporting_quote": daily["text"][: min(120, len(daily["text"]))],
+                "text": daily["text"],
+                "epistemic_status": daily["epistemic_status"],
+                "record_status": daily["record_status"],
+                "event_at": daily["event_at"],
+                "recorded_at": daily["recorded_at"],
+                "stale_warning": daily["stale_warning"],
+            },
+            {
+                "section": "Document-derived information",
+                "source_ref": f"{document['source_table']}:{document['source_id']}",
+                "summary": "The uploaded document contains care information.",
+                "supporting_quote": document["text"][: min(120, len(document["text"]))],
+                "text": document["text"],
+                "epistemic_status": document["epistemic_status"],
+                "record_status": document["record_status"],
+                "event_at": document["event_at"],
+                "recorded_at": document["recorded_at"],
+                "stale_warning": document["stale_warning"],
+            },
+            {
+                "section": "Current concerns and unresolved questions",
+                "source_ref": f"{open_question['source_table']}:{open_question['source_id']}",
+                "summary": "The transfer support level remains unresolved and needs caregiver confirmation.",
+                "supporting_quote": open_question["text"][: min(120, len(open_question["text"]))],
+                "text": open_question["text"],
+                "epistemic_status": open_question.get("epistemic_status"),
+                "record_status": open_question.get("record_status"),
+                "event_at": open_question.get("event_at"),
+                "recorded_at": open_question.get("recorded_at"),
+                "stale_warning": open_question.get("stale_warning"),
+            },
+            {
+                "section": "Person's perspective and wishes",
+                "source_ref": f"{person_voice['source_table']}:{person_voice['source_id']}",
+                "summary": "A caregiver-recorded report preserves the person's expressed preference about choosing music.",
+                "supporting_quote": person_voice["text"],
+                "text": person_voice["text"],
+                "epistemic_status": person_voice["epistemic_status"],
+                "record_status": person_voice["record_status"],
+                "event_at": person_voice["event_at"],
+                "recorded_at": person_voice["recorded_at"],
+                "stale_warning": person_voice["stale_warning"],
+                "source_attribution": person_voice["source_attribution"],
+            },
+        ]
         return {
             "status": "generated",
             "provider": "ollama",
             "model": "qwen-postgres-integration-fixture",
-            "sections": [
-                {
-                    "section": "Daily Care information",
-                    "source_ref": f"{daily['source_table']}:{daily['source_id']}",
-                    "summary": "A caregiver observation was recorded in Daily Care.",
-                    "supporting_quote": daily["text"][: min(120, len(daily["text"]))],
-                    "text": daily["text"],
-                    "epistemic_status": daily["epistemic_status"],
-                    "record_status": daily["record_status"],
-                    "event_at": daily["event_at"],
-                    "recorded_at": daily["recorded_at"],
-                    "stale_warning": daily["stale_warning"],
-                },
-                {
-                    "section": "Document-derived information",
-                    "source_ref": f"{document['source_table']}:{document['source_id']}",
-                    "summary": "The uploaded document contains care information.",
-                    "supporting_quote": document["text"][: min(120, len(document["text"]))],
-                    "text": document["text"],
-                    "epistemic_status": document["epistemic_status"],
-                    "record_status": document["record_status"],
-                    "event_at": document["event_at"],
-                    "recorded_at": document["recorded_at"],
-                    "stale_warning": document["stale_warning"],
-                },
-                {
-                    "section": "Current concerns and unresolved questions",
-                    "source_ref": f"{open_question['source_table']}:{open_question['source_id']}",
-                    "summary": "The transfer support level remains unresolved and needs caregiver confirmation.",
-                    "supporting_quote": open_question["text"][: min(120, len(open_question["text"]))],
-                    "text": open_question["text"],
-                    "epistemic_status": open_question.get("epistemic_status"),
-                    "record_status": open_question.get("record_status"),
-                    "event_at": open_question.get("event_at"),
-                    "recorded_at": open_question.get("recorded_at"),
-                    "stale_warning": open_question.get("stale_warning"),
-                },
-            ],
+            "sections": sections,
         }
 
     monkeypatch.setattr(handoff_drafts, "_generate_grounded_handoff", grounded_qwen)
@@ -323,11 +366,26 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     assert prepared.json()["generation_status"] == "generated"
     assert prepared.json()["source_statuses"]["daily_care"]["status"] == "available"
     assert prepared.json()["source_statuses"]["documents"]["status"] == "available"
+    assert prepared.json()["source_statuses"]["care_assertions"]["person_voice_status"] == "available"
+    assert prepared.json()["source_statuses"]["care_assertions"]["person_voice_returned_count"] >= 1
     assert prepared.json()["source_references"]
     assert any(row["source_id"] == event_id for row in prepared.json()["source_references"])
     assert any(row["source_id"] == analysis_id for row in prepared.json()["source_references"])
     assert any(row["source_id"] == shared_analysis_id for row in prepared.json()["source_references"])
     assert any(row["source_id"] == shared_document_id for row in prepared.json()["source_references"])
+    person_voice_reference = next(
+        row for row in prepared.json()["source_references"]
+        if row["source_table"] == "care_assertions" and row["source_id"] == person_voice_id
+    )
+    assert person_voice_reference["source_attribution"]["person_voice_context"]["source_kind"] == "direct_expression"
+    assert person_voice_reference["source_attribution"]["person_voice_context"]["communication_method"] == "supported_communication"
+    assert person_voice_reference["source_attribution"]["person_voice_context"]["support_used"] == "One question at a time and extra response time."
+    assert "correction_reason" not in person_voice_reference["source_attribution"]["person_voice_context"]
+    person_voice_section = next(
+        section for section in prepared.json()["generation"]["sections"]
+        if section.get("source_ref") == f"care_assertions:{person_voice_id}"
+    )
+    assert person_voice_section["source_attribution"]["person_voice_context"]["currentness"] == "not_established"
     assert any(
         row["source_table"] == "open_questions" and row["source_id"] == open_question_id
         for row in prepared.json()["source_references"]
@@ -348,6 +406,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
         period_refs = period_result.json()["source_references"]
         assert any(row["source_id"] == shared_document_id for row in period_refs)
         assert any(row["source_id"] == event_id for row in period_refs)
+        assert any(row["source_id"] == person_voice_id for row in period_refs)
 
     # An unrelated care recipient cannot retrieve the original person's documents.
     unrelated_handoff = client.post(
