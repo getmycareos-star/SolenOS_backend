@@ -199,14 +199,9 @@ def _textual_hedge_marker(row: dict[str, Any]) -> str | None:
         str(row.get(key) or "")
         for key in ("source_passage", "value_text", "normalized_value")
     ))
-    attribute = _text(row.get("attribute"))
-    relevant_terms = [
-        term
-        for category, terms in BEHAVIOURS.items()
-        if category.replace("_", " ") in attribute
-        or any(term in attribute for term in terms)
-        for term in terms
-    ] or [term for terms in BEHAVIOURS.values() for term in terms]
+    # The source passage can mention a behaviour different from the
+    # extractor's primary attribute. Check the complete behaviour vocabulary.
+    relevant_terms = [term for terms in BEHAVIOURS.values() for term in terms]
     behaviour_pattern = re.compile(
         r"\b(?:" + "|".join(
             re.escape(term).replace(r"\ ", r"\s+")
