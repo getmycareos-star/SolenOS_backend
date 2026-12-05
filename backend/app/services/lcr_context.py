@@ -848,25 +848,30 @@ def _claim_source_lifecycle(
             continue
         source_states: list[tuple[str, str]] = []
         if proposal_id:
-            if not proposal_schema_ready:
-                source_states.append((proposal_id, "unknown"))
-            elif proposal is None:
-                source_states.append((proposal_id, "blocked"))
-            else:
-                proposal_status = str(proposal.get("status") or "").casefold()
-                source_states.append((
-                    proposal_id,
-                    "current" if proposal_status == "accepted" else "blocked",
-                ))
+            proposal_state = "unknown"
+            if proposal_schema_ready:
+                proposal_state = (
+                    "blocked" if proposal is None
+                    else "current" if str(proposal.get("status") or "").casefold() == "accepted"
+                    else "blocked"
+                )
+            if proposal is not None:
                 proposal_type = str(proposal.get("proposal_type") or "").casefold()
                 claim_evidence_ids = ids(claim.get("evidence_ids"))
                 if (
                     proposal_type != "appointment_workspace_outcome"
                     and set(proposal_evidence_ids) != set(claim_evidence_ids)
                 ):
-                    source_states.append((proposal_id, "blocked"))
+                    proposal_state = "blocked"
                 if event_id and proposal_event_ids and event_id not in proposal_event_ids:
-                    source_states.append((proposal_id, "blocked"))
+                    proposal_state = "blocked"
+            # Proposal acceptance is a required authorization edge, not an
+            # alternative source. A still-live original message must not mask
+            # a rejected, withdrawn, or missing accepted-proposal record.
+            if proposal_state != "current":
+                states[claim_id] = proposal_state
+                blockers[claim_id] = [proposal_id]
+                continue
         if evidence_ids:
             if not evidence_schema_ready:
                 source_states.extend((source_id, "unknown") for source_id in evidence_ids)
@@ -889,6 +894,21 @@ def _claim_source_lifecycle(
                 else:
                     status = str(row.get("status") or "").casefold()
                     source_states.append((event_id, "blocked" if status in terminal_events else "current"))
+        for proposal_event_id in proposal_event_ids:
+            if proposal_event_id == event_id:
+                continue
+            if not event_schema_ready:
+                source_states.append((proposal_event_id, "unknown"))
+            else:
+                row = events_by_id.get(proposal_event_id)
+                if row is None:
+                    source_states.append((proposal_event_id, "unknown"))
+                else:
+                    status = str(row.get("status") or "").casefold()
+                    source_states.append((
+                        proposal_event_id,
+                        "blocked" if status in terminal_events else "current",
+                    ))
         if message_id:
             if not message_schema_ready:
                 source_states.append((message_id, "unknown"))
