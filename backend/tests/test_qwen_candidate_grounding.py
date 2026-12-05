@@ -624,6 +624,9 @@ def test_behavioural_context_is_extracted_only_when_exactly_quoted(monkeypatch):
     assert context == {
         "preceding_activity": "bathing",
         "environment": "noisy bathroom",
+        "intervention": "familiar music",
+        "outcome": "she settled",
+        "people_present": "Her daughter",
         "noise": "noisy",
     }
     assert "Do not label any context as a trigger or cause" in captured["messages"][0]["content"]
