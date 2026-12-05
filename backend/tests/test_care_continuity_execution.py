@@ -39,6 +39,12 @@ class _Query:
             return list(self.row)
         return [self.row]
 
+    def order_by(self, *args):
+        return self
+
+    def limit(self, value):
+        return self
+
 
 def _session(rows):
     db = Mock()
@@ -1656,4 +1662,100 @@ def test_full_person_reassessment_is_valid_without_arbitrary_source_reference(mo
     )
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
+
+def test_pending_situation_capture_receipt_does_not_run_reconciliation(monkeypatch):
+    person = SimpleNamespace(id="person-pending-situation")
+    event = SimpleNamespace(id="event-pending-situation", evidence_ids=["evidence-pending-situation"])
+    evidence = SimpleNamespace(id="evidence-pending-situation", person_id=person.id)
+    db = _session({Person: person, CareEvent: event, Evidence: evidence})
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        person.id,
+        workflow="situation_capture_pending",
+        source_caregiver_id="caregiver-pending-situation",
+        source_event_id=event.id,
+        source_evidence_ids=[evidence.id],
+        reference_time=datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc),
+        stage_statuses={"reconciliation": "pending"},
+    )
+
+    assert result["lifecycle_status"] == "awaiting_reconciliation"
+    assert result["stages"]["reconciliation"] == "pending"
+    assert result["source_event_id"] == event.id
+    assert result["source_evidence_ids"] == [evidence.id]
+    reconciled.assert_not_called()
+    db.flush.assert_called_once()
+    db.commit.assert_not_called()
+
+
+def test_recovery_retries_pending_situation_capture_from_persisted_sources(monkeypatch):
+    pending = SimpleNamespace(source_refs={
+        "source_caregiver_id": "caregiver-recovery",
+        "source_event_ids": ["event-recovery"],
+        "source_evidence_ids": ["evidence-recovery"],
+    })
+    event_time = datetime(2026, 12, 4, 9, 30, tzinfo=timezone.utc)
+    event = SimpleNamespace(
+        id="event-recovery",
+        person_id="person-recovery",
+        occurred_at=event_time,
+    )
+    db = Mock()
+    queries = iter([
+        _Query([pending]),
+        _Query([]),
+        _Query(event),
+    ])
+    db.query.side_effect = lambda model: next(queries)
+    execution_call = Mock(return_value={
+        "execution_receipt_id": "recovered-receipt",
+        "idempotent_replay": False,
+        "lifecycle_status": "completed_in_caller_transaction",
+    })
+    monkeypatch.setattr(execution, "execute_care_continuity_reconciliation", execution_call)
+
+    result = execution.recover_pending_situation_captures(db, "person-recovery", limit=25)
+
+    assert result["status"] == "completed"
+    assert result["pending_count"] == 1
+    assert result["recovered_count"] == 1
+    assert result["skipped_count"] == 0
+    execution_call.assert_called_once_with(
+        db,
+        "person-recovery",
+        workflow="situation_capture",
+        source_caregiver_id="caregiver-recovery",
+        source_event_id="event-recovery",
+        source_evidence_ids=["evidence-recovery"],
+        reference_time=event_time,
+    )
+    db.commit.assert_not_called()
+
+
+def test_recovery_skips_situation_capture_with_completed_execution_receipt(monkeypatch):
+    pending = SimpleNamespace(source_refs={
+        "source_event_ids": ["event-already-reconciled"],
+        "source_evidence_ids": ["evidence-already-reconciled"],
+    })
+    completed = SimpleNamespace(source_refs={
+        "source_event_ids": ["event-already-reconciled"],
+    })
+    db = Mock()
+    queries = iter([
+        _Query([pending]),
+        _Query([completed]),
+    ])
+    db.query.side_effect = lambda model: next(queries)
+    execution_call = Mock()
+    monkeypatch.setattr(execution, "execute_care_continuity_reconciliation", execution_call)
+
+    result = execution.recover_pending_situation_captures(db, "person-recovery")
+
+    assert result["status"] == "no_recoverable_work"
+    assert result["recovered_count"] == 0
+    assert result["skipped_count"] == 1
+    execution_call.assert_not_called()
 
