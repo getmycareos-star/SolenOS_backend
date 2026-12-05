@@ -32,12 +32,23 @@ VoiceCategory = Literal[
     "communication",
     "decision_participation",
     "comfort_distress",
+    "daily_routines",
+    "personal_priorities",
 ]
 VoiceSource = Literal[
     "direct_expression",
     "caregiver_observation",
     "caregiver_interpretation",
     "third_party_report",
+]
+VoiceCommunicationMethod = Literal[
+    "spoken",
+    "written",
+    "gesture_or_sign",
+    "communication_aid",
+    "supported_communication",
+    "other",
+    "not_recorded",
 ]
 
 
@@ -46,6 +57,8 @@ class PersonVoiceCorrection(BaseModel):
     category: VoiceCategory
     source_kind: VoiceSource
     contributor_label: str | None = Field(default=None, max_length=160)
+    communication_method: VoiceCommunicationMethod | None = None
+    support_used: str | None = Field(default=None, max_length=500)
     event_time_text: str | None = Field(default=None, max_length=80)
     correction_reason: str = Field(min_length=8, max_length=1000)
     expected_assertion_status: Literal[
@@ -88,6 +101,8 @@ def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, pr
         and str(context.get("category") or "") == payload.category
         and str(context.get("source_kind") or "") == payload.source_kind
         and str(context.get("contributor_label") or "") == str(payload.contributor_label or "").strip()
+        and str(context.get("communication_method") or "") == str(payload.communication_method or "")
+        and str(context.get("support_used") or "") == str(payload.support_used or "").strip()
         and str(existing.event_time_text or "") == str(payload.event_time_text or "")
         and str(context.get("correction_reason") or "") == payload.correction_reason.strip()
     )
@@ -212,11 +227,26 @@ def correct_person_voice_entry(
 
         value = payload.asserted_value.strip()
         source_kind = payload.source_kind
+        if source_kind != "direct_expression" and (payload.communication_method or payload.support_used):
+            raise HTTPException(
+                status_code=422,
+                detail="Communication method and support details apply only to a direct expression by the person.",
+            )
         source_context = {
             "kind": "persons_voice",
             "category": payload.category,
             "source_kind": source_kind,
             "contributor_label": (payload.contributor_label or "").strip() or None,
+            "communication_method": (
+                payload.communication_method
+                if source_kind == "direct_expression" and payload.communication_method != "not_recorded"
+                else None
+            ),
+            "support_used": (
+                (payload.support_used or "").strip() or None
+                if source_kind == "direct_expression"
+                else None
+            ),
             "supersedes_assertion_id": str(previous.id),
             "correction_reason": payload.correction_reason.strip(),
             "previous_source_kind": previous_context.get("source_kind"),
