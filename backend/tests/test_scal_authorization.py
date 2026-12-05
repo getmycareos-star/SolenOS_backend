@@ -134,3 +134,30 @@ def test_own_privacy_request_permission_is_independent_of_record_scope():
     assert evaluate_caregiver_grant(documents_only, "manage_own_privacy_requests").allowed
     assert not evaluate_caregiver_grant(documents_only, "view_lcr").allowed
     assert not evaluate_caregiver_grant(documents_only, "correct_records").allowed
+
+
+def test_postgresql_transaction_identity_context_uses_transaction_local_settings():
+    import app.services.caregiver_permissions as mod
+
+    class Dialect:
+        name = "postgresql"
+
+    class Bind:
+        dialect = Dialect()
+
+    class DB:
+        def __init__(self):
+            self.statements = []
+        def get_bind(self):
+            return Bind()
+        def execute(self, statement, params):
+            self.statements.append((str(statement), params))
+
+    db = DB()
+    mod._set_transaction_identity(db, "person-1", "caregiver-1")
+    assert len(db.statements) == 1
+    statement, params = db.statements[0]
+    assert "set_config('app.current_person_id'" in statement
+    assert "set_config('app.current_caregiver_id'" in statement
+    assert params == {"person_id": "person-1", "caregiver_id": "caregiver-1"}
+    assert statement.count("true") == 2
