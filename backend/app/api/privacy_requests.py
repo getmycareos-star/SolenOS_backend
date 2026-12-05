@@ -1079,7 +1079,7 @@ def fulfil_approved_deletion(
                     func.count(ProductFeedback.id),
                     func.count(func.distinct(ProductFeedback.person_id)),
                 ).filter(
-                    ProductFeedback.workflow == aggregate.workflow,
+                    func.coalesce(ProductFeedback.workflow, "settings") == aggregate.workflow,
                     ProductFeedback.category == category,
                     ProductFeedback.withdrawn_at.is_(None),
                     ProductFeedback.created_at >= aggregate.window_start,
