@@ -1306,7 +1306,8 @@ def get_scoped_multi_caregiver_summary(
     person_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    scoped_person_id, _caregiver_id = _resolve_scoped_session(request, db)
+    scoped_person_id, session_caregiver_id = _resolve_scoped_session(request, db)
+    require_caregiver_permission(db, scoped_person_id, session_caregiver_id, "view_lcr")
     # The bearer session is authoritative. If a caller supplies a person_id,
     # treat it only as an assertion about the requested scope; never silently
     # ignore a mismatch and return another record under HTTP 200.
@@ -1322,7 +1323,8 @@ def get_scoped_care_network_state(
     person_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    scoped_person_id, _session_caregiver_id = _resolve_scoped_session(request, db)
+    scoped_person_id, session_caregiver_id = _resolve_scoped_session(request, db)
+    require_caregiver_permission(db, scoped_person_id, session_caregiver_id, "view_lcr")
     if person_id is not None and str(person_id) != str(scoped_person_id):
         raise HTTPException(status_code=403, detail="Care record access is not permitted")
     service = CaregiverIntelligenceService(db)
