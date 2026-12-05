@@ -7,6 +7,7 @@ from datetime import datetime, date, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import logging
+import re
 import hashlib
 import uuid
 from app.core.database import get_db
