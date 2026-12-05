@@ -96,7 +96,15 @@ _QUERY = text("""
                 OR has_table_privilege(current_user, relation.oid, 'TRUNCATE')
                 OR has_table_privilege(current_user, relation.oid, 'TRIGGER')
               )
-        ) AS no_scal_ledger_mutation_privilege
+        ) AS no_scal_ledger_mutation_privilege,
+        NOT EXISTS (
+            SELECT 1
+            FROM pg_proc AS procedure
+            JOIN pg_namespace AS namespace ON namespace.oid = procedure.pronamespace
+            WHERE procedure.prosecdef
+              AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+              AND has_function_privilege(current_user, procedure.oid, 'EXECUTE')
+        ) AS no_executable_security_definer_functions
     FROM pg_roles AS current_role_meta
     JOIN pg_roles AS session_role_meta ON session_role_meta.rolname = session_user
     WHERE current_role_meta.rolname = current_user
@@ -121,6 +129,7 @@ def collect_runtime_role_certification(connection) -> dict:
         "no_application_table_ddl",
         "scal_ledger_present",
         "no_scal_ledger_mutation_privilege",
+        "no_executable_security_definer_functions",
     )
     restricted = all(bool(checks.get(name)) for name in required)
     return {
