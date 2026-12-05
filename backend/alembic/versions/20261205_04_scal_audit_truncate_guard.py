@@ -3,7 +3,7 @@ from alembic import op
 from sqlalchemy import inspect
 
 revision = "20261205_04_scal_audit_truncate_guard"
-down_revision = "20261205_03_merge_learning_scal_heads"
+down_revision = "20261205_03_merge_learning_scal"
 branch_labels = None
 depends_on = None
 
