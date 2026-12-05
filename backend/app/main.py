@@ -31,6 +31,7 @@ from app.api.document_lifecycle import router as document_lifecycle_router
 from app.api.document_intelligence import router as document_intelligence_router
 from app.api.care_delta import router as care_delta_router
 from app.api.care_continuity import router as care_continuity_router, RESOURCES as CARE_CONTINUITY_RESOURCES
+from app.api.person_voice import router as person_voice_router
 from app.api.reminders import router as reminders_router
 from app.api.push_notifications import router as push_notifications_router
 from app.api.handoffs import router as handoffs_router
@@ -499,6 +500,7 @@ app.include_router(document_lifecycle_router, prefix="/api/v1")
 app.include_router(document_intelligence_router, prefix="/api/v1")
 app.include_router(care_delta_router, prefix="/api/v1")
 app.include_router(care_continuity_router, prefix="/api/v1")
+app.include_router(person_voice_router, prefix="/api/v1")
 app.include_router(reminders_router, prefix="/api/v1")
 app.include_router(push_notifications_router, prefix="/api/v1")
 app.include_router(handoffs_router, prefix="/api/v1")
