@@ -96,6 +96,7 @@ def test_only_accepted_reported_companion_observations_enter_behavioural_project
         "field": "care_observation",
         "assertion_kind": "time_bound_observation",
         "assertion_status": "caregiver_reviewed",
+        "source_label": "Daughter via Companion",
         "epistemic_state": "reported",
         "asserted_value": "Mum became distressed while bathing.",
         "source_text": "Mum became distressed while bathing in a noisy bathroom.",
@@ -117,6 +118,7 @@ def test_only_accepted_reported_companion_observations_enter_behavioural_project
     assert projected["source_record_type"] == "care_assertion"
     assert projected["context"]["environment"] == "noisy bathroom"
     assert projected["person_id"] == "person-1"
+    assert projected["observer_label"] == "Daughter via Companion"
 
     pending = {**accepted, "assertion_status": "review_required"}
     inferred = {**accepted, "epistemic_state": "inferred"}
