@@ -2,6 +2,7 @@
 import hashlib
 import os
 import uuid
+import math
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -175,6 +176,26 @@ class ImprovementUpdateInput(BaseModel):
         if value not in {"approved", "testing", "verified", "rejected"}:
             raise ValueError("Unsupported improvement status")
         return value
+
+
+def _safe_metrics(value: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(value, dict) or len(value) > 20:
+        raise HTTPException(status_code=422, detail="Metric payload is invalid.")
+    safe = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", key):
+            raise HTTPException(status_code=422, detail="Metric key is invalid.")
+        if isinstance(item, bool):
+            safe[key] = item
+        elif isinstance(item, int) and abs(item) <= 10**12:
+            safe[key] = item
+        elif isinstance(item, float) and math.isfinite(item) and abs(item) <= 10**12:
+            safe[key] = item
+        elif isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_.:% -]{1,80}", item):
+            safe[key] = item
+        else:
+            raise HTTPException(status_code=422, detail="Metrics must be bounded scalar values, not free text.")
+    return safe
 
 
 def _learning_reviewer(
@@ -461,7 +482,7 @@ def create_learning_improvement(
     row = LearningImprovement(
         aggregate_id=aggregate.id, title=payload.title.strip(),
         hypothesis=payload.hypothesis.strip(), status="proposed",
-        success_criteria=payload.success_criteria, baseline_metrics=payload.baseline_metrics,
+        success_criteria=_safe_metrics(payload.success_criteria), baseline_metrics=_safe_metrics(payload.baseline_metrics),
         result_metrics={}, reviewer_id=reviewer_id,
     )
     db.add(row)
@@ -496,7 +517,7 @@ def update_learning_improvement(
             raise HTTPException(status_code=422, detail="Verification requires measured results and an evidence note.")
         row.verified_at = datetime.now(timezone.utc)
     row.status = payload.status
-    row.result_metrics = payload.result_metrics
+    row.result_metrics = _safe_metrics(payload.result_metrics)
     row.verification_note = (payload.verification_note or "").strip() or None
     _audit_learning_review(db, reviewer_id, "learning.improvement_updated", "learning_improvement", row.id,
         {"status": row.status, "verified": row.status == "verified"})
