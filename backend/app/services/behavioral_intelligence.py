@@ -177,6 +177,22 @@ def _explicit_context(row: dict[str, Any]) -> dict[str, str]:
     return result
 
 
+def _textual_hedge_marker(row: dict[str, Any]) -> str | None:
+    """Recognize uncertainty expressed in caregiver wording even when extraction metadata omitted it."""
+    source = _text(" ".join(
+        str(row.get(key) or "")
+        for key in ("source_passage", "value_text", "normalized_value")
+    ))
+    match = re.search(
+        r"\\b(?:maybe|perhaps|possibly|might(?:\\s+have|\\s+be)?|may\\s+have|"
+        r"could\\s+be|could\\s+have|seems?|seemed|appears?|appeared|apparently|"
+        r"not\\s+sure|i\\s+think|i\\s+thought|as\\s+if)\\b",
+        source,
+        re.IGNORECASE,
+    )
+    return match.group(0) if match else None
+
+
 def _source_id(row: dict[str, Any]) -> str:
     return str(row.get("evidence_id") or row.get("source_id") or row.get("id") or "")
 
@@ -273,8 +289,11 @@ def build_behavioral_intelligence(
         if _text(row.get("epistemic_status")) not in {"reported", "observed", "verified"}:
             excluded["uncertain_or_inferred"] += 1
             continue
-        if row.get("negated") is True or row.get("hedge_marker") or row.get("ambiguity_note"):
+        if row.get("negated") is True:
             excluded["negated_or_ambiguous"] += 1
+            continue
+        if row.get("hedge_marker") or row.get("ambiguity_note") or _textual_hedge_marker(row):
+            excluded["uncertain_or_inferred"] += 1
             continue
         if not _source_id(row):
             excluded["missing_source"] += 1
