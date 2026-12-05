@@ -69,6 +69,13 @@ def reconcile_care_event(payload: CareDeltaReconcileRequest, request: Request, d
     if str(payload.person_id) != str(scoped_person_id):
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+    # Reconciliation reads the LCR for comparison; persisting a run is a
+    # separate operation and requires the caregiver's explicit evidence-write
+    # capability. A view-only caregiver may request no durable mutation.
+    if payload.persist:
+        require_caregiver_permission(
+            db, scoped_person_id, scoped_caregiver_id, "add_evidence"
+        )
     return reconcile_event(
         db, person_id=scoped_person_id, event_date=payload.event_date, source=payload.source,
         content=payload.content, source_event_id=payload.source_event_id,
