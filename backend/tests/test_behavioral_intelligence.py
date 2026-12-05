@@ -345,3 +345,26 @@ def test_positive_later_response_survives_earlier_negated_response():
     )
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     assert result["intervention_response_history"][0]["recorded_response"] == "reported_mixed_or_unclear"
+
+
+
+def test_explicit_caregiver_impact_and_supervision_context_becomes_suspected_association():
+    rows = []
+    for index, day in enumerate((2, 4, 6), start=1):
+        passage = (
+            "Mum became distressed. I am exhausted from staying awake. "
+            "She needs someone nearby overnight. Personal care is harder for me."
+        )
+        rows.append(row(
+            index,
+            day=day,
+            passage=passage,
+            context={
+                "caregiver_impact": "I am exhausted from staying awake",
+                "supervision_requirement": "needs someone nearby overnight",
+                "care_task_difficulty": "Personal care is harder for me",
+            },
+        ))
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    dimensions = {item["context_dimension"] for item in result["suspected_context_associations"]}
+    assert {"caregiver_impact", "supervision_requirement", "care_task_difficulty"} <= dimensions
