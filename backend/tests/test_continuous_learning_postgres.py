@@ -188,3 +188,42 @@ def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
             headers=reviewer_headers, json={"status": status, "result_metrics": metrics, "verification_note": note, "verification_artifact_ref": "tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement" if status == "verified" else None})
         assert updated.status_code == 200, updated.text
         assert updated.json()["status"] == status
+
+
+def test_revoking_improvement_consent_erases_product_learning_not_the_care_record():
+    client = TestClient(app)
+    created = _session(client, "Consent withdrawal " + uuid.uuid4().hex[:8])
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    _enable_improvement_consent(client, created, headers)
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+
+    event = {
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "api_write_failed",
+        "workflow": "documents",
+        "outcome": "failure",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "properties": {"surface": "browser_api", "failure_code": "http_5xx"},
+    }
+    assert client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]}).status_code == 200
+    feedback = client.post("/api/v1/learning/feedback", headers=headers, json={
+        "category": "document_problem", "workflow": "documents", "rating": 1,
+        "detail": "The document review flow was difficult."
+    })
+    assert feedback.status_code == 201, feedback.text
+
+    revoked = client.post("/api/v1/consent", headers=headers, json={
+        "action": "revoke", "person_id": person_id, "caregiver_id": caregiver_id
+    })
+    assert revoked.status_code == 200, revoked.text
+
+    with SessionLocal() as db:
+        assert db.query(ProductUsageEvent).filter_by(person_id=person_id, caregiver_id=caregiver_id).count() == 0
+        assert db.query(ProductFeedback).filter_by(person_id=person_id, caregiver_id=caregiver_id).count() == 0
+        assert db.query(LearningSignal).filter_by(person_id=person_id, caregiver_id=caregiver_id).count() == 0
+
+    summary = client.get("/api/v1/learning/summary", headers=headers)
+    assert summary.status_code == 200
+    assert summary.json()["usage_events"] == {}
+    assert summary.json()["feedback_submissions"] == 0
