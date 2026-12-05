@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from app.core.database import get_db
 from app.models.care import Evidence
 from app.api.care_delta import _scoped_identity
+from app.services.caregiver_permissions import require_caregiver_permission
 from app.schemas.safety import (
     SafetyContractInput,
     SafetyContractOutput,
@@ -57,6 +58,15 @@ def _require_internal_access(request: Request) -> None:
     if not expected or not supplied or not hmac.compare_digest(expected, supplied):
         # Do not reveal internal operational endpoints to public clients.
         raise HTTPException(status_code=404, detail="Not found")
+
+
+def _require_safety_permission(request: Request, db: Session, permission: str) -> tuple[str, str]:
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(
+        db, person_id, caregiver_id, permission,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return str(person_id), str(caregiver_id)
 
 
 def _sanitize_client_review_flags(
@@ -116,6 +126,7 @@ def _sanitize_client_review_flags(
 
 @router.post("/evaluate", response_model=SafetyContractOutput)
 def evaluate_safety(input_data: SafetyContractInput, request: Request, db: Session = Depends(get_db)):
+    _require_safety_permission(request, db, "view_lcr")
     person_id, _ = _scoped_identity(request, db)
     if input_data.person_id != person_id:
         raise HTTPException(status_code=403, detail="Safety evaluation is scoped to the authenticated care record")
@@ -133,6 +144,7 @@ def validate_response(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    _require_safety_permission(request, db, "view_lcr")
     """Validate only against evidence IDs that exist in the authenticated care record."""
     person_id, _ = _scoped_identity(request, db)
     if len(evidence_ids) != len(set(evidence_ids)):
@@ -154,6 +166,7 @@ def validate_response(
 
 @router.post("/audit", response_model=SafetyAuditRecord)
 def create_safety_audit(input_data: SafetyContractInput, output: SafetyContractOutput, request: Request, final_output: Optional[str] = None, db: Session = Depends(get_db)):
+    _require_safety_permission(request, db, "add_evidence")
     person_id, _ = _scoped_identity(request, db)
     if input_data.person_id != person_id:
         raise HTTPException(status_code=403, detail="Safety audit is scoped to the authenticated care record")
@@ -172,6 +185,7 @@ def create_safety_audit(input_data: SafetyContractInput, output: SafetyContractO
 
 @router.get("/audit/{person_id}", response_model=List[SafetyAuditRecord])
 def list_safety_audits(person_id: str, request: Request, limit: int = 50, db: Session = Depends(get_db)):
+    _require_safety_permission(request, db, "view_lcr")
     authorized_person_id, _ = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety audit history is scoped to the authenticated care record")
@@ -199,6 +213,7 @@ def create_escalation(
     provenance: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_safety_permission(request, db, "add_evidence")
     authorized_person_id, _ = _scoped_identity(request, db)
     if person_id != authorized_person_id or affected_person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Escalation is scoped to the authenticated care record")
@@ -239,6 +254,7 @@ def create_escalation(
 
 @router.get("/escalations/{person_id}", response_model=List[EscalationObject])
 def list_escalations(person_id: str, request: Request, status: Optional[EscalationStatus] = None, db: Session = Depends(get_db)):
+    _require_safety_permission(request, db, "view_lcr")
     authorized_person_id, _ = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Escalation history is scoped to the authenticated care record")
@@ -258,6 +274,7 @@ def update_escalation(
     resolution: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_safety_permission(request, db, "correct_records")
     authorized_person_id, caregiver_id = _scoped_identity(request, db)
     db_escalation = db.query(EscalationModel).filter(
         EscalationModel.id == escalation_id,
@@ -301,6 +318,7 @@ def create_safety_event(
     created_by_caregiver_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_safety_permission(request, db, "add_evidence")
     authorized_person_id, caregiver_id = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety events are scoped to the authenticated care record")
@@ -337,6 +355,7 @@ def create_safety_event(
 
 @router.get("/events/{person_id}", response_model=List[SafetyEvent])
 def list_safety_events(person_id: str, request: Request, limit: int = 50, db: Session = Depends(get_db)):
+    _require_safety_permission(request, db, "view_lcr")
     authorized_person_id, _ = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety event history is scoped to the authenticated care record")
@@ -499,6 +518,7 @@ def create_safety_feedback(
     lesson_learned: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
+    _require_safety_permission(request, db, "add_evidence")
     authorized_person_id, caregiver_id = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety feedback is scoped to the authenticated care record")
@@ -526,6 +546,7 @@ def create_safety_feedback(
 
 @router.get("/feedback/{person_id}", response_model=List[SafetyFeedback])
 def list_safety_feedback(person_id: str, request: Request, limit: int = 50, db: Session = Depends(get_db)):
+    _require_safety_permission(request, db, "view_lcr")
     authorized_person_id, _ = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety feedback is scoped to the authenticated care record")
@@ -547,6 +568,7 @@ def run_regression_check(request: Request, previous_results: List[Dict[str, Any]
 
 @router.get("/metrics/{person_id}")
 def get_safety_metrics(person_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_safety_permission(request, db, "view_lcr")
     authorized_person_id, _ = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety metrics are scoped to the authenticated care record")
