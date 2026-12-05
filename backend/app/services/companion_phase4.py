@@ -14,7 +14,7 @@ from typing import Any
 
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
 from app.models.capture_analysis import DocumentReviewEvent
-from app.models.care_continuity import EvidenceReviewRecord
+from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.uncertainty import ContradictionResolutionEvent
 
 
@@ -1131,6 +1131,115 @@ def load_relevant_significance_assessments(
     return records
 
 
+def _augment_person_voice_context_from_database(
+    db: Any,
+    person_id: str,
+    shared_lcr_context: dict[str, Any] | None,
+    *,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Add a bounded, person-scoped Person's Voice scan beyond the general LCR slice."""
+    context = dict(shared_lcr_context) if isinstance(shared_lcr_context, dict) else {}
+    sources = dict(context.get("sources")) if isinstance(context.get("sources"), dict) else {}
+    assertion_source = dict(sources.get("assertions")) if isinstance(sources.get("assertions"), dict) else {}
+    base_items = list(assertion_source.get("items")) if isinstance(assertion_source.get("items"), list) else []
+    base_has_more = (
+        assertion_source.get("has_more") is True
+        or assertion_source.get("candidate_scan_complete") is False
+        or assertion_source.get("returned_history_complete") is False
+    )
+    try:
+        fetched = (
+            db.query(CareAssertion)
+            .filter(
+                CareAssertion.person_id == str(person_id),
+                CareAssertion.field.like("persons_voice.%"),
+                CareAssertion.assertion_status.in_(
+                    ["reported", "review_required", "accepted", "caregiver_reviewed"]
+                ),
+            )
+            .order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc())
+            .limit(max(1, int(limit)) + 1)
+            .all()
+        )
+        has_more = len(fetched) > max(1, int(limit))
+        database_items = []
+        for row in fetched[:max(1, int(limit))]:
+            source_context = row.source_context if isinstance(row.source_context, dict) else {}
+            if source_context.get("kind") != "persons_voice":
+                continue
+            database_items.append({
+                "id": str(row.id),
+                "person_id": str(row.person_id),
+                "subject_type": row.subject_type,
+                "subject_id": str(row.subject_id) if row.subject_id is not None else None,
+                "field": row.field,
+                "assertion_kind": row.assertion_kind,
+                "asserted_value": row.asserted_value,
+                "source_label": row.source_label,
+                "source_text": row.source_text,
+                "source_context": source_context,
+                "event_time_text": row.event_time_text,
+                "observed_at": _iso(row.observed_at),
+                "recorded_at": _iso(row.recorded_at),
+                "created_at": _iso(row.created_at),
+                "assertion_status": row.assertion_status,
+                "epistemic_state": row.epistemic_state,
+                "created_by_caregiver_id": row.created_by_caregiver_id,
+                "updated_by_caregiver_id": row.updated_by_caregiver_id,
+                "evidence_ids": row.evidence_ids or [],
+                "source_proposal_id": row.source_proposal_id,
+                "source_conversation_id": row.source_conversation_id,
+                "source_message_id": row.source_message_id,
+            })
+        merged = {}
+        for item in base_items:
+            if isinstance(item, dict) and item.get("id"):
+                merged[str(item["id"])] = item
+        for item in database_items:
+            merged[str(item["id"])] = item
+        items = sorted(
+            merged.values(),
+            key=lambda item: str(item.get("recorded_at") or item.get("created_at") or ""),
+            reverse=True,
+        )
+        combined_has_more = bool(has_more or base_has_more)
+        assertion_source.update({
+            "items": items,
+            "status": "available" if items else "empty",
+            "has_more": combined_has_more,
+            "candidate_scan_complete": not combined_has_more,
+            "returned_history_complete": not combined_has_more,
+            "candidate_count": len(items),
+            "limit": max(1, int(limit)),
+            "person_voice_database_scan": {
+                "status": "available" if database_items else "empty",
+                "returned_count": len(database_items),
+                "has_more": has_more,
+                "limit": max(1, int(limit)),
+            },
+        })
+    except Exception:
+        db.rollback()
+        # Preserve whatever the shared LCR slice supplied, but mark it partial.
+        assertion_source.update({
+            "items": base_items,
+            "status": "partial" if base_items else "failed",
+            "has_more": True,
+            "candidate_scan_complete": False,
+            "returned_history_complete": False,
+            "person_voice_database_scan": {
+                "status": "failed",
+                "returned_count": 0,
+                "has_more": None,
+                "limit": max(1, int(limit)),
+            },
+        })
+    sources["assertions"] = assertion_source
+    context["sources"] = sources
+    return context
+
+
 def build_person_voice_retrieval_coverage(
     shared_lcr_context: dict[str, Any] | None,
     records: list[dict[str, Any]],
@@ -1146,6 +1255,7 @@ def build_person_voice_retrieval_coverage(
     candidate_scan_complete = source.get("candidate_scan_complete")
     returned_history_complete = source.get("returned_history_complete")
     source_status = str(source.get("status") or "unavailable").casefold()
+    database_scan = source.get("person_voice_database_scan")
     potentially_incomplete = (
         source_status not in {"available", "empty"}
         or has_more
@@ -1162,6 +1272,7 @@ def build_person_voice_retrieval_coverage(
         "returned_history_complete": returned_history_complete,
         "has_more": has_more,
         "limit": source.get("limit"),
+        "person_voice_database_scan": database_scan if isinstance(database_scan, dict) else None,
         "coverage": "potentially_incomplete" if potentially_incomplete else "retrieved_slice_only",
         "interpretation_limit": (
             "This is a bounded view of the retrieved assertion history. No result does not prove "
@@ -1214,9 +1325,12 @@ def build_companion_phase4_context_lines(
     intent = classify_companion_question_intent(question)
     if intent == "general_care_context":
         return []
-    voice_records = extract_explicit_person_voice_records(shared_lcr_context, limit=8)
+    person_voice_context = _augment_person_voice_context_from_database(
+        db, str(person_id), shared_lcr_context, limit=500,
+    )
+    voice_records = extract_explicit_person_voice_records(person_voice_context, limit=8)
     voice_coverage = build_person_voice_retrieval_coverage(
-        shared_lcr_context, voice_records, limit=8,
+        person_voice_context, voice_records, limit=8,
     )
     voice_expression_summary = summarize_person_voice_expressions(voice_records)
     assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
