@@ -6383,12 +6383,28 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
         person_voice_context = data.get("source_context") if isinstance(data.get("source_context"), dict) else {}
         is_person_voice = person_voice_context.get("kind") == "persons_voice"
         if is_person_voice:
-            allowed_categories = {"personal_preferences", "expressed_wishes", "communication", "decision_participation", "comfort_distress"}
+            allowed_categories = {
+                "personal_preferences", "expressed_wishes", "communication",
+                "decision_participation", "comfort_distress", "daily_routines",
+                "personal_priorities",
+            }
             allowed_sources = {"direct_expression", "caregiver_observation", "caregiver_interpretation", "third_party_report"}
+            allowed_communication_methods = {
+                "spoken", "written", "gesture_or_sign", "communication_aid",
+                "supported_communication", "other", "not_recorded",
+            }
             category = person_voice_context.get("category")
             source_kind = person_voice_context.get("source_kind")
+            communication_method = person_voice_context.get("communication_method")
+            support_used = person_voice_context.get("support_used")
             if category not in allowed_categories or source_kind not in allowed_sources:
                 raise HTTPException(status_code=422, detail="Person’s Voice category or source type is not supported")
+            if communication_method is not None and communication_method not in allowed_communication_methods:
+                raise HTTPException(status_code=422, detail="Person’s Voice communication method is not supported")
+            if source_kind != "direct_expression" and (communication_method or support_used):
+                raise HTTPException(status_code=422, detail="Communication method and support details apply only to a direct expression by the person")
+            if support_used is not None and (not isinstance(support_used, str) or len(support_used) > 500):
+                raise HTTPException(status_code=422, detail="Person’s Voice support details must be 500 characters or fewer")
             event_text = data.get("event_time_text")
             if event_text is not None and (not isinstance(event_text, str) or len(event_text) > 80):
                 raise HTTPException(status_code=422, detail="Person’s Voice event date must be a short date description")
