@@ -115,6 +115,83 @@ event.listen(engine, "invalidate", _on_pool_invalidate)
 configure_pool_metrics(_database_pool_metrics)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def _set_session_rls_identity(session, transaction, connection) -> None:
+    """Reapply transaction-local tenant context at every SQLAlchemy transaction start."""
+    person_id = session.info.get("scal_person_id")
+    caregiver_id = session.info.get("scal_caregiver_id")
+    if not person_id or not caregiver_id or connection.dialect.name != "postgresql":
+        return
+    connection.execute(
+        text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ),
+        {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
+    )
+
+
+event.listen(SessionLocal, "after_begin", _set_session_rls_identity)
+
+
+def _bind_request_rls_identity(db, request: Request) -> None:
+    """Resolve the bearer session independently and bind its tenant to this DB session.
+
+    The anonymous-session and caregiver-grant tables are bootstrap authorities
+    and must remain queryable before tenant context exists. Care data tables are
+    not. A missing/invalid bearer never creates an identity context.
+    """
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    authorization = (request.headers.get("authorization", "") if request is not None else "")
+    scheme, _, raw_token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not raw_token.strip():
+        return
+    import hashlib
+    from datetime import datetime, timezone
+    from app.models.anonymous_session import AnonymousSession
+    from app.models.caregiver_access import CaregiverAccessGrant
+
+    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    session = (
+        db.query(AnonymousSession)
+        .filter(
+            AnonymousSession.token_hash == token_hash,
+            AnonymousSession.revoked_at.is_(None),
+            AnonymousSession.expires_at > now,
+        )
+        .first()
+    )
+    if session is None:
+        return
+    grant = (
+        db.query(CaregiverAccessGrant.id)
+        .filter(
+            CaregiverAccessGrant.person_id == str(session.person_id),
+            CaregiverAccessGrant.caregiver_id == str(session.caregiver_id),
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+        )
+        .first()
+    )
+    if grant is None:
+        return
+    db.info["scal_person_id"] = str(session.person_id)
+    db.info["scal_caregiver_id"] = str(session.caregiver_id)
+    db.execute(
+        text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ),
+        {
+            "person_id": str(session.person_id),
+            "caregiver_id": str(session.caregiver_id),
+        },
+    )
+
+
 Base = declarative_base()
 
 # Register all ORM models before local schema creation or Alembic autogeneration.
@@ -150,6 +227,8 @@ import app.models.learning_system  # noqa: E402, F401
 def get_db(request: Request = None):
     db = SessionLocal()
     try:
+        if request is not None:
+            _bind_request_rls_identity(db, request)
         yield db
     finally:
         # Companion's distributed turn leases are committed independently of
