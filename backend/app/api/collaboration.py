@@ -7062,6 +7062,12 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
             "Canonical LCR retrieval coverage: "
             + json.dumps(_compact_lcr_retrieval_coverage(shared_lcr_context), ensure_ascii=False, default=str)
         )
+        cide_decision_source = shared_lcr_context.get("sources", {}).get("decisions", {})
+        if any(
+            isinstance(item, dict) and item.get("decision_engine_version")
+            for item in cide_decision_source.get("items", [])
+        ):
+            context_lines.append("CIDE decision-support boundary: These are derived operational care decisions, not diagnoses or independent clinical assessments. Urgency is an application safety/action pathway, not a validated clinical triage score; do not downgrade an immediate safety warning. Severity is operational priority, not clinical severity. Caregiver outcome updates do not independently verify a clinical outcome or establish causation. Explain linked LCR evidence, provenance, uncertainty and missing information.")
         entity_resolution = shared_lcr_context.get("entity_resolution")
         if isinstance(entity_resolution, dict):
             context_lines.append(
@@ -10735,6 +10741,7 @@ async def companion_message(
             if not social_only:
                 shared_lcr_context = _attach_caregiver_question_queue(db, person_id, shared_lcr_context)
             evidence_lineage_context = shared_lcr_context.get("evidence_lineage") or evidence_lineage_context
+            cide_decision_source = shared_lcr_context.get("sources", {}).get("decisions", {})
             entity_resolution = shared_lcr_context.get("entity_resolution")
             if isinstance(entity_resolution, dict):
                 shared_lcr_lines.append(
@@ -10797,6 +10804,11 @@ async def companion_message(
                 question=user_text,
             )
             shared_lcr_lines.extend(phase4_context_lines)
+            if any(
+                isinstance(item, dict) and item.get("decision_engine_version")
+                for item in cide_decision_source.get("items", [])
+            ):
+                shared_lcr_lines.append("CIDE decision-support boundary: These are derived operational care decisions, not diagnoses or independent clinical assessments. Urgency is an application safety/action pathway, not a validated clinical triage score; do not downgrade an immediate safety warning. Severity is operational priority, not clinical severity. Caregiver outcome updates do not independently verify a clinical outcome or establish causation. Explain linked LCR evidence, provenance, uncertainty and missing information.")
 
             document_question_for_fallback = bool(re.search(
                 r"\b(?:uploaded document|document|file|attachment|letter|pdf|discharge summary|medical record)\b",

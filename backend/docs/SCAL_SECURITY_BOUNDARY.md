@@ -22,6 +22,17 @@ SCAL centralizes the backend authorization decision for caregiver resource opera
 - The assignable-member directory requires the explicit manage_responsibilities capability in addition to full-record scope.
 - The decision table stores no care content, document bytes, bearer secrets or model prompts.
 
+
+### CIDE decision and outcome authorization
+
+- The person-scoped CIDE evaluation and decision-list routes require the existing `view_lcr` capability for caregiver memberships.
+- Recording a caregiver response, action, professional contact or reported outcome requires `add_evidence`; it is treated as a new care-record contribution, not as a privileged system override.
+- Every CIDE route first binds the requested person through the existing anonymous-session/person-scope boundary. Caller-supplied decision, evidence and event identifiers are rechecked against that same person before persistence.
+- CIDE decision snapshots are append-only at the database boundary. Decision outcome events are also append-only and idempotent; corrections create new linked records rather than rewriting the prior decision.
+- Anonymous bearer sessions without a caregiver membership continue to rely on the existing explicit person-scoped session boundary. They do not receive a caregiver membership permission by inference.
+- The mounted-route inventory remains review-required. These checks establish the explicit route permission calls, not complete proof of every underlying query, database RLS policy or indirect data path.
+
+
 ## Known perimeter design
 The global /api/v1 middleware proves bearer-session and active-membership scope. It does not replace operation-level checks. Route-specific handlers must still enforce the exact capability for their resource and operation. The legacy extractor has a separate explicit handler boundary.
 

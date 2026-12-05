@@ -3772,6 +3772,14 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "unknown": "Unverified lineage. Do not rely on it as current. State that the source relationship could not be checked and ask the caregiver only when the missing detail is necessary.",
                 "dependency_blocking_claim_ids": "Retain exact source-claim lineage when explaining why a dependent claim is blocked.",
             },
+            "care_decision_support_contract": {
+                "engine": "CIDE",
+                "interpretation": "These are derived operational care decision-support findings, not diagnoses or independent clinical assessments.",
+                "urgency": "An urgency label is an application safety/action pathway, not a validated clinical triage score. Do not downgrade an immediate safety warning.",
+                "severity": "A severity label is an operational priority, not a clinical severity score.",
+                "follow_up": "Outcome events are caregiver-reported updates. They do not independently verify a clinical outcome or establish that an action caused a change.",
+                "evidence": "Explain the linked LCR evidence, provenance, uncertainty and missing information. Do not invent a cause.",
+            },
             # Keep the metadata envelope bounded so it cannot crowd out the
             # source records it is supposed to qualify.
             "source_limits": sorted(

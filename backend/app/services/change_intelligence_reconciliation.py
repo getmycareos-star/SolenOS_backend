@@ -160,6 +160,47 @@ def reconcile_person_change_intelligence(
     # the existing append-only care-state revision history.
     reassess_open_question_lifecycle(db, person_id)
     assert_source_assertions_preserved("question_lifecycle")
+    # CIDE reuses the changes and patterns just reconciled above. The
+    # deterministic emergency observation screen runs before situation
+    # aggregation and does not depend on AI availability.
+    # Persist emergency screens in independent savepoints before longitudinal
+    # aggregation. A later pattern/situation failure must not erase a detected
+    # emergency warning, and no CIDE failure may roll back the source care write.
+    try:
+        with db.begin_nested():
+            from app.services.cide_emergency_observation_screen import screen_structured_emergency_observations
+            screen_structured_emergency_observations(db, person_id, reference_time)
+    except Exception:
+        logger.exception(
+            "CIDE structured-observation emergency screen failed",
+            extra={"person_id": person_id},
+        )
+    try:
+        with db.begin_nested():
+            from app.services.cide_emergency_event_screen import screen_emergency_care_events_and_assertions
+            screen_emergency_care_events_and_assertions(db, person_id, reference_time)
+    except Exception:
+        logger.exception(
+            "CIDE care-event emergency screen failed",
+            extra={"person_id": person_id},
+        )
+
+    cide_completed = False
+    try:
+        with db.begin_nested():
+            db.info["cide_reuse_persisted_signals"] = True
+            from app.services.cide_decision_engine import evaluate_cide_for_person
+            evaluate_cide_for_person(db, person_id, reference_time)
+        cide_completed = True
+    except Exception:
+        logger.exception(
+            "CIDE longitudinal decision reconciliation failed; preserving the source care-record transaction",
+            extra={"person_id": person_id},
+        )
+    finally:
+        db.info.pop("cide_reuse_persisted_signals", None)
+    if cide_completed:
+        assert_source_assertions_preserved("cide_decision_engine")
     db.flush()
     # Communication is downstream of reconciliation. Keep notification writes
     # inside a savepoint so an inbox failure cannot undo the care-record update.
