@@ -13,9 +13,10 @@ from app.services.care_continuity import create_assertion
 
 
 class SavePipelineEvent:
-    def __init__(self, step: str, person_id: str, detail: str = ""):
+    def __init__(self, step: str, person_id: str, caregiver_id: str | None = None, detail: str = ""):
         self.step = step
         self.person_id = person_id
+        self.caregiver_id = caregiver_id
         self.detail = detail
         self.timestamp = datetime.utcnow().isoformat()
 
@@ -30,13 +31,18 @@ class LearningEngine:
         Do not persist event.detail here: callers may pass caregiver or care-recipient
         text. The stable step name is sufficient for operational learning.
         """
+        consent = self.db.query(ConsentRecord).filter_by(
+            person_id=event.person_id, caregiver_id=event.caregiver_id
+        ).first() if event.caregiver_id else None
+        if not (consent and consent.revoked_at is None and consent.data_improvement_consent is True):
+            return None
         row = LearningEventModel(
             person_id=event.person_id,
             event_type=f"product_pipeline:{event.step}"[:120],
             detail=f"Workflow event: {event.step}"[:500],
             source_type="product_usage",
             source_id=None,
-            caregiver_id=None,
+            caregiver_id=event.caregiver_id,
         )
         self.db.add(row)
         self.db.flush()
