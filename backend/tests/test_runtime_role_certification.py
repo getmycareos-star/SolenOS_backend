@@ -41,6 +41,7 @@ def test_runtime_role_certification_accepts_only_complete_restricted_posture():
         "no_application_table_ddl": True,
         "scal_ledger_present": True,
         "no_scal_ledger_mutation_privilege": True,
+        "no_executable_security_definer_functions": True,
     }
     connection = _Connection(checks)
     report = collect_runtime_role_certification(connection)
@@ -62,6 +63,7 @@ def test_runtime_role_certification_fails_closed_for_privileged_database_role():
         "no_application_table_ddl": False,
         "scal_ledger_present": True,
         "no_scal_ledger_mutation_privilege": False,
+        "no_executable_security_definer_functions": True,
     }
     report = collect_runtime_role_certification(_Connection(checks))
     assert report["status"] == "blocked"
@@ -79,6 +81,7 @@ def test_runtime_role_certification_fails_closed_when_scal_ledger_is_missing():
         "no_application_table_ddl": True,
         "scal_ledger_present": False,
         "no_scal_ledger_mutation_privilege": True,
+        "no_executable_security_definer_functions": True,
     }
     report = collect_runtime_role_certification(_Connection(checks))
     assert report["status"] == "blocked"
