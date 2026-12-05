@@ -312,7 +312,7 @@ def _log_and_learn(
 ):
     engine = LearningEngine(db)
     engine.log_pipeline_event(
-        SavePipelineEvent(step=f"{event_type}_saved", person_id=person_id, detail=detail)
+        SavePipelineEvent(step=f"{event_type}_saved", person_id=person_id, caregiver_id=caregiver_id, detail=detail)
     )
     engine.record_learning_event(
         person_id, event_type, detail, source_type, source_id, caregiver_id
