@@ -14,6 +14,7 @@ on:
       - "backend/alembic.ini"
       - "backend/docs/BACKUP_RESTORE_VERIFICATION.md"
       - ".github/workflows/backup-recovery.yml"
+      - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
       - ".github/workflows/postgres-migration-validation.yml"
       - ".github/workflows/document-lifecycle-postgres.yml"
       - ".github/workflows/backend-tests.yml"
