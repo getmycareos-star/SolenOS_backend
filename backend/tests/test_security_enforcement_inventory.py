@@ -285,7 +285,8 @@ def test_change_detection_routes_use_central_lcr_and_write_permissions():
     for name in (
         "reassess_changes", "transition_change_confirmation",
         "transition_situation_state", "update_situations_endpoint",
-        "record_observation_coverage",
+        "record_observation_coverage", "detect_changes",
+        "detect_patterns_endpoint", "detect_situations_endpoint",
     ):
         source = inspect.getsource(getattr(change, name))
         assert "_require_change_permission" in source, name
