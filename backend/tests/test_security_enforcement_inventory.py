@@ -241,3 +241,33 @@ def test_care_delta_reads_require_lcr_permission_even_without_persistence():
     runs_source = inspect.getsource(list_delta_runs)
     assert "require_caregiver_permission" in runs_source
     assert '"view_lcr"' in runs_source
+
+
+def test_causal_intelligence_routes_require_lcr_and_mutation_permissions():
+    import inspect
+    from app.api import causal
+
+    assert '"view_lcr"' in inspect.getsource(causal.get_engine)
+    for name in (
+        "create_hypothesis", "update_hypothesis", "reassess_hypothesis",
+        "add_evidence", "add_alternative_explanation",
+        "update_alternative_explanation", "add_confounder",
+        "identify_temporal_associations", "assess_relationship", "assess_and_persist",
+    ):
+        source = inspect.getsource(getattr(causal, name))
+        assert "_require_causal_permission" in source, name
+
+
+def test_uncertainty_intelligence_routes_require_lcr_and_mutation_permissions():
+    import inspect
+    from app.api import uncertainty
+
+    assert '"view_lcr"' in inspect.getsource(uncertainty.get_engine)
+    for name in (
+        "create_gap", "update_gap", "create_question", "update_question",
+        "review_question_answer", "create_contradiction",
+        "update_contradiction", "create_assessment",
+        "create_claim_dependency", "analyze_and_persist_uncertainty",
+    ):
+        source = inspect.getsource(getattr(uncertainty, name))
+        assert "_require_uncertainty_permission" in source, name
