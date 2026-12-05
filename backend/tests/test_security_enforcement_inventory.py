@@ -80,3 +80,22 @@ def test_sensitive_api_responses_are_not_cacheable_and_set_browser_security_head
     assert response.headers["referrer-policy"] == "no-referrer"
     assert response.headers["x-frame-options"] == "DENY"
     assert "microphone=()" in response.headers["permissions-policy"]
+
+
+def duplicate_endpoint_name():
+    return None
+
+
+def duplicate_endpoint_name():
+    from app.services.caregiver_permissions import require_caregiver_permission
+    require_caregiver_permission(None, "person", "caregiver", "view_lcr")
+
+
+def test_source_inspection_uses_actual_function_definition_when_names_repeat():
+    helpers, _ = _source_evidence(duplicate_endpoint_name)
+    assert helpers == ["require_caregiver_permission"]
+
+
+def test_scope_helpers_are_counted_as_authorization_evidence():
+    assert "_scope" in AUTH_HELPERS
+    assert "_caregiver_preferences_scope" in AUTH_HELPERS
