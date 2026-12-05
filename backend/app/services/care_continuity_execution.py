@@ -560,6 +560,7 @@ def execute_care_continuity_reconciliation(
             "extraction": {"available", "pending", "failed", "not_applicable"},
             "assessment": {"available", "pending", "failed", "not_applicable"},
             "review": {"required", "completed", "not_required", "pending"},
+            "reconciliation": {"pending", "failed"},
         }
         for name, value in stage_statuses.items():
             if name not in allowed or value not in allowed[name]:
@@ -571,13 +572,21 @@ def execute_care_continuity_reconciliation(
     failed_source_stage = any(stages.get(name) == "failed" for name in ("extraction", "assessment"))
     pending_source_stage = any(stages.get(name) == "pending" for name in ("extraction", "assessment"))
     pending_caregiver_review = stages.get("review") in {"required", "pending"}
+    pending_reconciliation = stages.get("reconciliation") == "pending"
     should_reconcile = bool(
         reconcile_lcr
         and not failed_source_stage
         and not pending_source_stage
         and not pending_caregiver_review
+        and not pending_reconciliation
     )
-    if failed_source_stage:
+    if pending_reconciliation:
+        stages["reconciliation"] = "pending"
+        lifecycle_status = "awaiting_reconciliation"
+    elif stages.get("reconciliation") == "failed":
+        stages["reconciliation"] = "failed"
+        lifecycle_status = "reconciliation_failed"
+    elif failed_source_stage:
         stages["reconciliation"] = "blocked_by_failed_source_stage"
         lifecycle_status = "blocked_by_failed_source_stage"
     elif pending_source_stage:
@@ -742,3 +751,103 @@ def execute_care_continuity_reconciliation(
     db.flush()
 
     return _receipt_result(receipt, replay=False)
+ 
+
+def recover_pending_situation_captures(
+    db: Session,
+    person_id: str,
+    *,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Retry persisted situation captures whose derived reconciliation never committed.
+
+    The source event/evidence and the pending marker are committed before the
+    first derived pass. A completed execution receipt is the idempotent proof
+    that recovery is no longer required. This function never edits/deletes
+    receipts and never commits; the caller owns the retry transaction.
+    """
+    bounded_limit = max(1, min(int(limit or 100), 500))
+    pending_receipts = (
+        db.query(CareContinuityExecutionReceipt)
+        .filter(
+            CareContinuityExecutionReceipt.person_id == person_id,
+            CareContinuityExecutionReceipt.workflow == "situation_capture_pending",
+            CareContinuityExecutionReceipt.status == "awaiting_reconciliation",
+        )
+        .order_by(
+            CareContinuityExecutionReceipt.created_at.asc(),
+            CareContinuityExecutionReceipt.id.asc(),
+        )
+        .limit(bounded_limit)
+        .all()
+    )
+    if not pending_receipts:
+        return {"status": "no_pending_work", "pending_count": 0, "recovered_count": 0, "skipped_count": 0}
+
+    completed_receipts = (
+        db.query(CareContinuityExecutionReceipt)
+        .filter(
+            CareContinuityExecutionReceipt.person_id == person_id,
+            CareContinuityExecutionReceipt.workflow == "situation_capture",
+            CareContinuityExecutionReceipt.status == "completed_in_caller_transaction",
+        )
+        .order_by(CareContinuityExecutionReceipt.created_at.desc())
+        .limit(1000)
+        .all()
+    )
+    completed_event_ids = {
+        str(event_id)
+        for receipt in completed_receipts
+        for event_id in ((receipt.source_refs or {}).get("source_event_ids") or [])
+        if event_id
+    }
+
+    recovered = []
+    skipped = 0
+    visited: set[str] = set()
+    for marker in pending_receipts:
+        refs = marker.source_refs if isinstance(marker.source_refs, dict) else {}
+        event_ids = [
+            str(value) for value in (refs.get("source_event_ids") or []) if value
+        ]
+        evidence_ids = [
+            str(value) for value in (refs.get("source_evidence_ids") or []) if value
+        ]
+        if len(event_ids) != 1:
+            skipped += 1
+            continue
+        event_id = event_ids[0]
+        if event_id in visited or event_id in completed_event_ids:
+            skipped += 1
+            continue
+        visited.add(event_id)
+        event = db.query(CareEvent).filter(
+            CareEvent.id == event_id,
+            CareEvent.person_id == person_id,
+        ).first()
+        if event is None:
+            skipped += 1
+            continue
+        result = execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="situation_capture",
+            source_event_id=event_id,
+            source_evidence_ids=evidence_ids,
+            reference_time=getattr(event, "occurred_at", None),
+        )
+        recovered.append({
+            "source_event_id": event_id,
+            "execution_receipt_id": result.get("execution_receipt_id"),
+            "idempotent_replay": bool(result.get("idempotent_replay")),
+            "lifecycle_status": result.get("lifecycle_status"),
+        })
+
+    return {
+        "status": "completed" if recovered else "no_recoverable_work",
+        "pending_count": len(pending_receipts),
+        "recovered_count": len(recovered),
+        "skipped_count": skipped,
+        "items": recovered,
+    }
+
