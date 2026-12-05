@@ -39,8 +39,8 @@ MEDICAL_TERMS = {
     "possible_sleep_disruption": ("sleep deprived", "no sleep", "hardly slept", "sleep disruption"),
     "possible_delirium_or_acute_confusional_state": ("delirium", "acute confusional state", "acute confusion"),
 }
-IMPROVEMENT = ("settled", "calmed", "calmer", "less distressed", "improved", "reduced", "eased")
-WORSENING = ("worsened", "more distressed", "became more upset", "increased agitation", "made it worse", "escalated")
+IMPROVEMENT = ("settled", "more settled", "calmed", "calmer", "less distressed", "less anxious", "less agitated", "improved", "reduced", "eased")
+WORSENING = ("worsened", "more distressed", "more upset", "more agitated", "became more upset", "increased agitation", "increased distress", "made it worse", "made her worse", "escalated")
 CONTEXT_KEYS = (
     "preceding_activity", "activity", "environment", "noise", "lighting", "temperature",
     "location", "people_present", "caregiver_approach", "communication", "routine_change",
