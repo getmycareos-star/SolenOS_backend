@@ -2065,8 +2065,38 @@ def evaluate_cide_endpoint(
             request_id=getattr(request.state, "request_id", None),
         )
     ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
+    # Backfill deterministic emergency screens independently so a later
+    # longitudinal aggregation failure cannot erase an immediate warning.
     try:
-        result = evaluate_cide_for_person(db, person_id, ref_time)
+        with db.begin_nested():
+            from app.services.cide_emergency_observation_screen import screen_structured_emergency_observations
+            screen_structured_emergency_observations(db, person_id, ref_time)
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "CIDE structured emergency screen failed during explicit reassessment",
+            extra={"person_id": person_id},
+        )
+    try:
+        with db.begin_nested():
+            from app.services.cide_emergency_event_screen import screen_emergency_care_events_and_assertions
+            screen_emergency_care_events_and_assertions(db, person_id, ref_time)
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "CIDE event emergency screen failed during explicit reassessment",
+            extra={"person_id": person_id},
+        )
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Emergency care warnings could not be saved",
+        ) from exc
+    try:
+        with db.begin_nested():
+            db.info["cide_reuse_persisted_signals"] = True
+            result = evaluate_cide_for_person(db, person_id, ref_time)
         db.commit()
         rows = db.query(CareDecision).filter(
             CareDecision.person_id == person_id,
@@ -2087,6 +2117,8 @@ def evaluate_cide_endpoint(
             status_code=503,
             detail="Care intelligence decisions could not be reconciled with the current care record",
         ) from exc
+    finally:
+        db.info.pop("cide_reuse_persisted_signals", None)
 
 
 @router.get("/cide/{person_id}/decisions")
