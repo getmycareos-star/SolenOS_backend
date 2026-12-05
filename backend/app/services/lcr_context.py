@@ -1620,6 +1620,8 @@ def _load_source_schema(bind: Any) -> tuple[frozenset[str], MetaData]:
     # role, and caregiver ownership can be checked during currentness resolution.
     if {"conversation_messages", "conversation_sessions"}.issubset(available_tables):
         present.extend(["conversation_messages", "conversation_sessions"])
+    if "ai_output_lcr_proposals" in available_tables:
+        present.append("ai_output_lcr_proposals")
     if present:
         metadata.reflect(bind=bind, only=list(dict.fromkeys(present)), resolve_fks=False)
     return available_tables, metadata
