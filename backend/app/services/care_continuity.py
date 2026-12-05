@@ -484,9 +484,10 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
     if effective_source_context:
         assertion.source_context = effective_source_context
     assertion.assertion_status = assertion_status
-    # AI proposal lineage is an interpretation, never a caregiver report or verified fact.
-    if payload.source_proposal_id:
-        assertion.epistemic_state = "inferred"
+    # A proposal reference identifies workflow lineage; it does not by itself
+    # mean the underlying statement was AI-generated. Direct caregiver reports
+    # accepted from Companion must remain reported. Only generated Qwen
+    # assistance summaries are classified as inferred interpretations.
     if payload.source_event_id:
         source_event = db.query(CareEvent).filter(
             CareEvent.id == payload.source_event_id,
@@ -546,6 +547,8 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
                 status_code=422,
                 detail="source_proposal_id must belong to the same care record",
             )
+        if source_proposal.proposal_type == "qwen_assistance_summary":
+            assertion.epistemic_state = "inferred"
         proposal_caregiver = db.query(Caregiver.id).filter(
             Caregiver.id == source_proposal.caregiver_id,
             Caregiver.person_id == payload.person_id,
