@@ -5,7 +5,6 @@ underlying LCR subject_type, event type, assertions, or source evidence.
 Unknown subject types remain unclassified instead of being guessed.
 """
 import re
-from typing import Iterable
 
 MONITORING_DIMENSIONS = (
     "physical_condition",
