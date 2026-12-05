@@ -53,6 +53,7 @@ from app.services.care_continuity import (
 )
 from app.core.config import get_settings
 from app.core.database import Base, database_schema_differences, get_db, SessionLocal
+from app.core.runtime_role_certification import collect_runtime_role_certification
 from app.services.caregiver_permissions import require_caregiver_permission, require_request_caregiver_permission
 from app.api.open_loops import router as open_loops_router, open_loop_maintenance_loop
 from app.request_metrics import RequestMetricsMiddleware
@@ -2457,6 +2458,7 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
     continuity_schema = "orm_verified"
     operational_workers = {}
     operational_integrity_triggers = []
+    runtime_role_certification = {"status": "not_applicable", "restricted": False, "checks": {}}
     # On PostgreSQL, also verify that Alembic has applied the same graph this
     # image ships and that migration-created LCR/privacy tables actually exist.
     # These reflected tables are not all represented in SQLAlchemy ORM metadata.
@@ -2513,6 +2515,8 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
                 "audit_log_access_records",
                 "privileged_access_logs",
                 "authorization_decisions",
+                "access_policy_decisions",
+                "caregiver_invitations",
                 "failed_access_attempts",
                 "care_notifications",
                 "qwen_job_events",
@@ -2549,7 +2553,8 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
                 WHERE tgrelid IN (
                     'privacy_incident_events'::regclass,
                     'audit_log_events'::regclass,
-                    'qwen_job_events'::regclass
+                    'qwen_job_events'::regclass,
+                    'access_policy_decisions'::regclass
                 )
                   AND NOT tgisinternal
             """)).scalars().all()
@@ -2558,6 +2563,8 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
                 "trg_privacy_incident_events_append_only",
                 "trg_audit_log_events_append_only",
                 "trg_qwen_job_events_no_update",
+                "trg_access_policy_decisions_append_only",
+                "trg_access_policy_decisions_no_truncate",
             }
             missing_integrity_triggers = sorted(
                 required_integrity_triggers - set(operational_integrity_triggers)
@@ -2570,6 +2577,65 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
                 raise HTTPException(
                     status_code=503,
                     detail="Database audit integrity protections are incomplete",
+                )
+
+            scal_trigger_rows = db.execute(text("""
+                SELECT trigger.tgname, procedure.proname, trigger.tgtype, trigger.tgenabled
+                FROM pg_trigger AS trigger
+                JOIN pg_class AS relation ON relation.oid = trigger.tgrelid
+                JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+                JOIN pg_proc AS procedure ON procedure.oid = trigger.tgfoid
+                WHERE namespace.nspname = 'public'
+                  AND relation.relname = 'access_policy_decisions'
+                  AND NOT trigger.tgisinternal
+                  AND trigger.tgname IN (
+                    'trg_access_policy_decisions_append_only',
+                    'trg_access_policy_decisions_no_truncate'
+                  )
+            """)).mappings().all()
+            scal_triggers = {row["tgname"]: row for row in scal_trigger_rows}
+            append_only = scal_triggers.get("trg_access_policy_decisions_append_only")
+            truncate_guard = scal_triggers.get("trg_access_policy_decisions_no_truncate")
+            if (
+                len(scal_trigger_rows) != 2
+                or append_only is None
+                or append_only["proname"] != "reject_access_policy_decision_mutation"
+                or not append_only["tgtype"] & 1
+                or not append_only["tgtype"] & 2
+                or not append_only["tgtype"] & 8
+                or not append_only["tgtype"] & 16
+                or append_only["tgenabled"] != "O"
+                or truncate_guard is None
+                or truncate_guard["proname"] != "reject_access_policy_decision_truncate"
+                or not truncate_guard["tgtype"] & 2
+                or not truncate_guard["tgtype"] & 32
+                or truncate_guard["tgtype"] & 1
+                or truncate_guard["tgenabled"] != "O"
+            ):
+                logger.error("Readiness failed: SCAL PostgreSQL trigger contract is incomplete")
+                raise HTTPException(
+                    status_code=503,
+                    detail="SCAL database integrity protections are incomplete",
+                )
+
+            invitation_indexes = db.execute(text("""
+                SELECT indexdef
+                FROM pg_indexes
+                WHERE schemaname = 'public'
+                  AND tablename = 'caregiver_invitations'
+                  AND indexname = 'uq_caregiver_invitation_pending_recipient'
+            """)).scalars().all()
+            if (
+                len(invitation_indexes) != 1
+                or "unique index" not in invitation_indexes[0].lower()
+                or "where" not in invitation_indexes[0].lower()
+                or "status" not in invitation_indexes[0].lower()
+                or "pending" not in invitation_indexes[0].lower()
+            ):
+                logger.error("Readiness failed: pending caregiver invitation uniqueness index is missing")
+                raise HTTPException(
+                    status_code=503,
+                    detail="Caregiver invitation integrity protections are incomplete",
                 )
 
             heartbeat_rows = db.execute(text("""
@@ -2587,6 +2653,19 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
                 }
                 for row in heartbeat_rows
             }
+            try:
+                runtime_role_certification = collect_runtime_role_certification(db.connection())
+            except Exception as exc:
+                runtime_role_certification = {
+                    "status": "unavailable",
+                    "restricted": False,
+                    "checks": {},
+                }
+                logger.error(
+                    "Readiness runtime-role certification unavailable exception type=%s",
+                    type(exc).__name__,
+                )
+
             migration_state = "current"
             migration_head = sorted(applied_heads)[0]
             continuity_schema = "verified"
@@ -2609,6 +2688,7 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
         "continuity_schema": continuity_schema,
         "operational_workers": operational_workers,
         "operational_integrity_triggers": operational_integrity_triggers,
+        "runtime_role_certification": runtime_role_certification,
         # Railway injects this immutable source revision at build/deploy time.
         "deployment_commit": os.getenv("RAILWAY_GIT_COMMIT_SHA"),
         "app": settings.app_name,
