@@ -357,3 +357,46 @@ def test_person_voice_caregiver_interpretation_cannot_be_recorded_as_certain():
     )
     assert response.status_code == 422, response.text
     assert "must remain uncertain" in response.text
+
+
+
+def test_idempotent_correction_replay_rejects_replacement_that_is_no_longer_active():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice withdrawn replay recipient")
+    original_id = _seed_voice_entry(session)
+    first = client.post(
+        f"/api/v1/person-voice/{original_id}/corrections",
+        headers=headers,
+        json=_correction_payload(),
+    )
+    assert first.status_code == 201, first.text
+    replacement_id = first.json()["replacement_assertion"]["id"]
+
+    db = TestingSessionLocal()
+    try:
+        replacement = db.query(CareAssertion).filter(
+            CareAssertion.id == replacement_id,
+            CareAssertion.person_id == session["person"]["id"],
+        ).one()
+        replacement.assertion_status = "withdrawn"
+        db.commit()
+    finally:
+        db.close()
+
+    replay = client.post(
+        f"/api/v1/person-voice/{original_id}/corrections",
+        headers=headers,
+        json=_correction_payload(),
+    )
+    assert replay.status_code == 409, replay.text
+    assert "already been corrected" in replay.text
+
+    db = TestingSessionLocal()
+    try:
+        replacements = db.query(CareAssertion).filter(
+            CareAssertion.person_id == session["person"]["id"],
+            CareAssertion.field == "persons_voice.personal_preferences",
+        ).all()
+        assert len([row for row in replacements if row.id == replacement_id]) == 1
+    finally:
+        db.close()
