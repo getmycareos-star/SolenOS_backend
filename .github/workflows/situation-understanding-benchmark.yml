@@ -50,6 +50,8 @@ on:
       - "backend/app/services/qwen_gateway.py"
       - "backend/app/services/capture_review.py"
       - "backend/app/services/companion_care_updates.py"
+      - "backend/app/services/lcr_context.py"
+      - "backend/tests/test_behavioral_intelligence_lcr_context.py"
       - "backend/app/api/companion_review.py"
       - "backend/tests/test_companion_care_update_workflow.py"
       - "backend/app/services/lcr_context.py"
