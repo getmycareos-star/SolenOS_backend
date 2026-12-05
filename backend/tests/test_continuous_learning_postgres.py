@@ -22,6 +22,7 @@ def test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals():
     client = TestClient(app)
     created = _session(client, "Learning test " + uuid.uuid4().hex[:8])
     headers = {"Authorization": f"Bearer {created['access_token']}"}
+    _enable_improvement_consent(client, created, headers)
     person_id = created["person"]["id"]
     now = datetime.now(timezone.utc).isoformat()
     events = [{
@@ -98,6 +99,7 @@ def test_learning_summary_cannot_cross_care_record_boundary():
     second = _session(client, "Second " + uuid.uuid4().hex[:8])
     first_headers = {"Authorization": f"Bearer {first['access_token']}"}
     second_headers = {"Authorization": f"Bearer {second['access_token']}"}
+    _enable_improvement_consent(client, first, first_headers)
     event = {
         "idempotency_key": uuid.uuid4().hex, "event_name": "workflow_completed",
         "workflow": "daily_care", "outcome": "success",
@@ -118,6 +120,7 @@ def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
     for index in range(5):
         created = _session(client, "Aggregate participant " + str(index) + "-" + uuid.uuid4().hex[:6])
         headers = {"Authorization": f"Bearer {created['access_token']}"}
+        _enable_improvement_consent(client, created, headers)
         event = {
             "idempotency_key": uuid.uuid4().hex,
             "event_name": "api_write_failed",
