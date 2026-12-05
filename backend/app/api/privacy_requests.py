@@ -14,7 +14,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import MetaData, Table, inspect as sa_inspect, select, text
+from sqlalchemy import MetaData, Table, func, inspect as sa_inspect, select, text
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -1066,6 +1066,33 @@ def fulfil_approved_deletion(
     # erasure statements when the inspection connection closes.
     bind = db.connection()
     inspector = sa_inspect(bind)
+    # Recompute de-identified learning aggregates against the post-erasure
+    # population before deleting this subject's raw events. Aggregates that no
+    # longer meet k=5 are removed with their dependent improvement proposals.
+    if inspector.has_table("learning_aggregates") and inspector.has_table("product_usage_events"):
+        from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent
+        aggregate_rows = db.query(LearningAggregate).all()
+        for aggregate in aggregate_rows:
+            event_count, distinct_people = db.query(
+                func.count(ProductUsageEvent.id),
+                func.count(func.distinct(ProductUsageEvent.person_id)),
+            ).filter(
+                ProductUsageEvent.workflow == aggregate.workflow,
+                ProductUsageEvent.event_name == aggregate.event_name,
+                ProductUsageEvent.occurred_at >= aggregate.window_start,
+                ProductUsageEvent.occurred_at <= aggregate.window_end,
+                ProductUsageEvent.person_id != person_id,
+            ).one()
+            if int(distinct_people or 0) < 5:
+                db.query(LearningImprovement).filter(
+                    LearningImprovement.aggregate_id == aggregate.id
+                ).delete(synchronize_session=False)
+                db.delete(aggregate)
+            else:
+                aggregate.event_count = int(event_count or 0)
+                aggregate.distinct_people = int(distinct_people)
+                aggregate.minimum_subject_threshold = 5
+
     if inspector.has_table("legal_holds"):
         holds = db.execute(
             text("SELECT hold_status FROM legal_holds WHERE subject_id = :subject_id"),
