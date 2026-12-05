@@ -295,3 +295,30 @@ def test_person_voice_accepts_new_person_centred_categories_and_communication_pr
         assert saved.source_context["support_used"] == "The caregiver offered the person's usual picture choices."
     finally:
         db.close()
+
+
+
+def test_person_voice_correction_cannot_cross_care_record_boundaries():
+    client = TestClient(app)
+    owner_session, owner_headers = _create_session(client, "Person Voice owner")
+    foreign_session, _ = _create_session(client, "Person Voice foreign")
+    foreign_entry_id = _seed_voice_entry(foreign_session)
+
+    response = client.post(
+        f"/api/v1/care-continuity/person-voice/{foreign_entry_id}/corrections",
+        headers=owner_headers,
+        json=_correction_payload(),
+    )
+    assert response.status_code == 404, response.text
+
+    db = TestingSessionLocal()
+    try:
+        foreign_entry = db.query(CareAssertion).filter_by(id=foreign_entry_id).one()
+        assert foreign_entry.person_id == foreign_session["person"]["id"]
+        assert foreign_entry.assertion_status == "reported"
+        assert db.query(CareAssertion).filter_by(
+            person_id=owner_session["person"]["id"],
+            field="persons_voice.personal_preferences",
+        ).count() == 0
+    finally:
+        db.close()
