@@ -673,3 +673,44 @@ def test_companion_contract_preserves_behavioural_uncertainty_and_medical_bounda
     assert "Do not infer a stable personal baseline when observation coverage is unknown" in prompt
     assert "new, sudden, marked or worsening changes may have physical or medical contributors" in prompt
     assert "Never diagnose the contributor." in prompt
+
+
+
+def test_companion_caregiver_impact_and_supervision_context_is_exact_source_grounded(monkeypatch):
+    source = (
+        "Mum became restless overnight. I am exhausted from staying awake. "
+        "She now needs someone nearby overnight. Personal care has become difficult for me."
+    )
+    output = {
+        "observations": [{
+            "source_quote": source,
+            "event_time_quote": "",
+            "behavioral_context": {
+                "caregiver_impact": "I am exhausted from staying awake",
+                "supervision_requirement": "needs someone nearby overnight",
+                "care_task_difficulty": "Personal care has become difficult for me",
+                "environment": "a dark unfamiliar room that was never mentioned",
+            },
+        }],
+        "open_questions": [],
+    }
+    captured = {}
+    monkeypatch.setattr(
+        qwen_gateway,
+        "qwen_chat",
+        lambda messages, **kwargs: captured.setdefault("prompt", messages[0]["content"]) or json.dumps(output),
+    )
+    # Return the model payload while retaining the exact prompt for contract assertions.
+    def fake_qwen_chat(messages, **kwargs):
+        captured["prompt"] = messages[0]["content"]
+        return json.dumps(output)
+    monkeypatch.setattr(qwen_gateway, "qwen_chat", fake_qwen_chat)
+    result = qwen_gateway.extract_companion_care_candidates(source)
+    context = result["observations"][0]["behavioral_context"]
+    assert context == {
+        "caregiver_impact": "I am exhausted from staying awake",
+        "supervision_requirement": "needs someone nearby overnight",
+        "care_task_difficulty": "Personal care has become difficult for me",
+    }
+    assert "caregiver impact" in captured["prompt"]
+    assert "supervision needs" in captured["prompt"]
