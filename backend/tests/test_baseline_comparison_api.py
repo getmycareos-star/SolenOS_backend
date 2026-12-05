@@ -67,6 +67,8 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
         assert payload["person_id"] == person_id
         assert payload["read_only"] is True
         assert {item["id"] for item in payload["baselines"]} == {baseline_id, prior_baseline_id}
+        sleep_baseline = next(item for item in payload["baselines"] if item["id"] == baseline_id)
+        assert sleep_baseline["monitoring_dimensions"] == ["physical_condition"]
         prior = next(item for item in payload["baselines"] if item["id"] == prior_baseline_id)
         assert prior["is_active"] is False and prior["superseded_by_baseline_id"] == baseline_id
         assert change_id in {item["id"] for item in payload["changes"]}
@@ -79,6 +81,7 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
         assert projected_change["baseline_coverage_fraction"] == 1.0
         assert projected_change["current_coverage_fraction"] == 0.5
         assert projected_change["time_provenance"] == "observed_at_from_source_assertions"
+        assert projected_change["monitoring_dimensions"] == ["mobility"]
         assert {event["id"] for event in payload["events"]} >= {event_id, current_event_id}
         assert [item["id"] for item in payload["source_evidence"]] == [source_id]
         assert payload["source_evidence"][0]["source_text"].startswith("The caregiver reports")
