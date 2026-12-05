@@ -53,12 +53,31 @@ def collect_postgres_security_posture(bind):
         table["policies"] = by_table.get((table["schema_name"], table["table_name"]), [])
         table["has_policy"] = bool(table["policies"])
         table["owner_is_current_role"] = table["table_owner"] == identity["current_role"]
+        # Static guard against obviously permissive placeholder policies. This
+        # is deliberately only a signal: policy expressions still require
+        # human review and adversarial execution tests.
+        expected_role = identity["current_role"]
+        table["has_tenant_context_policy_signal"] = any(
+            expected_role in policy.get("roles", [])
+            and policy.get("command") in {"ALL", "SELECT", "INSERT", "UPDATE", "DELETE"}
+            and "app.current_person_id" in (
+                (policy.get("using_expression") or "") + " "
+                + (policy.get("check_expression") or "")
+            )
+            and (policy.get("using_expression") or "").strip().lower() not in {"true", "(true)"}
+            and (policy.get("check_expression") or "").strip().lower() not in {"true", "(true)"}
+            for policy in table["policies"]
+        )
     unsafe = any(identity[k] for k in (
         "current_role_is_superuser", "current_role_bypasses_rls",
         "session_role_is_superuser", "session_role_bypasses_rls"
     ))
     owned = [t for t in tables if t["owner_is_current_role"]]
-    incomplete = [t for t in tables if not t["rls_enabled"] or not t["rls_forced"] or not t["has_policy"]]
+    incomplete = [
+        t for t in tables
+        if not t["rls_enabled"] or not t["rls_forced"]
+        or not t["has_policy"] or not t["has_tenant_context_policy_signal"]
+    ]
     return {
         "schema_version":"solenos-postgres-security-posture-v1",
         "purpose":"Read-only evidence collection; no schema or role changes are made.",
@@ -76,7 +95,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output")
     parser.add_argument("--require-restricted-role",action="store_true")
-    parser.add_argument("--require-rls-coverage",action="store_true", help="Fail unless every discovered person_id table has RLS enabled, forced, and at least one policy.")
+    parser.add_argument("--require-rls-coverage",action="store_true", help="Fail unless every discovered person_id table has forced RLS and a non-trivial policy for the connected role referencing transaction-local person context. This static gate is not semantic proof.")
     args=parser.parse_args()
     report=collect_postgres_security_posture(engine)
     rendered=json.dumps(report,indent=2,sort_keys=True,default=str)+"\n"
