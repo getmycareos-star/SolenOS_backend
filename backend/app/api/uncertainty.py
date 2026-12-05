@@ -22,6 +22,7 @@ from app.schemas.uncertainty import (
     SubjectUncertaintySummary,
 )
 from app.services.uncertainty import UncertaintyEngine
+from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.uncertainty_intelligence import analyze_uncertainty, evidence_record_to_uncertainty_item
 from app.schemas.uncertainty import UncertaintyAnalysisRequest, UncertaintyAnalysisResponse, OpenQuestionReviewCreate, OpenQuestionReviewResponse
 from app.schemas.uncertainty import ClaimDependencyCreate, ClaimDependency
@@ -38,7 +39,20 @@ router = APIRouter(prefix="/uncertainty", tags=["uncertainty"])
 def get_engine(request: Request, db: Session = Depends(get_db)) -> UncertaintyEngine:
     # Derive scope from the server-validated bearer session, never request body IDs.
     person_id, caregiver_id = _scoped_identity(request, db)
-    return UncertaintyEngine(db, person_id=person_id, caregiver_id=caregiver_id)
+    require_caregiver_permission(
+        db, person_id, caregiver_id, "view_lcr",
+        request_id=getattr(request.state, "request_id", None),
+    )
+    engine = UncertaintyEngine(db, person_id=person_id, caregiver_id=caregiver_id)
+    engine._scal_request_id = getattr(request.state, "request_id", None)
+    return engine
+
+
+def _require_uncertainty_permission(engine: UncertaintyEngine, permission: str) -> None:
+    require_caregiver_permission(
+        engine.db, str(engine.person_id), str(engine.caregiver_id), permission,
+        request_id=getattr(engine, "_scal_request_id", None),
+    )
 
 def _require_person_scope(engine: UncertaintyEngine, person_id: str) -> None:
     if engine.person_id is not None and person_id != engine.person_id:
@@ -47,6 +61,7 @@ def _require_person_scope(engine: UncertaintyEngine, person_id: str) -> None:
 
 @router.post("/gaps", response_model=InformationGap)
 def create_gap(gap: InformationGapCreate, engine: UncertaintyEngine = Depends(get_engine)):
+    _require_uncertainty_permission(engine, "add_evidence")
     try:
         return engine.create_information_gap(gap)
     except ValueError as exc:
@@ -73,6 +88,7 @@ def update_gap(
     update: InformationGapUpdate,
     engine: UncertaintyEngine = Depends(get_engine),
 ):
+    _require_uncertainty_permission(engine, "correct_records")
     try:
         result = engine.update_information_gap(gap_id, update)
     except ValueError as exc:
@@ -84,6 +100,7 @@ def update_gap(
 
 @router.post("/questions", response_model=OpenQuestion)
 def create_question(question: OpenQuestionCreate, engine: UncertaintyEngine = Depends(get_engine)):
+    _require_uncertainty_permission(engine, "add_evidence")
     try:
         return engine.create_open_question(question)
     except ValueError as exc:
@@ -232,6 +249,7 @@ def update_question(
     update: OpenQuestionUpdate,
     engine: UncertaintyEngine = Depends(get_engine),
 ):
+    _require_uncertainty_permission(engine, "correct_records")
     try:
         result = engine.update_open_question(question_id, update)
     except ValueError as exc:
@@ -279,6 +297,7 @@ def review_question_answer(
     review: OpenQuestionReviewCreate,
     engine: UncertaintyEngine = Depends(get_engine),
 ):
+    _require_uncertainty_permission(engine, "correct_records")
     """Append a scoped decision for the latest answer; accepted reports enter LCR as unverified assertions."""
     if not engine.person_id or not engine.caregiver_id:
         raise HTTPException(status_code=403, detail="A session-bound caregiver reviewer is required")
@@ -486,6 +505,7 @@ def list_question_review_history(
 def create_contradiction(
     contradiction: ContradictionCreate, engine: UncertaintyEngine = Depends(get_engine)
 ):
+    _require_uncertainty_permission(engine, "add_evidence")
     try:
         return engine.create_contradiction(contradiction)
     except ValueError as exc:
@@ -512,6 +532,7 @@ def update_contradiction(
     update: ContradictionUpdate,
     engine: UncertaintyEngine = Depends(get_engine),
 ):
+    _require_uncertainty_permission(engine, "correct_records")
     try:
         result = engine.update_contradiction(contradiction_id, update)
     except ValueError as exc:
@@ -536,6 +557,7 @@ def list_contradiction_resolution_history(
 def create_assessment(
     assessment: UncertaintyAssessmentCreate, engine: UncertaintyEngine = Depends(get_engine)
 ):
+    _require_uncertainty_permission(engine, "add_evidence")
     if assessment.confidence is not None:
         raise HTTPException(
             status_code=422,
@@ -607,6 +629,7 @@ def create_claim_dependency(
     dependency: ClaimDependencyCreate,
     engine: UncertaintyEngine = Depends(get_engine),
 ):
+    _require_uncertainty_permission(engine, "add_evidence")
     """Persist a same-person, append-only, acyclic claim dependency."""
     if engine.person_id is None or str(dependency.person_id) != str(engine.person_id):
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
@@ -714,6 +737,7 @@ def analyze_and_persist_uncertainty(
     request: UncertaintyAnalysisRequest,
     engine: UncertaintyEngine = Depends(get_engine),
 ):
+    _require_uncertainty_permission(engine, "add_evidence")
     """Analyze a real workflow claim and persist the epistemic result.
 
     The endpoint resolves evidence and conflict IDs from person-scoped persisted
