@@ -112,6 +112,19 @@ jobs:
         working-directory: backend
         run: python -m alembic upgrade head
 
+      - name: Capture PostgreSQL tenant-table and RLS posture (CI role is not production certification)
+        working-directory: backend
+        run: |
+          mkdir -p ../artifacts
+          python scripts/postgres_security_posture.py --output ../artifacts/postgres-security-posture.json
+      - name: Upload PostgreSQL security posture evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: solenos-postgres-security-posture
+          path: artifacts/postgres-security-posture.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Verify baseline comparison source isolation on PostgreSQL
         working-directory: backend
         run: python -m pytest tests/test_baseline_comparison_api.py -q
