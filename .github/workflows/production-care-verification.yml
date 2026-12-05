@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "backend/scripts/run_production_care_verification.py"
+      - "backend/scripts/postgres_security_posture.py"
+      - "backend/app/core/runtime_role_certification.py"
+      - "backend/app/main.py"
       - "backend/app/services/lcr_context.py"
       - ".github/workflows/production-care-verification.yml"
   workflow_dispatch:
