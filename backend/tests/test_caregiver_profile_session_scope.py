@@ -515,3 +515,52 @@ def test_current_caregiver_profile_is_resolved_from_authenticated_session():
     assert response.status_code == 200, response.text
     assert response.json()["id"] == session["caregiver"]["profile_id"]
     assert response.json()["person_id"] == session["person"]["id"]
+
+
+def test_context_collection_routes_only_return_shared_and_current_caregiver_private_rows():
+    client = TestClient(app)
+    session = create_session(client)
+    person_id = session["person"]["id"]
+    own_profile_id = session["caregiver"]["profile_id"]
+    other_profile_id, _ = create_second_profile(person_id)
+
+    db = TestSessionLocal()
+    try:
+        own_context = CaregiverContext(
+            person_id=person_id,
+            caregiver_id=own_profile_id,
+            availability_notes="Own private availability",
+            effective_start=datetime.now(timezone.utc),
+        )
+        other_context = CaregiverContext(
+            person_id=person_id,
+            caregiver_id=other_profile_id,
+            availability_notes="Other caregiver private availability",
+            effective_start=datetime.now(timezone.utc),
+        )
+        shared_context = CaregiverContext(
+            person_id=person_id,
+            caregiver_id=None,
+            availability_notes="Shared care-circle context",
+            effective_start=datetime.now(timezone.utc),
+        )
+        db.add_all([own_context, other_context, shared_context])
+        db.commit()
+        db.refresh(own_context)
+        db.refresh(other_context)
+        db.refresh(shared_context)
+        own_id, other_id, shared_id = own_context.id, other_context.id, shared_context.id
+    finally:
+        db.close()
+
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    for path in (
+        "/api/v1/caregiver-contexts",
+        f"/api/v1/caregiver-contexts/{person_id}",
+    ):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 200, response.text
+        returned_ids = {item["id"] for item in response.json()}
+        assert own_id in returned_ids
+        assert shared_id in returned_ids
+        assert other_id not in returned_ids
