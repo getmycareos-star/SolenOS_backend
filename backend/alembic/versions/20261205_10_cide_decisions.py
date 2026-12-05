@@ -98,11 +98,30 @@ def upgrade():
     FOR EACH ROW EXECUTE FUNCTION reject_cide_decision_mutation()
     """)
     op.execute("""
-    CREATE OR REPLACE FUNCTION reject_decision_outcome_mutation() RETURNS trigger AS $$
+    CREATE OR REPLACE FUNCTION reject_decision_outcome_mutation() RETURNS trigger AS $
     BEGIN
         RAISE EXCEPTION 'Decision outcomes are append-only';
     END;
-    $$ LANGUAGE plpgsql
+    $ LANGUAGE plpgsql
+    """)
+    op.execute("""
+    CREATE OR REPLACE FUNCTION reject_cide_truncate() RETURNS trigger AS $
+    BEGIN
+        RAISE EXCEPTION 'CIDE decision history cannot be truncated';
+    END;
+    $ LANGUAGE plpgsql
+    """)
+    op.execute("DROP TRIGGER IF EXISTS trg_care_decisions_no_truncate ON care_decisions")
+    op.execute("DROP TRIGGER IF EXISTS trg_decision_outcomes_no_truncate ON decision_outcomes")
+    op.execute("""
+    CREATE TRIGGER trg_care_decisions_no_truncate
+    BEFORE TRUNCATE ON care_decisions
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_cide_truncate()
+    """)
+    op.execute("""
+    CREATE TRIGGER trg_decision_outcomes_no_truncate
+    BEFORE TRUNCATE ON decision_outcomes
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_cide_truncate()
     """)
     op.execute("DROP TRIGGER IF EXISTS trg_decision_outcomes_append_only ON decision_outcomes")
     op.execute("""
@@ -130,6 +149,9 @@ def downgrade():
         if count:
             raise RuntimeError("Refusing to remove CIDE decisions; export/reconcile them first.")
 
+    op.execute("DROP TRIGGER IF EXISTS trg_decision_outcomes_no_truncate ON decision_outcomes")
+    op.execute("DROP TRIGGER IF EXISTS trg_care_decisions_no_truncate ON care_decisions")
+    op.execute("DROP FUNCTION IF EXISTS reject_cide_truncate()")
     op.execute("DROP TRIGGER IF EXISTS trg_decision_outcomes_append_only ON decision_outcomes")
     op.execute("DROP FUNCTION IF EXISTS reject_decision_outcome_mutation()")
     op.execute("DROP TRIGGER IF EXISTS trg_cide_decisions_immutable ON care_decisions")
