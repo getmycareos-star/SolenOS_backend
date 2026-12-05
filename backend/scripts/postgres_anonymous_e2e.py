@@ -26,7 +26,7 @@ from app.core.change_enums import SituationType, SituationState
 from app.models.change import Situation as SituationModel
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.qwen_background_job import QwenBackgroundJob
-from app.models.care import CareEvent
+from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion
 from app.models.open_loop import OpenLoopRecord
 
@@ -594,6 +594,45 @@ def main():
         require(status in {200, 201} and source_record.get("id"),
                 f"PostgreSQL source evidence creation failed: {status}: {source_record}")
         professional_source_id = source_record["id"]
+
+        # The anonymous bearer is the authority. Persisted ownership and
+        # attribution must come from the server-bound session, and a second
+        # anonymous caregiver must not spoof either identifier.
+        with SessionLocal() as db:
+            persisted_source = db.query(Evidence).filter_by(
+                id=professional_source_id
+            ).one_or_none()
+            require(
+                persisted_source is not None
+                and persisted_source.person_id == person_a
+                and persisted_source.uploaded_by_caregiver_id == caregiver_a,
+                "Anonymous evidence creation did not persist the authenticated person/caregiver attribution",
+            )
+        status, visible_anonymous_evidence = request(
+            "GET", f"/api/v1/evidence/{person_a}", token=token_a
+        )
+        require(
+            status == 200
+            and any(item.get("id") == professional_source_id for item in visible_anonymous_evidence),
+            f"Anonymous caregiver could not read the evidence it just created: {status}: {visible_anonymous_evidence}",
+        )
+        status, spoofed_anonymous_evidence = request(
+            "POST", "/api/v1/evidence", token=token_b, body={
+                "person_id": person_a,
+                "uploaded_by_caregiver_id": caregiver_a,
+                "type": "document",
+                "evidence_kind": "documented_record",
+                "epistemic_status": "unverified",
+                "source_text": "Must be rejected: another anonymous identity cannot create evidence for this person.",
+                "source_type": "ci_cross_person_spoof_attempt",
+                "ingestion_key": "postgres-anonymous-cross-person-spoof-001",
+            },
+        )
+        require(
+            status in {403, 404},
+            f"Foreign anonymous identity created evidence for another person's care record: {status}: {spoofed_anonymous_evidence}",
+        )
+
         # Evidence-review idempotency must hold on real PostgreSQL, including
         # an independent history read and a changed-payload key conflict.
         evidence_review_payload = {
