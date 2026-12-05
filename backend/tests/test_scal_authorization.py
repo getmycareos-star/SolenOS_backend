@@ -5,8 +5,7 @@ from app.services.scal_authorization import SCAL_PERMISSION_CATALOG, evaluate_ca
 from app.services.caregiver_permissions import caregiver_has_permission, require_caregiver_permission
 
 def grant(**kw):
-    data = dict(status="active", revoked_at=None, access_scope="full_record", role="family",
-                can_manage_members=False, permissions=["view_lcr", "view_documents"])
+    data = dict(status="active", revoked_at=None, access_scope="full_record", role="family", can_manage_members=False, permissions=["view_lcr", "view_documents"])
     data.update(kw)
     return SimpleNamespace(**data)
 
@@ -14,9 +13,7 @@ def test_closed_catalog_denies_unknown_permission():
     assert "view_lcr" in SCAL_PERMISSION_CATALOG
     assert not evaluate_caregiver_grant(grant(), "admin_everything").allowed
 
-@pytest.mark.parametrize("g", [None, grant(status="revoked"), grant(revoked_at=object()),
-                                grant(access_scope="unknown"), grant(permissions=None),
-                                grant(permissions={"view_lcr": True}), grant(permissions=[None])])
+@pytest.mark.parametrize("g", [None, grant(status="revoked"), grant(revoked_at=object()), grant(access_scope="unknown"), grant(permissions=None), grant(permissions={"view_lcr": True}), grant(permissions=[None])])
 def test_invalid_membership_or_grant_fails_closed(g):
     assert not evaluate_caregiver_grant(g, "view_lcr").allowed
 
@@ -35,19 +32,36 @@ def test_primary_authority_requires_both_persisted_attributes():
     assert evaluate_caregiver_grant(grant(role="primary", can_manage_members=True, permissions=[]), "view_lcr").allowed
     assert not evaluate_caregiver_grant(grant(role="primary", can_manage_members=False, permissions=[]), "view_lcr").allowed
 
-def test_denial_is_generic_and_policy_reason_is_recorded(monkeypatch):
+def test_denied_operation_is_generic_and_audited(monkeypatch):
     import app.services.caregiver_permissions as mod
     captured = {}
-    monkeypatch.setattr(mod, "persist_denied_decision", lambda db, **kw: captured.update(kw))
+    monkeypatch.setattr(mod, "persist_policy_decision", lambda db, **kw: captured.update(kw))
     class Query:
-        def filter(self, *a): return self
+        def filter(self, *args): return self
         def populate_existing(self): return self
-        def with_for_update(self, **kw): return self
+        def with_for_update(self, **kwargs): return self
         def first(self): return grant(permissions=["view_documents"])
     class DB:
         def query(self, model): return Query()
-    with pytest.raises(HTTPException) as e:
-        require_caregiver_permission(DB(), "p", "c", "view_lcr")
-    assert e.value.status_code == 403
-    assert e.value.detail == "This caregiver is not authorized to perform this operation."
+    with pytest.raises(HTTPException) as exc:
+        require_caregiver_permission(DB(), "person-1", "caregiver-1", "view_lcr")
+    assert exc.value.status_code == 403
+    assert exc.value.detail == "This caregiver is not authorized to perform this operation."
+    assert captured["decision"] == "deny"
     assert captured["reason_code"] == "permission_not_granted"
+
+def test_allowed_operation_is_audited(monkeypatch):
+    import app.services.caregiver_permissions as mod
+    captured = {}
+    monkeypatch.setattr(mod, "persist_policy_decision", lambda db, **kw: captured.update(kw))
+    class Query:
+        def filter(self, *args): return self
+        def populate_existing(self): return self
+        def with_for_update(self, **kwargs): return self
+        def first(self): return grant()
+    class DB:
+        def query(self, model): return Query()
+    result = require_caregiver_permission(DB(), "person-1", "caregiver-1", "view_lcr")
+    assert result is not None
+    assert captured["decision"] == "allow"
+    assert captured["reason_code"] == "explicit_permission_grant"
