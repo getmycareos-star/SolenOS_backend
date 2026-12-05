@@ -107,6 +107,22 @@ def _sentence_has_unnegated_term(text: str, terms: tuple[str, ...]) -> bool:
     return any(_contains_unnegated_term(text, term) for term in terms)
 
 
+def _contains_negated_term(text: str, term: str) -> bool:
+    """Return true when a matched phrase is explicitly negated in its own clause."""
+    prefix_match = term.endswith("*")
+    token = term[:-1] if prefix_match else term
+    pattern = r"\\b" + re.escape(token).replace(r"\\ ", r"\\s+") + (
+        r"\\w*" if prefix_match else r"\\b"
+    )
+    sentences = re.split(r"(?<=[.!?;])\\s+|\\n+", text)
+    for sentence in sentences:
+        for clause in re.split(r"\\b(?:but|however|although|yet|then)\\b", sentence):
+            for match in re.finditer(pattern, clause, re.IGNORECASE):
+                if _NEGATION_PATTERN.search(clause[max(0, match.start() - 72):match.start()]):
+                    return True
+    return False
+
+
 def _source_or_attribute_has_unnegated_term(attribute: str, source: str, term: str) -> bool:
     """Prefer source polarity over a structured label that may merely name the concept."""
     if _contains_term(source, term):
@@ -264,11 +280,18 @@ def _response(row: dict[str, Any], context: dict[str, str]) -> str:
     value = _text(context.get("outcome") or context.get("response"))
     source = _text(row.get("source_passage"))
     combined = value + " " + source
-    if any(_contains_unnegated_term(combined, term) for term in WORSENING):
+    worsening = any(_contains_unnegated_term(combined, term) for term in WORSENING)
+    improvement = any(_contains_unnegated_term(combined, term) for term in IMPROVEMENT)
+    negated_improvement = any(_contains_negated_term(combined, term) for term in IMPROVEMENT)
+    if worsening and improvement:
+        return "reported_mixed_or_unclear"
+    if worsening:
         return "reported_worsening"
-    if any(_contains_unnegated_term(combined, term) for term in IMPROVEMENT):
+    if improvement and negated_improvement:
+        return "reported_mixed_or_unclear"
+    if improvement:
         return "reported_improvement"
-    return "reported_mixed_or_unclear" if value else "outcome_not_recorded"
+    return "reported_mixed_or_unclear" if value or negated_improvement else "outcome_not_recorded"
 
 
 def build_behavioral_intelligence(
