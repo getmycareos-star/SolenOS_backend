@@ -248,3 +248,50 @@ def test_usage_collection_is_not_persisted_without_explicit_opt_in():
     assert response.json()["skipped"] == "improvement_consent_not_granted"
     with SessionLocal() as db:
         assert db.query(ProductUsageEvent).filter_by(person_id=person_id, caregiver_id=caregiver_id).count() == 0
+
+
+def test_recurrence_signal_has_audited_human_review_without_identity_disclosure(monkeypatch):
+    token = "learning-signal-reviewer-token-" + uuid.uuid4().hex
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", token)
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "ci-signal-reviewer")
+    client = TestClient(app)
+    created = _session(client, "Signal review " + uuid.uuid4().hex[:8])
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    _enable_improvement_consent(client, created, headers)
+    for _ in range(3):
+        event = {
+            "idempotency_key": uuid.uuid4().hex,
+            "event_name": "api_write_failed",
+            "workflow": "documents",
+            "outcome": "failure",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "properties": {"surface": "browser_api", "failure_code": "http_5xx"},
+        }
+        response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
+        assert response.status_code == 200, response.text
+
+    reviewer_headers = {"X-SolenOS-Learning-Reviewer-Token": token}
+    listed = client.get("/api/v1/learning/reviewer/signals", headers=reviewer_headers)
+    assert listed.status_code == 200, listed.text
+    signal = next(item for item in listed.json()["signals"] if item["workflow"] == "documents")
+    assert signal["evidence_count"] == 3
+    assert "person_id" not in signal and "caregiver_id" not in signal and "evidence_event_ids" not in signal
+
+    triaged = client.patch(
+        f"/api/v1/learning/reviewer/signals/{signal['id']}",
+        headers=reviewer_headers,
+        json={"status": "triaged"},
+    )
+    assert triaged.status_code == 200, triaged.text
+    resolved = client.patch(
+        f"/api/v1/learning/reviewer/signals/{signal['id']}",
+        headers=reviewer_headers,
+        json={"status": "resolved", "resolution_note": "Confirmed as a repeated document API failure pattern."},
+    )
+    assert resolved.status_code == 200, resolved.text
+    with SessionLocal() as db:
+        stored = db.query(LearningSignal).filter_by(id=signal["id"]).one()
+        assert stored.status == "resolved"
+        assert stored.reviewer_id == "ci-signal-reviewer"
+        assert stored.reviewed_at is not None
+        assert stored.resolution_note
