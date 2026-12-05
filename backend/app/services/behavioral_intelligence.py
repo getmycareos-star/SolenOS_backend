@@ -304,11 +304,23 @@ def build_behavioral_intelligence(
         dates = {r["_occurred"].date().isoformat() for r in rows}
         recurring = len(rows) >= MIN_EPISODES and len(dates) >= MIN_DAYS
         ids = sorted({_source_id(r) for r in rows})
+        first_observed = min(r["_occurred"] for r in rows)
+        last_observed = max(r["_occurred"] for r in rows)
+        observed_span_days = max(0, (last_observed.date() - first_observed.date()).days)
         findings.append({
             "category": category, "observation_count": len(rows),
             "distinct_observation_days": len(dates),
-            "first_observed_at": min(r["_occurred"] for r in rows).isoformat(),
-            "last_observed_at": max(r["_occurred"] for r in rows).isoformat(),
+            "first_observed_at": first_observed.isoformat(),
+            "last_observed_at": last_observed.isoformat(),
+            "personal_history_reference": {
+                "status": "descriptive_only",
+                "observation_count": len(rows),
+                "distinct_observation_days": len(dates),
+                "observed_span_days": observed_span_days,
+                "observation_coverage": "unknown",
+                "stable_personal_baseline_established": False,
+                "interpretation": "This describes the available recorded history for this behaviour. It is not a complete or stable personal baseline because observation coverage is unknown.",
+            },
             "evidence_ids": ids,
             "source_references": [_source_reference(r) for r in rows],
             "recorded_frequency_context": {
