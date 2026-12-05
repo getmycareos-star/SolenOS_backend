@@ -282,3 +282,16 @@ def test_negated_physical_observation_is_not_linked_to_nearby_behaviour():
     physical["attribute"] = "pain"
     result = build_behavioral_intelligence([behaviour, physical], person_id=PERSON, as_of=NOW)
     assert result["possible_physical_or_medical_contributors"] == []
+
+
+
+def test_category_history_reference_is_descriptive_not_a_stable_baseline():
+    rows = [row(i, day=i * 3) for i in range(4)]
+    result = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    reference = result["behavioural_findings"][0]["personal_history_reference"]
+    assert reference["status"] == "descriptive_only"
+    assert reference["observation_count"] == 4
+    assert reference["distinct_observation_days"] == 4
+    assert reference["observed_span_days"] == 9
+    assert reference["observation_coverage"] == "unknown"
+    assert reference["stable_personal_baseline_established"] is False
