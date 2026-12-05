@@ -27,9 +27,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep only the newest main-branch validation queued; obsolete revisions
-  # must not starve verification of the current source.
-  group: backup-recovery-${{ github.workflow }}-${{ github.ref }}
+  # Preserve restore verification evidence independently for each exact source revision.
+  group: backup-recovery-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
