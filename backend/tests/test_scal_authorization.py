@@ -2,7 +2,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from app.services.scal_authorization import SCAL_PERMISSION_CATALOG, evaluate_caregiver_grant
-from app.services.caregiver_permissions import caregiver_has_permission, require_caregiver_permission
+from app.services.caregiver_permissions import CAREGIVER_PERMISSION_KEYS, caregiver_has_permission, require_caregiver_permission
 
 def grant(**kw):
     data = dict(status="active", revoked_at=None, access_scope="full_record", role="family", can_manage_members=False, permissions=["view_lcr", "view_documents"])
@@ -65,6 +65,10 @@ def test_allowed_operation_is_audited(monkeypatch):
     assert result is not None
     assert captured["decision"] == "allow"
     assert captured["reason_code"] == "explicit_permission_grant"
+
+def test_membership_administration_is_not_delegable_as_a_member_permission():
+    assert "manage_members" not in CAREGIVER_PERMISSION_KEYS
+
 
 def test_membership_administration_is_not_a_generic_primary_permission():
     primary = grant(role="primary", can_manage_members=True, permissions=[])
