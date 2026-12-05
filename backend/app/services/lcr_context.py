@@ -3514,6 +3514,20 @@ def build_lcr_context(
                 "causal_claims_permitted": False,
             },
         }
+    behavioural_projection = result.get("behavioral_intelligence") or {}
+    if behavioural_projection.get("status") == "unavailable":
+        result["behavioral_intelligence"]["cide_assessment"] = {
+            "policy_version": "behavioral-cide-policy.v1",
+            "status": "unavailable",
+            "decision_authority": "advisory_only",
+            "automatic_actions_taken": [],
+            "care_record_writes": 0,
+            "decision_candidates": [],
+            "limitations": ["Behavioural source retrieval was unavailable; no CIDE review candidate was generated."],
+        }
+    else:
+        from app.services.behavioral_cide import evaluate_behavioral_intelligence
+        result["behavioral_intelligence"]["cide_assessment"] = evaluate_behavioral_intelligence(behavioural_projection)
     from app.services.historical_understanding import build_historical_understanding
     result["historical_understanding"] = build_historical_understanding(result, query=query)
     return result
@@ -3697,6 +3711,22 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "guidance": str(item.get("guidance") or "")[:360],
         })
     coverage = value.get("coverage_and_uncertainty") if isinstance(value.get("coverage_and_uncertainty"), dict) else {}
+    cide = value.get("cide_assessment") if isinstance(value.get("cide_assessment"), dict) else {}
+    cide_candidates = []
+    for item in cide.get("decision_candidates", [])[:3]:
+        if not isinstance(item, dict):
+            continue
+        cide_candidates.append({
+            "candidate_id": item.get("candidate_id"),
+            "candidate_type": item.get("candidate_type"),
+            "priority": item.get("priority"),
+            "status": item.get("status"),
+            "title": str(item.get("title") or "")[:120],
+            "reason": str(item.get("reason") or "")[:360],
+            "evidence_ids": item.get("evidence_ids", [])[:5],
+            "required_human_action": str(item.get("required_human_action") or "")[:360],
+            "prohibited_inference": str(item.get("prohibited_inference") or "")[:300],
+        })
     return {
         "schema_version": value.get("schema_version"),
         "status": value.get("status"),
@@ -3711,6 +3741,15 @@ def _prompt_safe_behavioral_intelligence(value: Any) -> dict[str, Any]:
             "causal_claims_permitted": False,
             "source_scan_truncated": coverage.get("source_scan_truncated", False),
             "limitations": coverage.get("limitations", [])[:3],
+        },
+        "cide_assessment": {
+            "policy_version": cide.get("policy_version"),
+            "status": cide.get("status", "unavailable"),
+            "decision_authority": "advisory_only",
+            "automatic_actions_taken": [],
+            "care_record_writes": 0,
+            "decision_candidates": cide_candidates,
+            "limitations": cide.get("limitations", [])[:4],
         },
     }
 
