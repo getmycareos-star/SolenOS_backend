@@ -48,5 +48,5 @@ def downgrade():
         raise RuntimeError("SCAL authorization audit persistence requires PostgreSQL.")
     if inspect(bind).has_table(TABLE):
         op.execute(f"DROP TRIGGER IF EXISTS {TRIGGER} ON {TABLE}")
-        op.execute(f"GRANT TRUNCATE ON TABLE {TABLE} TO PUBLIC")
+    # Deliberately keep the PUBLIC TRUNCATE privilege revoked after downgrade.
     op.execute(f"DROP FUNCTION IF EXISTS {FUNCTION}()")
