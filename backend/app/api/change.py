@@ -1942,6 +1942,7 @@ def get_behavioral_intelligence(
             CareAssertion.assertion_kind == "time_bound_observation",
             CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
             CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+            CareAssertion.source_text.is_not(None),
         )
         .order_by(
             CareAssertion.observed_at.desc().nullslast(),
@@ -1953,19 +1954,40 @@ def get_behavioral_intelligence(
     )
     assertions_truncated = len(assertion_rows) > limit
     assertion_source_rows = []
+    assertion_evidence_ids = sorted({
+        str(evidence_id)
+        for assertion in assertion_rows[:limit]
+        for evidence_id in (assertion.evidence_ids or [])
+        if evidence_id
+    })
+    active_assertion_evidence = {
+        str(row[0])
+        for row in db.query(Evidence.id, Evidence.evidence_status).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(assertion_evidence_ids or ["__none__"]),
+            Evidence.evidence_status.is_(None)
+            | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
+        ).all()
+    }
     for assertion in assertion_rows[:limit]:
         source_context = assertion.source_context if isinstance(assertion.source_context, dict) else {}
         behavioural_context = source_context.get("behavioral_context")
         assertion_evidence_ids = [
             str(value) for value in (assertion.evidence_ids or []) if value
         ]
+        valid_assertion_evidence_ids = [
+            evidence_id for evidence_id in assertion_evidence_ids
+            if evidence_id in active_assertion_evidence
+        ]
+        if assertion_evidence_ids and not valid_assertion_evidence_ids:
+            continue
         assertion_source_rows.append({
             "id": assertion.id,
             "source_record_id": assertion.id,
             "source_record_type": "care_assertion",
             "source_id": assertion.id,
             "person_id": assertion.person_id,
-            "evidence_id": assertion_evidence_ids[0] if assertion_evidence_ids else None,
+            "evidence_id": valid_assertion_evidence_ids[0] if valid_assertion_evidence_ids else None,
             "epistemic_status": assertion.epistemic_state,
             "attribute": assertion.field,
             "value_text": assertion.asserted_value,
