@@ -376,3 +376,13 @@ def test_claim_extraction_accepts_uncertainty_when_the_full_source_claim_is_pres
 
     assert result["run_a"]["claims"][0]["claim_text"] == source
     assert result["run_b"]["claims"][0]["claim_text"] == source
+
+
+def test_claim_extraction_route_is_bound_to_the_session_scoped_qwen_handler():
+    route = next(
+        item for item in collaboration.router.routes
+        if getattr(item, "path", None) == "/assistant/claim-extraction"
+    )
+    assert route.endpoint.__name__ == "qwen_claim_extraction"
+    assert "request" in route.endpoint.__annotations__
+    assert "db" in route.endpoint.__annotations__
