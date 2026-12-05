@@ -88,3 +88,20 @@ Security completion requires a reviewed route and indirect-path inventory, Postg
 ### PostgreSQL transaction identity context
 
 After a successful SCAL decision, the permission facade sets `app.current_person_id` and `app.current_caregiver_id` using PostgreSQL `set_config(..., true)`. The values are transaction-local and clear automatically when the transaction ends. This is groundwork for RLS policies, not RLS enforcement: no protected table is considered isolated until a migration installs and verifies its policy and the runtime database role is proven subject to RLS.
+
+
+## Least-privilege correction: primary membership authority
+
+Primary caregiver membership administration is not blanket authority over care data. The SCAL evaluator must require explicit persisted permissions for every care-data operation, including LCR, conversations, documents, observations, handoffs and corrections. The primary role plus `can_manage_members` grants only the separate `manage_members` capability. A primary caregiver with an empty permission list must therefore be denied `view_lcr` and `view_documents`. This prevents an administrative role attribute from silently escalating into unrestricted access.
+
+## PostgreSQL posture evidence (read-only)
+
+`backend/scripts/postgres_security_posture.py` reports:
+- the connected current and session roles and their superuser / BYPASSRLS attributes;
+- every public-schema or application-schema table containing `person_id`;
+- table ownership, RLS enabled/forced flags and attached policies;
+- tenant tables that remain unprotected or owned by the connected current role.
+
+It does not enable RLS, alter roles, grant privileges or modify application data. CI runs it against its disposable PostgreSQL database and uploads the report. The CI service role is deliberately privileged for migrations and is not evidence of a safe Railway runtime role. A production-role certification must run this report using the actual application connection identity and must pass `--require-restricted-role`.
+
+**Current limitation:** the report is evidence collection, not RLS implementation. No care table should be switched to FORCE ROW LEVEL SECURITY until its access paths, worker identities, migration ownership, transaction-local identity setup and cross-care-space tests have been reviewed. A policy that exists but is bypassed by the runtime role is not a security boundary.
