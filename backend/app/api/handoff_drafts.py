@@ -3259,6 +3259,51 @@ def prepare_handoff_draft(
                 len(rows) >= MAX_ROWS_PER_SOURCE
                 and db.execute(query.limit(1).offset(source_offset)).first() is not None
             )
+            person_voice_scan_status = "not_applicable"
+            person_voice_returned_count = 0
+            person_voice_has_more = False
+            person_voice_scan_failed = False
+            if table_name == "care_assertions" and {"field", "source_context", "assertion_status", "recorded_at"}.issubset(set(table.c.keys())):
+                person_voice_scan_status = "available"
+                try:
+                    active_assertion_statuses = _database_enum_values(
+                        table.c.assertion_status,
+                        ("reported", "review_required", "accepted", "caregiver_reviewed"),
+                    )
+                    person_voice_query = select(*selected).where(
+                        table.c.person_id == person_id,
+                        table.c.field.like("persons_voice.%"),
+                        table.c.assertion_status.in_(active_assertion_statuses) if active_assertion_statuses else false(),
+                    ).order_by(
+                        table.c.recorded_at.desc().nullslast(),
+                        table.c.id.asc(),
+                    ).limit(101)
+                    fetched_person_voice = [
+                        dict(row) for row in db.execute(person_voice_query).mappings().all()
+                    ]
+                    person_voice_has_more = len(fetched_person_voice) > 100
+                    latest_person_voice_by_source = {}
+                    for person_voice_row in fetched_person_voice[:100]:
+                        context = person_voice_row.get("source_context")
+                        context = context if isinstance(context, dict) else {}
+                        if context.get("kind") != "persons_voice":
+                            continue
+                        source_kind = str(context.get("source_kind") or "unknown")
+                        key = (str(person_voice_row.get("field") or ""), source_kind)
+                        latest_person_voice_by_source.setdefault(key, person_voice_row)
+                    person_voice_rows = list(latest_person_voice_by_source.values())
+                    person_voice_returned_count = len(person_voice_rows)
+                    existing_source_ids = {str(row.get("id")) for row in rows if row.get("id")}
+                    rows.extend(
+                        row for row in person_voice_rows
+                        if str(row.get("id")) not in existing_source_ids
+                    )
+                    person_voice_scan_status = "available" if person_voice_rows else "empty"
+                except Exception:
+                    logger.exception("Handoff Person's Voice source scan failed")
+                    person_voice_scan_status = "failed"
+                    person_voice_scan_failed = True
+                    source_has_more = True
             if rows and spec.get("validate_necessity"):
                 # Handoffs are caregiver-facing work products. Do not copy
                 # an unassessed or malformed question into the handoff merely
@@ -3286,7 +3331,7 @@ def prepare_handoff_draft(
                     for item in correction_lineage_by_event.values()
                 )
             source_status = (
-                "partial" if correction_lineage_incomplete
+                "partial" if correction_lineage_incomplete or person_voice_scan_failed
                 else "available" if rows else "empty"
             )
             statuses[table_name] = {
@@ -3295,8 +3340,15 @@ def prepare_handoff_draft(
                 "count": len(rows),
                 "returned_count": len(rows),
                 "has_more": source_has_more,
-                "retrieval_complete": not source_has_more and not correction_lineage_incomplete,
-                "reason": "event_correction_fingerprint_unavailable" if correction_lineage_incomplete else None,
+                "retrieval_complete": not source_has_more and not correction_lineage_incomplete and not person_voice_scan_failed,
+                "reason": (
+                    "event_correction_fingerprint_unavailable" if correction_lineage_incomplete
+                    else "person_voice_history_scan_failed" if person_voice_scan_failed
+                    else None
+                ),
+                "person_voice_status": person_voice_scan_status,
+                "person_voice_returned_count": person_voice_returned_count,
+                "person_voice_has_more": person_voice_has_more,
             }
             for row in rows:
                 source_id = row.get("id")
