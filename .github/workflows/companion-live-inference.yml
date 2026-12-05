@@ -13,7 +13,8 @@ permissions:
 # Live model acceptance is sequenced after the complete backend suite.
 # Let an active inference run finish; a newer pending run replaces stale queued work.
 concurrency:
-  group: companion-live-qwen-${{ github.ref }}
+  # Keep live inference acceptance independent for each backend source revision.
+  group: companion-live-qwen-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
