@@ -383,3 +383,6 @@ def test_identity_security_routes_revalidate_bearer_and_active_membership():
     assert "AnonymousSession.expires_at" in source
     assert "CaregiverAccessGrant.status == \"active\"" in source
     assert "CaregiverAccessGrant.revoked_at.is_(None)" in source
+    for name in ("list_devices", "register_device", "revoke_device", "recovery_status"):
+        route_source = inspect.getsource(getattr(identity_security, name))
+        assert "_scope(request, db)" in route_source, name
