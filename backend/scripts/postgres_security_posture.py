@@ -157,6 +157,8 @@ def collect_postgres_security_posture(bind):
         or role["role_name"] in {
             "pg_read_all_data", "pg_write_all_data", "pg_read_server_files",
             "pg_write_server_files", "pg_execute_server_program", "pg_signal_backend",
+            "pg_monitor", "pg_read_all_settings", "pg_read_all_stats",
+            "pg_stat_scan_tables", "pg_database_owner",
         }
     ]
 
