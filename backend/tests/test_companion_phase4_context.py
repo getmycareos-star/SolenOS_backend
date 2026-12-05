@@ -1437,6 +1437,8 @@ def test_companion_phase4_context_includes_caregiver_recorded_person_expression_
                         "contributor_label": "Daughter",
                         "communication_method": "supported_communication",
                         "support_used": "One question at a time and extra response time.",
+                        "correction_reason": "Private correction note should not be copied into Companion context.",
+                        "unrelated_private_field": "private-context-leak-sentinel",
                     },
                     "created_by_caregiver_id": "caregiver-1",
                     "assertion_status": "reported",
@@ -1467,6 +1469,9 @@ def test_companion_phase4_context_includes_caregiver_recorded_person_expression_
     assert "Caregiver-recorded report of the person's expression" in joined
     assert "not direct capture" in joined
     assert "not verified verbatim" in joined
+    assert "private-context-leak-sentinel" not in joined
+    assert "Private correction note should not be copied" not in joined
+    assert "correction_reason" not in joined
 
 
 
