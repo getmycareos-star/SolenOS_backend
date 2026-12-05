@@ -1,61 +1,21 @@
-from fastapi.testclient import TestClient
-from sqlalchemy import (
-    Column, DateTime, ForeignKey, Integer, JSON, String, Table, Text,
-    UniqueConstraint, create_engine, func,
-)
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+"""PostgreSQL-only Person's Voice correction, provenance and isolation integration tests."""
 
-import app.main as main_module
-from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import MetaData, Table, select
+
+from app.core.database import SessionLocal
 from app.main import app
 from app.models.care_continuity import CareAssertion
 import app.api.person_voice as person_voice_module
 
-engine = create_engine(
-    "sqlite:///:memory:",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
+
+pytestmark = pytest.mark.skipif(
+    SessionLocal.kw["bind"].dialect.name != "postgresql",
+    reason="Requires the PostgreSQL migration integration database",
 )
-
-if "care_assertion_revisions" not in Base.metadata.tables:
-    Table(
-        "care_assertion_revisions",
-        Base.metadata,
-        Column("id", String(36), primary_key=True),
-        Column("person_id", String(36), ForeignKey("persons.id"), nullable=False),
-        Column("assertion_id", String(36), ForeignKey("care_assertions.id"), nullable=False),
-        Column("revision_number", Integer, nullable=False),
-        Column("previous_payload", JSON),
-        Column("current_payload", JSON),
-        Column("revision_reason", Text),
-        Column("provenance_id", String(36)),
-        Column("changed_by_caregiver_id", String(36)),
-        Column("changed_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
-        UniqueConstraint("assertion_id", "revision_number"),
-    )
-
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-def override_get_db():
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def setup_function():
-    Base.metadata.create_all(bind=engine)
-    app.dependency_overrides[get_db] = override_get_db
-    main_module.SessionLocal = TestingSessionLocal
-
-
-def teardown_function():
-    app.dependency_overrides.clear()
-    main_module.SessionLocal = DefaultSessionLocal
-    Base.metadata.drop_all(bind=engine)
 
 
 def _create_session(client: TestClient, name: str):
@@ -71,7 +31,7 @@ def _create_session(client: TestClient, name: str):
 def _seed_voice_entry(session: dict) -> str:
     person_id = session["person"]["id"]
     caregiver_id = session["caregiver"]["id"]
-    db = TestingSessionLocal()
+    db = SessionLocal()
     try:
         entry = CareAssertion(
             person_id=person_id,
@@ -116,13 +76,17 @@ def _correction_payload():
     }
 
 
-def test_person_voice_correction_supersedes_old_entry_and_preserves_revision():
+def _revision_table(db):
+    return Table("care_assertion_revisions", MetaData(), autoload_with=db.connection())
+
+
+def test_postgres_person_voice_correction_is_atomic_versioned_and_idempotent():
     client = TestClient(app)
-    session, headers = _create_session(client, "Person Voice correction recipient")
+    session, headers = _create_session(client, "PostgreSQL Person Voice correction recipient")
     old_id = _seed_voice_entry(session)
 
     response = client.post(
-        f"/api/v1/care-continuity/person-voice/{old_id}/corrections",
+        f"/api/v1/person-voice/{old_id}/corrections",
         headers=headers,
         json=_correction_payload(),
     )
@@ -137,7 +101,7 @@ def test_person_voice_correction_supersedes_old_entry_and_preserves_revision():
     assert replacement["source_context"]["communication_method"] == "supported_communication"
     assert replacement["source_context"]["support_used"] == "Picture choices and extra time."
 
-    db = TestingSessionLocal()
+    db = SessionLocal()
     try:
         old = db.query(CareAssertion).filter_by(id=old_id).one()
         assert old.assertion_status == "superseded"
@@ -147,18 +111,15 @@ def test_person_voice_correction_supersedes_old_entry_and_preserves_revision():
             assertion_status="reported",
             field="persons_voice.personal_preferences",
         ).count() == 1
+        revisions_table = _revision_table(db)
         revisions = db.execute(
-            Base.metadata.tables["care_assertion_revisions"].select().where(
-                Base.metadata.tables["care_assertion_revisions"].c.assertion_id == old_id
-            )
+            select(revisions_table).where(revisions_table.c.assertion_id == old_id)
         ).mappings().all()
         assert len(revisions) == 1
         assert revisions[0]["previous_payload"]["assertion_status"] == "reported"
         assert revisions[0]["current_payload"]["assertion_status"] == "superseded"
         replacement_revisions = db.execute(
-            Base.metadata.tables["care_assertion_revisions"].select().where(
-                Base.metadata.tables["care_assertion_revisions"].c.assertion_id == replacement["id"]
-            )
+            select(revisions_table).where(revisions_table.c.assertion_id == replacement["id"])
         ).mappings().all()
         assert len(replacement_revisions) == 1
         assert replacement_revisions[0]["previous_payload"] is None
@@ -167,7 +128,7 @@ def test_person_voice_correction_supersedes_old_entry_and_preserves_revision():
         db.close()
 
     replay = client.post(
-        f"/api/v1/care-continuity/person-voice/{old_id}/corrections",
+        f"/api/v1/person-voice/{old_id}/corrections",
         headers=headers,
         json=_correction_payload(),
     )
@@ -175,22 +136,31 @@ def test_person_voice_correction_supersedes_old_entry_and_preserves_revision():
     assert replay.json()["idempotent_replay"] is True
     assert replay.json()["replacement_assertion"]["id"] == replacement["id"]
 
+    db = SessionLocal()
+    try:
+        assert db.query(CareAssertion).filter_by(
+            person_id=session["person"]["id"],
+            field="persons_voice.personal_preferences",
+        ).count() == 2
+    finally:
+        db.close()
 
-def test_person_voice_correction_rejects_stale_displayed_content():
+
+def test_postgres_person_voice_correction_rejects_stale_displayed_content():
     client = TestClient(app)
-    session, headers = _create_session(client, "Person Voice stale correction recipient")
+    session, headers = _create_session(client, "PostgreSQL Person Voice stale correction recipient")
     old_id = _seed_voice_entry(session)
     payload = _correction_payload()
     payload["expected_asserted_value"] = "A stale value from an earlier screen."
 
     response = client.post(
-        f"/api/v1/care-continuity/person-voice/{old_id}/corrections",
+        f"/api/v1/person-voice/{old_id}/corrections",
         headers=headers,
         json=payload,
     )
     assert response.status_code == 409, response.text
 
-    db = TestingSessionLocal()
+    db = SessionLocal()
     try:
         old = db.query(CareAssertion).filter_by(id=old_id).one()
         assert old.assertion_status == "reported"
@@ -202,23 +172,27 @@ def test_person_voice_correction_rejects_stale_displayed_content():
         db.close()
 
 
-def test_person_voice_correction_rolls_back_both_records_when_reconciliation_fails(monkeypatch):
+def test_postgres_person_voice_correction_rolls_back_all_writes_when_reconciliation_fails(monkeypatch):
     client = TestClient(app)
-    session, headers = _create_session(client, "Person Voice rollback recipient")
+    session, headers = _create_session(client, "PostgreSQL Person Voice rollback recipient")
     old_id = _seed_voice_entry(session)
 
     def fail_reconciliation(*args, **kwargs):
         raise RuntimeError("synthetic reconciliation failure")
 
-    monkeypatch.setattr(person_voice_module, "execute_care_continuity_reconciliation", fail_reconciliation)
+    monkeypatch.setattr(
+        person_voice_module,
+        "execute_care_continuity_reconciliation",
+        fail_reconciliation,
+    )
     response = client.post(
-        f"/api/v1/care-continuity/person-voice/{old_id}/corrections",
+        f"/api/v1/person-voice/{old_id}/corrections",
         headers=headers,
         json=_correction_payload(),
     )
     assert response.status_code == 503, response.text
 
-    db = TestingSessionLocal()
+    db = SessionLocal()
     try:
         old = db.query(CareAssertion).filter_by(id=old_id).one()
         assert old.assertion_status == "reported"
@@ -226,31 +200,29 @@ def test_person_voice_correction_rolls_back_both_records_when_reconciliation_fai
             person_id=session["person"]["id"],
             field="persons_voice.personal_preferences",
         ).count() == 1
-        revision_count = db.execute(
-            Base.metadata.tables["care_assertion_revisions"].select().where(
-                Base.metadata.tables["care_assertion_revisions"].c.assertion_id == old_id
-            )
-        ).fetchall()
-        assert revision_count == []
+        revisions_table = _revision_table(db)
+        revisions = db.execute(
+            select(revisions_table).where(revisions_table.c.assertion_id == old_id)
+        ).mappings().all()
+        assert revisions == []
     finally:
         db.close()
 
 
-
-def test_person_voice_correction_cannot_cross_care_record_boundaries():
+def test_postgres_person_voice_correction_cannot_cross_care_record_boundaries():
     client = TestClient(app)
-    owner_session, owner_headers = _create_session(client, "Person Voice owner")
-    foreign_session, _ = _create_session(client, "Person Voice foreign")
+    owner_session, owner_headers = _create_session(client, "PostgreSQL Person Voice owner")
+    foreign_session, _ = _create_session(client, "PostgreSQL Person Voice foreign")
     foreign_entry_id = _seed_voice_entry(foreign_session)
 
     response = client.post(
-        f"/api/v1/care-continuity/person-voice/{foreign_entry_id}/corrections",
+        f"/api/v1/person-voice/{foreign_entry_id}/corrections",
         headers=owner_headers,
         json=_correction_payload(),
     )
     assert response.status_code == 404, response.text
 
-    db = TestingSessionLocal()
+    db = SessionLocal()
     try:
         foreign_entry = db.query(CareAssertion).filter_by(id=foreign_entry_id).one()
         assert foreign_entry.person_id == foreign_session["person"]["id"]
@@ -263,4 +235,134 @@ def test_person_voice_correction_cannot_cross_care_record_boundaries():
         db.close()
 
 
+def test_postgres_person_voice_rejects_forged_supersession_and_certain_interpretation():
+    client = TestClient(app)
+    session, headers = _create_session(client, "PostgreSQL Person Voice validation recipient")
+    person_id = session["person"]["id"]
 
+    forged = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            "subject_type": "person",
+            "subject_id": person_id,
+            "field": "persons_voice.personal_preferences",
+            "assertion_kind": "current_state",
+            "asserted_value": "A forged replacement.",
+            "source_label": "Person's Voice",
+            "source_text": "A forged replacement.",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "personal_preferences",
+                "source_kind": "direct_expression",
+                "supersedes_assertion_id": str(uuid.uuid4()),
+            },
+            "epistemic_state": "reported",
+        },
+    )
+    assert forged.status_code == 422, forged.text
+
+    certain_interpretation = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            "subject_type": "person",
+            "subject_id": person_id,
+            "field": "persons_voice.expressed_wishes",
+            "assertion_kind": "current_state",
+            "asserted_value": "She may prefer to stay at home.",
+            "source_label": "Person's Voice",
+            "source_text": "She may prefer to stay at home.",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "expressed_wishes",
+                "source_kind": "caregiver_interpretation",
+            },
+            "epistemic_state": "reported",
+        },
+    )
+    assert certain_interpretation.status_code == 422, certain_interpretation.text
+
+
+def test_postgres_person_voice_accepts_daily_routines_and_supported_communication():
+    client = TestClient(app)
+    session, headers = _create_session(client, "PostgreSQL Person Voice category recipient")
+    person_id = session["person"]["id"]
+    value = "I prefer a quiet pause before morning activities."
+    response = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            "subject_type": "person",
+            "subject_id": person_id,
+            "field": "persons_voice.daily_routines",
+            "assertion_kind": "current_state",
+            "asserted_value": value,
+            "source_label": "Person's Voice",
+            "source_text": value,
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "daily_routines",
+                "source_kind": "direct_expression",
+                "communication_method": "gesture_or_sign",
+                "support_used": "A familiar sign and extra response time.",
+            },
+            "epistemic_state": "reported",
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    db = SessionLocal()
+    try:
+        entry = db.query(CareAssertion).filter_by(
+            person_id=person_id,
+            field="persons_voice.daily_routines",
+            asserted_value=value,
+        ).one()
+        assert entry.source_context["communication_method"] == "gesture_or_sign"
+        assert entry.source_context["support_used"] == "A familiar sign and extra response time."
+        assert entry.epistemic_state == "reported"
+    finally:
+        db.close()
+
+
+def test_postgres_idempotent_correction_replay_rejects_replacement_that_is_no_longer_active():
+    client = TestClient(app)
+    session, headers = _create_session(client, "PostgreSQL Person Voice withdrawn replay recipient")
+    original_id = _seed_voice_entry(session)
+    first = client.post(
+        f"/api/v1/person-voice/{original_id}/corrections",
+        headers=headers,
+        json=_correction_payload(),
+    )
+    assert first.status_code == 201, first.text
+    replacement_id = first.json()["replacement_assertion"]["id"]
+
+    db = SessionLocal()
+    try:
+        replacement = db.query(CareAssertion).filter(
+            CareAssertion.id == replacement_id,
+            CareAssertion.person_id == session["person"]["id"],
+        ).one()
+        replacement.assertion_status = "withdrawn"
+        db.commit()
+    finally:
+        db.close()
+
+    replay = client.post(
+        f"/api/v1/person-voice/{original_id}/corrections",
+        headers=headers,
+        json=_correction_payload(),
+    )
+    assert replay.status_code == 409, replay.text
+    assert "already been corrected" in replay.text
+
+    db = SessionLocal()
+    try:
+        replacements = db.query(CareAssertion).filter(
+            CareAssertion.person_id == session["person"]["id"],
+            CareAssertion.field == "persons_voice.personal_preferences",
+        ).all()
+        assert len([row for row in replacements if row.id == replacement_id]) == 1
+    finally:
+        db.close()
