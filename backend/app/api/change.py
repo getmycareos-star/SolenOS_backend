@@ -37,6 +37,7 @@ from app.schemas.observation_coverage import (
     ObservationCoverageCreate, ObservationCoverageRecord, CoverageAssessment,
 )
 from app.services.observation_coverage import assess_observation_coverage
+from app.core.personal_baseline_taxonomy import monitoring_dimensions_for_subject
 
 router = APIRouter(prefix="/change", tags=["change"])
 
@@ -183,6 +184,7 @@ def get_baseline_comparison(person_id: str, request: Request, db: Session = Depe
                 "id": row.id,
                 "subject_type": row.subject_type,
                 "subject_id": row.subject_id,
+                "monitoring_dimensions": monitoring_dimensions_for_subject(row.subject_type),
                 "baseline_type": row.baseline_type.value if row.baseline_type else None,
                 "window_start": row.window_start,
                 "window_end": row.window_end,
@@ -209,6 +211,7 @@ def get_baseline_comparison(person_id: str, request: Request, db: Session = Depe
                 "id": row.id,
                 "subject_type": row.subject_type,
                 "subject_id": row.subject_id,
+                "monitoring_dimensions": monitoring_dimensions_for_subject(row.subject_type),
                 "baseline_id": row.baseline_id,
                 "previous_state": row.previous_state,
                 "current_state": row.current_state,
