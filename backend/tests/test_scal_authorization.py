@@ -234,3 +234,27 @@ def test_postgresql_transaction_identity_context_uses_transaction_local_settings
     assert "set_config('app.current_caregiver_id'" in statement
     assert params == {"person_id": "person-1", "caregiver_id": "caregiver-1"}
     assert statement.count("true") == 2
+
+
+def test_background_session_cannot_switch_care_space_after_establishing_scoped_identity(monkeypatch):
+    import app.services.caregiver_permissions as mod
+    captured = {}
+    monkeypatch.setattr(mod, "persist_policy_decision", lambda db, **kw: captured.update(kw))
+
+    class DB:
+        info = {
+            "scal_person_id": "worker-person-one",
+            "scal_caregiver_id": "worker-caregiver-one",
+        }
+        def query(self, model):
+            raise AssertionError("A worker session must not switch care spaces")
+
+    with pytest.raises(HTTPException) as exc:
+        require_caregiver_permission(
+            DB(), "worker-person-two", "worker-caregiver-two", "view_lcr"
+        )
+    assert exc.value.status_code == 403
+    assert captured["decision"] == "deny"
+    assert captured["person_id"] == "worker-person-one"
+    assert captured["caregiver_id"] == "worker-caregiver-one"
+    assert captured["reason_code"] == "request_scope_mismatch"
