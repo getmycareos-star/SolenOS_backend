@@ -381,6 +381,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     assert person_voice_reference["source_attribution"]["person_voice_context"]["communication_method"] == "supported_communication"
     assert person_voice_reference["source_attribution"]["person_voice_context"]["support_used"] == "One question at a time and extra response time."
     assert "correction_reason" not in person_voice_reference["source_attribution"]["person_voice_context"]
+    assert "correction_reason" not in person_voice_reference["details"]["source_context"]
     person_voice_section = next(
         section for section in prepared.json()["generation"]["sections"]
         if section.get("source_ref") == f"care_assertions:{person_voice_id}"
