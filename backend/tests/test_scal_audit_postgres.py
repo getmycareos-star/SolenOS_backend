@@ -36,7 +36,7 @@ def test_scal_ledger_has_one_enabled_statement_truncate_trigger():
                 FROM pg_trigger AS t
                 JOIN pg_class AS relation ON relation.oid = t.tgrelid
                 JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-                JOIN pg_proc AS p ON procedure.oid = t.tgfoid
+                JOIN pg_proc AS p ON p.oid = t.tgfoid
                 WHERE namespace.nspname = current_schema()
                   AND relation.relname = 'access_policy_decisions'
                   AND NOT t.tgisinternal
@@ -55,7 +55,7 @@ def test_scal_ledger_has_one_enabled_statement_truncate_trigger():
                 SELECT t.tgname, p.proname, t.tgtype, t.tgenabled
                 FROM pg_trigger AS t
                 JOIN pg_class AS relation ON relation.oid = t.tgrelid
-                JOIN pg_proc AS p ON procedure.oid = t.tgfoid
+                JOIN pg_proc AS p ON p.oid = t.tgfoid
                 WHERE relation.relname = 'access_policy_decisions'
                   AND NOT t.tgisinternal
                   AND t.tgname = 'trg_access_policy_decisions_append_only'
