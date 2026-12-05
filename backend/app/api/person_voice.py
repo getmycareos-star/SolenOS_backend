@@ -1,0 +1,268 @@
+"""Person's Voice correction workflow.
+
+A correction supersedes the prior assertion and creates its replacement in one
+transaction. The original report remains in the append-only revision history.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, Field
+from sqlalchemy import inspect
+from sqlalchemy.orm import Session
+
+from app.api.care_delta import _scoped_identity
+from app.core.database import get_db
+from app.models.care_continuity import CareAssertion
+from app.schemas.care_continuity import CareAssertionCreate
+from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.care_continuity import create_assertion, _append_assertion_revision
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/care-continuity/person-voice", tags=["person-voice"])
+
+VoiceCategory = Literal[
+    "personal_preferences",
+    "expressed_wishes",
+    "communication",
+    "decision_participation",
+    "comfort_distress",
+]
+VoiceSource = Literal[
+    "direct_expression",
+    "caregiver_observation",
+    "caregiver_interpretation",
+    "third_party_report",
+]
+
+
+class PersonVoiceCorrection(BaseModel):
+    asserted_value: str = Field(min_length=1, max_length=4000)
+    category: VoiceCategory
+    source_kind: VoiceSource
+    contributor_label: str | None = Field(default=None, max_length=160)
+    event_time_text: str | None = Field(default=None, max_length=80)
+    correction_reason: str = Field(min_length=8, max_length=1000)
+    expected_assertion_status: Literal[
+        "reported", "review_required", "accepted", "caregiver_reviewed"
+    ]
+    expected_asserted_value: str = Field(min_length=1, max_length=4000)
+
+
+def _voice_context(assertion: CareAssertion) -> dict:
+    value = assertion.source_context
+    return value if isinstance(value, dict) else {}
+
+
+def _serialize(assertion: CareAssertion) -> dict:
+    return jsonable_encoder({
+        "id": assertion.id,
+        "person_id": assertion.person_id,
+        "subject_type": assertion.subject_type,
+        "subject_id": assertion.subject_id,
+        "field": assertion.field,
+        "assertion_kind": assertion.assertion_kind,
+        "asserted_value": assertion.asserted_value,
+        "source_label": assertion.source_label,
+        "source_text": assertion.source_text,
+        "source_context": assertion.source_context or {},
+        "event_time_text": assertion.event_time_text,
+        "assertion_status": assertion.assertion_status,
+        "epistemic_state": assertion.epistemic_state,
+        "created_by_caregiver_id": assertion.created_by_caregiver_id,
+        "updated_by_caregiver_id": assertion.updated_by_caregiver_id,
+        "recorded_at": assertion.recorded_at,
+    })
+
+
+def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, prior_id: str) -> bool:
+    context = _voice_context(existing)
+    return (
+        str(context.get("supersedes_assertion_id") or "") == prior_id
+        and str(existing.asserted_value or "") == payload.asserted_value.strip()
+        and str(context.get("category") or "") == payload.category
+        and str(context.get("source_kind") or "") == payload.source_kind
+        and str(context.get("contributor_label") or "") == str(payload.contributor_label or "").strip()
+        and str(existing.event_time_text or "") == str(payload.event_time_text or "")
+        and str(context.get("correction_reason") or "") == payload.correction_reason.strip()
+    )
+
+
+@router.post("/{assertion_id}/corrections", status_code=201)
+def correct_person_voice_entry(
+    assertion_id: str,
+    payload: PersonVoiceCorrection,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Atomically supersede a Person's Voice assertion and persist its replacement."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+
+    try:
+        if not inspect(db.connection()).has_table("care_assertion_revisions"):
+            raise HTTPException(
+                status_code=503,
+                detail="Care-record history is unavailable; this entry was not changed.",
+            )
+
+        previous = (
+            db.query(CareAssertion)
+            .filter(
+                CareAssertion.id == assertion_id,
+                CareAssertion.person_id == person_id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if previous is None:
+            raise HTTPException(status_code=404, detail="Person's Voice entry was not found.")
+
+        previous_context = _voice_context(previous)
+        if (
+            previous.subject_type != "person"
+            or str(previous.subject_id) != str(person_id)
+            or previous_context.get("kind") != "persons_voice"
+            or previous_context.get("category") != payload.category
+            or previous.field != f"persons_voice.{payload.category}"
+        ):
+            raise HTTPException(status_code=422, detail="Only the matching Person's Voice entry can be corrected.")
+
+        if previous.assertion_status == "superseded":
+            replacements = (
+                db.query(CareAssertion)
+                .filter(
+                    CareAssertion.person_id == person_id,
+                    CareAssertion.subject_type == "person",
+                    CareAssertion.subject_id == person_id,
+                    CareAssertion.field == previous.field,
+                )
+                .order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.desc())
+                .limit(100)
+                .all()
+            )
+            replay = next(
+                (item for item in replacements if _same_correction(item, payload, assertion_id)),
+                None,
+            )
+            if replay is not None:
+                return {
+                    "superseded_assertion": _serialize(previous),
+                    "replacement_assertion": _serialize(replay),
+                    "idempotent_replay": True,
+                }
+            raise HTTPException(
+                status_code=409,
+                detail="This entry has already been corrected. Refresh the Person's Voice history before making another change.",
+            )
+
+        if previous.assertion_status not in {
+            "reported", "review_required", "accepted", "caregiver_reviewed"
+        }:
+            raise HTTPException(
+                status_code=409,
+                detail="This entry is no longer current and cannot be corrected.",
+            )
+        if previous.assertion_status != payload.expected_assertion_status:
+            raise HTTPException(
+                status_code=409,
+                detail="This entry changed after it was displayed. Refresh it before correcting it.",
+            )
+        if str(previous.asserted_value or "") != payload.expected_asserted_value:
+            raise HTTPException(
+                status_code=409,
+                detail="This entry's content changed after it was displayed. Refresh it before correcting it.",
+            )
+
+        prior_payload = {
+            "id": previous.id,
+            "person_id": previous.person_id,
+            "subject_type": previous.subject_type,
+            "subject_id": previous.subject_id,
+            "field": previous.field,
+            "assertion_kind": previous.assertion_kind,
+            "asserted_value": previous.asserted_value,
+            "source_text": previous.source_text,
+            "source_label": previous.source_label,
+            "source_context": previous_context,
+            "event_time_text": previous.event_time_text,
+            "assertion_status": previous.assertion_status,
+            "epistemic_state": previous.epistemic_state,
+            "review_after_days": previous.review_after_days,
+            "evidence_ids": list(previous.evidence_ids or []),
+        }
+
+        # Retire the old assertion before creating its replacement so it cannot
+        # be misclassified as a live contradiction by create_assertion().
+        previous.assertion_status = "superseded"
+        previous.updated_by_caregiver_id = caregiver_id
+        db.flush()
+        _append_assertion_revision(
+            db,
+            previous,
+            prior_payload,
+            "Person's Voice correction: " + payload.correction_reason.strip(),
+            caregiver_id,
+        )
+
+        value = payload.asserted_value.strip()
+        source_kind = payload.source_kind
+        source_context = {
+            "kind": "persons_voice",
+            "category": payload.category,
+            "source_kind": source_kind,
+            "contributor_label": (payload.contributor_label or "").strip() or None,
+            "supersedes_assertion_id": str(previous.id),
+            "correction_reason": payload.correction_reason.strip(),
+            "previous_source_kind": previous_context.get("source_kind"),
+        }
+        new_assertion = create_assertion(
+            db,
+            CareAssertionCreate(
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field=f"persons_voice.{payload.category}",
+                assertion_kind="current_state",
+                epistemic_state="uncertain" if source_kind == "caregiver_interpretation" else "reported",
+                asserted_value=value,
+                source_label="Person's Voice",
+                source_text=value,
+                event_time_text=payload.event_time_text,
+                created_by_caregiver_id=caregiver_id,
+            ),
+            commit=False,
+            source_context=source_context,
+            assertion_status="reported",
+        )
+
+        execution = execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="person_voice_correction",
+            source_assertion_id=str(new_assertion.id),
+        )
+        db.commit()
+        db.refresh(previous)
+        db.refresh(new_assertion)
+        return {
+            "superseded_assertion": _serialize(previous),
+            "replacement_assertion": _serialize(new_assertion),
+            "idempotent_replay": False,
+            "care_continuity_execution": execution,
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Person's Voice correction could not be committed")
+        raise HTTPException(
+            status_code=503,
+            detail="The correction could not be saved. The previous entry remains unchanged.",
+        ) from exc
