@@ -1006,29 +1006,64 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "preparation_notes": item.preparation_notes,
         "evidence_ids": item.evidence_ids or [],
     } for item in appointments]
-    assertion_items = [{
-        "source_table": "care_assertions",
-        "source_id": str(item.id),
-        "field": item.field,
-        "asserted_value": item.asserted_value,
-        "assertion_kind": item.assertion_kind,
-        "epistemic_state": item.epistemic_state or "reported",
-        "assertion_status": item.assertion_status,
-        "source_label": item.source_label,
-        "source_text": item.source_text,
-        "event_time_text": item.event_time_text,
-        "observed_at": _iso(item.observed_at),
-        "recorded_at": _iso(item.recorded_at),
-        "source_proposal_id": item.source_proposal_id,
-        "source_conversation_id": item.source_conversation_id,
-        "source_message_id": item.source_message_id,
-        "evidence_ids": item.evidence_ids or [],
-        "interpretation_limit": (
-            "Caregiver-attributed report; review status is preserved and this is not independent clinical verification."
-            if item.assertion_status in {"reported", "review_required"}
-            else "Caregiver-reviewed source report; this is not independent clinical verification."
-        ),
-    } for item in (assertion_rows or [])]
+    assertion_items = []
+    for item in (assertion_rows or []):
+        source_context = item.source_context if isinstance(item.source_context, dict) else {}
+        is_person_voice = source_context.get("kind") == "persons_voice"
+        person_voice_source_kind = str(source_context.get("source_kind") or "") if is_person_voice else ""
+        person_voice_context = None
+        if is_person_voice:
+            person_voice_context = {
+                "category": source_context.get("category"),
+                "source_kind": person_voice_source_kind or None,
+                "contributor_label": source_context.get("contributor_label"),
+                "communication_method": source_context.get("communication_method"),
+                "support_used": source_context.get("support_used"),
+            }
+        if is_person_voice and person_voice_source_kind == "direct_expression":
+            interpretation_limit = (
+                "Caregiver-recorded report that the person directly expressed this. "
+                "The wording is not verified verbatim and the person's current preference is not established."
+            )
+        elif is_person_voice and person_voice_source_kind == "caregiver_observation":
+            interpretation_limit = (
+                "Caregiver observation about the person; it is not the person's own expressed preference or wish."
+            )
+        elif is_person_voice and person_voice_source_kind == "caregiver_interpretation":
+            interpretation_limit = (
+                "Caregiver interpretation; it must not be presented as the person's expressed wish or confirmed meaning."
+            )
+        elif is_person_voice and person_voice_source_kind == "third_party_report":
+            interpretation_limit = (
+                "Third-party report about the person's perspective; it is not direct capture from the person."
+            )
+        else:
+            interpretation_limit = (
+                "Caregiver-attributed report; review status is preserved and this is not independent clinical verification."
+                if item.assertion_status in {"reported", "review_required"}
+                else "Caregiver-reviewed source report; this is not independent clinical verification."
+            )
+        assertion_items.append({
+            "source_table": "care_assertions",
+            "source_id": str(item.id),
+            "field": item.field,
+            "asserted_value": item.asserted_value,
+            "assertion_kind": item.assertion_kind,
+            "epistemic_state": item.epistemic_state or "reported",
+            "assertion_status": item.assertion_status,
+            "source_label": item.source_label,
+            "source_text": item.source_text,
+            "source_context_kind": source_context.get("kind"),
+            "person_voice_context": person_voice_context,
+            "event_time_text": item.event_time_text,
+            "observed_at": _iso(item.observed_at),
+            "recorded_at": _iso(item.recorded_at),
+            "source_proposal_id": item.source_proposal_id,
+            "source_conversation_id": item.source_conversation_id,
+            "source_message_id": item.source_message_id,
+            "evidence_ids": item.evidence_ids or [],
+            "interpretation_limit": interpretation_limit,
+        })
     try:
         question_rows = db.query(OpenQuestion).filter(
             OpenQuestion.person_id == person_id,
