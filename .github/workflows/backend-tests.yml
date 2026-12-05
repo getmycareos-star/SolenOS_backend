@@ -58,10 +58,9 @@ permissions:
   statuses: write
 
 concurrency:
-  # The newest main revision supersedes validation of older revisions.
-  # Cancel stale active work so current-main acceptance cannot wait behind obsolete runs.
-  group: backend-tests-current-v3-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve full backend regression evidence for every exact source revision.
+  group: backend-tests-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   validation-start:
