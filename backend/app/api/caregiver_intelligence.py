@@ -1266,7 +1266,7 @@ def resolve_perspective_conflict(conflict_id: str, review: PerspectiveConflictRe
 @router.post("/duplicate-actions", response_model=DuplicateAction)
 def create_duplicate_action(duplicate: DuplicateActionCreate, request: Request, db: Session = Depends(get_db)):
     person_id, _session_caregiver_id, _current_profile = _session_profile(request, db)
-    require_caregiver_permission(db, person_id, _session_caregiver_id, "add_evidence")
+    require_caregiver_permission(db, person_id, _session_caregiver_id, "manage_responsibilities")
     _assert_person_scope(request, db, duplicate.person_id)
     _require_profile_in_person(db, duplicate.caregiver_a_id, person_id)
     _require_profile_in_person(db, duplicate.caregiver_b_id, person_id)
