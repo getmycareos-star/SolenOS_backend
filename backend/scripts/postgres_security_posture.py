@@ -77,6 +77,12 @@ def collect_postgres_security_posture(bind):
                    owner.rolname AS table_owner,
                    cls.relrowsecurity AS rls_enabled,
                    cls.relforcerowsecurity AS rls_forced,
+                   EXISTS (
+                       SELECT 1 FROM information_schema.columns col
+                       WHERE col.table_schema = ns.nspname
+                         AND col.table_name = cls.relname
+                         AND col.column_name = 'person_id'
+                   ) AS has_person_id,
                    has_table_privilege(current_user, cls.oid, 'SELECT') AS can_select,
                    has_table_privilege(current_user, cls.oid, 'INSERT') AS can_insert,
                    has_table_privilege(current_user, cls.oid, 'UPDATE') AS can_update,
@@ -89,12 +95,6 @@ def collect_postgres_security_posture(bind):
             JOIN pg_roles owner ON owner.oid = cls.relowner
             WHERE cls.relkind IN ('r', 'p')
               AND ns.nspname NOT IN ('pg_catalog', 'information_schema')
-              AND EXISTS (
-                SELECT 1 FROM information_schema.columns col
-                WHERE col.table_schema = ns.nspname
-                  AND col.table_name = cls.relname
-                  AND col.column_name = 'person_id'
-              )
             ORDER BY ns.nspname, cls.relname
         """)).mappings().all()]
 
@@ -108,7 +108,7 @@ def collect_postgres_security_posture(bind):
                    pg_get_userbyid(relation.relowner) AS table_owner
             FROM pg_class relation
             JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
-            WHERE namespace.nspname = current_schema()
+            WHERE namespace.nspname = 'public'
               AND relation.relname = 'access_policy_decisions'
               AND relation.relkind IN ('r', 'p')
         """)).mappings().first()
@@ -141,6 +141,7 @@ def collect_postgres_security_posture(bind):
             ORDER BY schemaname, tablename, policyname
         """)).mappings().all()]
 
+    tenant_tables = [table for table in tables if table.get("has_person_id")]
     by_table = {}
     for policy in policies:
         by_table.setdefault((policy["schema_name"], policy["table_name"]), []).append(policy)
@@ -217,7 +218,7 @@ def collect_postgres_security_posture(bind):
     )
 
     incomplete = [
-        table for table in tables
+        table for table in tenant_tables
         if not table["rls_enabled"]
         or not table["rls_forced"]
         or not table["has_policy"]
@@ -247,12 +248,14 @@ def collect_postgres_security_posture(bind):
         "scal_ledger_privileges": scal_ledger_privileges,
         "security_definer_functions": security_definer_functions,
         "rls_coverage_complete": bool(tables) and not incomplete,
-        "tenant_table_count": len(tables),
+        "database_table_count": len(tables),
+        "database_tables": tables,
+        "tenant_table_count": len(tenant_tables),
         "tenant_tables_owned_by_current_role": [
-            table for table in tables if table["owner_is_current_role"]
+            table for table in tenant_tables if table["owner_is_current_role"]
         ],
         "tenant_tables_missing_forced_rls_or_policy": incomplete,
-        "tenant_tables": tables,
+        "tenant_tables": tenant_tables,
         "rls_policy_count": len(policies),
         "rls_policies": policies,
     }
