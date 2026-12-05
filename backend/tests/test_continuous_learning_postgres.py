@@ -178,6 +178,6 @@ def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
         ("verified", {"failure_rate_pct": 6}, "Measured in the regression suite and pilot cohort."),
     ]:
         updated = client.patch(f"/api/v1/learning/reviewer/improvements/{improvement_id}",
-            headers=reviewer_headers, json={"status": status, "result_metrics": metrics, "verification_note": note})
+            headers=reviewer_headers, json={"status": status, "result_metrics": metrics, "verification_note": note, "verification_artifact_ref": "tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement" if status == "verified" else None})
         assert updated.status_code == 200, updated.text
         assert updated.json()["status"] == status
