@@ -6424,8 +6424,8 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
             event_text = data.get("event_time_text")
             if event_text is not None and (not isinstance(event_text, str) or len(event_text) > 80):
                 raise HTTPException(status_code=422, detail="Person’s Voice event date must be a short date description")
-            if source_kind == "caregiver_interpretation" and epistemic_state not in {"reported", "uncertain"}:
-                raise HTTPException(status_code=422, detail="A caregiver interpretation must remain reported or uncertain")
+            if source_kind == "caregiver_interpretation" and epistemic_state != "uncertain":
+                raise HTTPException(status_code=422, detail="A caregiver interpretation must remain uncertain")
             if source_kind == "direct_expression" and epistemic_state != "reported":
                 raise HTTPException(status_code=422, detail="A direct expression is recorded as reported, not independently verified")
             data["assertion_kind"] = "current_state"
