@@ -1,4 +1,4 @@
-from app.services.lcr_context import format_lcr_context_for_prompt
+from app.services.lcr_context import format_lcr_context_for_prompt, _accepted_companion_behavioral_row
 
 
 def test_companion_lcr_context_includes_bounded_behavioural_intelligence_and_uncertainty():
@@ -87,3 +87,61 @@ def test_companion_lcr_context_includes_bounded_behavioural_intelligence_and_unc
     assert '"candidate_type":"caregiver_context_review"' in prompt
     assert '"decision_authority":"advisory_only"' in prompt
     assert '"automatic_actions_taken":[]' in prompt
+
+
+
+def test_only_accepted_reported_companion_observations_enter_behavioural_projection():
+    accepted = {
+        "id": "assertion-1",
+        "field": "care_observation",
+        "assertion_kind": "time_bound_observation",
+        "assertion_status": "caregiver_reviewed",
+        "epistemic_state": "reported",
+        "asserted_value": "Mum became distressed while bathing.",
+        "source_text": "Mum became distressed while bathing in a noisy bathroom.",
+        "source_context": {
+            "behavioral_context": {
+                "preceding_activity": "bathing",
+                "environment": "noisy bathroom",
+            },
+        },
+        "evidence_ids": [],
+        "observed_at": "2026-12-01T09:00:00+00:00",
+        "recorded_at": "2026-12-01T10:00:00+00:00",
+        "created_by_caregiver_id": "caregiver-1",
+    }
+    projected = _accepted_companion_behavioral_row(
+        accepted, person_id="person-1", evidence_status={},
+    )
+    assert projected["source_record_id"] == "assertion-1"
+    assert projected["source_record_type"] == "care_assertion"
+    assert projected["context"]["environment"] == "noisy bathroom"
+    assert projected["person_id"] == "person-1"
+
+    pending = {**accepted, "assertion_status": "review_required"}
+    inferred = {**accepted, "epistemic_state": "inferred"}
+    summary = {**accepted, "field": "care_record_summary", "assertion_kind": "ai_assisted_summary"}
+    assert _accepted_companion_behavioral_row(pending, person_id="person-1", evidence_status={}) is None
+    assert _accepted_companion_behavioral_row(inferred, person_id="person-1", evidence_status={}) is None
+    assert _accepted_companion_behavioral_row(summary, person_id="person-1", evidence_status={}) is None
+
+
+def test_companion_assertion_with_retired_or_unverifiable_linked_evidence_is_excluded():
+    item = {
+        "id": "assertion-2",
+        "field": "care_observation",
+        "assertion_kind": "time_bound_observation",
+        "assertion_status": "accepted",
+        "epistemic_state": "reported",
+        "asserted_value": "Mum became distressed.",
+        "source_text": "Mum became distressed.",
+        "source_context": {},
+        "evidence_ids": ["evidence-retired"],
+        "observed_at": "2026-12-01T09:00:00+00:00",
+    }
+    assert _accepted_companion_behavioral_row(
+        item, person_id="person-1", evidence_status={"evidence-retired": "withdrawn"},
+    ) is None
+    assert _accepted_companion_behavioral_row(
+        item, person_id="person-1", evidence_status={},
+    ) is None
