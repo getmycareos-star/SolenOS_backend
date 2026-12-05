@@ -107,6 +107,10 @@ def test_scal_ledger_rejects_update_delete_and_truncate_without_losing_rows():
             rejected = False
             try:
                 with engine.begin() as connection:
+                    if operation == "TRUNCATE":
+                        # The privacy-erasure transaction flag must never
+                        # weaken the statement-level TRUNCATE prohibition.
+                        connection.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
                     connection.execute(statement, {"id": record_id} if operation != "TRUNCATE" else {})
             except DBAPIError as exc:
                 rejected = True
