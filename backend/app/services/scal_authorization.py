@@ -79,6 +79,10 @@ def persist_policy_decision(db: Session, *, person_id: str | None, caregiver_id:
         bind = db.get_bind()
         factory = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
         audit_db = factory()
+        # Mark the isolated audit transaction so failure-injection tests can
+        # target the care-write transaction without accidentally consuming the
+        # injected failure in this required, independent authorization commit.
+        audit_db.info["scal_audit_transaction"] = True
         try:
             resource, _operation = SCAL_PERMISSION_CATALOG.get(permission, ("unknown", "unknown"))
             audit_db.add(AccessPolicyDecision(
