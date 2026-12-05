@@ -3530,3 +3530,29 @@ def test_handoff_source_only_fallback_reserves_space_for_person_expression():
     )
     assert person_section["section"] == "Person's perspective and wishes"
     assert person_section["source_attribution"]["person_voice_context"]["currentness"] == "not_established"
+
+
+
+def test_handoff_person_voice_context_sanitizer_preserves_only_explicit_attribution_fields():
+    from app.api.handoff_drafts import _safe_person_voice_source_context
+
+    context = _safe_person_voice_source_context({
+        "kind": "persons_voice",
+        "category": "communication",
+        "source_kind": "direct_expression",
+        "contributor_label": "Daughter",
+        "communication_method": "supported_communication",
+        "support_used": "One question at a time.",
+        "supersedes_assertion_id": "internal-id",
+        "unrelated_private_field": "must not be copied",
+    })
+    assert context == {
+        "kind": "persons_voice",
+        "category": "communication",
+        "source_kind": "direct_expression",
+        "contributor_label": "Daughter",
+        "communication_method": "supported_communication",
+        "support_used": "One question at a time.",
+    }
+    assert "supersedes_assertion_id" not in context
+    assert "unrelated_private_field" not in context
