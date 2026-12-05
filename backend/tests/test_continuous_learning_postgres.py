@@ -270,10 +270,15 @@ def test_recurrence_signal_has_audited_human_review_without_identity_disclosure(
         response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
         assert response.status_code == 200, response.text
 
+    with SessionLocal() as db:
+        expected_signal_id = db.query(LearningSignal.id).filter_by(
+            person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"], workflow="documents"
+        ).one()[0]
+
     reviewer_headers = {"X-SolenOS-Learning-Reviewer-Token": token}
     listed = client.get("/api/v1/learning/reviewer/signals", headers=reviewer_headers)
     assert listed.status_code == 200, listed.text
-    signal = next(item for item in listed.json()["signals"] if item["workflow"] == "documents")
+    signal = next(item for item in listed.json()["signals"] if item["id"] == expected_signal_id)
     assert signal["evidence_count"] == 3
     assert "person_id" not in signal and "caregiver_id" not in signal and "evidence_event_ids" not in signal
 
