@@ -27,6 +27,7 @@ from app.models.privacy_request import DataSubjectRequest
 from app.models.care import Correction, Insight, Evidence, CareEvent, Person
 from app.models.collaboration import EvidenceUpload, ConversationSession, ConversationMessage
 from app.models.privacy_export import PrivacyExportArtifact
+from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(prefix="/privacy/requests", tags=["privacy requests"])
 MAX_PRIVACY_EXPORT_BYTES = 100 * 1024 * 1024
@@ -64,28 +65,28 @@ class PrivacyDeletionFulfilment(BaseModel):
 
 
 def _scope(request: Request, db: Session) -> tuple[str, str]:
-    person_id = getattr(request.state, "scoped_person_id", None)
-    caregiver_id = getattr(request.state, "scoped_caregiver_id", None)
-    if person_id and caregiver_id:
-        return str(person_id), str(caregiver_id)
-
+    """Revalidate bearer identity and authorize only the caller's own privacy requests."""
     authorization = request.headers.get("authorization", "")
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise HTTPException(status_code=401, detail="A valid SolenOS session is required")
     token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
-    session = (
-        db.query(AnonymousSession)
-        .filter(
-            AnonymousSession.token_hash == token_hash,
-            AnonymousSession.revoked_at.is_(None),
-            AnonymousSession.expires_at > datetime.now(timezone.utc),
-        )
-        .first()
-    )
+    session = db.query(AnonymousSession).filter(
+        AnonymousSession.token_hash == token_hash,
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > datetime.now(timezone.utc),
+    ).first()
     if session is None:
         raise HTTPException(status_code=401, detail="SolenOS session is invalid or expired")
-    return str(session.person_id), str(session.caregiver_id)
+    person_id, caregiver_id = str(session.person_id), str(session.caregiver_id)
+    state_person = getattr(request.state, "scoped_person_id", None)
+    state_caregiver = getattr(request.state, "scoped_caregiver_id", None)
+    if (state_person and str(state_person) != person_id) or (state_caregiver and str(state_caregiver) != caregiver_id):
+        raise HTTPException(status_code=403, detail="Session identity does not match the authenticated request context")
+    require_caregiver_permission(db, person_id, caregiver_id, "manage_own_privacy_requests")
+    request.state.scoped_person_id = person_id
+    request.state.scoped_caregiver_id = caregiver_id
+    return person_id, caregiver_id
 
 
 def _privacy_reviewer(
@@ -729,6 +730,8 @@ def fulfil_approved_export(
 @router.get("/{request_id}/export")
 def download_privacy_export(request_id: str, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
+    # A full export is protected care data, not merely privacy-request metadata.
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     row = db.query(DataSubjectRequest).filter(
         DataSubjectRequest.id == request_id,
         DataSubjectRequest.person_id == person_id,
