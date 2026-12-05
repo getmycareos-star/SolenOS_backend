@@ -401,10 +401,26 @@ def process_situation_input(db: Session, payload: SituationInput) -> SituationRe
     analysis_warning = None
 
     try:
-        # Route this source write through the same lineage-checked execution
+        # Commit a durable pending marker after the source event/evidence have
+        # been saved, but before derived reassessment starts. If this process
+        # crashes or reconciliation fails, the explicit reassessment endpoint
+        # can find and retry this exact source without asking the caregiver to
+        # submit the same observation again.
+        execute_care_continuity_reconciliation(
+            db,
+            payload.person_id,
+            workflow="situation_capture_pending",
+            source_caregiver_id=payload.caregiver_id,
+            source_event_id=care_event.id,
+            source_evidence_ids=evidence_ids,
+            reference_time=occurred_at,
+            stage_statuses={"reconciliation": "pending"},
+        )
+        db.commit()
+
+        # Route the source write through the same lineage-checked execution
         # boundary used by Daily Care, document review, corrections, and action
-        # updates. The receipt makes a failed/partial derived pass observable;
-        # the caregiver's event and evidence were already committed above.
+        # updates. The completed receipt is committed with the derived pass.
         execute_care_continuity_reconciliation(
             db,
             payload.person_id,
