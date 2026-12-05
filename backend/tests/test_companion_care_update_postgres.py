@@ -367,7 +367,11 @@ def test_postgres_companion_care_report_requires_explicit_review_and_retrieves_i
             headers=headers,
         )
         assert current_care.status_code == 200, current_care.text
-        assert any(item.get("id") == assertion_id for item in current_care.json().get("items", []))
+        current_assertion = next(
+            item for item in current_care.json().get("items", [])
+            if item.get("id") == assertion_id
+        )
+        assert current_assertion.get("epistemic_state") == "reported"
 
         second_source = "She did not finish lunch yesterday."
         second_message = send(client, first, second_source, "companion-care-postgres-0002")
