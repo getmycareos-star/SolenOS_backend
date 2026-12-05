@@ -6397,15 +6397,26 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
             source_kind = person_voice_context.get("source_kind")
             communication_method = person_voice_context.get("communication_method")
             support_used = person_voice_context.get("support_used")
-            if category not in allowed_categories or source_kind not in allowed_sources:
+            if (
+                not isinstance(category, str) or category not in allowed_categories
+                or not isinstance(source_kind, str) or source_kind not in allowed_sources
+            ):
                 raise HTTPException(status_code=422, detail="Person’s Voice category or source type is not supported")
             if person_voice_context.get("supersedes_assertion_id"):
                 raise HTTPException(
                     status_code=422,
                     detail="Person’s Voice corrections must use the atomic correction workflow.",
                 )
-            if communication_method is not None and communication_method not in allowed_communication_methods:
+            if communication_method is not None and (
+                not isinstance(communication_method, str)
+                or communication_method not in allowed_communication_methods
+            ):
                 raise HTTPException(status_code=422, detail="Person’s Voice communication method is not supported")
+            contributor_label = person_voice_context.get("contributor_label")
+            if contributor_label is not None and (
+                not isinstance(contributor_label, str) or len(contributor_label) > 160
+            ):
+                raise HTTPException(status_code=422, detail="Person’s Voice source label must be 160 characters or fewer")
             if source_kind != "direct_expression" and (communication_method or support_used):
                 raise HTTPException(status_code=422, detail="Communication method and support details apply only to a direct expression by the person")
             if support_used is not None and (not isinstance(support_used, str) or len(support_used) > 500):
