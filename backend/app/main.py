@@ -424,6 +424,23 @@ async def reject_suspended_community(request: Request, call_next):
         return JSONResponse(status_code=404, content={"detail": "Not Found"})
     return await call_next(request)
 
+@app.middleware("http")
+async def enforce_api_response_security_headers(request: Request, call_next):
+    """Prevent shared-device/browser caches from retaining sensitive API responses."""
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/"):
+        # Care records, identity state, generated summaries and privacy responses
+        # are user-specific. Do not let browsers or intermediary caches retain them.
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+    return response
+
+
 # CORS is configurable per deployment. The Netlify production site is the
 # default; additional origins must be explicitly listed in CORS_ORIGINS.
 # This is an origin allowlist, not a wildcard. Comma-separated values are
