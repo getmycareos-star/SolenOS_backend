@@ -34,6 +34,7 @@ AUTH_HELPERS = {
     "_require_uncertainty_permission",
     "_require_change_permission",
     "_require_safety_permission",
+    "_require_action_scope",
 }
 SCOPE_MARKERS = {
     "scoped_person_id",
