@@ -3983,7 +3983,7 @@ def test_appointment_preparation_preserves_person_voice_source_and_communication
     }
     assert "Caregiver-recorded report" in entry["interpretation_limit"]
     assert "not verified verbatim" in entry["interpretation_limit"]
-    assert "current preference is not established" in entry["interpretation_limit"]
+    assert "current wish or preference is not established" in entry["interpretation_limit"]
 
 
 
