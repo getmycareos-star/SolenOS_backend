@@ -83,3 +83,8 @@ The refresh handler now revalidates the presented bearer digest inside the trans
 ### Release gate
 
 Security completion requires a reviewed route and indirect-path inventory, PostgreSQL runtime-role/RLS evidence or an explicit documented exception, adversarial cross-care-space tests, successful exact-SHA CI, and independent review. No production deployment is authorized by this work.
+
+
+### PostgreSQL transaction identity context
+
+After a successful SCAL decision, the permission facade sets `app.current_person_id` and `app.current_caregiver_id` using PostgreSQL `set_config(..., true)`. The values are transaction-local and clear automatically when the transaction ends. This is groundwork for RLS policies, not RLS enforcement: no protected table is considered isolated until a migration installs and verifies its policy and the runtime database role is proven subject to RLS.
