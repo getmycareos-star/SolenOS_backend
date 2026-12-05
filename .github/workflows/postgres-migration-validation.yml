@@ -78,6 +78,10 @@ jobs:
         working-directory: backend
         run: python -m alembic heads
 
+      - name: Require one Alembic head and a valid migration graph
+        working-directory: backend
+        run: python -m pytest tests/test_migration_graph.py -q -vv
+
       - name: Export every route registered by the running FastAPI application
         working-directory: backend
         run: |
@@ -122,7 +126,7 @@ jobs:
 
       - name: Test PostgreSQL security posture evidence collector
         working-directory: backend
-        run: python -m pytest tests/test_postgres_security_posture.py -q
+        run: python -m pytest tests/test_postgres_security_posture.py tests/test_runtime_role_certification.py tests/test_database_config.py -q -vv
 
       - name: Capture PostgreSQL tenant-table and RLS posture (CI role is not production certification)
         working-directory: backend
