@@ -35,6 +35,7 @@ MEDICAL_TERMS = {
     "possible_constipation_or_toileting_issue": ("constipat", "not passed stool", "urinary retention", "unable to urinate"),
     "possible_medication_related_change": ("medication change", "new medication", "dose changed", "missed dose", "medicine changed", "side effect"),
     "possible_sleep_disruption": ("sleep deprived", "no sleep", "hardly slept", "sleep disruption"),
+    "possible_delirium_or_acute_confusional_state": ("delirium", "acute confusional state", "acute confusion"),
 }
 IMPROVEMENT = ("settled", "calmed", "calmer", "less distressed", "improved", "reduced", "eased")
 WORSENING = ("worsened", "more distressed", "became more upset", "increased agitation", "made it worse", "escalated")
@@ -160,6 +161,7 @@ def build_behavioral_intelligence(
 ) -> dict[str, Any]:
     now = _time(as_of) or datetime.now(timezone.utc)
     eligible: list[dict[str, Any]] = []
+    valid_rows: list[dict[str, Any]] = []
     excluded = {"missing_event_time": 0, "uncertain_or_inferred": 0, "negated_or_ambiguous": 0, "missing_source": 0}
     for raw in observations[:MAX_OBSERVATIONS]:
         row = dict(raw)
@@ -186,6 +188,7 @@ def build_behavioral_intelligence(
         row["_occurred"] = occurred
         row["_categories"] = _categories(row)
         row["_context"] = _explicit_context(row)
+        valid_rows.append(row)
         if row["_categories"]:
             eligible.append(row)
 
@@ -252,14 +255,42 @@ def build_behavioral_intelligence(
                 "interpretation": "Recorded response history only; sequence does not establish that the intervention caused the outcome.",
             })
         for row in rows:
-            source = _text(row.get("source_passage")) + " " + " ".join(_text(v) for k, v in row["_context"].items() if k == "possible_discomfort")
+            source = _text(row.get("attribute")) + " " + _text(row.get("source_passage")) + " " + " ".join(_text(v) for k, v in row["_context"].items() if k == "possible_discomfort")
             possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(term in source for term in terms)]
             sudden = any(term in source for term in ("sudden", "suddenly", "new confusion", "acute change", "rapid change", "much more confused"))
-            if possible or (sudden and category in {"confusion_disorientation", "agitation", "distress"}):
+            cross_domain = []
+            for other in valid_rows:
+                if other is row:
+                    continue
+                other_text = _text(other.get("attribute")) + " " + _text(other.get("source_passage"))
+                other_flags = [flag for flag, terms in MEDICAL_TERMS.items() if any(term in other_text for term in terms)]
+                if not other_flags:
+                    continue
+                delta_hours = abs((other["_occurred"] - row["_occurred"]).total_seconds()) / 3600
+                if delta_hours > 72:
+                    continue
+                same_source = _source_id(other) == _source_id(row)
+                cross_domain.append({
+                    "possible_contributor": other_flags[0],
+                    "source_attribute": str(other.get("attribute") or "")[:100],
+                    "evidence_id": str(other.get("evidence_id") or ""),
+                    "occurred_at": other["_occurred"].isoformat(),
+                    "time_difference_hours": round(delta_hours, 1),
+                    "relationship_status": "same_source_co_report" if same_source else "temporal_association_only",
+                    "source_reference": _source_reference(other),
+                })
+            if possible or cross_domain or (sudden and category in {"confusion_disorientation", "agitation", "distress"}):
+                contributors = sorted(set(possible + [item["possible_contributor"] for item in cross_domain]))
+                source_refs = [_source_reference(row)] + [item["source_reference"] for item in cross_domain[:5]]
+                evidence_ids = sorted({str(value) for value in [_source_id(row)] + [item["evidence_id"] for item in cross_domain] if value})
                 medical_flags.append({
-                    "behaviour_category": category, "possible_contributors": possible,
-                    "sudden_change_language_present": sudden, "evidence_ids": [_source_id(row)],
-                    "source_references": [_source_reference(row)],
+                    "behaviour_category": category,
+                    "possible_contributors": contributors,
+                    "temporally_associated_observations": cross_domain[:5],
+                    "sudden_change_language_present": sudden,
+                    "evidence_ids": evidence_ids,
+                    "source_references": source_refs,
+                    "interpretation": "Physical or medical observations near a behavioural event are possible contributors to review only; temporal proximity does not establish a cause.",
                     "guidance": "If this behaviour change is new, sudden, marked or worsening, seek prompt professional assessment because physical or medical causes may contribute. Seek urgent help if the person is acutely unwell or in immediate danger. SolenOS cannot determine the cause.",
                 })
 
