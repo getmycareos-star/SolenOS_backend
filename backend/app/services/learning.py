@@ -25,7 +25,22 @@ class LearningEngine:
         self.db = db
 
     def log_pipeline_event(self, event: SavePipelineEvent):
-        pass
+        """Persist a low-detail product workflow event in the caller's transaction.
+
+        Do not persist event.detail here: callers may pass caregiver or care-recipient
+        text. The stable step name is sufficient for operational learning.
+        """
+        row = LearningEventModel(
+            person_id=event.person_id,
+            event_type=f"product_pipeline:{event.step}"[:120],
+            detail=f"Workflow event: {event.step}"[:500],
+            source_type="product_usage",
+            source_id=None,
+            caregiver_id=None,
+        )
+        self.db.add(row)
+        self.db.flush()
+        return row
 
     def record_learning_event(
         self,
@@ -54,7 +69,29 @@ class LearningEngine:
         self.evaluate_understanding(person_id)
 
     def evaluate_understanding(self, person_id: str):
-        pass
+        """Return a bounded operational learning snapshot; never infer care facts.
+
+        This intentionally performs no LCR writes and does not call an AI model.
+        Product-level event ingestion and recurrence scoring live in the separate
+        continuous-learning subsystem.
+        """
+        from datetime import timedelta, timezone
+        cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+        rows = (
+            self.db.query(LearningEventModel.event_type)
+            .filter(
+                LearningEventModel.person_id == person_id,
+                LearningEventModel.source_type == "product_usage",
+                LearningEventModel.created_at >= cutoff,
+            )
+            .order_by(LearningEventModel.created_at.desc())
+            .limit(500)
+            .all()
+        )
+        counts = {}
+        for (event_type,) in rows:
+            counts[event_type] = counts.get(event_type, 0) + 1
+        return {"window_days": 30, "event_counts": counts, "care_record_modified": False}
 
     def apply_correction(self, correction, *, commit: bool = True):
         target_type = correction.target_type
