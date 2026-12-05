@@ -334,7 +334,15 @@ def reassess_changes(person_id: str, request: Request, db: Session = Depends(get
     session = _require_person_scope(request, db, person_id)
     try:
         from app.services.capture_review import backfill_structured_daily_capture_observations
-        from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+        from app.services.care_continuity_execution import (
+            execute_care_continuity_reconciliation,
+            recover_pending_situation_captures,
+        )
+
+        # Recover captures whose source rows committed but whose derived
+        # reconciliation did not. The original event/evidence is reused; the
+        # receipt coordinator makes completed retries idempotent.
+        recover_pending_situation_captures(db, person_id, limit=100)
 
         # Backfill every page of older structured Daily Care submissions
         # before reassessing the longitudinal record. A single bounded page
