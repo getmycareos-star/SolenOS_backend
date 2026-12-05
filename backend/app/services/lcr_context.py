@@ -2516,6 +2516,7 @@ def build_lcr_context(
     assessment_source = sources.get("claim_assessments")
     assertion_table = metadata.tables.get("care_assertions")
     dependency_table = metadata.tables.get("evidence_claim_dependencies")
+    proposal_table = metadata.tables.get("ai_output_lcr_proposals")
     has_claim_items = bool(
         (assertion_source and assertion_source.get("items"))
         or (assessment_source and assessment_source.get("items"))
@@ -2554,6 +2555,12 @@ def build_lcr_context(
                 event_table = metadata.tables.get("care_events")
                 evidence_schema_ready = evidence_table is not None and {"id", "person_id", "evidence_status", "epistemic_status"}.issubset(evidence_table.c.keys())
                 event_schema_ready = event_table is not None and {"id", "person_id", "status"}.issubset(event_table.c.keys())
+                proposal_schema_ready = (
+                    proposal_table is not None
+                    and {"id", "person_id", "caregiver_id", "proposal_type", "status",
+                         "source_event_ids_json", "source_evidence_ids_json",
+                         "source_message_id", "source_conversation_id"}.issubset(proposal_table.c.keys())
+                )
                 all_assertions = db.execute(
                     select(
                         assertion_table.c.id,
@@ -2562,6 +2569,7 @@ def build_lcr_context(
                         *([assertion_table.c.evidence_ids] if "evidence_ids" in assertion_table.c else []),
                         *([assertion_table.c.source_message_id] if "source_message_id" in assertion_table.c else []),
                         *([assertion_table.c.source_conversation_id] if "source_conversation_id" in assertion_table.c else []),
+                        *([assertion_table.c.source_proposal_id] if "source_proposal_id" in assertion_table.c else []),
                         *([assertion_table.c.created_by_caregiver_id] if "created_by_caregiver_id" in assertion_table.c else []),
                         *([assertion_table.c.epistemic_state] if "epistemic_state" in assertion_table.c else []),
                         *([assertion_table.c.source_label] if "source_label" in assertion_table.c else []),
@@ -2571,6 +2579,48 @@ def build_lcr_context(
                 source_evidence_ids = set()
                 source_event_ids = set()
                 source_message_ids = set()
+                source_proposal_ids = {
+                    str(row.get("source_proposal_id"))
+                    for row in all_assertions if row.get("source_proposal_id")
+                }
+                proposal_rows = []
+                if source_proposal_ids and proposal_schema_ready:
+                    proposal_rows = [dict(row) for row in db.execute(
+                        select(
+                            proposal_table.c.id,
+                            proposal_table.c.person_id,
+                            proposal_table.c.caregiver_id,
+                            proposal_table.c.proposal_type,
+                            proposal_table.c.status,
+                            proposal_table.c.source_event_ids_json,
+                            proposal_table.c.source_evidence_ids_json,
+                            proposal_table.c.source_message_id,
+                            proposal_table.c.source_conversation_id,
+                            *([proposal_table.c.proposal_version] if "proposal_version" in proposal_table.c else []),
+                        ).where(
+                            proposal_table.c.person_id == str(person_id),
+                            proposal_table.c.id.in_(sorted(source_proposal_ids)),
+                        )
+                    ).mappings().all()]
+                for proposal_row in proposal_rows:
+                    proposal_event_values = proposal_row.get("source_event_ids_json") or []
+                    proposal_evidence_values = proposal_row.get("source_evidence_ids_json") or []
+                    if isinstance(proposal_event_values, str):
+                        try:
+                            proposal_event_values = json.loads(proposal_event_values)
+                        except (TypeError, ValueError):
+                            proposal_event_values = []
+                    if isinstance(proposal_evidence_values, str):
+                        try:
+                            proposal_evidence_values = json.loads(proposal_evidence_values)
+                        except (TypeError, ValueError):
+                            proposal_evidence_values = []
+                    if isinstance(proposal_event_values, (list, tuple, set)):
+                        source_event_ids.update(str(value) for value in proposal_event_values if value)
+                    if isinstance(proposal_evidence_values, (list, tuple, set)):
+                        source_evidence_ids.update(str(value) for value in proposal_evidence_values if value)
+                    if proposal_row.get("source_message_id"):
+                        source_message_ids.add(str(proposal_row["source_message_id"]))
                 for row in all_assertions:
                     raw_ids = row.get("evidence_ids")
                     if isinstance(raw_ids, str):
@@ -2634,6 +2684,8 @@ def build_lcr_context(
                     event_schema_ready=event_schema_ready,
                     message_rows=message_rows,
                     message_schema_ready=message_schema_ready,
+                    proposal_rows=proposal_rows,
+                    proposal_schema_ready=proposal_schema_ready,
                 )
                 terminal_source_claims = {
                     claim_id for claim_id, state in source_states.items() if state == "blocked"
