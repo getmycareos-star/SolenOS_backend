@@ -32,9 +32,10 @@ permissions:
   contents: read
 
 concurrency:
-  # New main revisions supersede stale migration runs so current-main acceptance is not blocked.
-  group: postgres-migration-validation-current-v4-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve the complete migration evidence for every exact source revision.
+  # A newer main push must never cancel an in-progress certification candidate.
+  group: postgres-migration-validation-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   postgres-migrations:
