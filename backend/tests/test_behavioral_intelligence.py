@@ -295,3 +295,19 @@ def test_category_history_reference_is_descriptive_not_a_stable_baseline():
     assert reference["observed_span_days"] == 9
     assert reference["observation_coverage"] == "unknown"
     assert reference["stable_personal_baseline_established"] is False
+
+
+
+def test_common_dementia_behaviour_phrases_map_to_expected_domains():
+    examples = [
+        ("anxiety_fear", "She seemed nervous and uneasy."),
+        ("repetitive_questions", "She repeatedly asked the same thing."),
+        ("sleep_behaviour", "She was up all night and sleeping during the day."),
+        ("wandering", "She tried to get out and walked out of the house."),
+        ("social_withdrawal_or_change", "She stopped joining conversations and became less sociable."),
+    ]
+    for index, (expected, passage) in enumerate(examples, start=1):
+        item = row(index, passage=passage)
+        result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+        categories = {finding["category"] for finding in result["behavioural_findings"]}
+        assert expected in categories, passage
