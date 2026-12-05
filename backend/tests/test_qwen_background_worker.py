@@ -796,6 +796,8 @@ def _daily_delta_retry_store(tmp_path, monkeypatch):
     from app.models.capture_analysis import CaptureAnalysis
     from app.models.care_continuity import CareStateRevision
     from app.models.qwen_background_job import QwenBackgroundJob, QwenJobEvent
+    from app.models.caregiver_access import CaregiverAccessGrant
+    from app.models.access_policy_decision import AccessPolicyDecision
 
     engine = create_engine(
         "sqlite://",
@@ -811,6 +813,8 @@ def _daily_delta_retry_store(tmp_path, monkeypatch):
             CareEvent.__table__,
             CaptureAnalysis.__table__,
             CareStateRevision.__table__,
+            CaregiverAccessGrant.__table__,
+            AccessPolicyDecision.__table__,
             QwenBackgroundJob.__table__,
             QwenJobEvent.__table__,
         ],
@@ -851,10 +855,49 @@ def _daily_delta_retry_store(tmp_path, monkeypatch):
         source_event_ids_json=json.dumps([event.id]),
         source_evidence_ids_json=json.dumps([evidence.id]),
     )
+    db.add(CaregiverAccessGrant(
+        id="daily-delta-grant",
+        person_id=person.id,
+        caregiver_id=caregiver.id,
+        role="family",
+        access_scope="full_record",
+        status="active",
+        can_manage_members=False,
+        permissions=["add_evidence"],
+        granted_by_caregiver_id=caregiver.id,
+    ))
     db.add_all([person, caregiver, evidence, event, analysis, job])
     db.commit()
     db.close()
     return sessions
+
+
+def test_daily_capture_delta_job_is_cancelled_after_add_evidence_permission_is_revoked(tmp_path, monkeypatch):
+    from app.models.caregiver_access import CaregiverAccessGrant
+
+    sessions = _daily_delta_retry_store(tmp_path, monkeypatch)
+    db = sessions()
+    grant = db.query(CaregiverAccessGrant).filter_by(id="daily-delta-grant").one()
+    grant.status = "revoked"
+    grant.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    db.close()
+
+    def must_not_reconcile(**kwargs):
+        raise AssertionError("revoked caregiver access must stop background reconciliation")
+
+    monkeypatch.setattr(worker, "_reconcile_daily_capture_delta", must_not_reconcile)
+    assert asyncio.run(worker.process_one_qwen_job()) is True
+
+    db = sessions()
+    cancelled = db.query(QwenBackgroundJob).filter_by(id="daily-delta-job").one()
+    assert cancelled.status == "cancelled"
+    assert cancelled.error_code == "caregiver_access_revoked"
+    assert db.query(QwenJobEvent).filter_by(
+        job_id="daily-delta-job", event_type="job_cancelled",
+        error_code="caregiver_access_revoked",
+    ).count() == 1
+    db.close()
 
 
 def test_daily_capture_delta_retry_reuses_saved_sources_and_completes_without_reextraction(tmp_path, monkeypatch):
