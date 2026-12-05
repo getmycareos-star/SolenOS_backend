@@ -1723,6 +1723,28 @@ def build_lcr_context(
     then return a ranked per-source subset. Ordinary current-care reads remain
     bounded to recent records. Unavailable sources are explicitly marked.
     """
+    # Once a request or worker session has established SCAL identity, this
+    # retrieval service must not be repointed at another person or caregiver.
+    # Route/worker entry points still perform the permission decision; this is
+    # a second boundary against accidental cross-care-space composition.
+    session_info = getattr(db, "info", {})
+    bound_person_id = session_info.get("scal_person_id")
+    bound_caregiver_id = session_info.get("scal_caregiver_id")
+    if (
+        session_info.get("scal_request_bound")
+        or bound_person_id is not None
+        or bound_caregiver_id is not None
+    ):
+        if (
+            not bound_person_id
+            or not bound_caregiver_id
+            or str(person_id) != str(bound_person_id)
+            or caregiver_id is None
+            or str(caregiver_id) != str(bound_caregiver_id)
+        ):
+            raise PermissionError(
+                "SCAL LCR retrieval scope does not match the established database-session identity"
+            )
     limit = max(1, min(int(limit_per_source), 200))
     # Date-range words belong to the temporal filter, not lexical matching.
     # Written numbers such as "two" must not become care-text requirements.
