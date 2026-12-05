@@ -137,16 +137,11 @@ def _eligible_source_evidence_ids(
                 ),
             ).all()
         )
-    blocked: set[str] = set()
-    for offset in range(0, len(eligible), 500):
-        evidence_batch = sorted(eligible)[offset:offset + 500]
-        review_rows = db.query(EvidenceReviewRecord).filter(
-            EvidenceReviewRecord.person_id == person_id,
-            EvidenceReviewRecord.evidence_id.in_(evidence_batch),
-            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
-        ).order_by(EvidenceReviewRecord.created_at.asc()).all()
-        blocked.update(blocked_by_latest_source_reviews(review_rows, evidence_batch))
-    eligible.difference_update(blocked)
+    # Review outcomes do not delete the underlying source. Keep active source
+    # rows available so an assessment can be created with an explicit UNKNOWN or
+    # CONTRADICTORY evidence status and a fingerprint of the review history.
+    # Assertion and numeric detectors apply stricter source-eligibility gates
+    # because they would otherwise compare unsupported values as if current.
     return eligible
 
 
