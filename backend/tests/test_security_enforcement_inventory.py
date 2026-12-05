@@ -444,3 +444,19 @@ def test_caregiver_context_listing_excludes_other_caregivers_private_rows():
         assert "CaregiverContextModel.caregiver_id.is_(None)" in source
         assert "CaregiverContextModel.caregiver_id == current_profile.id" in source
         assert "CaregiverContextModel.person_id ==" in source
+
+
+def test_caregiver_intelligence_writes_use_operation_specific_permissions():
+    import inspect
+    from app.api import caregiver_intelligence
+
+    expected = {
+        "update_care_recipient_profile": "correct_records",
+        "complete_handoff": "manage_handoffs",
+        "create_communication": "add_evidence",
+        "resolve_perspective_conflict": "correct_records",
+        "create_duplicate_action": "add_evidence",
+    }
+    for name, permission in expected.items():
+        source = inspect.getsource(getattr(caregiver_intelligence, name))
+        assert f'"{permission}"' in source, name
