@@ -31,7 +31,7 @@ def _set_transaction_identity(db: Session, person_id: str, caregiver_id: str) ->
         {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
     )
 DEFAULT_FAMILY_PERMISSIONS = frozenset({
-    "view_lcr", "view_conversations", "add_evidence", "manage_responsibilities",
+    "view_lcr", "view_conversations", "add_evidence", "correct_records", "manage_responsibilities",
     "manage_reminders", "complete_assigned_reminders", "manage_handoffs",
     "share_summaries", "share_observations", "view_documents", "view_communications",
 })
