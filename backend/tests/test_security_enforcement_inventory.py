@@ -227,3 +227,17 @@ def test_appointment_and_delta_permission_decisions_include_request_correlation(
     delta_source = inspect.getsource(reconcile_care_event)
     assert "request_id=getattr(request.state, \"request_id\", None)" in appointment_source
     assert "request_id=getattr(request.state, \"request_id\", None)" in delta_source
+
+
+def test_care_delta_reads_require_lcr_permission_even_without_persistence():
+    import inspect
+    from app.api.care_delta import list_delta_runs, reconcile_care_event
+
+    reconcile_source = inspect.getsource(reconcile_care_event)
+    assert '"view_lcr"' in reconcile_source
+    assert '"add_evidence"' in reconcile_source
+    assert reconcile_source.index('"view_lcr"') < reconcile_source.index('"add_evidence"')
+
+    runs_source = inspect.getsource(list_delta_runs)
+    assert "require_caregiver_permission" in runs_source
+    assert '"view_lcr"' in runs_source
