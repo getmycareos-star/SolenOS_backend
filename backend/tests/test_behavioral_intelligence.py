@@ -330,8 +330,8 @@ def test_textual_uncertainty_is_excluded_even_without_extraction_hedge_metadata(
 def test_negated_intervention_response_is_not_reported_as_improvement():
     item = row(
         1,
-        passage="Familiar music did not help. She did not settle.",
-        context={"intervention": "familiar music", "outcome": "She did not settle"},
+        passage="Familiar music did not make her calmer.",
+        context={"intervention": "familiar music", "outcome": "did not make her calmer"},
     )
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     assert result["intervention_response_history"][0]["recorded_response"] == "reported_mixed_or_unclear"
@@ -340,8 +340,8 @@ def test_negated_intervention_response_is_not_reported_as_improvement():
 def test_positive_later_response_survives_earlier_negated_response():
     item = row(
         1,
-        passage="Familiar music did not settle her at first, but later she calmed.",
-        context={"intervention": "familiar music", "outcome": "later she calmed"},
+        passage="Familiar music did not make her calmer at first, but later she became calmer.",
+        context={"intervention": "familiar music", "outcome": "later she became calmer"},
     )
     result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
     assert result["intervention_response_history"][0]["recorded_response"] == "reported_improvement"
