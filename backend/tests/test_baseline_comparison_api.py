@@ -53,7 +53,7 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
         ])
         db.flush()
         db.add_all([
-            Change(id=change_id, person_id=person_id, subject_type="mobility", subject_id="", change_type=ChangeType.INCREASE, previous_state="Earlier mobility record", current_state="More support recorded", evidence_ids=[current_event_id], confirmation_status="awaiting_confirmation", is_active=True, attention_candidate=True),
+            Change(id=change_id, person_id=person_id, subject_type="mobility", subject_id="", change_type=ChangeType.INCREASE, previous_state="Earlier mobility record", current_state="More support recorded", previous_count=2, current_count=5, baseline_coverage_status="covered", current_coverage_status="partial", baseline_coverage_fraction=1.0, current_coverage_fraction=0.5, time_provenance="observed_at_from_source_assertions", source_snapshot_fingerprint="a" * 64, evidence_ids=[current_event_id], confirmation_status="awaiting_confirmation", is_active=True, attention_candidate=True),
             Baseline(id=baseline_id, person_id=person_id, subject_type="sleep", subject_id="", baseline_type=BaselineType.PERSONAL_HISTORICAL, window_start=now - timedelta(days=120), window_end=now - timedelta(days=60), event_count=1, confidence=BaselineConfidence.LOW, is_stable=False, coverage_status="unknown", history_completeness="complete", analysis_version="postgres-baseline-test", documentation_bias_flag=True, evidence_ids=[event_id], is_active=True),
             Baseline(id=prior_baseline_id, person_id=person_id, subject_type="sleep", subject_id="", baseline_type=BaselineType.PERSONAL_HISTORICAL, window_start=now - timedelta(days=180), window_end=now - timedelta(days=120), event_count=1, confidence=BaselineConfidence.LOW, is_stable=False, coverage_status="unknown", history_completeness="complete", analysis_version="postgres-baseline-test-legacy", documentation_bias_flag=True, evidence_ids=[event_id], is_active=False, superseded_by_baseline_id=baseline_id, created_at=now - timedelta(days=10)),
             Correction(id=correction_id, person_id=person_id, target_type="evidence", target_id=source_id, original_text="usual bedtime around 8 pm", corrected_text="usual bedtime around 9 pm", reason="Caregiver corrected the original time", caregiver_id=caregiver_id),
@@ -70,7 +70,16 @@ def test_baseline_comparison_returns_only_same_person_linked_source_records():
         prior = next(item for item in payload["baselines"] if item["id"] == prior_baseline_id)
         assert prior["is_active"] is False and prior["superseded_by_baseline_id"] == baseline_id
         assert change_id in {item["id"] for item in payload["changes"]}
-        assert next(item for item in payload["changes"] if item["id"] == change_id)["attention_candidate"] is True
+        projected_change = next(item for item in payload["changes"] if item["id"] == change_id)
+        assert projected_change["attention_candidate"] is True
+        assert projected_change["previous_count"] == 2
+        assert projected_change["current_count"] == 5
+        assert projected_change["baseline_coverage_status"] == "covered"
+        assert projected_change["current_coverage_status"] == "partial"
+        assert projected_change["baseline_coverage_fraction"] == 1.0
+        assert projected_change["current_coverage_fraction"] == 0.5
+        assert projected_change["time_provenance"] == "observed_at_from_source_assertions"
+        assert projected_change["source_snapshot_fingerprint"] == "a" * 64
         assert {event["id"] for event in payload["events"]} >= {event_id, current_event_id}
         assert [item["id"] for item in payload["source_evidence"]] == [source_id]
         assert payload["source_evidence"][0]["source_text"].startswith("The caregiver reports")
