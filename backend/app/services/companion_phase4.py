@@ -1135,6 +1135,36 @@ def load_relevant_significance_assessments(
     return records
 
 
+def _safe_person_voice_source_context(raw_context: Any) -> dict[str, Any]:
+    """Keep only the explicit, bounded Person's Voice fields needed for reasoning."""
+    if not isinstance(raw_context, dict) or raw_context.get("kind") != "persons_voice":
+        return {}
+    return {
+        key: raw_context.get(key)
+        for key in (
+            "kind", "category", "source_kind", "contributor_label",
+            "communication_method", "support_used",
+        )
+        if raw_context.get(key) is not None
+    }
+
+
+def _sanitize_person_voice_context_item(item: dict[str, Any]) -> dict[str, Any]:
+    """Remove unrelated caller-controlled JSON from Person's Voice context records."""
+    safe_item = dict(item)
+    source_context = safe_item.get("source_context")
+    if isinstance(source_context, dict) and source_context.get("kind") == "persons_voice":
+        safe_item["source_context"] = _safe_person_voice_source_context(source_context)
+    details = safe_item.get("details")
+    if isinstance(details, dict):
+        safe_details = dict(details)
+        nested_context = safe_details.get("source_context")
+        if isinstance(nested_context, dict) and nested_context.get("kind") == "persons_voice":
+            safe_details["source_context"] = _safe_person_voice_source_context(nested_context)
+            safe_item["details"] = safe_details
+    return safe_item
+
+
 def _augment_person_voice_context_from_database(
     db: Any,
     person_id: str,
@@ -1184,7 +1214,7 @@ def _augment_person_voice_context_from_database(
                 "asserted_value": row.asserted_value,
                 "source_label": row.source_label,
                 "source_text": row.source_text,
-                "source_context": source_context,
+                "source_context": _safe_person_voice_source_context(source_context),
                 "event_time_text": row.event_time_text,
                 "observed_at": _iso(row.observed_at),
                 "recorded_at": _iso(row.recorded_at),
@@ -1200,7 +1230,8 @@ def _augment_person_voice_context_from_database(
         merged = {}
         for item in base_items:
             if isinstance(item, dict) and item.get("id"):
-                merged[str(item["id"])] = item
+                safe_item = _sanitize_person_voice_context_item(item)
+                merged[str(safe_item["id"])] = safe_item
         for item in database_items:
             merged[str(item["id"])] = item
         items = sorted(
