@@ -1968,6 +1968,7 @@ def get_functional_independence_intelligence(
             "normalized_value": observation.normalized_value,
             "context": observation.context,
             "occurred_at": observation.occurred_at,
+            "occurred_at_precision": observation.occurred_at_precision,
             "occurred_at_timezone": observation.occurred_at_timezone,
             "observed_at": observation.observed_at,
             "recorded_at": observation.recorded_at,

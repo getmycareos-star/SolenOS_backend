@@ -130,7 +130,8 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
         return None
     occurred = _utc(row.get("occurred_at") or row.get("observed_at"))
     evidence_id = str(row.get("evidence_id") or "")
-    if not occurred or not evidence_id:
+    precision = str(row.get("occurred_at_precision") or "unknown").casefold()
+    if not occurred or not evidence_id or precision not in {"exact", "date"}:
         return None
     return {
         "observation_id": str(row.get("id") or ""),
@@ -143,6 +144,7 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
         "recorded_at": _utc(row.get("recorded_at")).isoformat() if _utc(row.get("recorded_at")) else None,
         "observer_label": row.get("observer_label"),
         "observer_caregiver_id": row.get("observer_caregiver_id"),
+        "recorded_by_caregiver_id": row.get("created_by_caregiver_id"),
         "epistemic_status": row.get("epistemic_status"),
         "source_passage": row.get("source_passage"),
         "context": {
@@ -220,6 +222,26 @@ def build_functional_independence_intelligence(
 
         # This is a first-observed reference, not proof of the person's premorbid
         # or usual ability. It remains provisional until richer history exists.
+        support_gap = None
+        if latest and latest["assistance_required"] and latest["assistance_received"]:
+            support_gap = (
+                "potential_support_gap"
+                if LEVELS[latest["assistance_received"]] < LEVELS[latest["assistance_required"]]
+                else "no_gap_identified_from_recorded_levels"
+            )
+        preserved_ability = (
+            latest["demonstrated_ability"] == "independent"
+            or latest["assistance_required"] in {"independent", "independent_with_difficulty"}
+        ) if latest else False
+        review_flags = []
+        if change == "increased_assistance" and previous_level and current_level:
+            if LEVELS[current_level] - LEVELS[previous_level] >= 2:
+                review_flags.append({
+                    "type": "material_functional_change",
+                    "message": "A substantial increase in assistance is recorded. Review the source observations and consider whether professional assessment is needed.",
+                    "clinical_urgency": "not_assessed",
+                })
+
         profiles.append({
             "activity": activity,
             "activity_label": activity.replace("_", " ").title(),
@@ -251,6 +273,12 @@ def build_functional_independence_intelligence(
                 item["observer_label"] or item["observer_caregiver_id"]
                 for item in rows if item["observer_label"] or item["observer_caregiver_id"]
             )),
+            "recorded_by_caregiver_ids": list(dict.fromkeys(
+                item["recorded_by_caregiver_id"] for item in rows if item["recorded_by_caregiver_id"]
+            )),
+            "preserved_ability_observed": preserved_ability,
+            "potential_support_gap": support_gap,
+            "review_flags": review_flags,
             "context_observed": [
                 {"evidence_id": item["evidence_id"], "occurred_at": item["occurred_at"], **item["context"]}
                 for item in rows if item["context"]
@@ -272,6 +300,28 @@ def build_functional_independence_intelligence(
         "observation_count_considered": min(len(observations), MAX_OBSERVATIONS),
         "excluded_counts": excluded,
         "profiles": profiles,
+        "support_implications": {
+            "activities_with_physical_assistance": sum(
+                1 for profile in profiles
+                if profile["current"] and profile["current"]["assistance_required"] in {
+                    "partial_physical_assistance", "substantial_assistance", "fully_dependent"
+                }
+            ),
+            "activities_with_potential_support_gap": sum(
+                1 for profile in profiles if profile["potential_support_gap"] == "potential_support_gap"
+            ),
+            "caregiver_burden_measured": False,
+            "interpretation": "These are recorded support requirements, not a measurement of caregiver burden or proof that support was unavailable.",
+        },
+        "preserved_abilities": [
+            {
+                "activity": profile["activity"],
+                "demonstrated_ability": profile["current"]["demonstrated_ability"],
+                "evidence_ids": profile["current"]["evidence_ids"],
+            }
+            for profile in profiles
+            if profile["current"] and profile["preserved_ability_observed"]
+        ],
         "overall_interpretation": {
             "status": "evidence_available" if profiles else "insufficient_evidence",
             "statement": (

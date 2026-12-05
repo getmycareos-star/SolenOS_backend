@@ -14,7 +14,7 @@ def _row(*, obs_id, evidence_id, attribute="bathing.assistance_level",
         "id": obs_id, "person_id": person_id, "evidence_id": evidence_id,
         "epistemic_status": status, "attribute": attribute,
         "normalized_value": value, "value_text": value_text,
-        "occurred_at": now, "recorded_at": now,
+        "occurred_at": now, "occurred_at_precision": "exact", "recorded_at": now,
         "context": context or {}, "source_passage": "caregiver source statement",
         "observer_label": "Family caregiver", "negated": negated,
     }
@@ -101,3 +101,28 @@ def test_no_profile_claims_a_clinical_diagnosis_or_causation():
     result = build_functional_independence_intelligence([], person_id="person-1")
     assert result["overall_interpretation"]["causation_assessed"] is False
     assert result["overall_interpretation"]["clinical_diagnosis_made"] is False
+
+
+
+def test_unverified_event_time_cannot_establish_a_functional_baseline():
+    row = _row(obs_id="o1", evidence_id="e1")
+    row["occurred_at_precision"] = "legacy_unverified"
+    result = build_functional_independence_intelligence([row], person_id="person-1")
+    assert result["profiles"] == []
+    assert result["excluded_counts"]["missing_event_time_or_source"] == 1
+
+
+def test_preserved_ability_and_potential_support_gap_are_reported_separately():
+    row = _row(
+        obs_id="o1", evidence_id="e1", attribute="bathing.assistance_level",
+        value="substantial assistance",
+        context={
+            "demonstrated_ability": "independent",
+            "assistance_received": "partial physical assistance",
+        },
+    )
+    result = build_functional_independence_intelligence([row], person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["preserved_ability_observed"] is True
+    assert profile["potential_support_gap"] == "potential_support_gap"
+    assert result["support_implications"]["caregiver_burden_measured"] is False
