@@ -81,6 +81,7 @@ def persist_companion_candidates(
                 "asserted_value": quote,
                 "source_quote": quote,
                 "event_time_text": event_time_quote,
+                "behavioral_context": item.get("behavioral_context") if isinstance(item.get("behavioral_context"), dict) else {},
                 "source_message_id": message_id,
                 "source_conversation_id": conversation_id,
                 "information_status": "caregiver_reported_pending_review",

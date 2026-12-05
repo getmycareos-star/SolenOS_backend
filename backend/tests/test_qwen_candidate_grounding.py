@@ -630,3 +630,34 @@ def test_behavioural_context_is_extracted_only_when_exactly_quoted(monkeypatch):
         "noise": "noisy",
     }
     assert "Do not label any context as a trigger or cause" in captured["messages"][0]["content"]
+
+
+
+def test_companion_care_update_extracts_only_source_quoted_behavioural_context(monkeypatch):
+    source = "Mum paced after the visitors left. Her daughter used familiar music and Mum settled."
+    output = {
+        "observations": [{
+            "source_quote": source,
+            "event_time_quote": "",
+            "behavioral_context": {
+                "preceding_activity": "visitors left",
+                "intervention": "familiar music",
+                "outcome": "Mum settled",
+                "people_present": "Her daughter",
+                "environment": "dark room that was never mentioned",
+            },
+        }]
+    }
+    captured = {}
+    def fake_qwen_chat(messages, **kwargs):
+        captured["messages"] = messages
+        return json.dumps(output)
+    monkeypatch.setattr(qwen_gateway, "qwen_chat", fake_qwen_chat)
+    result = qwen_gateway.extract_companion_care_candidates(source)
+    assert result["observations"][0]["behavioral_context"] == {
+        "preceding_activity": "visitors left",
+        "intervention": "familiar music",
+        "outcome": "Mum settled",
+        "people_present": "Her daughter",
+    }
+    assert "Do not infer triggers or causes" in captured["messages"][0]["content"]
