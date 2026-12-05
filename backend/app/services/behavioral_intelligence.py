@@ -45,7 +45,7 @@ CONTEXT_KEYS = (
     "preceding_activity", "activity", "environment", "noise", "lighting", "temperature",
     "location", "people_present", "caregiver_approach", "communication", "routine_change",
     "time_of_day", "possible_discomfort", "intervention", "response", "outcome",
-    "duration", "intensity",
+    "duration", "intensity", "caregiver_impact", "supervision_requirement", "care_task_difficulty",
 )
 
 
