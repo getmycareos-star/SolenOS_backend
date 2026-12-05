@@ -62,7 +62,7 @@ def persist_companion_candidates(
             "preceding_activity", "environment", "noise", "lighting", "temperature",
             "location", "people_present", "caregiver_approach", "communication",
             "routine_change", "intervention", "outcome", "possible_discomfort",
-            "duration", "intensity",
+            "duration", "intensity", "caregiver_impact", "supervision_requirement", "care_task_difficulty",
         }
         behavioral_context = {
             key: value.strip()[:240]
