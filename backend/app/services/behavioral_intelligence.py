@@ -34,7 +34,7 @@ MEDICAL_TERMS = {
     "possible_pain_or_discomfort": ("pain", "hurts", "aching", "sore", "discomfort", "grimacing"),
     "possible_infection_or_acute_illness": ("fever", "infection", "uti", "urinary infection", "chills", "unwell", "illness", "vomiting"),
     "possible_dehydration_or_reduced_intake": ("dehydrated", "not drinking", "reduced fluids", "poor intake"),
-    "possible_constipation_or_toileting_issue": ("constipat", "not passed stool", "urinary retention", "unable to urinate"),
+    "possible_constipation_or_toileting_issue": ("constipat*", "not passed stool", "urinary retention", "unable to urinate"),
     "possible_medication_related_change": ("medication change", "new medication", "dose changed", "missed dose", "medicine changed", "side effect"),
     "possible_sleep_disruption": ("sleep deprived", "no sleep", "hardly slept", "sleep disruption"),
     "possible_delirium_or_acute_confusional_state": ("delirium", "acute confusional state", "acute confusion"),
@@ -51,6 +51,14 @@ CONTEXT_KEYS = (
 
 def _text(value: Any) -> str:
     return " ".join(str(value or "").casefold().split())
+
+
+def _contains_term(text: str, term: str) -> bool:
+    """Match medical phrases on word boundaries; '*' denotes a word prefix."""
+    prefix = term.endswith("*")
+    token = term[:-1] if prefix else term
+    pattern = r"\\b" + re.escape(token).replace(r"\\ ", r"\\s+") + (r"\\w*" if prefix else r"\\b")
+    return re.search(pattern, text) is not None
 
 
 def _time(value: Any) -> datetime | None:
@@ -303,14 +311,14 @@ def build_behavioral_intelligence(
             })
         for row in rows:
             source = _text(row.get("attribute")) + " " + _text(row.get("source_passage")) + " " + " ".join(_text(v) for k, v in row["_context"].items() if k == "possible_discomfort")
-            possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(term in source for term in terms)]
+            possible = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_term(source, term) for term in terms)]
             sudden = any(term in source for term in ("sudden", "suddenly", "new confusion", "acute change", "rapid change", "much more confused"))
             cross_domain = []
             for other in valid_rows:
                 if other is row:
                     continue
                 other_text = _text(other.get("attribute")) + " " + _text(other.get("source_passage"))
-                other_flags = [flag for flag, terms in MEDICAL_TERMS.items() if any(term in other_text for term in terms)]
+                other_flags = [flag for flag, terms in MEDICAL_TERMS.items() if any(_contains_term(other_text, term) for term in terms)]
                 if not other_flags:
                     continue
                 delta_hours = abs((other["_occurred"] - row["_occurred"]).total_seconds()) / 3600
