@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from app.services.behavioral_intelligence import build_behavioral_intelligence
+from app.services.behavioral_intelligence import build_behavioral_intelligence, _explicit_context
 
 PERSON = "person-a"
 NOW = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
@@ -173,3 +173,17 @@ def test_distinct_episodes_in_one_source_are_counted_without_claiming_independen
     assert finding["distinct_source_count"] == 1
     assert finding["distinct_reporter_count"] == 1
     assert finding["corroboration_status"] == "single_reporter_or_reporter_unknown"
+
+
+
+def test_date_only_event_time_does_not_generate_time_of_day_context():
+    item = row(1, occurred_at_timezone="America/New_York", occurred_at_precision="date")
+    assert "time_of_day" not in _explicit_context(item)
+    item["occurred_at_precision"] = "exact"
+    assert _explicit_context(item).get("time_of_day") == "morning"
+
+
+def test_medical_pain_match_does_not_fire_inside_unrelated_word():
+    item = row(1, category="distress", passage="She was distressed while painting a picture.")
+    result = build_behavioral_intelligence([item], person_id=PERSON, as_of=NOW)
+    assert result["possible_physical_or_medical_contributors"] == []
