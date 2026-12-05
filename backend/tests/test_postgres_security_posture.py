@@ -66,7 +66,15 @@ class _Connection:
             "can_use": True,
             "can_create": False,
         }]
-        self.scal_privileges = scal_privileges
+        self.scal_privileges = scal_privileges or {
+            "can_select": True,
+            "can_insert": True,
+            "can_update": False,
+            "can_delete": False,
+            "can_truncate": False,
+            "can_create_triggers": False,
+            "table_owner": "migration_owner",
+        }
         self.security_definer_functions = security_definer_functions or []
 
     def execute(self, statement):
