@@ -278,6 +278,13 @@ def correct_person_voice_entry(
             source_context=source_context,
             assertion_status="reported",
         )
+        _append_assertion_revision(
+            db,
+            new_assertion,
+            None,
+            "Created as the replacement for a corrected Person's Voice entry",
+            caregiver_id,
+        )
 
         execution = execute_care_continuity_reconciliation(
             db,
