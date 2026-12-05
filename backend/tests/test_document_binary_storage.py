@@ -196,3 +196,39 @@ def test_s3_storage_rejects_corrupt_original_bytes(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="checksum"):
         storage.read_document_binary(row)
+
+
+def test_read_only_verification_never_repairs_a_missing_s3_object(monkeypatch):
+    monkeypatch.setenv("DOCUMENT_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("DOCUMENT_S3_BUCKET", "solenos-care-documents")
+    client = FakeS3()
+    monkeypatch.setattr(storage, "_s3_client", lambda: client)
+    payload = b"recovery copy must not be written during an audit"
+    row = SimpleNamespace(
+        evidence_id="evidence-audit-missing",
+        storage_backend="s3",
+        storage_key="care-records/person/documents/evidence-audit-missing",
+        content=payload,
+        mime_type="application/pdf",
+        size_bytes=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+    )
+
+    with pytest.raises(KeyError):
+        storage.verify_document_binary(row)
+
+    assert client.put_calls == []
+    assert client.objects == {}
+
+
+def test_read_only_verification_checks_postgres_copy_without_mutation(monkeypatch):
+    monkeypatch.setenv("DOCUMENT_STORAGE_BACKEND", "postgres")
+    payload = b"postgres original"
+    row = SimpleNamespace(
+        storage_backend="postgres",
+        content=payload,
+        size_bytes=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+    )
+
+    assert storage.verify_document_binary(row) == payload
