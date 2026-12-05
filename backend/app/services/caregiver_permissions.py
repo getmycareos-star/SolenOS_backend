@@ -83,23 +83,6 @@ def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str,
     if not person_id or not caregiver_id:
         persist_policy_decision(db, person_id=None, caregiver_id=None, permission=permission, decision="deny", reason_code="missing_subject_scope", request_id=request_id)
         raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
-    session_info = getattr(db, "info", {})
-    bound_person_id = session_info.get("scal_person_id")
-    bound_caregiver_id = session_info.get("scal_caregiver_id")
-    if session_info.get("scal_request_bound") and (
-        str(bound_person_id) != str(person_id)
-        or str(bound_caregiver_id) != str(caregiver_id)
-    ):
-        persist_policy_decision(
-            db,
-            person_id=str(person_id),
-            caregiver_id=str(caregiver_id),
-            permission=permission,
-            decision="deny",
-            reason_code="request_scope_mismatch",
-            request_id=request_id,
-        )
-        raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
     grant = (db.query(CaregiverAccessGrant)
         .filter(CaregiverAccessGrant.person_id == str(person_id), CaregiverAccessGrant.caregiver_id == str(caregiver_id))
         .populate_existing().with_for_update(read=True).first())
