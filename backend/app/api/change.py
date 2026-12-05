@@ -51,11 +51,20 @@ def _require_person_scope(request: Request, db: Session, person_id: str) -> Anon
         db, scoped_person_id, caregiver_id, "view_lcr",
         request_id=getattr(request.state, "request_id", None),
     )
-    return db.query(AnonymousSession).filter(
+    authorization = request.headers.get("authorization", "")
+    scheme, _, raw_token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not raw_token.strip():
+        raise HTTPException(status_code=401, detail="A valid SolenOS care session is required")
+    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    session = db.query(AnonymousSession).filter(
+        AnonymousSession.token_hash == token_hash,
         AnonymousSession.person_id == str(scoped_person_id),
         AnonymousSession.caregiver_id == str(caregiver_id),
         AnonymousSession.revoked_at.is_(None),
-    ).order_by(AnonymousSession.created_at.desc()).first()
+    ).first()
+    if session is None:
+        raise HTTPException(status_code=401, detail="The SolenOS care session is invalid or expired")
+    return session
 
 
 def _require_change_permission(request: Request, db: Session, person_id: str, permission: str) -> None:
@@ -1790,7 +1799,7 @@ def _coverage_record_out(row) -> dict:
 def record_observation_coverage(
     payload: ObservationCoverageCreate, request: Request, db: Session = Depends(get_db),
 ):
-    _require_change_permission(request, db, person_id, "add_evidence")
+    _require_change_permission(request, db, payload.person_id, "add_evidence")
     session = _require_person_scope(request, db, payload.person_id)
     if payload.window_end > datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Coverage windows cannot end in the future")
