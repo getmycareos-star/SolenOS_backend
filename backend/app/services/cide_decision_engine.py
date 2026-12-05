@@ -261,41 +261,70 @@ def _persist_decision(db: Session, candidate: dict[str, Any], now: datetime) -> 
                         "if these symptoms are present."
                     )
             else:
-                follow_up_actions = {
-                    "professional_contact_reported": (
-                        "The caregiver reports contacting the person's healthcare professional. "
-                        "Record the advice or next step received; this report does not independently verify the contact."
-                    ),
-                    "caregiver_reported_improvement": (
-                        "The caregiver reports improvement. Continue proportionate monitoring and record whether "
-                        "the change is sustained; do not assume recovery."
-                    ),
-                    "caregiver_reported_worsening": (
+                follow_up_status = memory["follow_up_status"]
+                if follow_up_status == "caregiver_reported_worsening":
+                    # A caregiver-reported worsening is a new safety-relevant
+                    # signal. It can raise the operational pathway, but it is
+                    # still explicitly attributed and is not a diagnosis.
+                    if candidate["classification"] != "conflicting_evidence":
+                        candidate["classification"] = "prompt_professional_attention"
+                    candidate["urgency"] = "prompt"
+                    candidate["severity"] = "high"
+                    candidate["escalation_reason"] = (
+                        "The caregiver reports worsening since the previous decision; the cause is unknown."
+                    )
+                    candidate["rationale"] = (
+                        "A caregiver-reported worsening was recorded after the previous decision. "
+                        "This report is not independently verified; recommend appropriate professional review."
+                    )
+                    candidate["recommended_action"] = (
                         "The caregiver reports worsening since the previous decision. Contact the person's "
                         "healthcare professional promptly; use emergency services if emergency warning signs are present."
-                    ),
-                    "caregiver_reported_no_change": (
-                        "The caregiver reports no change since the previous decision. Continue the agreed follow-up "
-                        "and record any new or worsening signs."
-                    ),
-                    "action_planned": (
-                        "A next step was planned. Record whether it happened and what followed."
-                    ),
-                    "action_reported_taken": (
-                        "The caregiver reports taking the planned step. Record what happened next; do not assume "
-                        "the action caused any subsequent change."
-                    ),
-                    "action_not_followed": (
-                        "The caregiver reports that the planned step was not completed. Reassess whether it is still "
-                        "appropriate and arrange follow-through if needed."
-                    ),
-                    "unable_to_act": (
-                        "The caregiver reports being unable to take the planned step. Consider another practical "
-                        "route to appropriate support."
-                    ),
-                }
-                if memory["follow_up_status"] in follow_up_actions:
-                    candidate["recommended_action"] = follow_up_actions[memory["follow_up_status"]]
+                    )
+                elif follow_up_status == "professional_contact_reported":
+                    candidate["recommended_action"] = (
+                        "The caregiver reports contacting the person's healthcare professional. Record the advice "
+                        "or next step received and continue the planned review; this report does not independently "
+                        "verify the contact or the advice."
+                    )
+                elif (
+                    follow_up_status == "caregiver_reported_improvement"
+                    and candidate["classification"] == "prompt_professional_attention"
+                ):
+                    candidate["recommended_action"] = (
+                        "The caregiver reports improvement, but the earlier change met the attention threshold. "
+                        "Keep the planned professional review unless the healthcare professional advises otherwise; "
+                        "do not assume recovery."
+                    )
+                elif (
+                    follow_up_status == "caregiver_reported_no_change"
+                    and candidate["classification"] == "prompt_professional_attention"
+                ):
+                    candidate["recommended_action"] = (
+                        "The caregiver reports no change. Keep the recommended professional review and record "
+                        "any new or worsening signs."
+                    )
+                elif follow_up_status == "caregiver_reported_improvement":
+                    candidate["recommended_action"] = (
+                        "The caregiver reports improvement. Continue proportionate monitoring and record whether "
+                        "the change is sustained; do not assume recovery."
+                    )
+                elif follow_up_status == "action_planned":
+                    candidate["recommended_action"] += (
+                        " The caregiver reports that a next step was planned; whether it happened remains unknown."
+                    )
+                elif follow_up_status == "action_reported_taken":
+                    candidate["recommended_action"] += (
+                        " The caregiver reports taking the planned step; its effect has not been established."
+                    )
+                elif follow_up_status == "action_not_followed":
+                    candidate["recommended_action"] += (
+                        " The caregiver reports that the planned step was not completed; reassess whether follow-through is still needed."
+                    )
+                elif follow_up_status == "unable_to_act":
+                    candidate["recommended_action"] += (
+                        " The caregiver reports being unable to take the planned step; consider another practical route to appropriate support."
+                    )
 
     fingerprint_payload = {
         key: candidate.get(key) for key in (
