@@ -91,8 +91,9 @@ def main() -> int:
     through = _high_water_mark()
     checked = 0
     failures = []
-    counts = {"postgres": 0, "s3": 0, "unknown": 0}
-    recovery_copy_counts = {"checked": 0, "failed": 0}
+    rows_by_backend = {"postgres": 0, "s3": 0, "unknown": 0}
+    verified_by_backend = {"postgres": 0, "s3": 0, "unknown": 0}
+    recovery_copy_counts = {"checked": 0, "verified": 0, "failed": 0}
     cursor = None
 
     while through is not None and (args.limit == 0 or checked < args.limit):
@@ -109,9 +110,11 @@ def main() -> int:
         for upload in rows:
             checked += 1
             backend = (upload.storage_backend or "postgres").strip().lower()
-            counts[backend if backend in {"postgres", "s3"} else "unknown"] += 1
+            backend_key = backend if backend in {"postgres", "s3"} else "unknown"
+            rows_by_backend[backend_key] += 1
             try:
                 verify_document_binary(upload)
+                verified_by_backend[backend_key] += 1
             except Exception as exc:
                 failures.append({
                     "evidence_id": str(upload.evidence_id),
@@ -124,6 +127,7 @@ def main() -> int:
                 recovery_copy_counts["checked"] += 1
                 try:
                     verify_document_recovery_copy(upload)
+                    recovery_copy_counts["verified"] += 1
                 except Exception as exc:
                     recovery_copy_counts["failed"] += 1
                     failures.append({
@@ -139,8 +143,10 @@ def main() -> int:
         "started_at": started_at.isoformat(),
         "finished_at": datetime.now(timezone.utc).isoformat(),
         "checked": checked,
-        "failed": len(failures),
-        "verified_by_backend": counts,
+        "failed": len({item["evidence_id"] for item in failures}),
+        "failed_checks": len(failures),
+        "rows_by_backend": rows_by_backend,
+        "verified_by_backend": verified_by_backend,
         "s3_recovery_copies": recovery_copy_counts,
         "failures": failures,
         "read_only": True,
