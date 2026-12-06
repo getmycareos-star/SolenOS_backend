@@ -606,21 +606,30 @@ def save_persisted_care_profile_state(
         )
         db.add(row)
         next_version = 1
+        meaningful_change = True
     else:
+        previous_state = row.care_profile_state if isinstance(row.care_profile_state, dict) else {}
+        meaningful_change = (
+            previous_state.get("profile") != care_profile_state.get("profile")
+            or previous_state.get("history") != care_profile_state.get("history")
+            or previous_state.get("pendingConflicts") != care_profile_state.get("pendingConflicts")
+        )
         row.care_profile_state = care_profile_state
         row.care_profile_version += 1
-        row.revision_version += 1
+        if meaningful_change:
+            row.revision_version += 1
         next_version = row.care_profile_version
     db.flush()
-    db.add(CaregiverAdaptationRevision(
-        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-        version=row.revision_version,
-        snapshot={
-            "preferences": row.preferences or {},
-            "capacity_state": row.capacity_state or {},
-            "care_profile_state": care_profile_state,
-        },
-        change_source="care_profile_update",
-    ))
+    if meaningful_change:
+        db.add(CaregiverAdaptationRevision(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            version=row.revision_version,
+            snapshot={
+                "preferences": row.preferences or {},
+                "capacity_state": row.capacity_state or {},
+                "care_profile_state": care_profile_state,
+            },
+            change_source="care_profile_update",
+        ))
     db.commit()
     return {"version": next_version, "care_profile_version": row.care_profile_version, "preference_version": row.version, "revision_version": row.revision_version, "care_profile_state": care_profile_state}
