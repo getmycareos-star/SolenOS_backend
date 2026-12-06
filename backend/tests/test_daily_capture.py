@@ -4285,3 +4285,83 @@ def test_discontinuation_review_supersedes_only_reviewed_status_and_preserves_ot
             db.close()
     finally:
         teardown_db()
+
+
+def test_treatment_change_question_links_to_latest_non_active_medication_status():
+    from app.models.care_continuity import CareAssertion
+
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+        reviewed = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/review",
+            headers=headers,
+            json={},
+        )
+        assert reviewed.status_code == 200, reviewed.text
+
+        db = TestingSessionLocal()
+        try:
+            paused_claim = CareAssertion(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="medication_status",
+                assertion_kind="current_state",
+                asserted_value="paused",
+                source_label="Caregiver-reviewed status",
+                source_text="Caregiver reviewed the medication as paused.",
+                evidence_ids=[],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                created_by_caregiver_id="caregiver-daily-test",
+                updated_by_caregiver_id="caregiver-daily-test",
+            )
+            db.add(paused_claim)
+            db.commit()
+            paused_claim_id = str(paused_claim.id)
+        finally:
+            db.close()
+
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "medication-change-from-paused-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "medication_id": medication_id,
+                    "status": "discontinued",
+                    "note": "The prescriber reportedly confirmed that this medicine should be stopped.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                status="open",
+            ).one()
+            assert question.claim_id == paused_claim_id
+        finally:
+            db.close()
+    finally:
+        teardown_db()
