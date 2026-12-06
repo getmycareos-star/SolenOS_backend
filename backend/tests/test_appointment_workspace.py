@@ -114,6 +114,11 @@ def test_current_care_projection_is_read_only_and_person_scoped(client):
     person_understanding = body["person_understanding"]
     assert person_understanding["person_id"] == owner["person"]["id"]
     assert person_understanding["status"] in {"partial", "unknown", "available"}
+    decision_support = body["decision_support"]
+    assert decision_support["status"] in {"available", "partial", "unknown"}
+    assert isinstance(decision_support["decisions"], list)
+    assert isinstance(decision_support["outcomes"], list)
+    assert isinstance(decision_support["follow_up_candidates"], list)
     functional = person_understanding["functional_ability_intelligence"]
     assert functional["unobserved_activities_are_unknown"] is True
     assert functional["causation_assessed"] is False
