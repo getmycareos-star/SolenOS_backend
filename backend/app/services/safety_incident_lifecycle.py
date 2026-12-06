@@ -676,10 +676,18 @@ def incident_resolution_block_reason(incident: dict[str, Any]) -> str | None:
     if follow_up_reason:
         return follow_up_reason
 
-    supervision_reviews = list(
-        incident.get("current_supervision_reviews")
-        or incident.get("supervision_reviews") or []
-    )
+    if "current_supervision_reviews" in incident:
+        supervision_reviews = list(incident.get("current_supervision_reviews") or [])
+    else:
+        raw_supervision_reviews = list(incident.get("supervision_reviews") or [])
+        superseded_review_ids = {
+            item.get("supersedes_review_id")
+            for item in raw_supervision_reviews if item.get("supersedes_review_id")
+        }
+        supervision_reviews = [
+            item for item in raw_supervision_reviews
+            if not item.get("review_id") or item.get("review_id") not in superseded_review_ids
+        ]
     if _supervision_report_variances(supervision_reviews):
         return (
             "Caregiver reports differ for an overlapping supervision period. "
