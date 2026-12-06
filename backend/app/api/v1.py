@@ -1022,6 +1022,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
             except Exception:
                 db.rollback()
                 logger.exception("Could not restore medication treatment questions for event %s", existing_event.id)
+            db.refresh(existing_event)
 
             existing_analysis = (
                 db.query(CaptureAnalysisModel)
@@ -1348,6 +1349,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
     except Exception:
         db.rollback()
         logger.exception("Could not persist medication treatment questions for event %s", event.id)
+    db.refresh(event)
     # The event is the primary user-requested write. Learning telemetry is
     # secondary and must not make a committed capture look unsaved, which could
     # prompt a caregiver to retry and create duplicate entries.
