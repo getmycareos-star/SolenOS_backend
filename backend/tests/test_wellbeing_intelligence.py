@@ -380,3 +380,24 @@ def test_reports_about_different_subject_labels_do_not_merge_within_one_person_r
         item["pattern_type"] == "wellbeing_cross_domain_cooccurrence"
         for item in result
     )
+
+
+
+def test_source_review_block_overrides_active_document_lifecycle_status():
+    rows = [
+        observation("review-blocked", "appetite", 5, evidence=["source-1"],
+                    evidence_status="active", source_status="source_review_blocked"),
+        observation("other", "appetite", 2, evidence=["source-2"],
+                    evidence_status="active"),
+    ]
+    assert evaluate_wellbeing_patterns(rows, NOW) == []
+
+
+def test_unknown_source_review_status_blocks_even_when_document_is_active():
+    rows = [
+        observation("unknown-review", "appetite", 5, evidence=["source-1"],
+                    evidence_status="active", source_status="source_status_unknown"),
+        observation("other", "appetite", 2, evidence=["source-2"],
+                    evidence_status="active"),
+    ]
+    assert evaluate_wellbeing_patterns(rows, NOW) == []
