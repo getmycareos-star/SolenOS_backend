@@ -5407,3 +5407,98 @@ def test_companion_emergency_response_uses_distinct_deterministic_mode_without_i
         assert body["reply"].startswith("This may be an emergency.")
     finally:
         teardown()
+
+
+
+def test_functional_follow_up_candidate_is_ephemeral_person_scoped_and_only_used_when_saved_queue_empty():
+    Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    try:
+        person = Person(id="functional-followup-person", name="Care recipient")
+        other_person = Person(id="functional-followup-other", name="Other recipient")
+        evidence = Evidence(
+            id="functional-followup-evidence", person_id=person.id,
+            type="caregiver_report", source_text="Caregiver report",
+        )
+        foreign_evidence = Evidence(
+            id="functional-followup-foreign-evidence", person_id=other_person.id,
+            type="caregiver_report", source_text="Other person's report",
+        )
+        db.add_all([person, other_person, evidence, foreign_evidence])
+        db.commit()
+        context = {
+            "sources": {"caregiver_question_queue": {"status": "empty", "items": []}},
+            "source_status": {},
+            "person_understanding": {
+                "functional_ability_intelligence": {
+                    "caregiver_follow_up_candidates": [{
+                        "activity": "bathing",
+                        "question": "Did the need for more help begin suddenly or gradually?",
+                        "reason": "The recorded help-needed level changed.",
+                        "priority": "routine",
+                        "evidence_ids": [evidence.id, foreign_evidence.id],
+                        "conversation_only": True,
+                        "persisted_question": False,
+                        "creates_task": False,
+                    }]
+                }
+            },
+        }
+        result = collaboration._attach_functional_follow_up_candidates(
+            db, person.id, context,
+        )
+        source = result["sources"]["functional_follow_up_candidates"]
+        assert source["status"] == "available"
+        assert source["returned_count"] == 1
+        assert source["items"][0]["evidence_ids"] == [evidence.id]
+        assert source["items"][0]["conversation_only"] is True
+        assert source["items"][0]["persisted_question"] is False
+        assert source["items"][0]["creates_task"] is False
+        assert source["persisted"] is False
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
+def test_necessary_saved_question_suppresses_ephemeral_functional_question():
+    Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    try:
+        person = Person(id="functional-followup-priority-person", name="Care recipient")
+        evidence = Evidence(
+            id="functional-followup-priority-evidence", person_id=person.id,
+            type="caregiver_report", source_text="Caregiver report",
+        )
+        db.add_all([person, evidence])
+        db.commit()
+        context = {
+            "sources": {
+                "caregiver_question_queue": {
+                    "status": "available",
+                    "items": [{"question": "A necessary saved question"}],
+                }
+            },
+            "source_status": {},
+            "person_understanding": {
+                "functional_ability_intelligence": {
+                    "caregiver_follow_up_candidates": [{
+                        "activity": "mobility",
+                        "question": "What changed?",
+                        "evidence_ids": [evidence.id],
+                        "conversation_only": True,
+                        "persisted_question": False,
+                        "creates_task": False,
+                    }]
+                }
+            },
+        }
+        result = collaboration._attach_functional_follow_up_candidates(
+            db, person.id, context,
+        )
+        source = result["sources"]["functional_follow_up_candidates"]
+        assert source["status"] == "suppressed_by_necessary_question"
+        assert source["items"] == []
+        assert source["persisted"] is False
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)

@@ -332,6 +332,87 @@ def _attach_caregiver_question_queue(db: Session, person_id: str, context: dict)
     return context
 
 
+def _attach_functional_follow_up_candidates(
+    db: Session, person_id: str, context: dict,
+) -> dict:
+    """Expose at most one ephemeral, evidence-checked functional question.
+
+    Necessary persisted OpenQuestion items always take precedence. These
+    suggestions are not inserted into open_questions and cannot create tasks.
+    """
+    sources = context.setdefault("sources", {})
+    statuses = context.setdefault("source_status", {})
+    queue = sources.get("caregiver_question_queue")
+    if isinstance(queue, dict) and queue.get("items"):
+        sources["functional_follow_up_candidates"] = {
+            "status": "suppressed_by_necessary_question",
+            "items": [],
+            "persisted": False,
+            "creates_task": False,
+        }
+        statuses["functional_follow_up_candidates"] = "suppressed_by_necessary_question"
+        return context
+
+    understanding = context.get("person_understanding")
+    understanding = understanding if isinstance(understanding, dict) else {}
+    functional = understanding.get("functional_ability_intelligence")
+    functional = functional if isinstance(functional, dict) else {}
+    candidates = functional.get("caregiver_follow_up_candidates")
+    candidates = candidates if isinstance(candidates, list) else []
+    evidence_ids = {
+        str(value)
+        for (value,) in db.query(EvidenceModel.id).filter(
+            EvidenceModel.person_id == person_id
+        ).all()
+    }
+    selected = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        if candidate.get("conversation_only") is not True:
+            continue
+        if candidate.get("persisted_question") is not False:
+            continue
+        if candidate.get("creates_task") is not False:
+            continue
+        question = str(candidate.get("question") or "").strip()
+        activity = str(candidate.get("activity") or "").strip()
+        linked = [
+            str(value) for value in (candidate.get("evidence_ids") or [])
+            if str(value) in evidence_ids
+        ]
+        if not question or not activity or not linked:
+            continue
+        selected.append({
+            "activity": activity[:80],
+            "question": question[:280],
+            "reason": str(candidate.get("reason") or "")[:180],
+            "priority": str(candidate.get("priority") or "routine")[:20],
+            "evidence_ids": linked[:4],
+            "answerer": "caregiver_if_known",
+            "conversation_only": True,
+            "persisted_question": False,
+            "creates_task": False,
+        })
+        break
+    source = {
+        "status": "available" if selected else "empty",
+        "items": selected,
+        "returned_count": len(selected),
+        "selection": "one_person_scoped_evidence_linked_candidate",
+        "persisted": False,
+        "creates_task": False,
+        "interpretation_limit": (
+            "Optional clarification only. Necessary saved questions take priority. "
+            "Do not repeat a question already answered or imply this is a saved task."
+        ),
+    }
+    sources["functional_follow_up_candidates"] = source
+    statuses["functional_follow_up_candidates"] = source["status"]
+    return context
+
+
+
 class DocumentVersionLinkRequest(BaseModel):
     replacement_evidence_id: str = Field(min_length=1, max_length=128)
 
@@ -7077,6 +7158,9 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
         )
         if not focused_event_assist:
             shared_lcr_context = _attach_caregiver_question_queue(db, person_id, shared_lcr_context)
+            shared_lcr_context = _attach_functional_follow_up_candidates(
+                db, person_id, shared_lcr_context,
+            )
         context_lines.append(
             "Canonical LCR retrieval coverage: "
             + json.dumps(_compact_lcr_retrieval_coverage(shared_lcr_context), ensure_ascii=False, default=str)
@@ -7097,7 +7181,8 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
                 "living_record", "evidence_observations", "facts", "assertions",
                 "decisions", "decision_outcomes", "timeline", "uncertainties",
                 "uncertainty_assessments", "missing_information", "open_questions",
-                "caregiver_question_queue", "open_loop_records", "information_gaps", "follow_up_links",
+                "caregiver_question_queue", "functional_follow_up_candidates",
+                "open_loop_records", "information_gaps", "follow_up_links",
                 "reconciliations", "conflicts", "provenance", "caregiver_observations",
                 "caregiver_contexts", "caregiver_perspectives", "corrections",
             )
@@ -11328,7 +11413,7 @@ async def companion_message(
             "Use only relevant authorized care context; prior assistant replies are not evidence. "
             "Treat any new observation, event, or change mentioned in ordinary Care Assistant chat as conversational only; do not create or propose an LCR change from this conversation. "
             "Do not collect a second structured care entry in chat: new care updates remain unsaved and belong in Daily Care; new document content belongs in Documents. "
-            "Ask at most one question, only from caregiver_question_queue, and respect intended_answerer_role. "
+            "Ask at most one question. Necessary saved questions in caregiver_question_queue take priority and their intended_answerer_role must be respected. Only when that queue has no eligible item, you may ask one relevant question from functional_follow_up_candidates if its linked evidence is present. These are optional conversation-only suggestions, never saved questions, tasks, reminders, or care-plan instructions. Do not repeat information already answered. "
             "Return only caregiver-facing text. "
         )
         phase4_question_intent = classify_companion_question_intent(user_text)
