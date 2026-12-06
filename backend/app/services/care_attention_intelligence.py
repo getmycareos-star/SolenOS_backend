@@ -9,6 +9,11 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.services.wellbeing_intelligence import (
+    evaluate_wellbeing_patterns,
+    wellbeing_domain_for_attribute,
+)
+
 CLOSED_STATUSES = {"resolved", "closed", "completed", "answered", "reconciled", "withdrawn", "retracted", "superseded", "cancelled", "dismissed", "not_applicable", "known"}
 OPEN_STATUSES = {"open", "active", "pending", "unresolved", "needs_review", "not_started", "follow_up_pending", "waiting", "deferred", "blocked", "review_abandoned", "pending_closure_verification"}
 CRITICAL_DELAY_REASON = "Critical consequence of delay was explicitly recorded"
@@ -270,6 +275,10 @@ def _pattern_reviews(records: list[dict[str, Any]], baseline_items: list[dict[st
         distinct = {str(item.get("id")): item for _, item in entries if item.get("id")}
         distinct_evidence_ids = {source_id for _, item in entries for source_id in _pattern_source_ids(item)}
         values = {_observation_value(item) for _, item in entries if _observation_value(item)}
+        # Wellbeing domains receive their own explicit, domain-aware review below;
+        # do not emit a second generic recurrence item for the same attribute.
+        if wellbeing_domain_for_attribute(attribute):
+            continue
         if (subject, attribute) in emitted or len(distinct) < 2 or len(distinct_evidence_ids) < 2:
             continue
         if not values or (len(values) < 2 and not all(item.get("source") == "caregiver_observations" for _, item in entries)):
@@ -297,6 +306,10 @@ def _pattern_reviews(records: list[dict[str, Any]], baseline_items: list[dict[st
         attributes = {attribute for attribute, _, _ in entries}
         days = {occurred.date() for _, occurred, _ in entries}
         distinct_evidence_ids = {source_id for _, _, item in entries for source_id in _pattern_source_ids(item)}
+        # A cluster made entirely of wellbeing attributes is handled by the
+        # domain-specific evaluator so the caregiver receives named domains.
+        if attributes and all(wellbeing_domain_for_attribute(a) for a in attributes):
+            continue
         if len(entries) < 3 or len(attributes) < 3 or len(days) < 2 or len(distinct_evidence_ids) < 2 or any((subject, a) in emitted for a in attributes):
             continue
         refs = [_record_ref(item) for _, _, item in sorted(entries, key=lambda row: row[1])]
@@ -308,6 +321,7 @@ def _pattern_reviews(records: list[dict[str, Any]], baseline_items: list[dict[st
             "records": refs, "evidence_ids": sorted({e for ref in refs for e in ref["evidence_ids"]}),
             "first_observed_at": refs[0]["occurred_at"], "last_observed_at": refs[-1]["occurred_at"],
         })
+    reviews.extend(evaluate_wellbeing_patterns(records, now))
     return reviews
 
 
