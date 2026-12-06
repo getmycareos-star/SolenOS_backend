@@ -250,16 +250,6 @@ def validate_incident_creation(payload: dict[str, Any]) -> dict[str, Any]:
                 datetime.fromisoformat(str(event_time).replace("Z", "+00:00"))
         except ValueError:
             raise ValueError("Event time must be a valid ISO 8601 date or timestamp")
-    window_start_raw = payload.get("coverage_window_start")
-    window_end_raw = payload.get("coverage_window_end")
-    if bool(window_start_raw) != bool(window_end_raw):
-        raise ValueError("Provide both coverage window start and end")
-    window_start = _parse_aware_timestamp(window_start_raw) if window_start_raw else None
-    window_end = _parse_aware_timestamp(window_end_raw) if window_end_raw else None
-    if window_start_raw and (window_start is None or window_end is None or window_end <= window_start):
-        raise ValueError("Coverage window must use timezone-aware ISO 8601 timestamps with end after start")
-    if window_start and (window_end - window_start).total_seconds() > 31 * 24 * 60 * 60:
-        raise ValueError("A supervision coverage window cannot exceed 31 days")
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 100 or any(not isinstance(item, str) or not item for item in evidence_ids):
         raise ValueError("Evidence references must be a list of at most 100 IDs")
@@ -498,6 +488,16 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
                 datetime.fromisoformat(str(event_time).replace("Z", "+00:00"))
         except ValueError:
             raise ValueError("Event time must be a valid ISO 8601 date or timestamp")
+    window_start_raw = payload.get("coverage_window_start")
+    window_end_raw = payload.get("coverage_window_end")
+    if bool(window_start_raw) != bool(window_end_raw):
+        raise ValueError("Provide both coverage window start and end")
+    window_start = _parse_aware_timestamp(window_start_raw) if window_start_raw else None
+    window_end = _parse_aware_timestamp(window_end_raw) if window_end_raw else None
+    if window_start_raw and (window_start is None or window_end is None or window_end <= window_start):
+        raise ValueError("Coverage window must use timezone-aware ISO 8601 timestamps with end after start")
+    if window_start and (window_end - window_start).total_seconds() > 31 * 24 * 60 * 60:
+        raise ValueError("A supervision coverage window cannot exceed 31 days")
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 50:
         raise ValueError("Evidence references must be a list of at most 50 IDs")
