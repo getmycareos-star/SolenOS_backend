@@ -3627,7 +3627,7 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                         {
                             key: record.get(key)
                             for key in (
-                                "record_id", "attribute", "value", "units",
+                                "record_id", "subject_label", "attribute", "value", "units",
                                 "occurred_at", "reported_at", "observer_label",
                                 "epistemic_status", "evidence_ids",
                             )
