@@ -772,11 +772,21 @@ def _persist_structured_medication_treatment_questions(
 
         claim_id = None
         if selected_id:
-            status_claim = next((
+            status_claims = [
                 row for row in medication_claims
                 if str(row.field).casefold() in {"medication_status", "status"}
-                and str(row.asserted_value or "").casefold() == "active"
-            ), None)
+            ]
+            # A medication may already be held, paused, or discontinued. A new
+            # report still needs to attach to its actual latest status assertion;
+            # requiring "active" here silently orphaned later change reviews.
+            status_claim = max(
+                status_claims,
+                key=lambda row: (
+                    getattr(row, "recorded_at", None) or datetime.min.replace(tzinfo=timezone.utc),
+                    str(getattr(row, "id", "")),
+                ),
+                default=None,
+            )
             claim_id = str(status_claim.id) if status_claim else None
 
         if existing_rows:
