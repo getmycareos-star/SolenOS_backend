@@ -89,6 +89,28 @@ def build_claim_dependency_impact(
         if node_truncated:
             break
 
+    # Independently detect cycles in the discovered reachable subgraph. A
+    # traversal-path-only check can miss a cycle when both endpoints were
+    # already discovered through separate branches of the graph.
+    reachable = {root, *best.keys()}
+    indegree = {node: 0 for node in reachable}
+    for source in reachable:
+        for target, _kind in adjacency.get(source, set()):
+            if target in reachable:
+                indegree[target] += 1
+    zero_indegree = deque(sorted(node for node, degree in indegree.items() if degree == 0))
+    acyclic_count = 0
+    while zero_indegree:
+        source = zero_indegree.popleft()
+        acyclic_count += 1
+        for target, _kind in sorted(adjacency.get(source, set()), key=lambda item: (item[0], item[1])):
+            if target not in indegree:
+                continue
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                zero_indegree.append(target)
+    cycle_detected = cycle_detected or acyclic_count != len(reachable)
+
     truncated = bool(edge_limit_reached or depth_truncated or node_truncated)
     if cycle_detected:
         status = "indeterminate_cycle"
