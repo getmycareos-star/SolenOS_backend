@@ -13,6 +13,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.safety_enums import SafetyEventType
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.models.care import Evidence
 from app.models.safety import SafetyEventModel
 
 JOURNAL_PREFIX = "solenos_safety_incident_v1:"
@@ -97,6 +99,38 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             "details": {k: v for k, v in payload.items() if k != "action"},
         })
     result = list(projections.values())
+    all_evidence_ids = sorted({
+        evidence_id for item in result for evidence_id in item["evidence_ids"]
+    })
+    evidence_rows = []
+    if all_evidence_ids:
+        evidence_rows = db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(all_evidence_ids),
+        ).all()
+    evidence_by_id = {str(row.id): row for row in evidence_rows}
+    for item in result:
+        linked = []
+        requires_review = False
+        for evidence_id in item["evidence_ids"]:
+            evidence = evidence_by_id.get(str(evidence_id))
+            if evidence is None:
+                state = "missing_or_not_accessible"
+                requires_review = True
+            else:
+                status = str(evidence.evidence_status or "active").casefold()
+                state = "retired_or_withdrawn" if status in RETIRED_EVIDENCE_STATUSES else status
+                if state == "retired_or_withdrawn":
+                    requires_review = True
+            linked.append({"evidence_id": str(evidence_id), "state": state})
+        item["linked_evidence"] = linked
+        item["source_review_state"] = (
+            "review_required" if requires_review
+            else "linked_sources_current" if linked
+            else "no_linked_source"
+        )
+        # Historical incident workflow is retained. Source withdrawal/correction
+        # invalidates reliance, not the historical fact that the report was made.
     if not include_closed:
         result = [item for item in result if item["status"] not in {"resolved", "dismissed"}]
     return sorted(result, key=lambda item: item.get("updated_at") or "", reverse=True)
