@@ -12,6 +12,8 @@ class ObservationCoverage(Base):
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
     subject_type = Column(String(120), nullable=False, index=True)
+    # NULL means domain-wide coverage; a non-NULL value is specific to one care subject.
+    subject_id = Column(String(128), nullable=True, index=True)
     window_start = Column(DateTime(timezone=True), nullable=False, index=True)
     window_end = Column(DateTime(timezone=True), nullable=False, index=True)
     coverage_status = Column(String(16), nullable=False, index=True)
