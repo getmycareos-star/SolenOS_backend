@@ -617,3 +617,147 @@ def get_safety_metrics(person_id: str, request: Request, db: Session = Depends(g
         "violation_rate": violations_count / total if total > 0 else 0.0,
         "escalation_rate": escalation_count / total if total > 0 else 0.0,
     }
+
+
+# Safety incidents are an append-only workflow journal. They are not LCR
+# observations and cannot be used to assert that a hazard is clinically resolved.
+from fastapi import Body
+from app.services.safety_incident_lifecycle import (
+    append_incident_event,
+    list_incidents,
+    validate_hazard_mitigation,
+    validate_incident_creation,
+    validate_status_change,
+)
+
+
+@router.get("/incidents/{person_id}")
+def get_safety_incidents(
+    person_id: str,
+    request: Request,
+    include_closed: bool = True,
+    db: Session = Depends(get_db),
+):
+    _require_safety_permission(request, db, "view_lcr")
+    authorized_person_id, _ = _scoped_identity(request, db)
+    if person_id != authorized_person_id:
+        raise HTTPException(status_code=403, detail="Safety incidents are scoped to the authenticated care record")
+    return {
+        "person_id": authorized_person_id,
+        "incidents": list_incidents(db, authorized_person_id, include_closed=include_closed),
+        "journal_is_append_only": True,
+        "lcr_observations_written": 0,
+    }
+
+
+@router.post("/incidents/{person_id}", status_code=201)
+def create_safety_incident(
+    person_id: str,
+    request: Request,
+    payload: Dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+):
+    _require_safety_permission(request, db, "add_evidence")
+    authorized_person_id, caregiver_id = _scoped_identity(request, db)
+    if person_id != authorized_person_id:
+        raise HTTPException(status_code=403, detail="Safety incidents are scoped to the authenticated care record")
+    try:
+        incident = validate_incident_creation(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    evidence_ids = incident["evidence_ids"]
+    if evidence_ids:
+        rows = db.query(Evidence.id).filter(
+            Evidence.person_id == authorized_person_id,
+            Evidence.id.in_(evidence_ids),
+            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+        ).all()
+        if len(rows) != len(evidence_ids):
+            raise HTTPException(status_code=404, detail="One or more evidence records were not found in this care record")
+    incident_id = str(uuid.uuid4())
+    try:
+        append_incident_event(
+            db, person_id=authorized_person_id, caregiver_id=caregiver_id,
+            incident_id=incident_id, payload={"action": "created", **incident},
+            event_type=SafetyEventType.ESCALATION_CREATED, evidence_ids=evidence_ids,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="The incident could not be saved. No incident was recorded.")
+    created = next((item for item in list_incidents(db, authorized_person_id) if item["id"] == incident_id), None)
+    if created is None:
+        raise HTTPException(status_code=503, detail="The incident was saved but could not be read back; retry the review.")
+    return created
+
+
+@router.patch("/incidents/{incident_id}")
+def update_safety_incident(
+    incident_id: str,
+    request: Request,
+    payload: Dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+):
+    _require_safety_permission(request, db, "correct_records")
+    authorized_person_id, caregiver_id = _scoped_identity(request, db)
+    incident = next(
+        (item for item in list_incidents(db, authorized_person_id) if item["id"] == incident_id),
+        None,
+    )
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Safety incident not found in this care record")
+
+    action = str(payload.get("action") or "")
+    try:
+        if action == "change_status":
+            event_payload = validate_status_change(incident["status"], payload)
+            event_type = (
+                SafetyEventType.ESCALATION_RESOLVED
+                if event_payload["status"] in {"resolved", "dismissed"}
+                else SafetyEventType.HUMAN_REVIEW_REQUESTED
+            )
+            evidence_ids = incident["evidence_ids"]
+        elif action == "record_hazard_mitigation":
+            if incident["category"] != "environmental_hazard":
+                raise ValueError("Mitigation records apply only to environmental hazards")
+            mitigation = validate_hazard_mitigation(payload)
+            mitigation["mitigation"]["verified_by_caregiver_id"] = (
+                caregiver_id if mitigation["mitigation"]["status"] == "verified_complete" else None
+            )
+            event_payload = mitigation
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+            evidence_ids = incident["evidence_ids"]
+        elif action == "link_evidence":
+            evidence_ids = payload.get("evidence_ids")
+            if not isinstance(evidence_ids, list) or not evidence_ids or len(evidence_ids) > 100:
+                raise ValueError("Provide between 1 and 100 evidence IDs")
+            if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) for value in evidence_ids):
+                raise ValueError("Evidence references must be unique IDs")
+            found = db.query(Evidence.id).filter(
+                Evidence.person_id == authorized_person_id,
+                Evidence.id.in_(evidence_ids),
+                Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+            ).count()
+            if found != len(evidence_ids):
+                raise HTTPException(status_code=404, detail="One or more evidence records were not found in this care record")
+            event_payload = {"action": "evidence_linked", "evidence_ids": evidence_ids}
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+        else:
+            raise ValueError("Unsupported incident action")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    try:
+        append_incident_event(
+            db, person_id=authorized_person_id, caregiver_id=caregiver_id,
+            incident_id=incident_id, payload=event_payload,
+            event_type=event_type, evidence_ids=evidence_ids,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="The incident update could not be saved. The previous incident state remains unchanged.")
+    updated = next((item for item in list_incidents(db, authorized_person_id) if item["id"] == incident_id), None)
+    if updated is None:
+        raise HTTPException(status_code=503, detail="The incident update was saved but could not be read back.")
+    return updated
