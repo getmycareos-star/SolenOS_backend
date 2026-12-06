@@ -232,6 +232,13 @@ def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
     )
     assert future_event.status_code == 422
 
+    incomplete_event = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=headers,
+        json={"event_type": "capacity_check_in", "event_data": {"available_time": "limited"}},
+    )
+    assert incomplete_event.status_code == 422
+
 
 def test_adaptation_revision_restore_creates_a_new_version_without_rewriting_history():
     client = TestClient(app)
