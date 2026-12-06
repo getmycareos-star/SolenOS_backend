@@ -882,3 +882,29 @@ def test_daily_care_generated_copy_guard_runs_before_proposal_persistence():
     assert "Your saved care information has not changed." in endpoint
 
 
+
+
+def test_daily_care_currentness_projection_never_upgrades_missing_dependency_state():
+    from app.api.daily_care_intelligence import _lcr_currentness_metadata
+
+    assert _lcr_currentness_metadata(
+        "assertions", {"dependency_currentness": "blocked"}
+    )["currentness_status"] == "blocked"
+    assert _lcr_currentness_metadata(
+        "assertions", {"dependency_currentness": "unknown"}
+    )["currentness_status"] == "unknown"
+    assert _lcr_currentness_metadata(
+        "assertions", {"dependency_currentness": "current"}
+    )["currentness_status"] == "current"
+    assert _lcr_currentness_metadata(
+        "assertions", {"assertion_status": "withdrawn", "dependency_currentness": "current"}
+    )["currentness_status"] == "historical"
+    assert _lcr_currentness_metadata(
+        "assertions", {}
+    )["currentness_status"] == "unknown"
+    assert _lcr_currentness_metadata(
+        "events", {"information_status": "event_currentness_unknown"}
+    )["currentness_status"] == "unknown"
+    assert _lcr_currentness_metadata(
+        "evidence_observations", {"source_status": "retired"}
+    )["currentness_status"] == "historical"
