@@ -1399,8 +1399,33 @@ def _augment_person_voice_context_from_database(
             .all()
         )
         has_more = len(fetched) > max(1, int(limit))
+        identity_limit = 25
+        identity_fetched = (
+            db.query(CareAssertion)
+            .filter(
+                CareAssertion.person_id == str(person_id),
+                CareAssertion.field == "persons_voice.identity_individuality",
+                CareAssertion.assertion_status.in_(
+                    ["reported", "review_required", "accepted", "caregiver_reviewed"]
+                ),
+            )
+            .order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc())
+            .limit(identity_limit + 1)
+            .all()
+        )
+        identity_has_more = len(identity_fetched) > identity_limit
+        rows_by_id = {
+            str(row.id): row for row in fetched[:max(1, int(limit))]
+        }
+        for row in identity_fetched[:identity_limit]:
+            rows_by_id[str(row.id)] = row
+        bounded_rows = sorted(
+            rows_by_id.values(),
+            key=lambda row: (_iso(row.recorded_at) or "", str(row.id)),
+            reverse=True,
+        )
         database_items = []
-        for row in fetched[:max(1, int(limit))]:
+        for row in bounded_rows:
             source_context = row.source_context if isinstance(row.source_context, dict) else {}
             if source_context.get("kind") != "persons_voice":
                 continue
@@ -1439,7 +1464,7 @@ def _augment_person_voice_context_from_database(
             key=lambda item: str(item.get("recorded_at") or item.get("created_at") or ""),
             reverse=True,
         )
-        combined_has_more = bool(has_more or base_incomplete)
+        combined_has_more = bool(has_more or identity_has_more or base_incomplete)
         combined_status = (
             "partial" if base_incomplete or has_more
             else "available" if items else "empty"
@@ -1455,8 +1480,11 @@ def _augment_person_voice_context_from_database(
             "person_voice_database_scan": {
                 "status": "available" if database_items else "empty",
                 "returned_count": len(database_items),
-                "has_more": has_more,
+                "has_more": combined_has_more,
                 "limit": max(1, int(limit)),
+                "identity_scan_returned_count": min(len(identity_fetched), identity_limit),
+                "identity_scan_has_more": identity_has_more,
+                "identity_scan_limit": identity_limit,
             },
         })
     except Exception:
@@ -1475,6 +1503,10 @@ def _augment_person_voice_context_from_database(
                 "returned_count": 0,
                 "has_more": None,
                 "limit": max(1, int(limit)),
+                "identity_scan_status": "unavailable",
+                "identity_scan_returned_count": 0,
+                "identity_scan_has_more": None,
+                "identity_scan_limit": 25,
             },
         })
     sources["assertions"] = assertion_source
