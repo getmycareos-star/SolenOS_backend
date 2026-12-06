@@ -404,6 +404,8 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
         sync_appointment_followups(
             db, person_id=person_id, caregiver_id=caregiver_id,
             workspace_id=row.id, payload=payload.payload, appointment_id=row.appointment_id,
+            workspace_revision_id=revision.id, workspace_revision_number=next_version,
+            workspace_revision_id=revision.id, workspace_revision_number=revision.revision_number,
         )
         db.flush()
         execute_care_continuity_reconciliation(
