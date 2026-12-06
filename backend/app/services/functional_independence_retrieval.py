@@ -99,8 +99,7 @@ def load_functional_independence_baselines(
         evidence_rows = db.query(Evidence).filter(
             Evidence.person_id == person_id,
             Evidence.id.in_(sorted(requested_evidence_ids)),
-            Evidence.evidence_status.is_(None)
-            | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
+            func.lower(Evidence.evidence_status) == "active",
         ).all()
         evidence_by_id = {str(item.id): item for item in evidence_rows}
 
