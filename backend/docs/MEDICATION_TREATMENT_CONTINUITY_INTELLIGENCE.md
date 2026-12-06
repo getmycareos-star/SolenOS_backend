@@ -1,0 +1,34 @@
+# Medication and Treatment Continuity Intelligence
+
+## Existing architecture retained
+
+Medication current-state information remains represented by append-only `care_assertions` rows with `subject_type = medication`. Daily Care administration reports remain `care_events`; they are not medication prescriptions. This capability creates no competing medication table and does not promote historical events into current medication assertions.
+
+## Read-only intelligence projection
+
+`GET /api/v1/care-continuity/medications/intelligence` returns:
+- medication assertions grouped by stable medication subject ID;
+- unresolved same-field conflicts without choosing a winner by recency;
+- absent instruction fields as information gaps, not clinical deficiencies;
+- explicit reported administration, missed/not-taken, possible side-effect, and availability events;
+- source event/assertion identifiers, event time and recorded time;
+- explicit safety boundaries and interpretation limitations.
+
+The projection is person-scoped from the authenticated session and requires `view_lcr`. It does not write or mutate the LCR.
+
+## Interpretation rules
+
+- `accepted` means caregiver-reviewed, not clinician-verified.
+- A report of a missed dose is different from no administration record.
+- A report of a possible side effect is not evidence of causation.
+- A treatment instruction conflict remains unresolved until a qualified human confirms it.
+- The newest report never wins automatically.
+- Current medication assertions and administration events remain distinct.
+
+## Scope boundaries
+
+This implementation does not calculate drug interactions, recommend doses, prescribe, discontinue, pause, substitute, or schedule medication. It does not claim a prescription is current based only on caregiver review. Medication availability and administration status are reported only when recorded in source events.
+
+## Validation
+
+The pure assessment suite covers conflicting doses, incomplete instructions, explicit missed-dose reports, side-effect causality boundaries, terminal assertion exclusion, and the prohibition on promoting historical events.
