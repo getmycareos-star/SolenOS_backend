@@ -54,6 +54,7 @@ from app.services.safety_incident_lifecycle import (
     list_incidents,
     lock_incident_journal,
     validate_hazard_mitigation,
+    validate_residual_risk_review,
     validate_incident_creation,
     validate_status_change,
     build_incident_downstream_signals,
@@ -889,6 +890,29 @@ def update_safety_incident(
             event_payload = mitigation
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(verification_ids))
+        elif action == "record_residual_risk_review":
+            if incident["category"] != "environmental_hazard":
+                raise ValueError("Residual-risk reassessment applies only to environmental hazards")
+            event_payload = validate_residual_risk_review(payload, caregiver_id)
+            review_ids = event_payload["review"]["evidence_ids"]
+            review_rows = db.query(Evidence).filter(Evidence.person_id == authorized_person_id, Evidence.id.in_(review_ids)).all()
+            if len(review_rows) != len(review_ids):
+                raise HTTPException(status_code=404, detail="One or more residual-risk evidence records were not found in this care record")
+            if any(str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES for row in review_rows):
+                raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot support a residual-risk review")
+            accepted_rows = db.query(CareAssertion.evidence_ids).filter(
+                CareAssertion.person_id == authorized_person_id,
+                CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+                CareAssertion.subject_type.in_(("person", "environment", "home", "safety")),
+            ).limit(5001).all()
+            if len(accepted_rows) > 5000:
+                raise HTTPException(status_code=503, detail="The Care Record is too large to verify residual-risk evidence safely right now")
+            accepted_ids = {str(eid) for row in accepted_rows for eid in (row[0] or []) if eid}
+            if not set(review_ids).issubset(accepted_ids):
+                raise HTTPException(status_code=422, detail="Residual-risk review evidence must already be accepted into this Care Record")
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+            evidence_ids = sorted(set(incident["evidence_ids"]) | set(review_ids))
         elif action == "assign_owner":
             assignment = validate_incident_assignment(payload)
             target_caregiver_id = assignment["assigned_to"]
