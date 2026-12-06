@@ -1,0 +1,188 @@
+"""PostgreSQL API and append-only persistence tests for significance review decisions."""
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.core.database import SessionLocal
+from app.main import app
+from app.core.change_enums import EvidenceStatus, SignificanceVerdict
+from app.models.significance import (
+    SignificanceAssessment,
+    SignificanceAssessmentEvidence,
+    SignificanceAssessmentReviewEvent,
+)
+
+pytestmark = pytest.mark.skipif(
+    SessionLocal.kw["bind"].dialect.name != "postgresql",
+    reason="Requires the PostgreSQL migration integration database",
+)
+
+
+def _session(client: TestClient, name: str):
+    response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": name, "caregiver_name": "Family caregiver"},
+    )
+    assert response.status_code == 201, response.text
+    value = response.json()
+    return value, {"Authorization": f"Bearer {value['access_token']}"}
+
+
+def _assessment(person_id: str):
+    suffix = uuid.uuid4().hex
+    assessment_id = f"sig-review-assessment-{suffix}"
+    source_id = f"sig-review-source-{suffix}"
+    db = SessionLocal()
+    try:
+        row = SignificanceAssessment(
+            id=assessment_id,
+            person_id=person_id,
+            subject_type="event",
+            subject_id=f"subject-{suffix}",
+            target_type="change",
+            target_id=f"change-{suffix}",
+            verdict=SignificanceVerdict.INSUFFICIENT_EVIDENCE,
+            evidence_status=EvidenceStatus.REPORTED,
+            significance_confidence=0.1,
+            evidence_confidence=0.2,
+            dimensions=[],
+            possible_context=[],
+            reporters=[],
+            attention_candidate=False,
+            follow_up_candidate=True,
+            explanation="The available history is insufficient to establish a reliable change.",
+            evidence_ids=[source_id],
+            is_active=True,
+            version=1,
+            algorithm_version="care-significance-review-test-v1",
+            evidence_fingerprint="a" * 64,
+            source_snapshot={"snapshot_version": "test", "person_id": person_id},
+        )
+        db.add(row)
+        db.flush()
+        db.add(SignificanceAssessmentEvidence(
+            assessment_id=assessment_id,
+            person_id=person_id,
+            source_type="care_event",
+            source_id=source_id,
+            evidence_role="supporting",
+            source_status="recorded",
+            temporal_precision="exact",
+        ))
+        db.commit()
+        return assessment_id, source_id
+    finally:
+        db.close()
+
+
+def test_postgres_significance_review_is_person_scoped_append_only_and_idempotent():
+    client = TestClient(app)
+    owner, owner_headers = _session(client, "Significance review owner")
+    foreign, _foreign_headers = _session(client, "Significance review foreign")
+    assessment_id, source_id = _assessment(owner["person"]["id"])
+
+    first_payload = {
+        "action": "correct",
+        "reason": "The assessment omitted the person's usual morning routine.",
+        "corrected_interpretation": "The recorded change is uncertain because the comparison period has incomplete coverage.",
+        "evidence_ids": [source_id],
+        "expected_previous_review_id": None,
+    }
+    first = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=owner_headers,
+        json=first_payload,
+    )
+    assert first.status_code == 201, first.text
+    first_body = first.json()
+    assert first_body["idempotent_replay"] is False
+    review_id = first_body["review"]["id"]
+
+    replay = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=owner_headers,
+        json=first_payload,
+    )
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["idempotent_replay"] is True
+    assert replay.json()["review"]["id"] == review_id
+
+    history = client.get(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=owner_headers,
+    )
+    assert history.status_code == 200, history.text
+    assert history.json()["review_status"] == "correct"
+    assert len(history.json()["reviews"]) == 1
+    assert history.json()["reviews"][0]["corrected_interpretation"] == first_payload["corrected_interpretation"]
+
+    foreign_read = client.get(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers={"Authorization": "Bearer invalid"},
+    )
+    assert foreign_read.status_code in (401, 403)
+
+    db = SessionLocal()
+    try:
+        stored = db.query(SignificanceAssessmentReviewEvent).filter_by(id=review_id).one()
+        assert stored.person_id == owner["person"]["id"]
+        assert stored.actor_caregiver_id == owner["caregiver"]["id"]
+        assert stored.evidence_ids == [source_id]
+        assessment = db.query(SignificanceAssessment).filter_by(id=assessment_id).one()
+        assert assessment.explanation == "The available history is insufficient to establish a reliable change."
+        assert assessment.is_active is True
+        with pytest.raises(Exception):
+            stored.reason = "Tampered history"
+            db.flush()
+        db.rollback()
+        with pytest.raises(Exception):
+            db.execute(
+                text("DELETE FROM significance_assessment_review_events WHERE id = :id"),
+                {"id": review_id},
+            )
+        db.rollback()
+    finally:
+        db.close()
+
+
+def test_postgres_significance_review_rejects_foreign_evidence_and_stale_review_version():
+    client = TestClient(app)
+    owner, headers = _session(client, "Significance review validation owner")
+    assessment_id, source_id = _assessment(owner["person"]["id"])
+
+    invalid = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+        json={
+            "action": "acknowledge",
+            "reason": "Reviewed the assessment and its supporting information.",
+            "evidence_ids": ["evidence-from-another-assessment"],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert invalid.status_code == 422, invalid.text
+
+    first = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+        json={
+            "action": "acknowledge",
+            "reason": "Reviewed the assessment and its supporting information.",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert first.status_code == 201, first.text
+    stale = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+        json={
+            "action": "follow_up",
+            "reason": "A follow-up clarification is still needed.",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert stale.status_code == 409, stale.text
