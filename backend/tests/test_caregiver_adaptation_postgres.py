@@ -93,6 +93,40 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert restored.json()["version"] == 1
     assert restored.json()["preferences"] == saved.json()["preferences"]
 
+    # A second caregiver on the same person receives independent adaptation
+    # state; shared care facts do not imply shared personal burden/preferences.
+    invited_email = f"adaptation-invited-{suffix}@example.test"
+    invitation = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=new_headers,
+        json={"email": invited_email, "expires_in_days": 7},
+    )
+    assert invitation.status_code == 201, invitation.text
+    accepted = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invitation.json()["invitation_token"],
+            "email": invited_email,
+            "password": f"invited-adaptation-password-{suffix}",
+            "name": f"Invited caregiver {suffix}",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+    invited_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
+    invited_initial = client.get("/api/v1/caregiver/adaptation", headers=invited_headers)
+    assert invited_initial.status_code == 200, invited_initial.text
+    assert invited_initial.json()["version"] == 0
+    invited_saved = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=invited_headers,
+        json={"expected_version": 0, "preferences": {"communication_style": "detailed"}},
+    )
+    assert invited_saved.status_code == 200, invited_saved.text
+    invited_readback = client.get("/api/v1/caregiver/adaptation", headers=invited_headers)
+    assert invited_readback.json()["preferences"]["communication_style"] == "detailed"
+    first_still_private = client.get("/api/v1/caregiver/adaptation", headers=new_headers)
+    assert first_still_private.json()["preferences"]["communication_style"] == "concise"
+
     # Another care record cannot read this caregiver's adaptation state.
     other = client.post(
         "/api/v1/sessions/anonymous",
