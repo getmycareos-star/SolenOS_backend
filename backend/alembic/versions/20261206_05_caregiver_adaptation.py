@@ -49,6 +49,25 @@ def upgrade():
             sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         )
+    # History may be erased through the privacy deletion path, but ordinary
+    # application writes cannot rewrite a previously recorded report.
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION reject_caregiver_adaptation_event_update()
+        RETURNS trigger AS $
+        BEGIN
+            RAISE EXCEPTION 'caregiver adaptation events are append-only';
+        END;
+        $ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text("""
+        DROP TRIGGER IF EXISTS trg_caregiver_adaptation_event_no_update
+        ON caregiver_adaptation_events
+    """))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_caregiver_adaptation_event_no_update
+        BEFORE UPDATE ON caregiver_adaptation_events
+        FOR EACH ROW EXECUTE FUNCTION reject_caregiver_adaptation_event_update()
+    """))
     inspector = sa.inspect(bind)
     for name, table, columns in [
         ("ix_caregiver_adaptation_person_updated", "caregiver_adaptation_profiles", ["person_id", "updated_at"]),
