@@ -3977,10 +3977,18 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 }
             personhood_payload = person_payload.get("personhood")
             if isinstance(personhood_payload, dict):
-                person_payload["personhood"] = {
-                    key: rows[:1] if isinstance(rows, list) else []
-                    for key, rows in personhood_payload.items()
-                }
+                compact_personhood = {}
+                for key, rows in personhood_payload.items():
+                    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+                        compact_personhood[key] = []
+                        continue
+                    first = rows[0]
+                    compact_personhood[key] = [{
+                        "record_id": first.get("record_id"),
+                        "content": str(first.get("content") or "")[:80],
+                        "epistemic_status": first.get("epistemic_status"),
+                    }]
+                person_payload["personhood"] = compact_personhood
             relationships_payload = person_payload.get("relationships")
             person_payload["relationships"] = {
                 "suspected_context_association_count": (
