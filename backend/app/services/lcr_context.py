@@ -2631,6 +2631,8 @@ def build_lcr_context(
                     else:
                         item["evidence_person_id"] = source_row[0]
                         item["evidence_status"] = source_row[1]
+                        if not str(source_row[1] or "").strip():
+                            item["source_status"] = "source_status_unknown"
                         if evidence_id in blocked_source_ids:
                             item["source_status"] = "source_review_blocked"
                     item["information_status"], item["interpretation_limit"] = _information_status(
