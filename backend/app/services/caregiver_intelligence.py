@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
+from app.models.caregiver_access import CaregiverResponsibilityTransfer
 from app.models.caregiver_intelligence import (
     CaregiverProfile,
     CaregiverRole,
@@ -433,6 +434,19 @@ class CaregiverIntelligenceService:
             for profile in self.list_caregiver_profiles(person_id)
         }
         responsibilities = self.get_active_responsibilities(person_id)
+        responsibility_ids = [str(item.id) for item in responsibilities]
+        pending_transfers = (
+            self.db.query(CaregiverResponsibilityTransfer)
+            .filter(
+                CaregiverResponsibilityTransfer.person_id == person_id,
+                CaregiverResponsibilityTransfer.source_responsibility_id.in_(responsibility_ids),
+                CaregiverResponsibilityTransfer.status == "pending",
+            ).all()
+            if responsibility_ids else []
+        )
+        pending_transfer_by_source = {
+            str(item.source_responsibility_id): item for item in pending_transfers
+        }
         assessments: List[Dict[str, Any]] = []
         gaps: List[Dict[str, Any]] = []
 
@@ -521,8 +535,14 @@ class CaregiverIntelligenceService:
                     coverage_status = "needs_confirmation"
                     explanation = "The responsibility is recorded, but the owner or their availability still needs confirmation."
 
+            pending_transfer = pending_transfer_by_source.get(str(responsibility.id))
+            pending_target = profiles.get(str(pending_transfer.to_caregiver_profile_id)) if pending_transfer else None
+            if pending_transfer and coverage_status == "covered":
+                explanation = "A transfer is waiting for acceptance. The current caregiver remains responsible until it is accepted."
             assessment = {
                 "responsibility_id": str(responsibility.id),
+                "pending_transfer": pending_transfer is not None,
+                "pending_transfer_target_name": pending_target.name if pending_target else None,
                 "responsibility_type": responsibility.responsibility_type,
                 "scope": responsibility.scope,
                 "caregiver_id": str(responsibility.caregiver_id),
