@@ -53,12 +53,16 @@ def _lcr_currentness_metadata(source_name: str, item: dict[str, Any]) -> dict[st
         item.get("assertion_status") or item.get("status") or ""
     ).casefold()
     source_status = str(item.get("source_status") or item.get("evidence_status") or "").casefold()
-    terminal = {"rejected", "superseded", "retracted", "withdrawn", "historical"}
+    terminal = {"rejected", "superseded", "retracted", "withdrawn", "historical", "retired"}
     if lifecycle_status in terminal or information_status.startswith("historical") or source_status in terminal:
         currentness = "historical"
     elif dependency_status == "blocked" or "blocked" in information_status:
         currentness = "blocked"
-    elif dependency_status == "unknown" or "unknown" in information_status:
+    elif (
+        dependency_status == "unknown"
+        or "unknown" in information_status
+        or source_status in {"unknown", "source_status_unknown", "missing_source", "unverified"}
+    ):
         currentness = "unknown"
     elif source_name == "assertions":
         # Assertions are current only after the shared LCR dependency overlay
