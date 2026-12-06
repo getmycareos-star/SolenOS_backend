@@ -54,6 +54,7 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             else SafetyEventType.HUMAN_REVIEW_REQUESTED
         ),
         "hazard_mitigation_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+        "supervision_review_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "assignment_changed": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "evidence_linked": SafetyEventType.HUMAN_REVIEW_REQUESTED,
     }.get(action)
@@ -69,6 +70,16 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         mitigation = value.get("mitigation")
         if not isinstance(mitigation, dict) or mitigation.get("status") not in {
             "planned", "in_progress", "reported_complete", "verified_complete", "not_effective"
+        }:
+            return None
+    elif action == "supervision_review_recorded":
+        review = value.get("review")
+        if not isinstance(review, dict) or review.get("supervision_need") not in {
+            "independent", "periodic_check_ins", "continuous_presence", "unknown"
+        } or review.get("coverage_status") not in {
+            "confirmed", "unconfirmed", "gap", "unknown"
+        } or review.get("left_alone_outcome") not in {
+            "no_concern_reported", "concern_reported", "unsafe_situation_reported", "unknown"
         }:
             return None
     elif action == "evidence_linked":
@@ -102,6 +113,7 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "evidence_ids": payload.get("evidence_ids", []),
                 "status": "open", "resolution_note": None,
                 "hazard_mitigation": None, "assigned_to": None,
+                "supervision_reviews": [],
                 "created_at": event.timestamp.isoformat() if event.timestamp else None,
                 "updated_at": event.timestamp.isoformat() if event.timestamp else None,
                 "created_by_caregiver_id": event.created_by_caregiver_id,
@@ -120,6 +132,8 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 projection["resolution_note"] = payload.get("resolution_note")
             elif action == "hazard_mitigation_recorded":
                 projection["hazard_mitigation"] = payload["mitigation"]
+            elif action == "supervision_review_recorded":
+                projection["supervision_reviews"].append(payload["review"])
             elif action == "assignment_changed":
                 projection["assigned_to"] = payload.get("assigned_to")
             elif action == "evidence_linked":
