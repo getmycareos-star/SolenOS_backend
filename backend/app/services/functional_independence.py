@@ -214,17 +214,38 @@ def build_functional_independence_intelligence(
         change = "unknown"
         previous_level = baseline.get(baseline_field) if baseline else None
         current_level = latest.get(current_field) if latest else None
+        observations_compared = 0
         if baseline and latest and baseline["observation_id"] != latest["observation_id"]:
             if baseline_field != current_field:
                 # Assistance required, help received and demonstrated ability
                 # are distinct measures. Never compare one against another.
                 change = "not_comparable_measure_changed"
-            elif previous_level in LEVELS and current_level in LEVELS:
-                delta = LEVELS[current_level] - LEVELS[previous_level]
-                change = "increased_assistance" if delta > 0 else "reduced_assistance" if delta < 0 else "no_change_observed"
             else:
-                change = "not_comparable_levels"
+                comparable_levels = [
+                    LEVELS[item[baseline_field]]
+                    for item in explicit
+                    if item.get(baseline_field) in LEVELS
+                ]
+                observations_compared = len(comparable_levels)
+                if len(comparable_levels) < 2:
+                    change = "not_comparable_levels"
+                else:
+                    deltas = [
+                        right - left
+                        for left, right in zip(comparable_levels, comparable_levels[1:])
+                    ]
+                    has_increase = any(delta > 0 for delta in deltas)
+                    has_reduction = any(delta < 0 for delta in deltas)
+                    if has_increase and has_reduction:
+                        change = "variable_assistance"
+                    elif has_increase:
+                        change = "increased_assistance"
+                    elif has_reduction:
+                        change = "reduced_assistance"
+                    else:
+                        change = "no_change_observed"
         elif len(explicit) == 1:
+            observations_compared = 1
             change = "insufficient_history"
         elif not explicit:
             change = "insufficient_structured_assistance_evidence"
