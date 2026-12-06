@@ -2160,12 +2160,14 @@ def current_medication_records(
     *,
     include_inactive: bool = False,
 ):
-    """Return reviewed current medication assertions and pending reports separately.
+    """Return reviewed medication assertions and pending reports separately.
 
-    Historical medication events are deliberately not promoted into the current list.
-    Each medication is grouped from existing CareAssertion rows sharing a stable
-    subject_id; both a name and an explicit active status are required. Pending
-    reports remain visibly pending and are never promoted to reviewed current medication.
+    Historical administration events are never promoted into medication instructions.
+    Each medication is grouped from person-scoped CareAssertion rows sharing a stable
+    subject_id. By default only explicitly active medication records are returned;
+    reconciliation callers may request reviewed inactive records as match targets.
+    Inactive records remain labelled as historical status reports and must not be
+    interpreted as current prescriptions. Pending reports are never promoted.
     """
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
