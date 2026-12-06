@@ -245,7 +245,7 @@ def _snapshot(loop):
     return {
         "id": loop.id, "person_id": loop.person_id, "caregiver_id": loop.caregiver_id, "assigned_caregiver_id": loop.assigned_caregiver_id,
         "loop_type": loop.loop_type, "title": loop.title, "description": loop.description,
-        "status": loop.status, "dependency_blocked": bool(loop.dependency_blocked), "outcome_status": loop.outcome_status,
+        "status": loop.status, "dependency_blocked": bool(loop.dependency_blocked), "dependency_review_required": bool(loop.dependency_review_required), "outcome_status": loop.outcome_status,
         "owner_role": loop.owner_role, "owner_label": loop.owner_label,
         "source_type": loop.source_type, "source_id": loop.source_id,
         "appointment_id": next((
@@ -358,6 +358,8 @@ def _reassess(db, loop, *, now: datetime | None = None):
         reasons.append("Required information is still missing")
     if loop.status == "blocked":
         reasons.append("A mandatory prerequisite is unresolved")
+    if loop.dependency_review_required:
+        reasons.append("A prerequisite changed after this was marked complete; review the outcome")
     if loop.consequence_of_delay == "critical" and loop.status not in TERMINAL_STATES:
         reasons.append("Critical consequence of delay was explicitly recorded")
     if loop.status == "review_abandoned":
@@ -429,7 +431,7 @@ def _reconcile_dependency_descendants(
             frontier.append(dependent_id)
             dependent = _get_scoped(db, person_id, caregiver_id, dependent_id, for_update=True)
             examined += 1
-            if dependent.status in TERMINAL_STATES:
+            if dependent.status == "cancelled":
                 continue
             mandatory_edges = db.query(OpenLoopDependency).filter(
                 OpenLoopDependency.person_id == str(person_id),
@@ -440,9 +442,28 @@ def _reconcile_dependency_descendants(
             unresolved = False
             for mandatory_edge in mandatory_edges:
                 prerequisite = _get_scoped(db, person_id, caregiver_id, mandatory_edge.prerequisite_id)
-                if prerequisite.status != "closed":
+                if prerequisite.status != "closed" or prerequisite.dependency_review_required:
                     unresolved = True
                     break
+            if dependent.status == "closed":
+                if unresolved and not dependent.dependency_review_required:
+                    before_closed = _snapshot(dependent)
+                    dependent.dependency_review_required = True
+                    _reassess(db, dependent)
+                    _audit(
+                        db, dependent, "dependency_review_required", before_closed,
+                        [{"reason": "A mandatory prerequisite was reopened or requires review"}],
+                        event_context={
+                            "dependency_review_required": True,
+                            "root_loop_id": str(root_loop_id),
+                        },
+                    )
+                # A completed item remains historical. It is not silently
+                # reopened, but it cannot satisfy downstream dependencies until
+                # a caregiver explicitly reviews its completion.
+                continue
+            if dependent.status in TERMINAL_STATES:
+                continue
             before = None
             event_type = None
             event_evidence = []
@@ -837,8 +858,12 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
                     OpenLoopRecord.assigned_caregiver_id == caregiver_id,
                     OpenLoopRecord.source_type == "appointment_workspace_follow_up",
                 )).first()
-            if prerequisite and prerequisite.status != "closed":
-                blockers.append({"id": prerequisite.id, "title": prerequisite.title, "status": prerequisite.status})
+            if prerequisite and (prerequisite.status != "closed" or prerequisite.dependency_review_required):
+                blockers.append({
+                    "id": prerequisite.id, "title": prerequisite.title,
+                    "status": prerequisite.status,
+                    "dependency_review_required": bool(prerequisite.dependency_review_required),
+                })
         loop._mandatory_blockers = blockers
         items.append(_snapshot(loop))
     return {"items": items, "limit": limit, "offset": offset, "count": total}
@@ -854,8 +879,12 @@ def get_loop(loop_id: str, request: Request, db: Session = Depends(get_db)):
     blockers = []
     for dep in deps:
         prerequisite = _get_scoped(db, person_id, caregiver_id, dep.prerequisite_id)
-        if dep.mandatory and prerequisite.status != "closed":
-            blockers.append({"id": prerequisite.id, "title": prerequisite.title, "status": prerequisite.status})
+        if dep.mandatory and (prerequisite.status != "closed" or prerequisite.dependency_review_required):
+            blockers.append({
+                "id": prerequisite.id, "title": prerequisite.title,
+                "status": prerequisite.status,
+                "dependency_review_required": bool(prerequisite.dependency_review_required),
+            })
     loop._mandatory_blockers = blockers
     return {"loop": _snapshot(loop), "history": [
         {"id": e.id, "event_type": e.event_type, "before_state": e.before_state, "after_state": e.after_state,
@@ -904,7 +933,10 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
                 OpenLoopDependency.mandatory.is_(True),
             ).all()
             unresolved_prerequisite = any(
-                _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id).status != "closed"
+                (
+                    _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id).status != "closed"
+                    or _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id).dependency_review_required
+                )
                 for edge in mandatory_edges
             )
             if unresolved_prerequisite:
@@ -1213,8 +1245,8 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
         OpenLoopDependency.mandatory.is_(True)).all()
     for dep in blockers:
         prerequisite = _get_scoped(db, person_id, caregiver_id, dep.prerequisite_id)
-        if prerequisite.status != "closed":
-            raise HTTPException(status_code=409, detail="A mandatory prerequisite must be verified closed; cancellation does not satisfy dependencies")
+        if prerequisite.status != "closed" or prerequisite.dependency_review_required:
+            raise HTTPException(status_code=409, detail="A mandatory prerequisite must be verified closed and not awaiting dependency review; cancellation does not satisfy dependencies")
     if not payload.evidence:
         raise HTTPException(status_code=409, detail="Closure requires evidence")
     _validate_source_evidence_references(db, person_id, payload.evidence)
@@ -1245,6 +1277,8 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
         raise HTTPException(status_code=409, detail="This loop requires a verified outcome before closure")
     before = _snapshot(loop)
     loop.status = "closed"
+    loop.dependency_blocked = False
+    loop.dependency_review_required = False
     loop.closure_evidence = payload.evidence
     loop.closure_result = "verified"
     loop.closure_actor = "session_caregiver"
@@ -1301,6 +1335,8 @@ def reopen_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
         raise HTTPException(status_code=409, detail="Only closed or cancelled loops can be reopened")
     before = _snapshot(loop)
     loop.status = "open"
+    loop.dependency_blocked = False
+    loop.dependency_review_required = False
     loop.closed_at = None
     loop.closure_result = "reopened"
     loop.closure_evidence = [*(loop.closure_evidence or []), {"reopen_reason": payload.text, "evidence": payload.evidence}]
@@ -1310,6 +1346,57 @@ def reopen_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
     db.commit()
     db.refresh(loop)
     return _snapshot(loop)
+
+
+@router.post("/{loop_id}/review-dependency")
+def review_dependency_completion(
+    loop_id: str,
+    payload: EvidenceAction,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Record a caregiver review before a previously closed item can unblock others."""
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    _lock_dependency_graph(db, person_id)
+    loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
+    _require_expected_version(loop, payload.expected_version)
+    if loop.status != "closed" or not loop.dependency_review_required:
+        raise HTTPException(status_code=409, detail="This completed matter is not waiting for dependency review.")
+    if not payload.text.strip():
+        raise HTTPException(status_code=422, detail="Describe what you checked before confirming this completion.")
+    mandatory_edges = db.query(OpenLoopDependency).filter(
+        OpenLoopDependency.person_id == person_id,
+        OpenLoopDependency.dependent_id == loop.id,
+        OpenLoopDependency.removed_at.is_(None),
+        OpenLoopDependency.mandatory.is_(True),
+    ).all()
+    for edge in mandatory_edges:
+        prerequisite = _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id)
+        if prerequisite.status != "closed" or prerequisite.dependency_review_required:
+            raise HTTPException(
+                status_code=409,
+                detail="A prerequisite is still open or needs review. Resolve it before confirming this completion.",
+            )
+    _validate_source_evidence_references(db, person_id, payload.evidence)
+    before = _snapshot(loop)
+    loop.dependency_review_required = False
+    review_evidence = [{
+        "kind": "human_dependency_review",
+        "text": payload.text.strip(),
+        "evidence": payload.evidence,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+    }]
+    _reassess(db, loop)
+    _audit(
+        db, loop, "dependency_review_confirmed", before, review_evidence,
+        payload.idempotency_key,
+        event_context={"dependency_review_required": False, "caregiver_confirmed_completion_remains_valid": True},
+    )
+    _reconcile_dependency_descendants(db, person_id, caregiver_id, loop.id)
+    db.commit()
+    db.refresh(loop)
+    return {"reviewed": True, "loop": _snapshot(loop)}
 
 
 @router.post("/{loop_id}/dependencies")
@@ -1343,7 +1430,11 @@ def add_dependency(loop_id: str, payload: DependencyInput, request: Request, db:
     db.add(OpenLoopDependency(person_id=person_id, caregiver_id=caregiver_id,
                               prerequisite_id=prerequisite.id, dependent_id=dependent.id, mandatory=payload.mandatory))
     before = _snapshot(dependent)
-    dependency_blocked = bool(payload.mandatory and prerequisite.status != "closed" and dependent.status == "open")
+    dependency_blocked = bool(
+        payload.mandatory
+        and (prerequisite.status != "closed" or prerequisite.dependency_review_required)
+        and dependent.status == "open"
+    )
     dependency_managed_block = dependency_blocked or (
         dependent.status == "blocked" and _last_dependency_engine_transition(db, dependent)
     )
