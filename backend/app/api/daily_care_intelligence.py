@@ -853,7 +853,26 @@ async def ask_daily_care_qwen(
     # Structured wellbeing patterns are deterministic and source-backed.
     # Include their limitations alongside them; Qwen must not turn them into
     # a diagnosis, risk score, or claim that an absent pattern means normality.
-    prompt_payload["wellbeing_assessment"] = bundle.get("wellbeing_assessment")
+    wellbeing_view = bundle.get("wellbeing_assessment") or {}
+    prompt_payload["wellbeing_assessment"] = {
+        "status": wellbeing_view.get("status"),
+        "records_considered": wellbeing_view.get("records_considered"),
+        "history_complete": wellbeing_view.get("history_complete"),
+        "interpretation_limit": wellbeing_view.get("interpretation_limit"),
+        "patterns": [
+            {
+                key: pattern.get(key)
+                for key in (
+                    "title", "reason", "pattern_type", "wellbeing_domain",
+                    "wellbeing_domains", "reported_states", "record_count",
+                    "first_observed_at", "last_observed_at", "interpretation_limit",
+                )
+                if key in pattern
+            }
+            for pattern in (wellbeing_view.get("patterns") or [])
+            if isinstance(pattern, dict)
+        ],
+    }
     history_scope = {
         **bundle["counts"],
         "lcr_context": bundle.get("lcr_context", {}),
