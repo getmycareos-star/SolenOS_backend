@@ -1023,7 +1023,7 @@ def test_person_understanding_preserves_explicit_person_voice_and_choice_attribu
                     "person_expression": "Pointed to the photograph of their sister.",
                     "decision_under_consideration": "Which family member to call.",
                     "relationship_to_wishes": "Consistent with previously expressed wish to speak with sister.",
-                    "assent_inferred": False,
+                    "assent_inferred": True,
                     "unresolved_questions": ["Whether the person wanted a longer call."],
                 },
             }],
@@ -1038,7 +1038,7 @@ def test_person_understanding_preserves_explicit_person_voice_and_choice_attribu
     assert voice["record_id"] == "voice-1"
     assert voice["person_voice_attribution"]["communication_method"] == "pointing"
     assert voice["person_voice_attribution"]["support_used"] == "familiar photographs"
-    assert voice["person_voice_attribution"]["assent_inferred"] is False
+    assert voice["person_voice_attribution"]["assent_inferred"] is True
     assert voice["person_voice_attribution"]["unresolved_questions"] == [
         "Whether the person wanted a longer call."
     ]
