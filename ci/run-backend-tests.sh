@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 mkdir -p reports
+python backend/scripts/validate_accuracy_evaluation_dataset.py
 PYTHONPATH="$PWD/backend/scripts${PYTHONPATH:+:$PYTHONPATH}" \
   SOLENOS_QUALITY_TEST_REPORT="$PWD/reports/quality-test-results.json" \
   python -m pytest -p quality_pytest_plugin backend/tests -q
