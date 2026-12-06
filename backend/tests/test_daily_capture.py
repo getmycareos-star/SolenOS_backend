@@ -3952,3 +3952,54 @@ def test_current_medication_projection_keeps_strength_separate_from_dose():
         assert item["instructions"] == {"route": "by mouth", "frequency": "once daily"}
     finally:
         teardown_db()
+
+
+def test_daily_care_structured_medicine_supply_report_reaches_continuity_intelligence():
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "medication-supply-report-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "medication_id": medication_id,
+                    "status": "out_of_stock",
+                    "note": "The pharmacy had no supply.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        intelligence = client.get(
+            "/api/v1/care-continuity/medications/intelligence",
+            headers=headers,
+        )
+        assert intelligence.status_code == 200, intelligence.text
+        payload = intelligence.json()
+        assert payload["counts"]["reported_availability_issues"] == 1
+        issue = payload["reported_availability_issues"][0]
+        assert issue["medication_id"] == medication_id
+        assert issue["medication_name"] == "Example medicine"
+        assert issue["reported_status"] == "out_of_stock"
+        assert issue["medication_link_status"] == "linked_to_same_person_medication_assertion"
+    finally:
+        teardown_db()
