@@ -915,3 +915,62 @@ def test_postgres_handoff_acceptance_is_blocked_when_source_changes_after_sharin
     finally:
         db.close()
 
+def test_postgres_handoff_acceptance_rejects_a_modified_summary_snapshot():
+    from app.models.privacy_delivery import HandoffRecipient
+
+    client = TestClient(app)
+    owner = _create_session(client, "Integrity sender")
+    recipient_id, recipient_token = _add_linked_recipient(client, owner)
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    recipient_headers = {"Authorization": f"Bearer {recipient_token}"}
+    _accept_consent(client, owner["person"]["id"], owner["caregiver"]["id"], owner["access_token"])
+    _accept_consent(client, owner["person"]["id"], recipient_id, recipient_token)
+
+    expiry = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    created = client.post(
+        "/api/v1/handoffs",
+        headers=owner_headers,
+        json={
+            "person_id": owner["person"]["id"],
+            "recipient_caregiver_ids": [recipient_id],
+            "scope": ["lcr_summary"],
+            "expires_at": expiry,
+        },
+    )
+    assert created.status_code == 201, created.text
+    handoff_id = created.json()["id"]
+    attached = client.put(
+        f"/api/v1/handoffs/{handoff_id}/summary",
+        headers=owner_headers,
+        json={
+            "sections": {"lcr_summary": "A caregiver-reviewed summary."},
+            "source_record_ids": [],
+            "caregiver_reviewed": True,
+        },
+    )
+    assert attached.status_code == 200, attached.text
+
+    db = SessionLocal()
+    try:
+        handoff = db.query(HandoffRecord).filter_by(id=handoff_id).one()
+        snapshot = dict(handoff.summary_snapshot)
+        snapshot["sections"] = {"lcr_summary": "A modified summary that was never reviewed."}
+        handoff.summary_snapshot = snapshot
+        db.commit()
+    finally:
+        db.close()
+
+    accepted = client.post(f"/api/v1/handoffs/{handoff_id}/accept", headers=recipient_headers)
+    assert accepted.status_code == 409, accepted.text
+    assert "could not be verified" in accepted.json()["detail"].lower()
+    db = SessionLocal()
+    try:
+        recipient = db.query(HandoffRecipient).filter_by(
+            handoff_id=handoff_id,
+            recipient_id=recipient_id,
+        ).one()
+        assert recipient.access_status == "pending"
+        assert recipient.accepted_at is None
+    finally:
+        db.close()
+
