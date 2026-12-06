@@ -179,6 +179,19 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
             )
         assert getattr(delete_error.value.orig, "pgcode", None) == "55000"
         db.rollback()
+
+        # The approved privacy-erasure path uses a transaction-local capability.
+        # Prove it can remove a review row, then roll back this isolated test.
+        db.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
+        erased = db.execute(
+            text("DELETE FROM significance_assessment_review_events WHERE id = :id"),
+            {"id": review_id},
+        )
+        assert erased.rowcount == 1
+        db.rollback()
+
+        # The erasure capability must never authorize bulk truncation.
+        db.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
         with pytest.raises(DBAPIError) as truncate_error:
             db.execute(text("TRUNCATE TABLE significance_assessment_review_events"))
         assert getattr(truncate_error.value.orig, "pgcode", None) == "55000"
