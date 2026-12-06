@@ -3587,6 +3587,47 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
         "status": value.get("status", "unknown"),
         "source_snapshot_sha256": value.get("source_snapshot_sha256"),
         "dimensions": dimensions,
+        "wellbeing_intelligence": {
+            "status": (value.get("wellbeing_intelligence") or {}).get("status", "unavailable")
+                if isinstance(value.get("wellbeing_intelligence"), dict) else "unavailable",
+            "history_complete": (value.get("wellbeing_intelligence") or {}).get("history_complete", False)
+                if isinstance(value.get("wellbeing_intelligence"), dict) else False,
+            "patterns": [
+                {
+                    key: pattern.get(key)
+                    for key in (
+                        "title", "reason", "pattern_type", "wellbeing_domain",
+                        "wellbeing_domains", "reported_states", "record_count",
+                        "first_observed_at", "last_observed_at", "interpretation_limit",
+                    )
+                    if key in pattern
+                } | {
+                    "records": [
+                        {
+                            key: record.get(key)
+                            for key in (
+                                "record_id", "attribute", "value", "units",
+                                "occurred_at", "reported_at", "observer_label",
+                                "epistemic_status", "evidence_ids",
+                            )
+                            if key in record
+                        }
+                        for record in pattern.get("records", [])[:6]
+                        if isinstance(record, dict)
+                    ],
+                    "evidence_ids": list(pattern.get("evidence_ids") or [])[:8],
+                }
+                for pattern in (
+                    (value.get("wellbeing_intelligence") or {}).get("patterns", [])
+                    if isinstance(value.get("wellbeing_intelligence"), dict) else []
+                )[:12]
+                if isinstance(pattern, dict)
+            ],
+            "interpretation_limit": str(
+                (value.get("wellbeing_intelligence") or {}).get("interpretation_limit") or ""
+            )[:400] if isinstance(value.get("wellbeing_intelligence"), dict) else
+            "Structured wellbeing observations were not included in this retrieval.",
+        },
         "personhood": {
             key: compact(personhood.get(key), limit=2)
             for key in (
