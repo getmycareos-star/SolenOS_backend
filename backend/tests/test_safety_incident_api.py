@@ -133,7 +133,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
     )
     assert follow_up.status_code == 200, follow_up.text
     follow_up_id = follow_up.json()["follow_ups"][0]["follow_up_id"]
-    assert follow_up.json()["incident"]["follow_ups"][0]["status"] == "awaiting_acceptance"
+    assert follow_up.json()["follow_ups"][0]["status"] == "awaiting_acceptance"
 
     premature_resolution = client.patch(
         f"/api/v1/safety/incidents/{incident_id}",
