@@ -147,7 +147,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     new_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     restored = client.get("/api/v1/caregiver/adaptation", headers=new_headers)
     assert restored.status_code == 200, restored.text
-    assert restored.json()["version"] == 1
+    assert restored.json()["version"] == 2
     assert restored.json()["preferences"] == saved.json()["preferences"]
 
     care_profile = {
@@ -176,10 +176,10 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert care_saved.status_code == 200, care_saved.text
     assert care_saved.json()["version"] == 1
     assert care_saved.json()["care_profile_version"] == 1
-    assert care_saved.json()["preference_version"] == 1
-    assert care_saved.json()["revision_version"] == 2
+    assert care_saved.json()["preference_version"] == 2
+    assert care_saved.json()["revision_version"] == 3
     combined_history = client.get("/api/v1/caregiver/adaptation/revisions", headers=new_headers)
-    assert [item["version"] for item in combined_history.json()["items"]] == [2, 1]
+    assert [item["version"] for item in combined_history.json()["items"]] == [3, 2, 1]
     assert combined_history.json()["items"][0]["change_source"] == "care_profile_update"
     assert care_saved.json()["care_profile_state"]["userId"] == "__caregiver_scoped__"
 
@@ -244,9 +244,9 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         row = db.query(CaregiverAdaptationProfile).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
-        assert row.version == 1
+        assert row.version == 2
         assert row.care_profile_version == 1
-        assert row.revision_version == 2
+        assert row.revision_version == 3
         revision = db.query(CaregiverAdaptationRevision).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"], version=1
         ).one()
