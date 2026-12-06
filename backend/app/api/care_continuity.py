@@ -2423,6 +2423,30 @@ def medication_treatment_continuity_intelligence(
         medication_events,
         reviewed_at_by_assertion=reviewed_at_by_assertion,
     )
+    reporter_ids = {
+        str(item.get("reported_by_caregiver_id"))
+        for item in result.get("reported_medication_events", [])
+        if isinstance(item, dict) and item.get("reported_by_caregiver_id")
+    }
+    reporter_names = {
+        str(row.id): str(row.name or "Caregiver")
+        for row in db.query(Caregiver).filter(
+            Caregiver.person_id == person_id,
+            Caregiver.id.in_(reporter_ids),
+        ).all()
+    } if reporter_ids else {}
+    for event_list_key in (
+        "reported_medication_events", "reported_administration_events",
+        "reported_missed_or_not_taken_doses", "reported_withheld_doses",
+        "reported_refusals", "reported_uncertain_administration",
+        "scheduled_doses_not_confirmed_as_given", "other_medication_reports",
+        "reported_treatment_changes", "reported_possible_side_effects",
+        "reported_availability_issues",
+    ):
+        for item in result.get(event_list_key, []):
+            if isinstance(item, dict):
+                reporter_id = str(item.get("reported_by_caregiver_id") or "")
+                item["reported_by"] = reporter_names.get(reporter_id, "Caregiver report")
     unresolved_questions = (
         db.query(OpenQuestion)
         .filter(
