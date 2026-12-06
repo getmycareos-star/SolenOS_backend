@@ -31,6 +31,7 @@ def test_question_intents_cover_phase_four_questions():
         "Tell me about her life story and interests.": "person_identity",
         "What are her hobbies?": "person_identity",
         "Which wishes should caregivers consider?": "person_wishes",
+        "What is important to her?": "person_wishes",
         "What should be clarified with another caregiver?": "caregiver_clarification",
         "What may be useful to discuss with a healthcare professional?": "professional_discussion",
     }
