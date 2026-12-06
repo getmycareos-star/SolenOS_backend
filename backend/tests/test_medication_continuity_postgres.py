@@ -1,0 +1,178 @@
+"""PostgreSQL integration coverage for the existing medication continuity endpoint.
+
+Only synthetic records are created in the disposable CI database.
+"""
+import hashlib
+import json
+import os
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.database import get_db
+from app.main import app
+import app.main as main_module
+from app.models.anonymous_session import AnonymousSession
+from app.models.care import CareEvent
+from app.models.care_continuity import CareAssertion
+
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+pytestmark = pytest.mark.skipif(
+    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")),
+    reason="requires the disposable PostgreSQL integration database",
+)
+
+
+def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(monkeypatch):
+    database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def override_db():
+        db = test_session_local()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_db
+    monkeypatch.setattr(main_module, "SessionLocal", test_session_local)
+    suffix = uuid.uuid4().hex
+
+    try:
+        with TestClient(app) as client:
+            owner = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": "Synthetic medication continuity owner"},
+            )
+            other = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": "Synthetic medication continuity other"},
+            )
+            assert owner.status_code == 201, owner.text
+            assert other.status_code == 201, other.text
+            owner_token = owner.json()["access_token"]
+            other_token = other.json()["access_token"]
+            owner_person_id = owner.json()["person"]["id"]
+            other_person_id = other.json()["person"]["id"]
+            owner_headers = {"Authorization": "Bearer " + owner_token}
+            other_headers = {"Authorization": "Bearer " + other_token}
+
+            write_db = test_session_local()
+            try:
+                owner_session = write_db.query(AnonymousSession).filter_by(
+                    token_hash=hashlib.sha256(owner_token.encode("utf-8")).hexdigest()
+                ).one()
+                other_session = write_db.query(AnonymousSession).filter_by(
+                    token_hash=hashlib.sha256(other_token.encode("utf-8")).hexdigest()
+                ).one()
+                now = datetime.now(timezone.utc)
+                medication_name = "Synthetic medicine " + suffix[:8]
+                medication_id = "med-" + suffix
+                write_db.add_all([
+                    CareAssertion(
+                        person_id=owner_person_id,
+                        subject_type="medication",
+                        subject_id=medication_id,
+                        field="medication_name",
+                        assertion_kind="current_state",
+                        asserted_value=medication_name,
+                        source_label="caregiver_report",
+                        source_text="Synthetic PostgreSQL integration fixture",
+                        assertion_status="accepted",
+                        epistemic_state="caregiver_reviewed",
+                        observed_at=now,
+                        recorded_at=now,
+                        created_by_caregiver_id=owner_session.caregiver_id,
+                    ),
+                    CareAssertion(
+                        person_id=owner_person_id,
+                        subject_type="medication",
+                        subject_id=medication_id,
+                        field="medication_status",
+                        assertion_kind="current_state",
+                        asserted_value="active",
+                        source_label="caregiver_report",
+                        source_text="Synthetic PostgreSQL integration fixture",
+                        assertion_status="accepted",
+                        epistemic_state="caregiver_reviewed",
+                        observed_at=now,
+                        recorded_at=now,
+                        created_by_caregiver_id=owner_session.caregiver_id,
+                    ),
+                    CareAssertion(
+                        person_id=other_person_id,
+                        subject_type="medication",
+                        subject_id="other-med-" + suffix,
+                        field="medication_name",
+                        assertion_kind="current_state",
+                        asserted_value="PRIVATE OTHER PERSON MEDICINE " + suffix[:8],
+                        source_label="caregiver_report",
+                        source_text="Synthetic isolation fixture",
+                        assertion_status="accepted",
+                        epistemic_state="caregiver_reviewed",
+                        observed_at=now,
+                        recorded_at=now,
+                        created_by_caregiver_id=other_session.caregiver_id,
+                    ),
+                    CareEvent(
+                        person_id=owner_person_id,
+                        event_type="daily_care_entry",
+                        status="recorded",
+                        occurred_at=now,
+                        occurred_at_precision="exact",
+                        title="Synthetic medication administration and supply report",
+                        description=json.dumps({
+                            "original_capture": {
+                                "medications": [
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "given",
+                                        "dose": "5 mg",
+                                        "administered_at": now.isoformat(),
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "out_of_stock",
+                                        "note": "Synthetic pharmacy supply shortage",
+                                    },
+                                ]
+                            }
+                        }),
+                        evidence_ids=[],
+                        created_by_caregiver_id=owner_session.caregiver_id,
+                    ),
+                ])
+                write_db.commit()
+            finally:
+                write_db.close()
+
+            endpoint = "/api/v1/care-continuity/medications/intelligence"
+            response = client.get(endpoint, headers=owner_headers)
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert any(item["name"] == medication_name for item in body["medications"])
+            assert body["counts"]["reported_given_doses"] == 1
+            assert body["counts"]["reported_availability_issues"] == 1
+            assert body["reported_given_doses"][0]["reported_dose"] == "5 mg"
+            assert body["reported_given_doses"][0]["entered_by"] != "a caregiver"
+            assert body["source_coverage"]["scope"] == "authenticated_person_only"
+            assert body["safety_boundaries"]["prescription_changes_made"] is False
+
+            isolated = client.get(endpoint, headers=other_headers)
+            assert isolated.status_code == 200, isolated.text
+            isolated_body = isolated.json()
+            assert "PRIVATE OTHER PERSON MEDICINE " + suffix[:8] in str(isolated_body)
+            assert medication_name not in str(isolated_body)
+            assert isolated_body["counts"]["reported_given_doses"] == 0
+
+            assert client.get(endpoint).status_code == 401
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
