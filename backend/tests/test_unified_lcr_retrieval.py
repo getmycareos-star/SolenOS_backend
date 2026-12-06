@@ -3767,3 +3767,103 @@ def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_
         assert assessments["claim-replacement"]["dependency_currentness"] == "current"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
+
+
+def test_care_entity_resolution_retrieves_investigation_status_from_caregiver_workspace():
+    result = resolve_care_entity_reference(
+        "What happened to the blood test?",
+        {"appointment_workspaces": {"items": [{
+            "id": "workspace-health-1",
+            "appointment_id": "appointment-1",
+            "version_number": 4,
+            "information_status": "appointment_workspace_caregiver_notes",
+            "source_freshness": {"status": "current"},
+            "payload": {"healthcareInteraction": {
+                "type": "consultation",
+                "investigations": [{
+                    "id": "blood-test-1",
+                    "name": "Blood test",
+                    "status": "result_available",
+                    "result_summary": "Result received; not yet reviewed",
+                }],
+            }},
+        }]}},
+    )
+    assert result["status"] == "resolved"
+    assert result["domain"] == "investigation"
+    candidate = result["candidates"][0]
+    assert "Blood test" in candidate["label"]
+    assert "result_available" in candidate["label"]
+    source = candidate["source_refs"][0]
+    assert source["source_type"] == "appointment_workspaces"
+    assert source["source_id"] == "workspace-health-1"
+    assert source["healthcare_item_id"] == "blood-test-1"
+    assert source["healthcare_item_type"] == "investigations"
+    assert source["epistemic_status"] == "caregiver_reported"
+
+
+def test_care_entity_resolution_preserves_stale_status_for_old_referral_notes():
+    result = resolve_care_entity_reference(
+        "Was the memory clinic referral sent?",
+        {"appointment_workspaces": {"items": [{
+            "id": "workspace-referral-old",
+            "version_number": 2,
+            "information_status": "appointment_workspace_stale",
+            "source_freshness": {"status": "stale"},
+            "payload": {"healthcareInteraction": {
+                "type": "consultation",
+                "referrals": [{
+                    "id": "referral-memory-1",
+                    "specialty_or_provider": "Memory clinic",
+                    "status": "sent",
+                }],
+            }},
+        }]}},
+    )
+    assert result["status"] == "resolved"
+    assert result["domain"] == "referral"
+    source = result["candidates"][0]["source_refs"][0]
+    assert source["information_status"] == "historical_workspace_sent"
+    assert source["workspace_information_status"] == "appointment_workspace_stale"
+    assert source["workspace_freshness_status"] == "stale"
+
+
+def test_care_entity_resolution_retrieves_hospital_discharge_and_discharge_instructions_separately():
+    sources = {"appointment_workspaces": {"items": [{
+        "id": "workspace-discharge-1",
+        "version_number": 1,
+        "information_status": "appointment_workspace_caregiver_notes",
+        "source_freshness": {"status": "current"},
+        "payload": {"healthcareInteraction": {
+            "type": "hospital_discharge",
+            "occurred_at": "2026-12-06T09:00:00+01:00",
+            "facility": "Community hospital",
+            "summary": "Discharge discussion recorded by caregiver",
+            "discharge_instructions": [{
+                "id": "discharge-instruction-1",
+                "text": "Arrange a follow-up with the clinic",
+            }],
+        }},
+    }]}}
+    transition = resolve_care_entity_reference("When was the hospital discharge?", sources)
+    instructions = resolve_care_entity_reference("What were the discharge instructions?", sources)
+    assert transition["status"] == "resolved"
+    assert transition["domain"] == "hospital_transition"
+    assert "Community hospital" in transition["candidates"][0]["label"]
+    assert instructions["status"] == "resolved"
+    assert instructions["domain"] == "clinical_instruction"
+    assert "Arrange a follow-up" in instructions["candidates"][0]["label"]
+    assert instructions["candidates"][0]["source_refs"][0]["healthcare_item_id"] == "discharge-instruction-1"
+
+
+def test_care_entity_resolution_does_not_invent_missing_investigation_or_referral_records():
+    sources = {"appointment_workspaces": {"items": [{
+        "id": "workspace-empty-healthcare",
+        "payload": {"healthcareInteraction": {"type": "consultation"}},
+    }]}}
+    investigation = resolve_care_entity_reference("What happened to her blood test?", sources)
+    referral = resolve_care_entity_reference("What happened to her specialist referral?", sources)
+    assert investigation["status"] == "no_match"
+    assert referral["status"] == "no_match"
+    assert investigation["candidates"] == []
+    assert referral["candidates"] == []
