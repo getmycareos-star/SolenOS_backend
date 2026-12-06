@@ -826,6 +826,7 @@
         "Documents, Appointments, Handoffs and notification dispatch do not yet consume one shared adaptation policy end to end.",
         "Availability and willingness now have explicit expiring reports; live multi-caregiver PostgreSQL visibility and real-team adoption still require verification.",
         "Task-duration comparisons require matched consented start/completion events and caregiver baselines; elapsed time may include idle time and is not active-work time.",
+        "Duration and effort observations are attributed to the saved caregiver-profile version, not yet a fingerprint of the full event-derived adaptation policy.",
         "Repeated effort check-ins are self-reports; real caregiver longitudinal evidence and causal burden-reduction validation remain outstanding.",
         "Runtime database-role BYPASSRLS/ownership posture requires independent Railway role verification.",
         "Longitudinal capacity trends and recovery thresholds have not been validated against real caregiver outcomes."
