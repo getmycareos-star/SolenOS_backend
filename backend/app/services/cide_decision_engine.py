@@ -1,0 +1,534 @@
+"""Evidence-grounded Care Intelligence Decision Engine (CIDE).
+
+CIDE converts persisted, source-linked change findings into auditable operational
+care decisions. It is deterministic, advisory-only, and never diagnoses or
+writes accepted clinical facts into the Living Care Record.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import MetaData, Table, func, insert, select
+from sqlalchemy.orm import Session
+
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.models.care import CareEvent, Evidence
+from app.models.care_continuity import EvidenceObservation
+from app.models.change import Baseline, Change, Pattern, Situation
+
+ENGINE_VERSION = "cide.deterministic.v1"
+
+# These are conservative safety-screening phrases, not diagnostic criteria.
+# The output tells the caregiver to seek emergency assessment; it does not
+# infer a condition. Keep this list clinically reviewed before production use.
+_EMERGENCY_PHRASES = (
+    ("one-sided weakness", "new one-sided weakness"),
+    ("weakness on one side", "new weakness on one side"),
+    ("face drooping", "facial drooping"),
+    ("facial droop", "facial drooping"),
+    ("slurred speech", "slurred speech"),
+    ("difficulty speaking suddenly", "sudden difficulty speaking"),
+    ("sudden confusion", "sudden confusion"),
+    ("suddenly confused", "sudden confusion"),
+    ("new confusion", "new confusion"),
+    ("acute confusion", "acute confusion"),
+    ("difficulty breathing", "difficulty breathing"),
+    ("trouble breathing", "difficulty breathing"),
+    ("cannot breathe", "unable to breathe"),
+    ("can't breathe", "unable to breathe"),
+    ("severe shortness of breath", "severe shortness of breath"),
+    ("unresponsive", "unresponsive"),
+    ("unconscious", "unconscious"),
+    ("having a seizure", "seizure"),
+    ("seizure activity", "seizure"),
+    ("choking and unable to breathe", "choking with breathing difficulty"),
+)
+_NEGATION = re.compile(
+    r"\b(no|not|denies|denied|without|never|negative for|absence of)\b",
+    re.IGNORECASE,
+)
+_HISTORICAL_OR_HYPOTHETICAL = re.compile(
+    r"\b(history of|previously|used to|last year|in the past|resolved|"
+    r"no longer|watch for|signs of|risk of|if this happens|if they develop)\b",
+    re.IGNORECASE,
+)
+_RETIRED_EVENT_STATES = {"deleted", "withdrawn", "rejected", "cancelled", "canceled", "retracted"}
+
+
+def _value(value: Any) -> str:
+    return str(getattr(value, "value", value) or "").strip().casefold()
+
+
+def _iso(value: Any) -> str | None:
+    return value.isoformat() if isinstance(value, datetime) else None
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if hasattr(value, "value"):
+        return value.value
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(v) for v in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
+def _is_negated(text: str, start: int, end: int) -> bool:
+    before = text[max(0, start - 100):start]
+    after = text[end:min(len(text), end + 80)]
+    # Only nearby negation is considered; a negation elsewhere in a long
+    # narrative must not suppress an unrelated positive symptom report.
+    return bool(
+        re.search(r"\b(no|not|denies|denied|without|never|absence of)\b(?:\W+\w+){0,5}\W*$", before, re.I)
+        or re.match(r"^\W*(no longer|not present|has resolved|resolved)\b", after, re.I)
+        or re.search(r"\b(history of|previously|used to|last year|in the past|watch for|risk of)\b", before[-90:], re.I)
+        or re.search(r"\b(if this happens|if they develop|signs of)\b", before[-90:], re.I)
+    )
+
+
+def detect_emergency_phrases(text: str) -> list[str]:
+    """Return explicit, non-negated safety phrases; never infer from a diagnosis."""
+    if not isinstance(text, str) or not text.strip():
+        return []
+    normalized = re.sub(r"\s+", " ", text.casefold())
+    found: list[str] = []
+    for phrase, label in _EMERGENCY_PHRASES:
+        start = 0
+        while True:
+            index = normalized.find(phrase, start)
+            if index < 0:
+                break
+            end = index + len(phrase)
+            if not _is_negated(normalized, index, end):
+                found.append(label)
+                break
+            start = end
+    return sorted(set(found))
+
+
+def _fingerprint(candidate: dict[str, Any]) -> str:
+    canonical = json.dumps({
+        "engine": ENGINE_VERSION,
+        "person_id": candidate["person_id"],
+        "scope": candidate["decision_scope_key"],
+        "classification": candidate["classification"],
+        "urgency": candidate["urgency"],
+        "source_snapshot": candidate["source_snapshot"],
+        "evidence_ids": sorted(candidate["evidence_ids"]),
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _make_candidate(
+    person_id: str, scope: str, classification: str, urgency: str,
+    title: str, text: str, action: str, source_type: str, source_id: str,
+    evidence_ids: list[str], source_event_ids: list[str], snapshot: dict[str, Any],
+    *, severity: str = "not_clinically_scored", confidence: float | None = None,
+    escalation_reason: str | None = None, baseline: dict[str, Any] | None = None,
+    evidence_assessment: dict[str, Any] | None = None,
+    temporal_assessment: dict[str, Any] | None = None,
+    contextual_factors: list[Any] | None = None,
+    known_information: list[Any] | None = None,
+    missing_information: list[Any] | None = None,
+    conflicting_information: list[Any] | None = None,
+) -> dict[str, Any]:
+    candidate = {
+        "person_id": str(person_id),
+        "decision_scope_key": scope[:180],
+        "classification": classification,
+        "urgency": urgency,
+        "severity": severity,
+        "confidence": confidence if confidence is not None and 0 <= confidence <= 1 else None,
+        "title": title[:240],
+        "decision_text": text,
+        "recommended_action": action,
+        "escalation_reason": escalation_reason,
+        "source_type": source_type,
+        "source_id": str(source_id),
+        "evidence_ids": sorted({str(x) for x in evidence_ids if x}),
+        "source_event_ids": sorted({str(x) for x in source_event_ids if x}),
+        "source_snapshot": _json_safe(snapshot),
+        "baseline_comparison": _json_safe(baseline or {}),
+        "evidence_assessment": _json_safe(evidence_assessment or {}),
+        "temporal_assessment": _json_safe(temporal_assessment or {}),
+        "contextual_factors": _json_safe(contextual_factors or []),
+        "known_information": _json_safe(known_information or []),
+        "missing_information": _json_safe(missing_information or []),
+        "conflicting_information": _json_safe(conflicting_information or []),
+    }
+    candidate["decision_fingerprint"] = _fingerprint(candidate)
+    return candidate
+
+
+def _change_candidate(db: Session, change: Change, now: datetime) -> dict[str, Any] | None:
+    verdict = _value(change.significance_verdict)
+    change_type = _value(change.change_type)
+    direction = _value(change.change_direction)
+    confirmation = _value(change.confirmation_status)
+    baseline_row = db.get(Baseline, change.baseline_id) if change.baseline_id else None
+    baseline_status = _value(baseline_row.confidence) if baseline_row else "not_established"
+    baseline_coverage = _value(baseline_row.coverage_status) if baseline_row else "unknown"
+    baseline_history = _value(baseline_row.history_completeness) if baseline_row else "unknown"
+    current_coverage = _value(change.current_coverage_status) or "unknown"
+    baseline_usable = bool(
+        baseline_row
+        and baseline_status in {"high", "moderate"}
+        and baseline_coverage == "covered"
+        and baseline_history == "complete"
+        and not bool(baseline_row.documentation_bias_flag)
+        and current_coverage == "covered"
+    )
+    baseline_comparison = {
+        "baseline_id": str(change.baseline_id) if change.baseline_id else None,
+        "baseline_confidence": baseline_status,
+        "baseline_coverage_status": baseline_coverage,
+        "baseline_history_completeness": baseline_history,\n        "current_coverage_status": current_coverage,
+        "previous_state": change.previous_state,
+        "current_state": change.current_state,
+        "change_type": change_type,
+        "direction": direction,
+        "persistence_days": change.persistence_days,
+        "is_persistent": change.is_persistent,
+    }
+    if confirmation in {"conflicting", "disputed", "contradictory"}:
+        classification, urgency = "conflicting_evidence", "unknown"
+        action = "The reports do not agree. Review the original observations and clarify what happened before treating this as an established change."
+        missing = ["Which observation best reflects what happened, and when?"]
+        conflicts = [change.explanation or "The change has an explicitly conflicting confirmation state."]
+    elif verdict == "insufficient_evidence" or (verdict == "meaningful_candidate" and not baseline_usable):
+        classification, urgency = "clarification_required", "unknown"
+        action = "A reliable comparison is not available yet. Clarify the missing details before treating this as a confirmed change."
+        missing = []
+        if not baseline_row:
+            missing.append("The person's usual level of functioning for this area is not established.")
+        elif not baseline_usable:
+            missing.append("The personal baseline or recent observation coverage is not strong enough for a reliable comparison.")
+        if not change.evidence_ids:
+            missing.append("Supporting observations are not linked to this finding.")
+        if not missing:
+            missing.append("More consistent observations are needed to interpret this change.")
+        conflicts = []
+    elif verdict != "meaningful_candidate" and not (change_type == "recovery"):
+        return None
+    elif change_type == "recovery":
+        classification, urgency = "positive_change", "routine"
+        action = "Record the observations supporting this improvement and continue comparing with the person's usual functioning. Do not assume recovery is complete."
+        missing, conflicts = [], []
+    elif verdict == "meaningful_candidate":
+        if bool(change.attention_candidate) or bool(change.follow_up_candidate):
+            classification, urgency = "prompt_professional_attention", "prompt"
+            action = "Contact the person's healthcare professional for advice and share the dated observations supporting this change. Seek urgent help sooner if symptoms become sudden or severe."
+        else:
+            classification, urgency = "emerging_pattern", "routine"
+            action = "Review the supporting observations and continue monitoring. Contact the person's healthcare professional if the change persists, worsens or affects safety."
+        missing, conflicts = [], []
+    else:
+        return None
+
+    source_ids = [str(x) for x in (change.evidence_ids or []) if x]
+    snapshot = {
+        "source_type": "change",
+        "source_id": str(change.id),
+        "subject_type": change.subject_type,
+        "subject_id": change.subject_id,
+        "change_type": change_type,
+        "direction": direction,
+        "previous_state": change.previous_state,
+        "current_state": change.current_state,
+        "explanation": change.explanation,
+        "significance_verdict": verdict,
+        "attention_candidate": bool(change.attention_candidate),
+        "follow_up_candidate": bool(change.follow_up_candidate),
+        "evidence_ids": source_ids,
+        "created_at": _iso(change.created_at),
+    }
+    return _make_candidate(
+        str(change.person_id), f"change:{change.id}", classification, urgency,
+        f"Change in {str(change.subject_type or 'care information').replace('_', ' ')}",
+        change.explanation or "A change was identified in the person's care information.",
+        action, "change", str(change.id), source_ids, [],
+        snapshot, confidence=change.confidence,
+        escalation_reason="The existing change assessment marked this finding for attention or follow-up."
+        if urgency == "prompt" else None,
+        baseline=baseline_comparison,
+        evidence_assessment={
+            "evidence_count": len(source_ids),
+            "change_confidence": change.confidence,
+            "significance_verdict": verdict,
+            "confirmation_status": confirmation or "not_confirmed",
+            "limitations": ["CIDE does not independently verify caregiver reports or establish a diagnosis."],
+        },
+        temporal_assessment={
+            "comparison_window_start": _iso(change.comparison_window_start),
+            "comparison_window_end": _iso(change.comparison_window_end),
+            "persistence_days": change.persistence_days,
+            "is_persistent": change.is_persistent,
+            "finding_created_at": _iso(change.created_at),
+            "evaluated_at": _iso(now),
+        },
+        known_information=[change.previous_state, change.current_state] if change.previous_state or change.current_state else [],
+        missing_information=missing,
+        conflicting_information=conflicts,
+    )
+
+
+def _situation_candidate(situation: Situation, now: datetime) -> dict[str, Any] | None:
+    state = _value(situation.state)
+    kind = _value(situation.situation_type)
+    if state == "improving" or kind == "recovery_trajectory":
+        classification, urgency = "positive_change", "routine"
+        action = "Keep the supporting observations in the care history and continue monitoring. Improvement in one area does not establish overall recovery."
+    elif state == "worsening" or kind == "decline_trajectory":
+        classification, urgency = "prompt_professional_attention", "prompt"
+        action = "Contact the person's healthcare professional for review and share the dated observations behind this change. Seek emergency help if a sudden or severe warning sign appears."
+    elif state == "stable" or kind == "stable_state":
+        classification, urgency = "continue_monitoring", "routine"
+        action = "Continue the current level of observation. This finding does not prove that no other health or care concern is present."
+    elif state == "unknown":
+        classification, urgency = "clarification_required", "unknown"
+        action = "The available information does not establish what is happening. Review the original reports and clarify the missing details."
+    else:
+        return None
+
+    evidence_ids = sorted({str(x) for x in (situation.signal_ids or []) if x})
+    change_ids = sorted({str(x) for x in (situation.change_ids or []) if x})
+    pattern_ids = sorted({str(x) for x in (situation.pattern_ids or []) if x})
+    snapshot = {
+        "source_type": "situation",
+        "source_id": str(situation.id),
+        "situation_type": kind,
+        "state": state,
+        "title": situation.title,
+        "description": situation.description,
+        "signal_ids": evidence_ids,
+        "change_ids": change_ids,
+        "pattern_ids": pattern_ids,
+        "temporal_start": _iso(situation.temporal_start),
+        "temporal_end": _iso(situation.temporal_end),
+        "alternatives": situation.alternative_interpretations or [],
+    }
+    return _make_candidate(
+        str(situation.person_id), f"situation:{situation.id}", classification, urgency,
+        situation.title or "Care situation", situation.description or situation.explanation or "A care situation was identified.",
+        action, "situation", str(situation.id), [], [], snapshot,
+        confidence=situation.confidence,
+        escalation_reason="The existing situation assessment indicates worsening." if urgency == "prompt" else None,
+        evidence_assessment={
+            "linked_signal_count": len(evidence_ids),
+            "linked_change_count": len(change_ids),
+            "linked_pattern_count": len(pattern_ids),
+            "confidence": situation.confidence,
+            "limitations": ["Situation confidence is not a clinically validated probability."],
+        },
+        temporal_assessment={
+            "temporal_start": _iso(situation.temporal_start),
+            "temporal_end": _iso(situation.temporal_end),
+            "evaluated_at": _iso(now),
+        },
+        contextual_factors=situation.context if isinstance(situation.context, list) else [],
+        known_information=[situation.description or situation.explanation] if (situation.description or situation.explanation) else [],
+        missing_information=["The cause of this change has not been established."],
+        conflicting_information=situation.alternative_interpretations or [],
+    )
+
+
+def _emergency_candidate(
+    person_id: str, source_type: str, source_id: str, source_text: str,
+    occurred_at: datetime | None, recorded_at: datetime | None,
+    evidence_ids: list[str], source_event_ids: list[str], signals: list[str],
+    now: datetime,
+) -> dict[str, Any]:
+    classification, urgency = "immediate_safety_concern", "immediate"
+    action = (
+        "If this symptom is happening now, began suddenly, or the person may be in immediate danger, "
+        "call local emergency services now. Do not wait for more observations or an AI response. "
+        "If the symptom has passed, seek urgent medical advice about what happened. Follow the "
+        "emergency dispatcher's instructions."
+    )
+    title = "A possible emergency warning sign was reported"
+    reason = "The source contains wording associated with a potentially time-critical safety concern; current status must be established."
+    snapshot = {
+        "source_type": source_type, "source_id": source_id,
+        "source_text_excerpt": source_text[:1600],
+        "matched_safety_phrases": signals,
+        "occurred_at": _iso(occurred_at), "recorded_at": _iso(recorded_at),
+        "time_interpretation": "unknown" if occurred_at is None else "reported_event_time",
+    }
+    return _make_candidate(
+        person_id, f"emergency:{source_type}:{source_id}", classification, urgency,
+        title, "A reported symptom may need immediate safety attention. This is not a diagnosis.",
+        action, source_type, source_id, evidence_ids, source_event_ids, snapshot,
+        escalation_reason=reason,
+        evidence_assessment={
+            "matching_method": "deterministic_phrase_screen",
+            "matched_phrases": signals,
+            "epistemic_limit": "A phrase match is not clinical confirmation and may require caregiver clarification.",
+            "clinical_validation_status": "requires_clinical_review_before_production",
+        },
+        temporal_assessment={
+            "occurred_at": _iso(occurred_at), "recorded_at": _iso(recorded_at),
+            "evaluated_at": _iso(now), "event_time_known": occurred_at is not None,
+        },
+        known_information=["The source wording contains a potential emergency warning sign."],
+        missing_information=["Whether the symptom is happening now and whether emergency help has already been contacted."],
+    )
+
+
+def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    observations = (
+        db.query(EvidenceObservation, Evidence)
+        .join(Evidence, Evidence.id == EvidenceObservation.evidence_id)
+        .filter(
+            EvidenceObservation.person_id == person_id,
+            Evidence.person_id == person_id,
+            EvidenceObservation.epistemic_status.in_(("reported", "observed", "verified")),
+            EvidenceObservation.negated.is_not(True),
+            Evidence.evidence_status.is_(None) | (
+                ~func.lower(Evidence.evidence_status).in_(tuple(RETIRED_EVIDENCE_STATUSES))
+            ),
+        )
+        .order_by(EvidenceObservation.recorded_at.desc(), EvidenceObservation.id.asc())
+        .limit(500).all()
+    )
+    for observation, evidence in observations:
+        source_text = " ".join(filter(None, (
+            observation.attribute, observation.value_text, observation.normalized_value,
+            observation.source_passage, observation.context,
+        )))
+        signals = detect_emergency_phrases(source_text)
+        if not signals:
+            continue
+        candidates.append(_emergency_candidate(
+            person_id, "evidence_observation", str(observation.id), source_text,
+            observation.occurred_at or observation.observed_at,
+            observation.recorded_at, [str(evidence.id)], [], signals, now,
+        ))
+
+    events = db.query(CareEvent).filter(
+        CareEvent.person_id == person_id,
+        CareEvent.status.notin_(tuple(_RETIRED_EVENT_STATES)),
+    ).order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc()).limit(500).all()
+    for event in events:
+        source_text = " ".join(filter(None, (event.title, event.description)))
+        signals = detect_emergency_phrases(source_text)
+        if not signals:
+            continue
+        candidates.append(_emergency_candidate(
+            person_id, "care_event", str(event.id), source_text,
+            event.occurred_at, event.recorded_at,
+            [str(x) for x in (event.evidence_ids or []) if x], [str(event.id)],
+            signals, now,
+        ))
+    return candidates
+
+
+def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime) -> tuple[str, bool]:
+    bind = db.get_bind()
+    metadata = MetaData()
+    decisions = Table("care_decisions", metadata, autoload_with=bind)
+    fingerprint = candidate["decision_fingerprint"]
+    existing = db.execute(select(decisions.c.id).where(
+        decisions.c.person_id == candidate["person_id"],
+        decisions.c.decision_fingerprint == fingerprint,
+    )).first()
+    if existing:
+        return str(existing[0]), False
+
+    previous = db.execute(select(decisions.c.id).where(
+        decisions.c.person_id == candidate["person_id"],
+        decisions.c.decision_scope_key == candidate["decision_scope_key"],
+        decisions.c.decision_engine_version.is_not(None),
+    ).order_by(decisions.c.created_at.desc(), decisions.c.id.asc()).limit(1)).first()
+
+    values = {
+        "id": str(uuid.uuid4()),
+        "person_id": candidate["person_id"],
+        "title": candidate["title"],
+        "decision_text": candidate["decision_text"],
+        "decision_status": "recorded",
+        "decided_at": now,
+        "recorded_at": now,
+        "context": json.dumps(candidate["source_snapshot"], sort_keys=True, ensure_ascii=False),
+        "evidence_ids": candidate["evidence_ids"],
+        "created_at": now,
+        "decision_scope_key": candidate["decision_scope_key"],
+        "decision_fingerprint": fingerprint,
+        "decision_engine_version": ENGINE_VERSION,
+        "classification": candidate["classification"],
+        "urgency": candidate["urgency"],
+        "severity": candidate["severity"],
+        "confidence": candidate["confidence"],
+        "baseline_comparison": candidate["baseline_comparison"],
+        "evidence_assessment": candidate["evidence_assessment"],
+        "temporal_assessment": candidate["temporal_assessment"],
+        "contextual_factors": candidate["contextual_factors"],
+        "known_information": candidate["known_information"],
+        "missing_information": candidate["missing_information"],
+        "conflicting_information": candidate["conflicting_information"],
+        "recommended_action": candidate["recommended_action"],
+        "escalation_reason": candidate["escalation_reason"],
+        "source_snapshot": candidate["source_snapshot"],
+        "supersedes_decision_id": str(previous[0]) if previous else None,
+    }
+    allowed = set(decisions.c.keys())
+    db.execute(insert(decisions).values(**{key: value for key, value in values.items() if key in allowed}))
+    return values["id"], True
+
+
+def evaluate_cide_for_person(db: Session, person_id: str, reference_time: datetime | None = None) -> dict[str, Any]:
+    """Evaluate current persisted findings for one person in the caller's transaction."""
+    now = reference_time or datetime.now(timezone.utc)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("CIDE reference_time must be timezone-aware")
+    changes = db.query(Change).filter(
+        Change.person_id == person_id, Change.is_active.is_(True),
+    ).order_by(Change.created_at.asc(), Change.id.asc()).limit(1000).all()
+    situations = db.query(Situation).filter(
+        Situation.person_id == person_id, Situation.is_active.is_(True),
+    ).order_by(Situation.created_at.asc(), Situation.id.asc()).limit(500).all()
+
+    candidates: list[dict[str, Any]] = []
+    for change in changes:
+        candidate = _change_candidate(db, change, now)
+        if candidate:
+            candidates.append(candidate)
+    for situation in situations:
+        candidate = _situation_candidate(situation, now)
+        if candidate:
+            candidates.append(candidate)
+    candidates.extend(_collect_emergency_candidates(db, person_id, now))
+
+    created_ids: list[str] = []
+    existing_ids: list[str] = []
+    for candidate in candidates:
+        decision_id, created = _persist_candidate(db, candidate, now)
+        (created_ids if created else existing_ids).append(decision_id)
+    db.flush()
+    return {
+        "person_id": str(person_id),
+        "engine_version": ENGINE_VERSION,
+        "evaluated_at": now.isoformat(),
+        "candidate_count": len(candidates),
+        "created_count": len(created_ids),
+        "existing_count": len(existing_ids),
+        "created_decision_ids": created_ids,
+        "decision_ids": created_ids + existing_ids,
+        "automatic_actions_taken": [],
+        "care_record_writes": 0,
+        "limitations": [
+            "CIDE provides advisory care decision support, not diagnosis or treatment.",
+            "Emergency phrase screening requires clinical review before production use.",
+            "A missing finding or baseline is not evidence that the person is well.",
+            "Caregiver and professional actions are never assumed; outcomes must be recorded separately.",
+        ],
+    }

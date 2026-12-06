@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from pydantic import BaseModel, Field
 import hashlib
 import json
-from sqlalchemy import inspect, func
+from sqlalchemy import inspect, func, select, insert, MetaData, Table, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import Any, List, Optional
@@ -2130,3 +2131,203 @@ def get_functional_independence_intelligence(
     return build_functional_independence_intelligence(
         source_rows, person_id=person_id, as_of=reference_time, truncated=truncated,
     )
+
+class CideOutcomeInput(BaseModel):
+    idempotency_key: str = Field(min_length=1, max_length=96)
+    event_type: str = Field(min_length=1, max_length=48)
+    outcome_status: str = Field(min_length=1, max_length=32)
+    description: Optional[str] = Field(default=None, max_length=4000)
+    evidence_ids: List[str] = Field(default_factory=list, max_length=50)
+    source_event_ids: List[str] = Field(default_factory=list, max_length=50)
+    observed_at: Optional[datetime] = None
+
+
+_CIDE_OUTCOME_EVENTS = {
+    "caregiver_response", "action_planned", "action_taken",
+    "professional_contacted", "outcome_observed", "decision_corrected",
+}
+_CIDE_OUTCOME_STATUSES = {
+    "acknowledged", "planned", "completed", "not_followed", "unable_to_act",
+    "improved", "worsened", "unchanged", "unknown", "corrected",
+}
+
+
+def _cide_tables(db: Session):
+    metadata = MetaData()
+    return (
+        Table("care_decisions", metadata, autoload_with=db.get_bind()),
+        Table("decision_outcomes", metadata, autoload_with=db.get_bind()),
+    )
+
+
+def _cide_decision_dict(row: Any) -> dict[str, Any]:
+    return {key: row[key] for key in row.keys()}
+
+
+def _cide_outcome_dict(row: Any) -> dict[str, Any]:
+    return {key: row[key] for key in row.keys()}
+
+
+@router.post("/cide/{person_id}/evaluate")
+def evaluate_cide(
+    person_id: str, request: Request, reference_time: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    _require_person_scope(request, db, person_id)
+    ref_time = _parse_reference_time(reference_time) or datetime.now(timezone.utc)
+    try:
+        from app.services.cide_decision_engine import evaluate_cide_for_person
+        result = evaluate_cide_for_person(db, person_id, ref_time)
+        db.commit()
+        decisions, _ = _cide_tables(db)
+        rows = db.execute(
+            select(decisions).where(
+                decisions.c.person_id == person_id,
+                decisions.c.decision_engine_version.is_not(None),
+            ).order_by(decisions.c.created_at.desc(), decisions.c.id.asc()).limit(100)
+        ).mappings().all()
+        return {**result, "decisions": [dict(row) for row in rows]}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Care decisions could not be reconciled with the current care record",
+        ) from exc
+
+
+@router.get("/cide/{person_id}/decisions")
+def list_cide_decisions(
+    person_id: str, request: Request, classification: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    _require_person_scope(request, db, person_id)
+    decisions, outcomes = _cide_tables(db)
+    query = select(decisions).where(
+        decisions.c.person_id == person_id,
+        decisions.c.decision_engine_version.is_not(None),
+    )
+    if classification:
+        query = query.where(decisions.c.classification == classification)
+    rows = db.execute(
+        query.order_by(decisions.c.created_at.desc(), decisions.c.id.asc()).offset(offset).limit(limit)
+    ).mappings().all()
+    ids = [row["id"] for row in rows]
+    outcome_rows = db.execute(
+        select(outcomes).where(
+            outcomes.c.person_id == person_id,
+            outcomes.c.decision_id.in_(ids),
+            outcomes.c.cide_event_type.is_not(None),
+        ).order_by(outcomes.c.created_at.asc(), outcomes.c.id.asc())
+    ).mappings().all() if ids else []
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for outcome in outcome_rows:
+        grouped.setdefault(str(outcome["decision_id"]), []).append(dict(outcome))
+    return {
+        "person_id": person_id,
+        "count": len(rows),
+        "decisions": [
+            {**dict(row), "outcomes": grouped.get(str(row["id"]), [])}
+            for row in rows
+        ],
+    }
+
+
+@router.post("/cide/{person_id}/decisions/{decision_id}/outcomes", status_code=201)
+def record_cide_outcome(
+    person_id: str, decision_id: str, payload: CideOutcomeInput,
+    request: Request, db: Session = Depends(get_db),
+):
+    _require_change_permission(request, db, person_id, "add_evidence")
+    session = _require_person_scope(request, db, person_id)
+    decisions, outcomes = _cide_tables(db)
+    decision = db.execute(select(decisions.c.id).where(
+        decisions.c.id == decision_id,
+        decisions.c.person_id == person_id,
+        decisions.c.decision_engine_version.is_not(None),
+    )).first()
+    if decision is None:
+        raise HTTPException(status_code=404, detail="Care decision not found")
+    if payload.event_type not in _CIDE_OUTCOME_EVENTS:
+        raise HTTPException(status_code=422, detail="Unsupported decision outcome event")
+    if payload.outcome_status not in _CIDE_OUTCOME_STATUSES:
+        raise HTTPException(status_code=422, detail="Unsupported decision outcome status")
+    key = payload.idempotency_key.strip()
+    if not key:
+        raise HTTPException(status_code=422, detail="An idempotency key is required")
+    if payload.observed_at is not None and (
+        payload.observed_at.tzinfo is None or payload.observed_at.utcoffset() is None
+    ):
+        raise HTTPException(status_code=422, detail="observed_at must include a timezone offset")
+
+    evidence_ids = list(dict.fromkeys(x.strip() for x in payload.evidence_ids if x and x.strip()))
+    event_ids = list(dict.fromkeys(x.strip() for x in payload.source_event_ids if x and x.strip()))
+    if evidence_ids:
+        valid = {
+            str(row[0]) for row in db.query(Evidence.id).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(evidence_ids),
+                or_(
+                    Evidence.evidence_status.is_(None),
+                    ~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES),
+                ),
+            ).all()
+        }
+        if valid != set(evidence_ids):
+            raise HTTPException(status_code=422, detail="Outcome evidence must belong to this care record and remain eligible")
+    if event_ids:
+        valid_events = {
+            str(row[0]) for row in db.query(CareEvent.id).filter(
+                CareEvent.person_id == person_id,
+                CareEvent.id.in_(event_ids),
+            ).all()
+        }
+        if valid_events != set(event_ids):
+            raise HTTPException(status_code=422, detail="Outcome event references must belong to this care record")
+
+    response = {
+        "event_type": payload.event_type,
+        "outcome_status": payload.outcome_status,
+        "description": payload.description,
+        "evidence_ids": evidence_ids,
+        "source_event_ids": event_ids,
+        "observed_at": payload.observed_at.astimezone(timezone.utc).isoformat() if payload.observed_at else None,
+    }
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"), {
+            "lock_key": f"cide-outcome:{person_id}:{decision_id}:{key}",
+        })
+    existing = db.execute(select(outcomes).where(
+        outcomes.c.person_id == person_id,
+        outcomes.c.decision_id == decision_id,
+        outcomes.c.cide_idempotency_key == key,
+    )).mappings().first()
+    if existing:
+        if existing["cide_response_payload"] != response:
+            raise HTTPException(status_code=409, detail="This idempotency key was already used for a different outcome")
+        return dict(existing)
+
+    row = {
+        "id": str(uuid.uuid4()),
+        "person_id": person_id,
+        "decision_id": decision_id,
+        "outcome_status": payload.outcome_status,
+        "observed_at": payload.observed_at.astimezone(timezone.utc) if payload.observed_at else None,
+        "description": payload.description,
+        "evidence_ids": evidence_ids,
+        "is_intended_outcome": False,
+        "created_by_caregiver_id": session.caregiver_id,
+        "created_at": datetime.now(timezone.utc),
+        "cide_event_type": payload.event_type,
+        "cide_idempotency_key": key,
+        "cide_response_payload": response,
+        "source_event_ids": event_ids,
+    }
+    try:
+        db.execute(insert(outcomes).values(**row))
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="The care decision outcome could not be saved") from exc
+    return row

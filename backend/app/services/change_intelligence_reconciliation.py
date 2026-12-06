@@ -160,6 +160,12 @@ def reconcile_person_change_intelligence(
     # the existing append-only care-state revision history.
     reassess_open_question_lifecycle(db, person_id)
     assert_source_assertions_preserved("question_lifecycle")
+    # CIDE consumes the persisted change/baseline/situation projections after
+    # their source-linked reconciliation, in this same caller-owned transaction.
+    # It writes only immutable decision snapshots, never accepted LCR facts.
+    from app.services.cide_decision_engine import evaluate_cide_for_person
+    evaluate_cide_for_person(db, person_id, reference_time)
+    assert_source_assertions_preserved("cide_decision_engine")
     db.flush()
     # Communication is downstream of reconciliation. Keep notification writes
     # inside a savepoint so an inbox failure cannot undo the care-record update.
