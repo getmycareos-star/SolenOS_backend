@@ -30,6 +30,12 @@ def _healthcare_followups(payload: dict) -> list[dict]:
         return []
 
     derived: list[dict] = []
+    source_context = {
+        "healthcare_interaction_type": interaction.get("type"),
+        "healthcare_provider": interaction.get("provider"),
+        "healthcare_facility": interaction.get("facility"),
+        "healthcare_interaction_occurred_at": interaction.get("occurred_at"),
+    }
     definitions = (
         (
             "investigations",
@@ -113,6 +119,7 @@ def _healthcare_followups(payload: dict) -> list[dict]:
                 "evidence_ids": evidence_ids,
                 "healthcare_source_category": collection,
                 "healthcare_source_status": status,
+                **source_context,
             })
 
     # Narrative recommendations and discharge instructions do not become
@@ -153,6 +160,7 @@ def _healthcare_followups(payload: dict) -> list[dict]:
                 "evidence_ids": evidence_ids,
                 "healthcare_source_category": collection,
                 "healthcare_source_status": "follow_up_required",
+                **source_context,
             })
     # Unanswered consultation questions are continuity work too. Preserve
     # who is expected to answer and do not mark a reported answer verified.
@@ -206,6 +214,7 @@ def _healthcare_followups(payload: dict) -> list[dict]:
                 "evidence_ids": evidence_ids,
                 "healthcare_source_category": "questions",
                 "healthcare_source_status": status,
+                **source_context,
                 "intended_answerer_role": question.get("intended_answerer_role"),
                 "intended_answerer_label": question.get("intended_answerer_label"),
             })
@@ -393,6 +402,10 @@ def sync_appointment_followups(
             "healthcare_source_status": item.get("healthcare_source_status"),
             "intended_answerer_role": item.get("intended_answerer_role"),
             "intended_answerer_label": item.get("intended_answerer_label"),
+            "healthcare_interaction_type": item.get("healthcare_interaction_type"),
+            "healthcare_provider": item.get("healthcare_provider"),
+            "healthcare_facility": item.get("healthcare_facility"),
+            "healthcare_interaction_occurred_at": item.get("healthcare_interaction_occurred_at"),
             "reported_due": due_text, "reported_status": source_status,
             "evidence_ids": clarification_evidence_ids,
             "clarification_assessment": ({
@@ -422,6 +435,10 @@ def sync_appointment_followups(
             "healthcare_source_status": item.get("healthcare_source_status"),
             "intended_answerer_role": item.get("intended_answerer_role"),
             "intended_answerer_label": item.get("intended_answerer_label"),
+            "healthcare_interaction_type": item.get("healthcare_interaction_type"),
+            "healthcare_provider": item.get("healthcare_provider"),
+            "healthcare_facility": item.get("healthcare_facility"),
+            "healthcare_interaction_occurred_at": item.get("healthcare_interaction_occurred_at"),
             "evidence_ids": sorted(clarification_evidence_ids),
             "clarification_assessment": evidence[0].get("clarification_assessment"),
         }
