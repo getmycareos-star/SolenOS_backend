@@ -927,7 +927,7 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
 @router.post("/responsibility-transfers/{transfer_id}/reject")
 def reject_responsibility_transfer(
     transfer_id: str,
-    payload: ResponsibilityTransferReject,
+    payload: ResponsibilityTransferReject | None = None,
     request: Request,
     db: Session = Depends(get_db),
 ):
@@ -943,13 +943,13 @@ def reject_responsibility_transfer(
         raise HTTPException(status_code=404, detail="Pending responsibility transfer not found.")
     now = datetime.now(timezone.utc)
     transfer.status = "rejected"
-    transfer.rejection_reason = payload.reason
+    transfer.rejection_reason = payload.reason if payload is not None else None
     transfer.rejected_at = now
     transfer.rejected_by_caregiver_id = session_caregiver_id
     db.add(_audit_event(
         session_caregiver_id, person_id, "caregiver.responsibility_transfer.rejected",
         "caregiver_responsibility_transfer", transfer.id,
-        {"reason": payload.reason},
+        {"reason": transfer.rejection_reason, "reason_provided": payload is not None},
     ))
     db.commit()
     return {
