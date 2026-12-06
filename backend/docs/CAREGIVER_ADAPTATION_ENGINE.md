@@ -23,7 +23,10 @@ The three tables use PostgreSQL row-level security with both `app.current_person
 - `GET /api/v1/caregiver/adaptation/events`: bounded event history for the authenticated caregiver.
 - `GET /api/v1/caregiver/adaptation/revisions`: bounded preference revision history.
 - `POST /api/v1/caregiver/adaptation/revisions/{version}/restore`: restore an earlier presentation preference snapshot as a new version. It deliberately preserves the current capacity report so an old snapshot cannot resurrect stale burden.
-- `GET /api/v1/caregiver/adaptation/family-capacity`: aggregate care-team responsibility counts. Caregiver profile availability currently remains unknown because its source/provenance is not reliable enough to treat as explicit willingness; only explicitly accepted responsibilities count as accepted, while inferred/unconfirmed assignments remain pending.
+- `POST /api/v1/caregiver/adaptation/family-availability`: the authenticated caregiver records their own availability, willingness and support scope with an expiry no more than 90 days away. The report is visible to authorized members of the same care record; it is not a responsibility acceptance.
+- `POST /api/v1/caregiver/adaptation/family-availability/withdraw`: appends a withdrawal event; it never rewrites the earlier confirmation.
+- `GET /api/v1/caregiver/adaptation/family-availability`: returns the latest report per caregiver and support scope, marking expired or withdrawn reports as not current.
+- `GET /api/v1/caregiver/adaptation/family-capacity`: aggregates explicit general-scope availability separately from accepted responsibilities. Missing, expired or withdrawn reports remain unknown; membership does not imply availability.
 - `GET /api/v1/caregiver/adaptation/outcomes`: 30-day caregiver-reported usefulness signals. This endpoint explicitly does not claim causal burden reduction.
 
 All writes use caregiver/person scope from the authenticated request. The client cannot supply a target caregiver or person ID.
@@ -54,7 +57,7 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 
 - Capacity and burden inputs are caregiver reports, not clinical measurements or burnout diagnoses.
 - Product usage or silence is not treated as evidence of caregiver capacity.
-- Family membership and unproven profile availability fields are not treated as availability or willingness.
+- Family membership and unproven profile availability fields are not treated as availability or willingness. Explicit reports are time-bounded and append-only; willingness is not acceptance of a specific task.
 - Usefulness feedback is subjective and cannot establish causal burden reduction.
 - The frontend policy currently has its own 21-day expiry rule; the backend Companion context applies the same 21-day lookback to explicit capacity reports.
 - Legacy heuristic load scores remain descriptive only for adaptation decisions. Action reduction, education suppression, interaction-survivability shaping, acute burnout classification, and containment require an explicit first-person caregiver impact report or an explicit protection request. Recipient complexity, repeated symptoms, missing information, or family membership alone do not establish caregiver overload.
