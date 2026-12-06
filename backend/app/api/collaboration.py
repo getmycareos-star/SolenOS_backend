@@ -10050,6 +10050,13 @@ async def companion_message(
         person_id=person_id, session_caregiver_id=caregiver_id,
     ).first()
     context_now = datetime.now(timezone.utc)
+    if db.get_bind().dialect.name == "postgresql":
+        # Companion reads caregiver-private adaptation tables directly. Set
+        # the same transaction-local identity required by their forced RLS.
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": str(person_id), "caregiver_id": str(caregiver_id)})
     adaptation_profile = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
