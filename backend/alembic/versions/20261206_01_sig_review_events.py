@@ -41,7 +41,7 @@ def upgrade():
             sa.Column("corrected_interpretation", sa.Text(), nullable=True),
             sa.Column("evidence_ids", sa.Text(), nullable=False),
             sa.Column("expected_previous_review_id", sa.String(), nullable=True),
-            sa.Column("sequence_number", sa.BigInteger(), nullable=False),
+            sa.Column("sequence_number", sa.Integer(), nullable=False),
             sa.Column("request_fingerprint", sa.String(length=64), nullable=False),
             sa.Column("created_at", sa.DateTime(timezone=True),
                       server_default=sa.func.now(), nullable=False),
