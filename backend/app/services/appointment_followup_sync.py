@@ -41,9 +41,12 @@ def _healthcare_followups(payload: dict) -> list[dict]:
                 "collected": "Check whether the investigation result is available",
                 "pending": "Check whether the investigation result is available",
                 "result_available": "Review the available investigation result with the care team",
+                "reviewed": "Confirm the documented next step for the investigation result",
+                "action_documented": "Check whether the documented next action has been completed",
+                "cancelled": "Clarify why the investigation was cancelled and what happens next",
                 "unknown": "Clarify the investigation status",
             },
-            {"cancelled"},
+            set(),
         ),
         (
             "referrals",
@@ -54,11 +57,12 @@ def _healthcare_followups(payload: dict) -> list[dict]:
                 "sent": "Confirm that the receiving provider received the referral",
                 "receipt_confirmed": "Arrange the referral appointment",
                 "scheduled": "Confirm the referral appointment took place",
+                "completed": "Review the reported referral outcome and check whether another step remains",
                 "declined": "Clarify the next step after the referral was declined",
                 "cancelled": "Clarify the next step after the referral was cancelled",
                 "unknown": "Clarify the referral status",
             },
-            {"completed"},
+            set(),
         ),
     )
 
@@ -75,14 +79,18 @@ def _healthcare_followups(payload: dict) -> list[dict]:
             status_value = item.get("status", "unknown")
             status = status_value.strip().casefold() if isinstance(status_value, str) else "unknown"
             explicit_action = item.get("next_action")
-            if status in terminal_statuses and not (isinstance(explicit_action, str) and explicit_action.strip()):
-                continue
-            if collection == "investigations" and status in {"reviewed", "action_documented"} and not (
-                isinstance(explicit_action, str) and explicit_action.strip()
-            ):
-                continue
             action = explicit_action.strip() if isinstance(explicit_action, str) and explicit_action.strip() else (
                 action_by_status.get(status, f"Clarify the status of {label.strip()}")
+            )
+            # A reported completed/reviewed status is not verified completion.
+            # Keep the same Open Loop open with outcome_status=outcome_reported.
+            reported_status = (
+                "completed"
+                if (
+                    (collection == "investigations" and status in {"reviewed", "action_documented"})
+                    or (collection == "referrals" and status == "completed")
+                )
+                else "open"
             )
             if not (isinstance(explicit_action, str) and explicit_action.strip()):
                 action = f"{action}: {label.strip()}"
@@ -104,7 +112,7 @@ def _healthcare_followups(payload: dict) -> list[dict]:
                 "owner_role": item.get("owner_role"),
                 "due": item.get("due_at"),
                 "timezone": item.get("timezone"),
-                "status": "open",
+                "status": reported_status,
                 "evidence_ids": evidence_ids,
                 "healthcare_source_category": collection,
                 "healthcare_source_status": status,
