@@ -43,11 +43,21 @@ ALLOWED_EVENT_TYPES = {
 ALLOWED_SOURCES = {"caregiver_report"}
 
 
+class BurdenReportInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: Literal[
+        "night_supervision", "medication", "appointments", "administration",
+        "family_coordination", "employment", "physical_care", "emotional_strain", "other",
+    ]
+    intensity: Literal["low", "moderate", "high"]
+
+
 class AdaptationProfileUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=0)
     preferences: dict[str, Any] = Field(default_factory=dict, max_length=12)
     capacity_state: dict[str, Any] | None = None
+    burden_report: BurdenReportInput | None = None
 
 
 class AdaptationEventCreate(BaseModel):
@@ -380,6 +390,16 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
                 event_type="capacity_check_in", source="caregiver_report",
                 event_data=capacity_event_data, occurred_at=datetime.now(timezone.utc),
             ))
+    if payload.burden_report is not None:
+        db.add(CaregiverAdaptationEvent(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            event_type="burden_source_reported", source="caregiver_report",
+            event_data={
+                "source": payload.burden_report.source,
+                "intensity": payload.burden_report.intensity,
+            },
+            occurred_at=datetime.now(timezone.utc),
+        ))
     db.commit()
     db.refresh(row)
     return _profile_json(row)
