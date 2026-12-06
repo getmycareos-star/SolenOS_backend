@@ -1298,6 +1298,15 @@ def test_companion_safe_projection_carries_only_bounded_wellbeing_evidence():
         "wellbeing_intelligence": {
             "status": "partial",
             "history_complete": False,
+            "eligible_observations_count": 1,
+            "observations": [{
+                "record_id": "single-fluid",
+                "domain": "hydration",
+                "attribute": "fluid_intake",
+                "value": "250",
+                "units": "ml",
+                "evidence_ids": ["source-single"],
+            }],
             "patterns": [{
                 "title": "Repeated eating or appetite observations",
                 "reason": "Reports were recorded on different days.",
@@ -1318,6 +1327,8 @@ def test_companion_safe_projection_carries_only_bounded_wellbeing_evidence():
         },
     })
     assert safe["wellbeing_intelligence"]["status"] == "partial"
+    assert safe["wellbeing_intelligence"]["eligible_observations_count"] == 1
+    assert safe["wellbeing_intelligence"]["observations"][0]["record_id"] == "single-fluid"
     pattern = safe["wellbeing_intelligence"]["patterns"][0]
     assert pattern["evidence_ids"] == ["evidence-1", "evidence-2"]
     assert pattern["records"][0]["record_id"] == "observation-1"
