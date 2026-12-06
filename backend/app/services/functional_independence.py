@@ -440,6 +440,7 @@ def build_functional_independence_intelligence(
                     "provisional": item.get("baseline_provisional", True),
                     "baseline_source": item.get("baseline_source"),
                     "coverage_limitations": item.get("coverage_limitations") or [],
+                    "documentation_bias_assessed": item.get("documentation_bias_assessed", False),
                     "conflict_type": (
                         "same_date_reports_differ"
                         if item["occurred_at_precision"] == "date_or_mixed"
@@ -479,6 +480,7 @@ def build_functional_independence_intelligence(
                     ),
                     "baseline_source": qualified_baseline.get("baseline_source"),
                     "coverage_limitations": qualified_baseline.get("coverage_limitations") or [],
+                    "documentation_bias_assessed": qualified_baseline.get("documentation_bias_assessed", qualified_baseline.get("documentation_bias_flag") is not None),
                 }
                 current_event = post_baseline_occasions[-1] if post_baseline_occasions else None
                 comparison_events = post_baseline_occasions
@@ -764,6 +766,7 @@ def build_functional_independence_intelligence(
                 "baseline_id": baseline.get("baseline_id"),
                 "baseline_source": baseline.get("baseline_source"),
                 "coverage_limitations": baseline.get("coverage_limitations") or [],
+                "documentation_bias_assessed": baseline.get("documentation_bias_assessed", False),
                 "evidence_ids": baseline["evidence_ids"],
                 "observed_at": baseline["observed_at"],
             } if baseline else None,

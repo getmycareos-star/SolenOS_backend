@@ -3462,6 +3462,7 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                 "qualification": baseline.get("qualification"),
                 "baseline_source": baseline.get("baseline_source"),
                 "coverage_limitations": baseline.get("coverage_limitations", []),
+                "documentation_bias_assessed": baseline.get("documentation_bias_assessed", False),
             } if baseline else None,
             "current": {
                 "assistance_required_label": current.get("assistance_required_label"),
@@ -3492,7 +3493,7 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                     "measure_label": track.get("measure_label"),
                     "change": track.get("change", "unknown"),
                     "change_basis": track.get("change_basis"),
-                    "baseline": {"label": (track.get("baseline") or {}).get("label"), "observed_at": (track.get("baseline") or {}).get("observed_at"), "provisional": track.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline", "qualification": track.get("baseline_qualification"), "baseline_id": (track.get("baseline") or {}).get("baseline_id"), "baseline_source": (track.get("baseline") or {}).get("baseline_source"), "coverage_limitations": (track.get("baseline") or {}).get("coverage_limitations", [])} if isinstance(track.get("baseline"), dict) and track.get("baseline") else None,
+                    "baseline": {"label": (track.get("baseline") or {}).get("label"), "observed_at": (track.get("baseline") or {}).get("observed_at"), "provisional": track.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline", "qualification": track.get("baseline_qualification"), "baseline_id": (track.get("baseline") or {}).get("baseline_id"), "baseline_source": (track.get("baseline") or {}).get("baseline_source"), "coverage_limitations": (track.get("baseline") or {}).get("coverage_limitations", []), "documentation_bias_assessed": (track.get("baseline") or {}).get("documentation_bias_assessed", False)} if isinstance(track.get("baseline"), dict) and track.get("baseline") else None,
                     "current": {"label": (track.get("current") or {}).get("label"), "observed_at": (track.get("current") or {}).get("observed_at")} if isinstance(track.get("current"), dict) and track.get("current") else None,
                     "observations_compared": track.get("observations_compared", 0),
                     "same_time_disagreements": [{"conflict_type": str(item.get("conflict_type") or "")[:60], "occurred_at": item.get("occurred_at"), "reported_levels": item.get("reported_levels", [])[:4], "evidence_ids": item.get("evidence_ids", [])[:4]} for item in track.get("same_time_disagreements", [])[:2] if isinstance(item, dict)] if isinstance(track.get("same_time_disagreements"), list) else [],

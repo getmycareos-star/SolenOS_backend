@@ -133,6 +133,8 @@ def load_functional_independence_baselines(
             "qualification": "coverage_qualified_personal_historical_baseline",
             "baseline_source": "persisted_personal_historical_baseline",
             "provisional": False,
+            "documentation_bias_flag": False,
+            "documentation_bias_assessed": True,
             "coverage_limitations": ["Coverage is a recorded statement about observation, not proof of continuous monitoring."],
         })
     # If no persisted activity-level baseline is available, derive a read-only
@@ -222,7 +224,8 @@ def load_functional_independence_baselines(
                     "coverage_status": "covered",
                     "coverage_fraction": 1.0,
                     "history_completeness": "complete",
-                    "documentation_bias_flag": False,
+                    "documentation_bias_flag": None,
+                    "documentation_bias_assessed": False,
                     "evidence_ids": baseline_evidence_ids,
                     "qualification": "provisional_coverage_qualified_historical_reference",
                     "baseline_source": "derived_read_only_from_accepted_lcr_observations",

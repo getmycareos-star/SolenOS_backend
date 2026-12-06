@@ -1550,6 +1550,7 @@ def _functional_independence_candidates(
                 "evidence_ids": baseline_event.get("evidence_ids") or [],
                 "baseline_source": baseline_event.get("baseline_source"),
                 "coverage_limitations": baseline_event.get("coverage_limitations") or [],
+                "documentation_bias_assessed": baseline_event.get("documentation_bias_assessed", False),
             } if baseline_event else {}
             combined_evidence_ids = list(dict.fromkeys([
                 *(baseline.get("evidence_ids") or []),
