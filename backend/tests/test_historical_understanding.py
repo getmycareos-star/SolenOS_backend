@@ -1262,3 +1262,42 @@ def test_closed_or_withdrawn_decisions_do_not_create_missing_outcome_followups()
     assert states["cancelled"] == "closed"
     assert states["proposed"] == "proposed_or_unreviewed"
     assert result["follow_up_candidate_count"] == 0
+
+
+def test_distinct_relationship_predicates_between_same_endpoints_remain_independent():
+    result = build_historical_understanding({
+        "sources": {
+            "relationships": {
+                "status": "available",
+                "returned_history_complete": True,
+                "items": [
+                    {
+                        "id": "relation-related",
+                        "source_type": "care_event",
+                        "source_id": "event-a",
+                        "relationship_type": "related_to",
+                        "relationship_version": 1,
+                        "target_type": "care_event",
+                        "target_id": "event-b",
+                        "source_endpoint_status": "verified_same_person",
+                        "target_endpoint_status": "verified_same_person",
+                    },
+                    {
+                        "id": "relation-followed",
+                        "source_type": "care_event",
+                        "source_id": "event-a",
+                        "relationship_type": "occurred_after",
+                        "relationship_version": 1,
+                        "target_type": "care_event",
+                        "target_id": "event-b",
+                        "source_endpoint_status": "verified_same_person",
+                        "target_endpoint_status": "verified_same_person",
+                    },
+                ],
+            },
+        },
+    })["relationships"]
+    assert result["active_relationship_count"] == 2
+    assert {row["relationship_type"] for row in result["active_relationships"]} == {
+        "related_to", "occurred_after",
+    }
