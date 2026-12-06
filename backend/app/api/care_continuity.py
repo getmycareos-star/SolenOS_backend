@@ -2349,6 +2349,10 @@ def medication_treatment_continuity_intelligence(
                 CareEvent.event_type.ilike("%medication%"),
                 CareEvent.title.ilike("%medication%"),
                 CareEvent.description.ilike("%medication%"),
+                CareEvent.title.ilike("%medicine%"),
+                CareEvent.description.ilike("%medicine%"),
+                CareEvent.title.ilike("%prescription%"),
+                CareEvent.description.ilike("%prescription%"),
                 CareEvent.title.ilike("%dose%"),
                 CareEvent.description.ilike("%dose%"),
                 CareEvent.event_type.ilike("%side_effect%"),
@@ -2358,6 +2362,8 @@ def medication_treatment_continuity_intelligence(
                 CareEvent.description.ilike("%refill%"),
                 CareEvent.title.ilike("%supply%"),
                 CareEvent.description.ilike("%supply%"),
+                CareEvent.title.ilike("%withheld%"),
+                CareEvent.description.ilike("%withheld%"),
             ),
         )
         .order_by(desc(CareEvent.recorded_at), desc(CareEvent.id))
