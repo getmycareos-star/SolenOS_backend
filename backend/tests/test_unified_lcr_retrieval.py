@@ -3903,6 +3903,7 @@ def test_care_entity_resolution_retrieves_unanswered_healthcare_questions_with_a
                 "intended_answerer_role": "professional",
                 "intended_answerer_label": "Prescribing clinician",
                 "due_at": "2026-12-10T12:00:00+00:00",
+                "evidence_ids": ["evidence-question-source"],
             }, {
                 "id": "question-answered",
                 "question": "Was the referral received?",
@@ -3933,6 +3934,7 @@ def test_care_entity_resolution_retrieves_unanswered_healthcare_questions_with_a
     assert source["healthcare_facility"] == "Northside clinic"
     assert source["healthcare_intended_answerer_label"] == "Prescribing clinician"
     assert source["healthcare_item_due_at"] == "2026-12-10T12:00:00+00:00"
+    assert source["healthcare_item_evidence_ids"] == ["evidence-question-source"]
     assert source["epistemic_status"] == "caregiver_reported"
 
 
