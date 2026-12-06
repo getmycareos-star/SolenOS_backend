@@ -1667,9 +1667,11 @@ def test_postgres_document_upload_compensates_external_binary_after_implicit_flu
     caregiver_id = f"doc-flush-failure-caregiver-{suffix}"
     storage_key = f"ci-document-flush-failure/{suffix}"
     deleted_objects = []
+    stored_evidence_ids = []
     flush_calls = 0
 
     def fake_store_document_binary(*, person_id, evidence_id, data, mime_type):
+        stored_evidence_ids.append(evidence_id)
         return {
             "content": None,
             "storage_backend": "s3",
@@ -1678,8 +1680,13 @@ def test_postgres_document_upload_compensates_external_binary_after_implicit_flu
             "sha256": hashlib.sha256(data).hexdigest(),
         }
 
-    def record_delete(storage_backend, key):
-        deleted_objects.append((storage_backend, key))
+    def record_delete(storage_backend, key, **kwargs):
+        deleted_objects.append((
+            storage_backend,
+            key,
+            kwargs.get("expected_person_id"),
+            kwargs.get("expected_evidence_id"),
+        ))
 
     try:
         with Session() as db:
@@ -1726,7 +1733,12 @@ def test_postgres_document_upload_compensates_external_binary_after_implicit_flu
             assert failure.value.status_code == 503
             assert flush_calls >= 2
 
-        assert deleted_objects == [("s3", storage_key)]
+        assert deleted_objects == [(
+            "s3",
+            storage_key,
+            person_id,
+            stored_evidence_ids[0],
+        )]
 
         with Session() as verify:
             assert verify.query(Evidence).filter_by(person_id=person_id).count() == 0
