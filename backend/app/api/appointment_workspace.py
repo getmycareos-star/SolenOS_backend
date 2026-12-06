@@ -82,27 +82,27 @@ def _appointment_medication_change_kind(source_text: str) -> str | None:
     """Recognize an asserted medication change without treating negated advice as an action."""
     value = str(source_text or "").casefold()
     negated = re.search(
-        r"\\b(?:not|never)\\s+(?:(?:been|yet)\\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\\b"
-        r"|\\b(?:was|were|is|are)\\s+not\\s+(?:discontinued|stopped|held|suspended)\\b"
-        r"|\\b(?:do|does|did|should|must|may|can|will|would|could)\\s+not\\s+(?:be\\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\\b"
-        r"|\\bnot\\s+to\\s+(?:be\\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\\b"
-        r"|\\bno\\s+(?:need|plan|intention|instruction|discontinuation|stoppage|hold)\\b"
-        r"|\\bwithout\\s+(?:(?:the\\s+medicine|medication)\\s+being\\s+)?(?:discontinuation|stopping|discontinuing|holding|suspending)\\b",
+        r"\b(?:not|never)\s+(?:(?:been|yet)\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\b"
+        r"|\b(?:was|were|is|are)\s+not\s+(?:discontinued|stopped|held|suspended)\b"
+        r"|\b(?:do|does|did|should|must|may|can|will|would|could)\s+not\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\b"
+        r"|\bnot\s+to\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\b"
+        r"|\bno\s+(?:need|plan|intention|instruction|discontinuation|stoppage|hold)\b"
+        r"|\bwithout\s+(?:(?:the\s+medicine|medication)\s+being\s+)?(?:discontinuation|stopping|discontinuing|holding|suspending)\b",
         value,
     )
     instruction_change = re.search(
-        r"\\b(?:dose|dosage|strength|route|frequency|schedule|formulation)\\b.{0,50}\\b(?:changed|increased|decreased|reduced|lowered|raised|adjusted)\\b"
-        r"|\\b(?:changed|increased|decreased|reduced|lowered|raised|adjusted)\\b.{0,50}\\b(?:dose|dosage|strength|route|frequency|schedule|formulation)\\b"
-        r"|\\b(?:new dose|new strength|new formulation|new prescription|new medication)\\b",
+        r"\b(?:dose|dosage|strength|route|frequency|schedule|formulation)\b.{0,50}\b(?:changed|increased|decreased|reduced|lowered|raised|adjusted)\b"
+        r"|\b(?:changed|increased|decreased|reduced|lowered|raised|adjusted)\b.{0,50}\b(?:dose|dosage|strength|route|frequency|schedule|formulation)\b"
+        r"|\b(?:new dose|new strength|new formulation|new prescription|new medication)\b",
         value,
     )
     if negated:
         return "medication_instruction_change_reported" if instruction_change else None
-    if re.search(r"\\b(?:discontinued|discontinue|stopped|stop)\\b", value):
+    if re.search(r"\b(?:discontinued|discontinue|stopped|stop)\b", value):
         return "discontinuation_reported"
-    if re.search(r"\\b(?:restart|restarted|resume|resumed)\\b", value):
+    if re.search(r"\b(?:restart|restarted|resume|resumed)\b", value):
         return "restart_or_resumption_reported"
-    if re.search(r"\\b(?:held|hold|suspended|suspend)\\b", value):
+    if re.search(r"\b(?:held|hold|suspended|suspend)\b", value):
         return "temporary_hold_reported"
     if instruction_change:
         return "medication_instruction_change_reported"
@@ -2142,6 +2142,7 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
                     "matched_lcr_medication_status": candidate.get("matched_lcr_medication_status"),
                     "matched_lcr_medication_status_assertion_id": candidate.get("matched_lcr_medication_status_assertion_id"),
                     "change_language_detected": candidate.get("change_language_detected", False),
+                    "reported_change_kind": candidate.get("reported_change_kind"),
                     "reported_change_fields": candidate.get("reported_change_fields", []),
                 },
                 source_event_ids_json=[],
