@@ -229,6 +229,7 @@ def test_structured_daily_care_missed_and_withheld_doses_remain_distinct():
                     {"medication_name": "Medicine A", "status": "missed", "dose": "5 mg"},
                     {"medication_name": "Medicine B", "status": "withheld", "dose": "2 mg"},
                     {"medication_name": "Medicine C", "status": "scheduled"},
+                    {"medication_name": "Medicine D", "status": "given", "dose": "5 mg"},
                 ]
             }
         }),
@@ -242,7 +243,9 @@ def test_structured_daily_care_missed_and_withheld_doses_remain_distinct():
     assert result["counts"]["reported_missed_or_not_taken_doses"] == 1
     assert result["counts"]["reported_withheld_doses"] == 1
     assert result["counts"]["scheduled_doses_not_confirmed_as_given"] == 1
-    assert result["counts"]["administration_events"] == 2
+    assert result["counts"]["administration_events"] == 3
+    assert result["counts"]["reported_given_doses"] == 1
+    assert result["reported_given_doses"][0]["medication_name"] == "Medicine D"
 
 
 def test_structured_medication_notes_preserve_possible_side_effect_and_treatment_change_without_causality():
