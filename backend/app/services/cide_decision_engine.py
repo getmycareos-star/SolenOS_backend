@@ -1788,15 +1788,22 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
     functional_scan_truncated = False
     functional_observations_scanned = 0
     try:
-        from app.services.functional_independence_retrieval import load_functional_independence_observations
+        from app.services.functional_independence_retrieval import (
+            load_functional_independence_observations,
+            load_functional_independence_baselines,
+        )
         from app.services.functional_independence import build_functional_independence_intelligence
         functional_rows, functional_scan_truncated = load_functional_independence_observations(
             db, person_id, limit=2000,
         )
         functional_observations_scanned = len(functional_rows)
+        functional_baselines = load_functional_independence_baselines(
+            db, person_id, as_of=now,
+        )
         functional_intelligence = build_functional_independence_intelligence(
             functional_rows, person_id=person_id, as_of=now,
             truncated=functional_scan_truncated,
+            activity_baselines=functional_baselines,
         )
         functional_candidates = _functional_independence_candidates(functional_intelligence, now)
         candidates.extend(functional_candidates)
