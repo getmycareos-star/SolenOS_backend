@@ -179,7 +179,14 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
             or item.get("event_type") or item.get("fact_type")
         )
         domain = wellbeing_domain_for_attribute(attribute)
-        subject = str(item.get("person_id") or item.get("subject_id") or "").strip()
+        person_scope = str(item.get("person_id") or item.get("subject_id") or "").strip()
+        # The care-record person is the hard tenant boundary; within that
+        # boundary retain the source's subject label so reports about a spouse,
+        # caregiver, or another relative cannot be merged into the recipient's
+        # own longitudinal pattern. Inconsistent labels fail conservative by
+        # producing separate histories rather than guessed identity matching.
+        subject_label = _key(item.get("subject_label") or item.get("subject") or "care_recipient")
+        subject = f"{person_scope}::{subject_label}" if person_scope else ""
         occurred = _time(item.get("occurred_at") or item.get("observed_at") or item.get("effective_at"))
         source_ids = _source_ids(item)
         precision = _key(item.get("occurred_at_precision") or item.get("time_precision"))
