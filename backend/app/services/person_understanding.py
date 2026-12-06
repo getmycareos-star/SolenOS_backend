@@ -146,6 +146,7 @@ def build_person_understanding_projection(
         "interpretation_limit": "Structured wellbeing observations were not included in this retrieval.",
     }
     wellbeing_patterns = _rows(wellbeing.get("patterns"))
+    wellbeing_observations = _rows(wellbeing.get("observations"))
     if str(functional.get("person_id") or "") != str(person_id):
         functional = {}
     functional_profiles = _rows(functional.get("profiles"))
@@ -238,6 +239,17 @@ def build_person_understanding_projection(
         "interpretation_limit": wellbeing.get("interpretation_limit"),
     }
     physical_projection["wellbeing_patterns"] = wellbeing_patterns[:20]
+    physical_projection["wellbeing_observations"] = wellbeing_observations[:100]
+    physical_projection["wellbeing_record_count"] = wellbeing.get(
+        "eligible_observations_count", len(wellbeing_observations)
+    )
+    physical_projection["wellbeing_evidence_ids"] = sorted({
+        str(evidence_id)
+        for row in wellbeing_observations
+        if isinstance(row, dict)
+        for evidence_id in (row.get("evidence_ids") or [])
+        if evidence_id
+    })
 
     history_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
     retrieval_complete = (
@@ -298,6 +310,7 @@ def build_person_understanding_projection(
         has_data = bool(
             evidence_ids or evidence_rows
             or projection.get("wellbeing_patterns")
+            or projection.get("wellbeing_observations")
         )
         any_dimension_data = any_dimension_data or has_data
         active_baselines = [
@@ -362,6 +375,10 @@ def build_person_understanding_projection(
             "retrieval_complete": wellbeing_retrieval_complete,
             "history_complete": wellbeing.get("history_complete", False),
             "patterns": wellbeing_patterns[:20],
+            "observations": wellbeing_observations[:100],
+            "eligible_observations_count": wellbeing.get(
+                "eligible_observations_count", len(wellbeing_observations)
+            ),
             "interpretation_limit": wellbeing.get("interpretation_limit"),
         },
         "correction_history": [
