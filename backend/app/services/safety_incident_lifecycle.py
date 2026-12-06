@@ -281,6 +281,17 @@ def validate_status_change(current: str, payload: dict[str, Any]) -> dict[str, A
     return {"action": "status_changed", "status": target, "resolution_note": note}
 
 
+def hazard_resolution_block_reason(incident: dict[str, Any]) -> str | None:
+    mitigation = incident.get("hazard_mitigation") or {}
+    if mitigation.get("status") != "verified_complete":
+        return "An environmental hazard requires verified mitigation before it can be resolved"
+    if not mitigation.get("verification_evidence_ids"):
+        return "Hazard verification must retain linked evidence before resolution"
+    if incident.get("source_review_state") != "linked_sources_current":
+        return "Hazard verification sources need review before this incident can be resolved"
+    return None
+
+
 def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
     action = str(payload.get("action_taken") or "").strip()
     status = str(payload.get("status") or "")
