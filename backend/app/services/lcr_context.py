@@ -3315,21 +3315,28 @@ def build_lcr_context(
     # longitudinal ability comparisons.
     from app.services.functional_independence import build_functional_independence_intelligence
     from app.services.functional_independence_retrieval import load_functional_independence_observations
-    try:
-        functional_rows, functional_truncated = load_functional_independence_observations(
-            db,
-            str(person_id),
-            limit=2000,
-        )
-        functional_retrieval_status = (
-            "partial" if functional_truncated
-            else "available" if functional_rows
-            else "empty"
-        )
-    except SQLAlchemyError:
+    if only_sources is not None and "evidence_observations" not in only_sources:
+        # Source-filtered retrievals must not silently expand into a full
+        # functional-history query outside the caller's requested source set.
         functional_rows = []
-        functional_truncated = True
+        functional_truncated = False
         functional_retrieval_status = "unavailable"
+    else:
+        try:
+            functional_rows, functional_truncated = load_functional_independence_observations(
+                db,
+                str(person_id),
+                limit=2000,
+            )
+            functional_retrieval_status = (
+                "partial" if functional_truncated
+                else "available" if functional_rows
+                else "empty"
+            )
+        except SQLAlchemyError:
+            functional_rows = []
+            functional_truncated = True
+            functional_retrieval_status = "unavailable"
     result["functional_independence"] = build_functional_independence_intelligence(
         functional_rows,
         person_id=str(person_id),
