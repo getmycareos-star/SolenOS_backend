@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from sqlalchemy import func, inspect, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import Any, List, Optional
 from datetime import datetime, date, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
@@ -1009,6 +1009,20 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                         structured_details_status = "unavailable"
                         logger.exception("Could not backfill structured Daily Care details for event %s", existing_event.id)
 
+            try:
+                treatment_questions = _persist_structured_medication_treatment_questions(
+                    db,
+                    person_id=person_id,
+                    caregiver_id=caregiver_id,
+                    event=existing_event,
+                    detail=existing_detail,
+                )
+                if treatment_questions:
+                    db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("Could not restore medication treatment questions for event %s", existing_event.id)
+
             existing_analysis = (
                 db.query(CaptureAnalysisModel)
                 .filter(
@@ -1321,6 +1335,19 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
         event.evidence_ids = linked_evidence_ids
     db.commit()
     db.refresh(event)
+    try:
+        treatment_questions = _persist_structured_medication_treatment_questions(
+            db,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            event=event,
+            detail=detail,
+        )
+        if treatment_questions:
+            db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Could not persist medication treatment questions for event %s", event.id)
     # The event is the primary user-requested write. Learning telemetry is
     # secondary and must not make a committed capture look unsaved, which could
     # prompt a caregiver to retry and create duplicate entries.
