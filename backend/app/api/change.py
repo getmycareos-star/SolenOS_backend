@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 import hashlib
 import json
 from sqlalchemy import inspect, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import Any, List, Optional
 from datetime import datetime, timezone
@@ -1792,6 +1793,7 @@ def _coverage_record_out(row) -> dict:
         "person_id": row.person_id,
         "subject_type": row.subject_type,
         "subject_id": row.subject_id,
+        "supersedes_coverage_id": row.supersedes_coverage_id,
         "window_start": utc(row.window_start),
         "window_end": utc(row.window_end),
         "coverage_status": row.coverage_status,
@@ -1818,15 +1820,42 @@ def record_observation_coverage(
         }
         if valid_ids != set(source_ids):
             raise HTTPException(status_code=422, detail="Coverage evidence must belong to this care record")
+    normalized_subject_id = payload.subject_id.strip() if payload.subject_id else None
+    window_start_utc = payload.window_start.astimezone(timezone.utc)
+    window_end_utc = payload.window_end.astimezone(timezone.utc)
+    prior_coverage = None
+    if payload.supersedes_coverage_id:
+        prior_coverage = db.query(ObservationCoverage).filter(
+            ObservationCoverage.id == payload.supersedes_coverage_id,
+            ObservationCoverage.person_id == payload.person_id,
+        ).with_for_update().one_or_none()
+        if prior_coverage is None:
+            raise HTTPException(status_code=404, detail="The coverage record to correct was not found.")
+        if (
+            prior_coverage.subject_type != payload.subject_type.strip()
+            or prior_coverage.subject_id != normalized_subject_id
+            or utc(prior_coverage.window_start) != window_start_utc
+            or utc(prior_coverage.window_end) != window_end_utc
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="A coverage correction must keep the same care subject and exact time period.",
+            )
+        existing_successor = db.query(ObservationCoverage.id).filter(
+            ObservationCoverage.supersedes_coverage_id == prior_coverage.id,
+        ).first()
+        if existing_successor is not None:
+            raise HTTPException(status_code=409, detail="This coverage record has already been corrected.")
     row = ObservationCoverage(
         person_id=payload.person_id,
         subject_type=payload.subject_type.strip(),
-        subject_id=payload.subject_id.strip() if payload.subject_id else None,
+        subject_id=normalized_subject_id,
+        supersedes_coverage_id=payload.supersedes_coverage_id,
         # Normalize offset-bearing API timestamps before persistence. SQLite
         # drops timezone metadata for DateTime columns, so stored naive values
         # must already represent UTC to make round-trip serialization defensible.
-        window_start=payload.window_start.astimezone(timezone.utc),
-        window_end=payload.window_end.astimezone(timezone.utc),
+        window_start=window_start_utc,
+        window_end=window_end_utc,
         coverage_status=payload.coverage_status,
         source_evidence_ids=source_ids,
         rationale=payload.rationale.strip(),
@@ -1836,6 +1865,9 @@ def record_observation_coverage(
     try:
         db.commit()
         db.refresh(row)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This coverage record was corrected by another update. Refresh and try again.") from exc
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=503, detail="Observation coverage could not be persisted") from exc
