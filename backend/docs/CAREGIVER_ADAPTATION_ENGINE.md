@@ -47,6 +47,7 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 - The existing Care Profile Layer now bootstraps from and persists to the caregiver-scoped PostgreSQL record; the analysis pipeline bypasses the process-global Map and uses the authenticated PostgreSQL scope. The legacy Map remains available only to explicit non-pipeline callers; anonymous pipeline requests do not use a shared process-global profile key.
 - Workspace Settings: optional support preferences, caregiver capacity check-in, burden source report, family capacity summary, usefulness feedback, and revision restore.
 - Daily Care: reduces optional capture choices and hides optional structured-entry prompts when the caregiver has reported limited capacity.
+- Needs attention: when capacity is limited, the first one or two non-urgent important matters are shown first; all additional important matters remain expandable. Every item marked for attention now and every unclear/conflicting matter remains visible. Monitored items can be expanded rather than discarded.
 - Companion: receives allow-listed caregiver-selected preferences and a recent explicit capacity report. Prompt constraints request shorter, lower-demand responses while preserving safety, uncertainty, and source attribution.
 
 ## Evidence and limitations
@@ -56,6 +57,8 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 - Family membership and unproven profile availability fields are not treated as availability or willingness.
 - Usefulness feedback is subjective and cannot establish causal burden reduction.
 - The frontend policy currently has its own 21-day expiry rule; the backend Companion context applies the same 21-day lookback to explicit capacity reports.
+- Legacy heuristic load scores remain descriptive only for adaptation decisions. Action reduction, education suppression, interaction-survivability shaping, acute burnout classification, and containment require an explicit first-person caregiver impact report or an explicit protection request. Recipient complexity, repeated symptoms, missing information, or family membership alone do not establish caregiver overload.
+- Workflow friction counts (starts, completions, abandonment, repeated navigation, save/validation failures, empty retrievals and write failures) are exposed only while the caregiver's improvement-consent record remains active. They are scoped to the authenticated caregiver. They are indicators, not proof of intent or causal burden reduction. Reliable task-duration baselines are not yet recorded, so time saved and work avoided are explicitly unavailable.
 - Broader adaptation across Documents, Appointments, Handoffs, and notification dispatch remains incomplete. Their current workflows must not be described as fully adaptive.
 - No explicit deployment action was invoked. Because these changes were committed directly to `main`, repository-configured automatic deployment may still run; verify Railway's deployment state before assuming the runtime is unchanged. No production migration should be intentionally applied until PostgreSQL migration and test workflows pass and deployment is explicitly approved.
 
