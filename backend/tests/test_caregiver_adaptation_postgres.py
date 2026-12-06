@@ -564,6 +564,7 @@ def test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causalit
     assert summary.json()["effort_observations_90d"] == 1
     assert summary.json()["effort_change_distribution_90d"]["a_little_less"] == 1
     assert summary.json()["effort_observations"][0]["adaptation_version"] == 2
+    assert summary.json()["effort_change_by_adaptation_version_90d"]["2"]["a_little_less"] == 1
     assert summary.json()["workflow_activity"] == {}
     assert summary.json()["workflow_activity_consent"] == "not_enabled"
     assert summary.json()["time_saved_measurement"] == "not_available"
