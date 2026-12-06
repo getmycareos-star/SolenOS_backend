@@ -1360,6 +1360,9 @@ def review_dependency_completion(
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     _lock_dependency_graph(db, person_id)
     loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
+    replay = _replay_event(db, person_id, caregiver_id, loop_id, "dependency_review_confirmed", payload.idempotency_key, payload)
+    if replay is not None:
+        return {"reviewed": True, "loop": replay}
     _require_expected_version(loop, payload.expected_version)
     if loop.status != "closed" or not loop.dependency_review_required:
         raise HTTPException(status_code=409, detail="This completed matter is not waiting for dependency review.")
