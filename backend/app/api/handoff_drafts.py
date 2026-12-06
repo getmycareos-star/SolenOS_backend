@@ -2329,7 +2329,11 @@ def _verified_medication_source(db: Session, request: Request) -> tuple[dict, li
         seen_assertions: set[str] = set()
         for medication, projection_status in medications:
             refs = medication.get("assertion_refs") or {}
-            for field_name in ("name", "status", "dose"):
+            for field_name in (
+                "name", "status", "dose", "strength", "formulation", "route",
+                "frequency", "schedule", "prescriber", "effective_from",
+                "effective_to", "pharmacy",
+            ):
                 assertion_id = refs.get(field_name)
                 if not assertion_id or str(assertion_id) in seen_assertions:
                     continue
