@@ -289,3 +289,31 @@ def test_rejected_assertion_projection_is_not_used_for_a_pattern():
         item["pattern_type"] == "wellbeing_domain_recurrence"
         for item in evaluate_wellbeing_patterns(rows, NOW)
     )
+
+
+
+def test_explicit_qualitative_state_change_is_surfaced_without_severity_claim():
+    rows = [
+        observation("reduced", "nutrition", 5, value="reduced_appetite_or_intake"),
+        observation("usual", "nutrition", 1, value="usual_or_good_appetite"),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    item = next(
+        item for item in result
+        if item["pattern_type"] == "wellbeing_reported_state_sequence"
+    )
+    assert item["reported_states"] == [
+        "reduced_appetite_or_intake", "usual_or_good_appetite"
+    ]
+    assert "not a validated clinical scale" in item["interpretation_limit"]
+
+
+def test_repeated_same_qualitative_state_does_not_claim_a_state_change():
+    rows = [
+        observation("reduced-1", "nutrition", 5, value="reduced_appetite_or_intake"),
+        observation("reduced-2", "nutrition", 1, value="reduced_appetite_or_intake"),
+    ]
+    assert not any(
+        item["pattern_type"] == "wellbeing_reported_state_sequence"
+        for item in evaluate_wellbeing_patterns(rows, NOW)
+    )
