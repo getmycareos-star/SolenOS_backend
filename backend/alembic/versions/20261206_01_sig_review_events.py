@@ -107,9 +107,9 @@ def upgrade():
         f"CREATE TRIGGER {TRIGGER} BEFORE UPDATE OR DELETE ON {TABLE} "
         f"FOR EACH ROW EXECUTE FUNCTION {FUNCTION}()"
     ))
-    bind.execute(sa.text(f"""
+    insert_function_sql = f"""
         CREATE OR REPLACE FUNCTION validate_significance_assessment_review_insert()
-        RETURNS trigger AS $
+        RETURNS trigger LANGUAGE plpgsql AS '
         DECLARE
             assessment_person_id text;
             assessment_active boolean;
@@ -117,24 +117,22 @@ def upgrade():
             latest_review_id text;
             latest_sequence integer;
         BEGIN
-            -- Serialize even direct SQL writers on the assessment row. API
-            -- writers take the same lock before validating the predecessor.
             SELECT person_id, is_active, superseded_by_assessment_id
               INTO assessment_person_id, assessment_active, assessment_superseded_by
               FROM significance_assessments
              WHERE id = NEW.assessment_id
              FOR UPDATE;
             IF NOT FOUND THEN
-                RAISE EXCEPTION 'Significance assessment does not exist'
-                    USING ERRCODE = '23503';
+                RAISE EXCEPTION ''Significance assessment does not exist''
+                    USING ERRCODE = ''23503'';
             END IF;
             IF assessment_person_id IS DISTINCT FROM NEW.person_id THEN
-                RAISE EXCEPTION 'Review person does not match assessment person'
-                    USING ERRCODE = '23514';
+                RAISE EXCEPTION ''Review person does not match assessment person''
+                    USING ERRCODE = ''23514'';
             END IF;
             IF assessment_active IS NOT TRUE OR assessment_superseded_by IS NOT NULL THEN
-                RAISE EXCEPTION 'Superseded significance assessments cannot receive new reviews'
-                    USING ERRCODE = '55000';
+                RAISE EXCEPTION ''Superseded significance assessments cannot receive new reviews''
+                    USING ERRCODE = ''55000'';
             END IF;
 
             SELECT id, sequence_number
@@ -146,18 +144,18 @@ def upgrade():
 
             IF latest_review_id IS NULL THEN
                 IF NEW.sequence_number <> 1 OR NEW.expected_previous_review_id IS NOT NULL THEN
-                    RAISE EXCEPTION 'First significance review must begin at sequence one'
-                        USING ERRCODE = '23514';
+                    RAISE EXCEPTION ''First significance review must begin at sequence one''
+                        USING ERRCODE = ''23514'';
                 END IF;
             ELSIF NEW.sequence_number <> latest_sequence + 1
                OR NEW.expected_previous_review_id IS DISTINCT FROM latest_review_id THEN
-                RAISE EXCEPTION 'Significance review sequence or predecessor is stale'
-                    USING ERRCODE = '23514';
+                RAISE EXCEPTION ''Significance review sequence or predecessor is stale''
+                    USING ERRCODE = ''23514'';
             END IF;
             RETURN NEW;
-        END;
-        $ LANGUAGE plpgsql
-    """))
+        END;'
+    """
+    bind.execute(sa.text(insert_function_sql))
     bind.execute(sa.text(
         f"CREATE TRIGGER trg_significance_assessment_review_validate_insert "
         f"BEFORE INSERT ON {TABLE} FOR EACH ROW "
