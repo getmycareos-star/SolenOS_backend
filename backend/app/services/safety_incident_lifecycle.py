@@ -74,7 +74,7 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
     elif action == "supervision_review_recorded":
         review = value.get("review")
-        if not isinstance(review, dict) or not isinstance(review.get("review_id"), str) or review.get("supervision_need") not in {
+        if not isinstance(review, dict) or (review.get("review_id") is not None and not isinstance(review.get("review_id"), str)) or review.get("supervision_need") not in {
             "independent", "periodic_check_ins", "continuous_presence", "unknown"
         } or review.get("coverage_status") not in {
             "confirmed", "unconfirmed", "gap", "unknown"
@@ -409,11 +409,19 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
         evidence_ids = list(incident.get("evidence_ids") or [])
         source_review_state = incident.get("source_review_state", "unknown")
         supervision_reviews = list(incident.get("supervision_reviews") or [])
+        superseded_review_ids = {
+            item.get("supersedes_review_id")
+            for item in supervision_reviews if item.get("supersedes_review_id")
+        }
+        current_supervision_reviews = [
+            item for item in supervision_reviews
+            if not item.get("review_id") or item.get("review_id") not in superseded_review_ids
+        ]
         supervision_report_variances.extend([
             {"incident_id": incident["id"], **item}
-            for item in _supervision_report_variances(supervision_reviews)
+            for item in _supervision_report_variances(current_supervision_reviews)
         ])
-        latest_supervision = supervision_reviews[-1] if supervision_reviews else None
+        latest_supervision = current_supervision_reviews[-1] if current_supervision_reviews else None
         supervision_gap = bool(
             latest_supervision
             and (
@@ -505,6 +513,11 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
         raise ValueError("Coverage window must use timezone-aware ISO 8601 timestamps with end after start")
     if window_start and (window_end - window_start).total_seconds() > 31 * 24 * 60 * 60:
         raise ValueError("A supervision coverage window cannot exceed 31 days")
+    supersedes_review_id = payload.get("supersedes_review_id")
+    if supersedes_review_id is not None and (
+        not isinstance(supersedes_review_id, str) or not supersedes_review_id.strip()
+    ):
+        raise ValueError("A corrected supervision report must reference a valid prior review ID")
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 50:
         raise ValueError("Evidence references must be a list of at most 50 IDs")
