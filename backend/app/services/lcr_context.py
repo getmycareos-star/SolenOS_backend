@@ -3474,6 +3474,21 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             "evidence_ids": [
                 str(item) for item in profile.get("evidence_ids", [])[:3]
             ] if isinstance(profile.get("evidence_ids"), list) else [],
+            "measure_profiles": {
+                measure: {
+                    "measure_label": track.get("measure_label"),
+                    "change": track.get("change", "unknown"),
+                    "change_basis": track.get("change_basis"),
+                    "baseline": {"label": (track.get("baseline") or {}).get("label"), "observed_at": (track.get("baseline") or {}).get("observed_at"), "provisional": True} if isinstance(track.get("baseline"), dict) and track.get("baseline") else None,
+                    "current": {"label": (track.get("current") or {}).get("label"), "observed_at": (track.get("current") or {}).get("observed_at")} if isinstance(track.get("current"), dict) and track.get("current") else None,
+                    "observations_compared": track.get("observations_compared", 0),
+                    "same_time_disagreements": [{"conflict_type": str(item.get("conflict_type") or "")[:60], "occurred_at": item.get("occurred_at"), "reported_levels": item.get("reported_levels", [])[:4], "evidence_ids": item.get("evidence_ids", [])[:4]} for item in track.get("same_time_disagreements", [])[:2] if isinstance(item, dict)] if isinstance(track.get("same_time_disagreements"), list) else [],
+                    "coverage": {"recorded_observation_days": (track.get("coverage") or {}).get("recorded_observation_days", 0), "span_days": (track.get("coverage") or {}).get("span_days", 0), "observation_frequency_known": False},
+                }
+                for measure, track in (profile.get("measure_profiles") or {}).items()
+                if isinstance(track, dict) and measure in {"assistance_required", "demonstrated_ability", "assistance_received"}
+            } if isinstance(profile.get("measure_profiles"), dict) else {},
+            "caregiver_follow_up_candidates": [{"question": str(item.get("question") or "")[:280], "reason": str(item.get("reason") or "")[:200], "priority": item.get("priority"), "evidence_ids": item.get("evidence_ids", [])[:4], "conversation_only": True, "persisted_question": False} for item in (profile.get("caregiver_follow_up_candidates") or [])[:2] if isinstance(item, dict)],
         })
     functional_interpretation = functional.get("overall_interpretation")
     functional_interpretation = functional_interpretation if isinstance(functional_interpretation, dict) else {}
