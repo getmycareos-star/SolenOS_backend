@@ -82,12 +82,12 @@ def _healthcare_followups(payload: dict) -> list[dict]:
             action = explicit_action.strip() if isinstance(explicit_action, str) and explicit_action.strip() else (
                 action_by_status.get(status, f"Clarify the status of {label.strip()}")
             )
-            # A reported completed/reviewed status is not verified completion.
-            # Keep the same Open Loop open with outcome_status=outcome_reported.
+            # A reported referral completion or reported result review is
+            # not verified completion. The Open Loop remains open for review.
             reported_status = (
                 "completed"
                 if (
-                    (collection == "investigations" and status in {"reviewed", "action_documented"})
+                    (collection == "investigations" and status == "reviewed")
                     or (collection == "referrals" and status == "completed")
                 )
                 else "open"
