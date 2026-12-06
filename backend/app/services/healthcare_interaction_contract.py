@@ -26,6 +26,7 @@ _REFERRAL_STATUSES = {
     "completed", "declined", "cancelled", "unknown",
 }
 _RECOMMENDATION_STATUSES = {"reported", "accepted", "declined", "unclear", "unknown"}
+_QUESTION_STATUSES = {"open", "awaiting_response", "answered", "unable_to_confirm", "withdrawn", "unknown"}
 _MAX_ITEMS = 100
 _MAX_TEXT = 4000
 
@@ -99,7 +100,7 @@ def _validate_items(items: Any, field: str, *, required_text: str, statuses: set
                 or len({value.strip() for value in evidence_ids if isinstance(value, str)}) != len(evidence_ids)
             ):
                 raise HTTPException(status_code=422, detail=f"{prefix}.evidence_ids must contain unique non-empty strings")
-        for key in ("owner", "owner_role", "provider", "facility", "result_summary", "next_action", "source_quote"):
+        for key in ("owner", "owner_role", "provider", "facility", "result_summary", "next_action", "source_quote", "intended_answerer_role", "intended_answerer_label"):
             if key in item:
                 _text(item.get(key), f"{prefix}.{key}")
 
@@ -137,6 +138,10 @@ def validate_healthcare_interaction_payload(payload: dict[str, Any]) -> dict[str
     _validate_items(
         interaction.get("discharge_instructions"), "healthcareInteraction.discharge_instructions",
         required_text="text",
+    )
+    _validate_items(
+        interaction.get("questions"), "healthcareInteraction.questions",
+        required_text="question", statuses=_QUESTION_STATUSES,
     )
     return payload
 
