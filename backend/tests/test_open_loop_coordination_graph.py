@@ -448,6 +448,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             "investigations": [
                 {"id": "blood-test-1", "name": "Blood test", "status": "pending", "owner_role": "clinic"},
                 {"id": "cancelled-scan-1", "name": "Cancelled scan", "status": "cancelled"},
+                {"id": "documented-next-step", "name": "Follow-up blood test", "status": "action_documented"},
             ],
             "referrals": [
                 {"id": "memory-referral-1", "specialty_or_provider": "Memory clinic", "status": "issued"},
@@ -480,14 +481,14 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             workspace_id=workspace_id, payload=payload,
         )
         db.commit()
-        assert first == {"created": 5, "updated": 0, "cancelled_not_completed": 0}
+        assert first == {"created": 6, "updated": 0, "cancelled_not_completed": 0}
 
         loops = db.query(OpenLoopRecord).filter(
             OpenLoopRecord.person_id == person_id,
             OpenLoopRecord.source_type == "appointment_workspace_follow_up",
             OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
         ).all()
-        assert len(loops) == 5
+        assert len(loops) == 6
         by_title = {loop.title: loop for loop in loops}
         assert "Completed physiotherapy referral" in by_title
         assert "Cancelled scan" in by_title
@@ -501,6 +502,8 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
         lab_id = lab.id
         assert lab.evidence[0]["healthcare_source_category"] == "investigations"
         assert lab.evidence[0]["healthcare_source_status"] == "pending"
+        documented_next_step = next(loop for loop in loops if "Follow-up blood test" in loop.title)
+        assert documented_next_step.outcome_status == "outcome_unknown", "documenting the next step is not completing it"
 
         repeated = sync_appointment_followups(
             db, person_id=person_id, caregiver_id=caregiver_id,
@@ -512,7 +515,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             OpenLoopRecord.person_id == person_id,
             OpenLoopRecord.source_type == "appointment_workspace_follow_up",
             OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
-        ).count() == 5
+        ).count() == 6
 
         revised = {
             "healthcareInteraction": {
@@ -547,7 +550,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             workspace_id=workspace_id, payload={},
         )
         db.commit()
-        assert removed["cancelled_not_completed"] == 5
+        assert removed["cancelled_not_completed"] == 6
         lab = db.query(OpenLoopRecord).filter_by(id=lab_id).one()
         assert lab.status == "cancelled"
         assert lab.closure_result == "cancelled_not_resolved"
