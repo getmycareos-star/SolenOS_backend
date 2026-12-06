@@ -115,8 +115,6 @@ def create_significance_assessment_review(
             status_code=422,
             detail="Provide a meaningful review reason of at least 8 characters.",
         )
-    if len(payload.reason.strip()) < 8:
-        raise HTTPException(status_code=422, detail="Explain your review in at least eight characters.")
     if payload.action == "correct" and len((payload.corrected_interpretation or "").strip()) < 3:
         raise HTTPException(
             status_code=422,
