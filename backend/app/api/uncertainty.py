@@ -744,7 +744,6 @@ def get_claim_dependency_impact(
     semantic-entailment verdict. The authenticated person's graph is the only
     graph queried; incomplete graph reads are reported as indeterminate.
     """
-    _require_person_scope(engine, str(engine.person_id or ""))
     claim = engine.db.query(CareAssertion.id).filter(
         CareAssertion.id == claim_id,
         CareAssertion.person_id == engine.person_id,
