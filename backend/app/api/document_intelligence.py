@@ -795,8 +795,11 @@ def _reported_medication_change_kind(source_text: str) -> str | None:
     negated_status = re.search(
         r"\b(?:not|never)\s+(?:(?:been|yet)\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|suspended|suspend)\b"
         r"|\b(?:was|were|is|are)\s+not\s+(?:discontinued|stopped|held|suspended)\b"
+        r"|\b(?:do|does|did|should|must|may|can|will|would|could)\s+not\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|suspended|suspend)\b"
+        r"|\bnot\s+to\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\b"
+        r"|\b(?:no\s+(?:need|plan|intention|instruction)\s+to|not\s+(?:recommended|advised|ordered)\s+to)\s+(?:stop|discontinue|hold|suspend)\b"
         r"|\bno\s+(?:discontinuation|stoppage|hold)\b"
-        r"|\bwithout\s+(?:the\s+medicine\s+being\s+)?(?:discontinuation|stopping)\b",
+        r"|\bwithout\s+(?:(?:the\s+medicine|medication)\s+being\s+)?(?:discontinuation|stopping|discontinuing|holding|suspending)\b",
         value,
     )
     other_instruction_change = re.search(
