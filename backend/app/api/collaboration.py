@@ -10063,14 +10063,7 @@ async def companion_message(
     adaptation_capacity_history = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == person_id,
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
-        CaregiverAdaptationEvent.source == "caregiver_report",
-        CaregiverAdaptationEvent.event_type.in_(
-            ("capacity_check_in", "recovery_reported", "burden_source_reported")
-        ),
-        CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
-        CaregiverAdaptationEvent.occurred_at <= context_now + timedelta(minutes=5),
     ).order_by(
-        CaregiverAdaptationEvent.occurred_at.desc(),
         CaregiverAdaptationEvent.recorded_at.desc(),
         CaregiverAdaptationEvent.id.desc(),
     ).limit(100).all()
