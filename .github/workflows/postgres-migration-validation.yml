@@ -124,6 +124,10 @@ jobs:
         working-directory: backend
         run: python -m alembic upgrade head
 
+      - name: Verify consent-gated continuous learning, feedback isolation and erasure on PostgreSQL
+        working-directory: backend
+        run: python -m pytest tests/test_continuous_learning_postgres.py -q -vv
+
       - name: Test PostgreSQL security posture evidence collector
         working-directory: backend
         run: python -m pytest tests/test_postgres_security_posture.py tests/test_runtime_role_certification.py tests/test_database_config.py -q -vv
