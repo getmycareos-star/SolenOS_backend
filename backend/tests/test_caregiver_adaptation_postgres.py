@@ -148,7 +148,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     care_saved = client.put(
         "/api/v1/caregiver/adaptation/care-profile",
         headers=new_headers,
-        json={"expected_version": 1, "care_profile_state": care_state},
+        json={"expected_version": 0, "care_profile_state": care_state},
     )
     assert care_saved.status_code == 200, care_saved.text
     assert care_saved.json()["version"] == 1
