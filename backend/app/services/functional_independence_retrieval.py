@@ -89,6 +89,8 @@ def load_functional_independence_baselines(
                     or parsed_state.get("state")
                     or ""
                 ).strip()
+            elif isinstance(parsed_state, str):
+                raw_state = parsed_state.strip()
         except (TypeError, ValueError):
             pass
         from app.services.functional_independence import _level
@@ -129,6 +131,9 @@ def load_functional_independence_baselines(
             "history_completeness": "complete",
             "evidence_ids": evidence_ids,
             "qualification": "coverage_qualified_personal_historical_baseline",
+            "baseline_source": "persisted_personal_historical_baseline",
+            "provisional": False,
+            "coverage_limitations": ["Coverage is a recorded statement about observation, not proof of continuous monitoring."],
         })
     # If no persisted activity-level baseline is available, derive a read-only
     # reference only from stable accepted observations and exact subject-level
@@ -219,8 +224,10 @@ def load_functional_independence_baselines(
                     "history_completeness": "complete",
                     "documentation_bias_flag": False,
                     "evidence_ids": baseline_evidence_ids,
-                    "qualification": "coverage_qualified_personal_historical_baseline",
+                    "qualification": "provisional_coverage_qualified_historical_reference",
                     "baseline_source": "derived_read_only_from_accepted_lcr_observations",
+                    "provisional": True,
+                    "documentation_bias_assessed": False,
                     "coverage_limitations": coverage.get("limitations") or [],
                 })
     return eligible

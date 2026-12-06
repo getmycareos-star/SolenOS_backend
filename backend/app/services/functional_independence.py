@@ -472,8 +472,8 @@ def build_functional_independence_intelligence(
                     "reporters": ["Qualified personal historical baseline"],
                     "report_count": int(qualified_baseline.get("event_count") or 0),
                     "baseline_id": qualified_baseline.get("baseline_id"),
-                    "baseline_qualification": qualified_baseline.get("qualification"),
-                    "baseline_provisional": False,
+                    "baseline_qualification": qualified_baseline.get("qualification") or "provisional_coverage_qualified_historical_reference",
+                    "baseline_provisional": qualified_baseline.get("provisional", True),
                     "baseline_source": qualified_baseline.get("baseline_source"),
                     "coverage_limitations": qualified_baseline.get("coverage_limitations") or [],
                 }
@@ -482,7 +482,7 @@ def build_functional_independence_intelligence(
                 levels_by_occasion = [LEVELS[qualified_baseline["level"]]] + [
                     LEVELS[item["level"]] for item in post_baseline_occasions
                 ]
-                baseline_qualification = "coverage_qualified_personal_historical_baseline"
+                baseline_qualification = baseline_event["baseline_qualification"]
             else:
                 trend_conflicts = conflicts
                 baseline_event = usable_occasions[0] if usable_occasions else None
@@ -565,6 +565,8 @@ def build_functional_independence_intelligence(
                     "unresolved_same_occasion_disagreement" if trend_conflicts
                     else "coverage_qualified_activity_baseline"
                     if baseline_qualification == "coverage_qualified_personal_historical_baseline" and len(levels_by_occasion) >= 2
+                    else "provisional_coverage_qualified_historical_reference"
+                    if baseline_qualification == "provisional_coverage_qualified_historical_reference" and len(levels_by_occasion) >= 2
                     else "ordered_same_measure_observations"
                     if len(levels_by_occasion) >= 2
                     else "insufficient_distinct_occasions"
