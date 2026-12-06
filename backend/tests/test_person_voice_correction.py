@@ -592,6 +592,7 @@ def test_postgres_person_voice_review_window_requires_fresh_state_and_does_not_v
         original = db.query(CareAssertion).filter_by(id=assertion_id).one()
         original_recorded_at = original.recorded_at
         original_event_time_text = original.event_time_text
+        original_asserted_value = original.asserted_value
     finally:
         db.close()
 
@@ -615,6 +616,34 @@ def test_postgres_person_voice_review_window_requires_fresh_state_and_does_not_v
         },
     )
     assert stale.status_code == 409, stale.text
+
+    stale_content = client.patch(
+        f"/api/v1/care-continuity/assertions/{assertion_id}/status",
+        headers=headers,
+        json={
+            "assertion_status": "accepted",
+            "expected_assertion_status": "reported",
+            "expected_asserted_value": "A different value shown on a stale screen.",
+            "expected_review_after_days": None,
+            "review_after_days": 90,
+            "force_review": True,
+        },
+    )
+    assert stale_content.status_code == 409, stale_content.text
+
+    stale_interval = client.patch(
+        f"/api/v1/care-continuity/assertions/{assertion_id}/status",
+        headers=headers,
+        json={
+            "assertion_status": "accepted",
+            "expected_assertion_status": "reported",
+            "expected_asserted_value": original_asserted_value,
+            "expected_review_after_days": 30,
+            "review_after_days": 90,
+            "force_review": True,
+        },
+    )
+    assert stale_interval.status_code == 409, stale_interval.text
 
     reviewed = client.patch(
         f"/api/v1/care-continuity/assertions/{assertion_id}/status",
