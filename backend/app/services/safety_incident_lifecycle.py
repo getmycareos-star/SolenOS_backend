@@ -438,27 +438,21 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             continue
         evidence_ids = list(incident.get("evidence_ids") or [])
         source_review_state = incident.get("source_review_state", "unknown")
-        supervision_reviews = list(incident.get("supervision_reviews") or [])
-        superseded_review_ids = {
-            item.get("supersedes_review_id")
-            for item in supervision_reviews if item.get("supersedes_review_id")
-        }
-        current_supervision_reviews = [
-            item for item in supervision_reviews
-            if not item.get("review_id") or item.get("review_id") not in superseded_review_ids
-        ]
+        current_supervision_reviews = list(
+            incident.get("current_supervision_reviews")
+            or incident.get("supervision_reviews") or []
+        )
         supervision_report_variances.extend([
             {"incident_id": incident["id"], **item}
             for item in _supervision_report_variances(current_supervision_reviews)
         ])
         latest_supervision = current_supervision_reviews[-1] if current_supervision_reviews else None
-        supervision_gap = bool(
-            latest_supervision
-            and (
-                latest_supervision.get("coverage_status") == "gap"
-                or latest_supervision.get("left_alone_outcome") == "unsafe_situation_reported"
-            )
-        )
+        supervision_gap_reports = [
+            item for item in current_supervision_reviews
+            if item.get("coverage_status") == "gap"
+            or item.get("left_alone_outcome") == "unsafe_situation_reported"
+        ]
+        supervision_gap = bool(supervision_gap_reports)
         if incident.get("category") in SUPPORT_REVIEW_CATEGORIES or supervision_gap:
             support_reviews.append({
                 "incident_id": incident["id"],
@@ -468,6 +462,7 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
                 "evidence_ids": evidence_ids,
                 "source_review_state": source_review_state,
                 "latest_supervision_review": latest_supervision,
+                "reported_supervision_gaps": supervision_gap_reports,
                 "review_required": True,
                 "support_requirement_changed": False,
                 "automatic_support_change_applied": False,
@@ -484,8 +479,10 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             "assignment_note": incident.get("assignment_note"),
             "next_step": "not_recorded",
             "latest_supervision_review": latest_supervision,
-            "supervision_coverage_review_required": bool(
-                latest_supervision and latest_supervision.get("coverage_status") in {"gap", "unconfirmed", "unknown"}
+            "supervision_coverage_review_required": any(
+                item.get("coverage_status") in {"gap", "unconfirmed", "unknown"}
+                or item.get("left_alone_outcome") in {"concern_reported", "unsafe_situation_reported", "unknown"}
+                for item in current_supervision_reviews
             ),
             "handoff_created": False,
         })
