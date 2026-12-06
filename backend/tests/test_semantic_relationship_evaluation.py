@@ -97,7 +97,7 @@ def test_not_eating_is_a_positive_reduced_intake_report_not_a_negation():
 
 
 @pytest.mark.skipif(
-    not os.environ.get("DATABASE_URL"),
+    not (os.environ.get("DATABASE_URL") or os.environ.get("TEST_POSTGRES_URL") or os.environ.get("SOLENOS_BENCHMARK_DATABASE_URL")),
     reason="requires the migrated PostgreSQL integration database",
 )
 def test_postgres_adversarial_person_scope_conflict_correction_and_partial_retrieval():
@@ -108,7 +108,7 @@ def test_postgres_adversarial_person_scope_conflict_correction_and_partial_retri
     from app.models.care import Person
     from app.models.care_continuity import CareAssertion
 
-    database_url = os.environ["DATABASE_URL"]
+    database_url = (os.environ.get("DATABASE_URL") or os.environ.get("TEST_POSTGRES_URL") or os.environ["SOLENOS_BENCHMARK_DATABASE_URL"])
     if database_url.startswith("postgresql+psycopg://"):
         database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     engine = create_engine(database_url, pool_pre_ping=True)
