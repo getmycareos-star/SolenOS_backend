@@ -70,6 +70,7 @@ def test_s3_storage_writes_reads_verifies_and_deletes_original_binary(monkeypatc
 
     row = SimpleNamespace(
         storage_backend=stored["storage_backend"],
+        evidence_id="evidence-2",
         storage_key=stored["storage_key"],
         content=stored["content"],
         size_bytes=stored["size_bytes"],
@@ -299,3 +300,33 @@ def test_s3_zero_byte_recovery_copy_is_valid_when_metadata_matches(monkeypatch):
 
     assert storage.verify_document_binary(row) == b""
     assert storage.verify_document_recovery_copy(row) == b""
+
+
+def test_s3_storage_key_is_bound_to_evidence_and_expected_person(monkeypatch):
+    monkeypatch.setenv("DOCUMENT_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("DOCUMENT_S3_BUCKET", "solenos-care-documents")
+    client = FakeS3()
+    monkeypatch.setattr(storage, "_s3_client", lambda: client)
+    payload = b"owner-bound document"
+    stored = storage.store_document_binary(
+        person_id="person-owner",
+        evidence_id="evidence-owner",
+        data=payload,
+        mime_type="application/pdf",
+    )
+    row = SimpleNamespace(
+        evidence_id="evidence-owner",
+        storage_backend="s3",
+        storage_key=stored["storage_key"],
+        content=stored["content"],
+        size_bytes=stored["size_bytes"],
+        sha256=stored["sha256"],
+    )
+
+    assert storage.verify_document_binary(row, expected_person_id="person-owner") == payload
+    with pytest.raises(RuntimeError, match="care-recipient owner"):
+        storage.verify_document_binary(row, expected_person_id="different-person")
+
+    row.storage_key = "care-records/person-owner/documents/different-evidence"
+    with pytest.raises(RuntimeError, match="evidence identifier"):
+        storage.verify_document_binary(row)
