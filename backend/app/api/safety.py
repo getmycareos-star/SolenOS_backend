@@ -54,6 +54,7 @@ from app.services.safety_incident_lifecycle import (
     build_incident_downstream_signals,
     validate_supervision_review,
     hazard_resolution_block_reason,
+    incident_follow_up_resolution_block_reason,
     validate_follow_up_creation,
     validate_follow_up_status_change,
     validate_follow_up_reassignment,
@@ -809,6 +810,10 @@ def update_safety_incident(
     try:
         if action == "change_status":
             event_payload = validate_status_change(incident["status"], payload)
+            if event_payload["status"] in {"resolved", "dismissed"}:
+                follow_up_block_reason = incident_follow_up_resolution_block_reason(incident)
+                if follow_up_block_reason:
+                    raise ValueError(follow_up_block_reason)
             if incident["category"] == "environmental_hazard" and event_payload["status"] == "resolved":
                 block_reason = hazard_resolution_block_reason(incident)
                 if block_reason:
