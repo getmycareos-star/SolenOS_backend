@@ -1487,6 +1487,18 @@ def _build_explanation(change, baseline, comparison, events, reporters,
             "to make a fair comparison or say that this is new."
         )
 
+    for limitation_key in (
+        "baseline_coverage_limitations",
+        "current_coverage_limitations",
+        "coverage_limitations",
+    ):
+        limitations = comparison.get(limitation_key)
+        if isinstance(limitations, list):
+            for limitation in limitations:
+                text = str(limitation or "").strip()
+                if text and text not in parts:
+                    parts.append(text)
+
     if reporters:
         parts.append(f"The information was reported by {', '.join(reporters)}.")
     else:
