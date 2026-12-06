@@ -35,6 +35,11 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     first = created.json()
     headers = {"Authorization": f"Bearer {first['access_token']}"}
 
+    family = client.get("/api/v1/caregiver/adaptation/family-capacity", headers=headers)
+    assert family.status_code == 200, family.text
+    assert family.json()["responsibilities"]["explicitly_accepted"] == 0
+    assert "does not mean someone is available" in family.json()["interpretation"]
+
     initial = client.get("/api/v1/caregiver/adaptation", headers=headers)
     assert initial.status_code == 200, initial.text
     assert initial.json()["version"] == 0
@@ -151,3 +156,14 @@ def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
         },
     )
     assert invalid_event.status_code == 422
+
+    unsupported_source = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=headers,
+        json={
+            "event_type": "capacity_check_in",
+            "source": "product_observation",
+            "event_data": {"capacity": "limited"},
+        },
+    )
+    assert unsupported_source.status_code == 422
