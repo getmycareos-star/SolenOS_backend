@@ -823,6 +823,7 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                             "healthcare_intended_answerer_label": entry.get("intended_answerer_label"),
                             "healthcare_intended_answerer_role": entry.get("intended_answerer_role"),
                             "healthcare_item_due_at": entry.get("due_at"),
+                            "healthcare_item_evidence_ids": entry.get("evidence_ids") or [],
                             "healthcare_provider": interaction.get("provider"),
                             "healthcare_facility": interaction.get("facility"),
                             "healthcare_interaction_type": interaction.get("type"),
