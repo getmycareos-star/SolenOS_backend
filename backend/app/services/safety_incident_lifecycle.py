@@ -72,6 +72,11 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             or len(value["summary"]) > 2000
         ):
             return None
+        reporter_label = value.get("created_by_label")
+        if reporter_label is not None and (
+            not isinstance(reporter_label, str) or len(reporter_label) > 200
+        ):
+            return None
         source_ids = value.get("evidence_ids", [])
         if (
             not isinstance(source_ids, list)
@@ -118,6 +123,10 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         if review.get("review_id") is not None and not isinstance(review.get("review_id"), str):
             return None
         if review.get("supersedes_review_id") is not None and not isinstance(review.get("supersedes_review_id"), str):
+            return None
+        if review.get("reported_by_label") is not None and (
+            not isinstance(review.get("reported_by_label"), str) or len(review.get("reported_by_label")) > 200
+        ):
             return None
         if review.get("supervision_need") not in {
             "independent", "periodic_check_ins", "continuous_presence", "unknown"
@@ -274,6 +283,7 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "created_at": event.timestamp.isoformat() if event.timestamp else None,
                 "updated_at": event.timestamp.isoformat() if event.timestamp else None,
                 "created_by_caregiver_id": event.created_by_caregiver_id,
+                "created_by_label": payload.get("created_by_label"),
                 "history": [],
             }
             projections[incident_id] = projection
@@ -357,6 +367,7 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "created_at": ordered_warnings[0].get("at"),
                 "updated_at": ordered_warnings[-1].get("at"),
                 "created_by_caregiver_id": None,
+                "created_by_label": None,
                 "history": ordered_warnings,
                 "journal_integrity_status": "review_required",
                 "journal_integrity_warning_count": len(ordered_warnings),
@@ -638,6 +649,7 @@ def build_incident_recurrence(incidents: list[dict[str, Any]]) -> list[dict[str,
             "incident_id": incident["id"],
             "summary": incident.get("summary"),
             "reported_by_caregiver_id": incident.get("created_by_caregiver_id"),
+            "reported_by_label": incident.get("created_by_label"),
             "recorded_at": incident.get("created_at"),
             "event_date": event_date,
             "event_time_precision": precision,
@@ -892,6 +904,7 @@ def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[st
                     differences[field] = [
                         {
                             "caregiver_id": reporter_a,
+                            "reporter_label": first.get("reported_by_label"),
                             "reported_value": value_a,
                             "context": first.get("context"),
                             "event_occurred_at": first.get("event_occurred_at"),
@@ -900,6 +913,7 @@ def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[st
                         },
                         {
                             "caregiver_id": reporter_b,
+                            "reporter_label": second.get("reported_by_label"),
                             "reported_value": value_b,
                             "context": second.get("context"),
                             "event_occurred_at": second.get("event_occurred_at"),
