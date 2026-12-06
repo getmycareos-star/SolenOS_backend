@@ -83,6 +83,7 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "subject_id": row.get("subject_id"),
         "field": row.get("field") or row.get("attribute") or row.get("claim_type") or row.get("category"),
         "claim_type": row.get("claim_type"),
+        "title": row.get("title"),
         "information_visibility": row.get("information_visibility"),
         "is_promoted_to_shared": row.get("is_promoted_to_shared"),
         "promoted_at": row.get("promoted_at"),
@@ -98,7 +99,9 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "person_voice_attribution": _person_voice_attribution(row),
         "content": str(
             row.get("content") or row.get("value") or row.get("state_value")
-            or row.get("description") or row.get("decision_text") or ""
+            or row.get("description") or row.get("decision_text")
+            or row.get("outcome_text") or row.get("reason")
+            or row.get("caregiver_action") or row.get("title") or ""
         )[:500],
         "interpretation_limit": row.get("interpretation_limit"),
     }
