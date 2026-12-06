@@ -13,7 +13,8 @@ Supported fields:
 - `medication_name` (or `name`): medication identity as reported.
 - `medication_status` (or `status`): explicit current status; only the literal
   value `active` is eligible for the current-medication selector.
-- `dose` (or `strength`): optional reported dose/strength.
+- `dose` (or legacy `medication_dose` / `prescribed_dose`): optional reported administration amount and units.
+- `strength` (or `medication_strength`): product strength, kept separate from the prescribed dose. For example, tablet strength is not automatically the amount prescribed per administration.
 
 Each assertion must be `assertion_kind = "current_state"`, retain source text,
 a source event, or same-person evidence, and have a positive
@@ -70,7 +71,7 @@ No migration or new persistence table is required for this contract.
 - `POST /api/v1/care-continuity/medications/{subject_id}/review` records an
   explicit caregiver review of the assertions in one transaction, appends
   assertion revisions, and runs the shared care-continuity reconciliation.
-  A review cannot accept conflicting, rejected, superseded, or retracted reports.
+  A review cannot accept conflicting live values for any medication field, inferred/uncertain assertions, rejected, superseded, or retracted reports. Review is serialized against concurrent changes where the database supports row locking.
 
 The caregiver-facing flow uses a 30-day review window by default. A due date is
 not a promise that a notification will be sent. The freshness projection marks
