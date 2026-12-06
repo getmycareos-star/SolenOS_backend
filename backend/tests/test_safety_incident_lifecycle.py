@@ -1007,3 +1007,17 @@ def test_incident_resolution_blocks_conflicting_supervision_reports_and_stale_so
     incident["current_supervision_reviews"] = []
     incident["source_review_state"] = "review_required"
     assert "evidence needs review" in incident_resolution_block_reason(incident)
+
+
+def test_incident_journal_decoder_rejects_unhashable_supervision_supersession_references():
+    event = _event("supervision_review_recorded", payload={
+        "review": {
+            "review_id": "review-2",
+            "supersedes_review_id": {"not": "an id"},
+            "supervision_need": "continuous_presence",
+            "coverage_status": "gap",
+            "left_alone_outcome": "unsafe_situation_reported",
+            "evidence_ids": [],
+        },
+    })
+    assert _decode(event) is None
