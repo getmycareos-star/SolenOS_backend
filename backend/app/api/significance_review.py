@@ -52,6 +52,7 @@ def _review_payload(row: SignificanceAssessmentReviewEvent) -> dict:
         "corrected_interpretation": row.corrected_interpretation,
         "evidence_ids": row.evidence_ids or [],
         "expected_previous_review_id": row.expected_previous_review_id,
+        "sequence_number": row.sequence_number,
         "created_at": row.created_at,
     })
 
