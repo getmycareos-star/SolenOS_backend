@@ -3049,8 +3049,8 @@ def review_medication_change_question(
                     "expected_assertion_status": str(row.assertion_status),
                     "expected_asserted_value": str(row.asserted_value or ""),
                     "reason": (
-                        "Caregiver reports that the prescriber or pharmacist confirmed a newer medication status. "
-                        "The earlier report remains in care history."
+                        "Caregiver reports that the prescriber or pharmacist confirmed a newer medication instruction. "
+                        "The earlier assertion remains in care history."
                     ),
                 },
                 request,
