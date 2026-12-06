@@ -71,6 +71,7 @@ def test_s3_storage_writes_reads_verifies_and_deletes_original_binary(monkeypatc
     row = SimpleNamespace(
         storage_backend=stored["storage_backend"],
         evidence_id="evidence-2",
+        person_id="person-1",
         storage_key=stored["storage_key"],
         content=stored["content"],
         size_bytes=stored["size_bytes"],
@@ -98,6 +99,7 @@ def test_s3_object_can_be_restored_from_the_postgresql_recovery_copy(monkeypatch
     )
     row = SimpleNamespace(
         evidence_id="evidence-recovery",
+        person_id="person-2",
         storage_backend="s3",
         storage_key=stored["storage_key"],
         content=stored["content"],
@@ -126,6 +128,7 @@ def test_s3_missing_object_is_recovered_automatically_from_verified_postgres_cop
     )
     row = SimpleNamespace(
         evidence_id="evidence-auto-recovery",
+        person_id="person-recovery",
         storage_backend="s3",
         storage_key=stored["storage_key"],
         content=stored["content"],
@@ -151,6 +154,7 @@ def test_s3_network_errors_do_not_trigger_database_object_recreation(monkeypatch
     monkeypatch.setattr(storage, "_s3_client", lambda: UnavailableS3())
     row = SimpleNamespace(
         evidence_id="evidence-network-error",
+        person_id="person",
         storage_backend="s3",
         storage_key="care-records/person/documents/evidence-network-error",
         content=b"valid recovery copy",
@@ -187,10 +191,12 @@ def test_s3_storage_rejects_corrupt_original_bytes(monkeypatch):
     monkeypatch.setenv("DOCUMENT_S3_BUCKET", "solenos-care-documents")
     client = FakeS3()
     monkeypatch.setattr(storage, "_s3_client", lambda: client)
-    client.objects[("solenos-care-documents", "corrupt/key")] = b"corrupt"
+    client.objects[("solenos-care-documents", "care-records/person/documents/evidence-corrupt")] = b"corrupt"
     row = SimpleNamespace(
+        evidence_id="evidence-corrupt",
+        person_id="person",
         storage_backend="s3",
-        storage_key="corrupt/key",
+        storage_key="care-records/person/documents/evidence-corrupt",
         size_bytes=7,
         sha256=hashlib.sha256(b"expected").hexdigest(),
         content=None,
@@ -207,6 +213,7 @@ def test_read_only_verification_never_repairs_a_missing_s3_object(monkeypatch):
     payload = b"recovery copy must not be written during an audit"
     row = SimpleNamespace(
         evidence_id="evidence-audit-missing",
+        person_id="person",
         storage_backend="s3",
         storage_key="care-records/person/documents/evidence-audit-missing",
         content=payload,
@@ -249,6 +256,7 @@ def test_s3_primary_object_and_postgres_recovery_copy_are_verified_independently
     )
     row = SimpleNamespace(
         evidence_id="evidence-dual-copy",
+        person_id="person-dual-copy",
         storage_backend="s3",
         storage_key=stored["storage_key"],
         content=stored["content"],
@@ -291,6 +299,7 @@ def test_s3_zero_byte_recovery_copy_is_valid_when_metadata_matches(monkeypatch):
     )
     row = SimpleNamespace(
         evidence_id="evidence-empty",
+        person_id="person-empty",
         storage_backend="s3",
         storage_key=stored["storage_key"],
         content=stored["content"],
@@ -316,6 +325,7 @@ def test_s3_storage_key_is_bound_to_evidence_and_expected_person(monkeypatch):
     )
     row = SimpleNamespace(
         evidence_id="evidence-owner",
+        person_id="person-owner",
         storage_backend="s3",
         storage_key=stored["storage_key"],
         content=stored["content"],
