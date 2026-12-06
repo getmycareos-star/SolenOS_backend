@@ -495,7 +495,8 @@
         "inferred_assent_misrepresented_as_confirmed_agreement",
         "assistance_required_compared_with_demonstrated_ability",
         "functional_history_truncation_hidden",
-        "decision_outcome_causation_inferred_from_timing"
+        "decision_outcome_causation_inferred_from_timing",
+        "retired_evidence_supports_functional_profile"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
