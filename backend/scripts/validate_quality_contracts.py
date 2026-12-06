@@ -58,7 +58,7 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
     else:
         allowed_states = {"mapped_unverified", "partially_mapped", "verified"}
         configured_states = policy.get("allowed_states")
-        if not isinstance(configured_states, list) or set(configured_states) != allowed_states:
+        if not isinstance(configured_states, list) or any(not isinstance(item, str) for item in configured_states) or set(configured_states) != allowed_states:
             errors.append("evidence_policy.allowed_states must define the three supported states")
         if policy.get("no_aggregate_accuracy_score") is not True:
             errors.append("quality policy must prohibit an unvalidated aggregate accuracy score")
@@ -66,7 +66,7 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
             "commit_sha", "workflow_run_url", "workflow_run_id", "conclusion", "test_nodeids"
         }
         configured_evidence = policy.get("verified_requires")
-        if not isinstance(configured_evidence, list) or set(configured_evidence) != required_evidence:
+        if not isinstance(configured_evidence, list) or any(not isinstance(item, str) for item in configured_evidence) or set(configured_evidence) != required_evidence:
             errors.append("verified_requires must require exact SHA, workflow run and test node IDs")
 
     contracts = payload.get("contracts") if isinstance(payload, dict) else None
@@ -137,6 +137,9 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         if not isinstance(nodeids, list) or not nodeids:
             errors.append(f"{prefix}.test_nodeids must contain exact pytest node IDs")
             nodeids = []
+        elif any(not isinstance(nodeid, str) for nodeid in nodeids):
+            errors.append(f"{prefix}.test_nodeids entries must be strings")
+            nodeids = []
         elif len(nodeids) != len(set(nodeids)):
             errors.append(f"{prefix}.test_nodeids contains duplicates")
         for nodeid in nodeids:
@@ -188,11 +191,13 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
                 errors.append(f"{prefix} verified evidence requires a positive workflow_run_id")
             if evidence.get("conclusion") != "success":
                 errors.append(f"{prefix} verified evidence requires conclusion=success")
-            nodeids = evidence.get("test_nodeids")
-            if not isinstance(nodeids, list) or not nodeids or any(
-                not isinstance(nodeid, str) or not nodeid.strip() for nodeid in nodeids
+            evidence_nodeids = evidence.get("test_nodeids")
+            if not isinstance(evidence_nodeids, list) or not evidence_nodeids or any(
+                not isinstance(nodeid, str) or not nodeid.strip() for nodeid in evidence_nodeids
             ):
                 errors.append(f"{prefix} verified evidence requires non-empty test_nodeids")
+            elif set(evidence_nodeids) != set(nodeids):
+                errors.append(f"{prefix} verified evidence must cover exactly the contract test_nodeids")
     return errors
 
 
