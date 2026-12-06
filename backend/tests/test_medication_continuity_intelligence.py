@@ -243,3 +243,34 @@ def test_structured_daily_care_missed_and_withheld_doses_remain_distinct():
     assert result["counts"]["reported_withheld_doses"] == 1
     assert result["counts"]["scheduled_doses_not_confirmed_as_given"] == 1
     assert result["counts"]["administration_events"] == 2
+
+
+def test_structured_medication_notes_preserve_possible_side_effect_and_treatment_change_without_causality():
+    import json
+
+    event = SimpleNamespace(
+        id="daily-care-medication-note-event",
+        event_type="daily_care_entry",
+        title="Daily Care entry",
+        description=json.dumps({
+            "original_capture": {
+                "medications": [
+                    {
+                        "medication_name": "Medicine A",
+                        "status": "other",
+                        "note": "Caregiver noticed possible side effect; clinician changed the dose at the last appointment.",
+                    }
+                ]
+            }
+        }),
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="unknown",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["reported_possible_side_effects"] == 1
+    assert result["counts"]["reported_treatment_changes"] == 1
+    assert result["reported_possible_side_effects"][0]["causation_established"] is False
+    assert result["reported_treatment_changes"][0]["requires_confirmation"] is True
