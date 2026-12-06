@@ -1,6 +1,7 @@
 """PostgreSQL acceptance for durable, caregiver-isolated adaptation state."""
 import os
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,8 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated Post
 
 from app.main import app
 from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile, CaregiverAdaptationRevision
+from app.models.collaboration import ConsentRecord
+from app.models.learning_system import ProductUsageEvent
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
 Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False) if engine else None
@@ -469,7 +472,79 @@ def test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causalit
     assert summary.status_code == 200, summary.text
     assert summary.json()["caregiver_reported_feedback_count"] == 1
     assert summary.json()["caregiver_reported_helpful"] == 1
+    assert summary.json()["workflow_activity"] == {}
+    assert summary.json()["workflow_activity_consent"] == "not_enabled"
+    assert summary.json()["time_saved_measurement"] == "not_available"
     assert "do not prove" in summary.json()["interpretation"]
+
+
+def test_outcome_workflow_metrics_require_active_improvement_consent():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Consent metrics recipient", "caregiver_name": "Consent metrics caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    first = created.json()
+    headers = {"Authorization": f"Bearer {first['access_token']}"}
+    person_id = first["person"]["id"]
+    caregiver_id = first["caregiver"]["id"]
+    now = datetime.now(timezone.utc)
+
+    with Session() as db:
+        db.add(ConsentRecord(
+            id=str(uuid.uuid4()),
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            medical_disclaimer_acknowledged=True,
+            privacy_model_acknowledged=True,
+            multi_caregiver_acknowledged=True,
+            no_advertising_acknowledged=True,
+            data_improvement_consent=True,
+            accepted_at=now,
+        ))
+        db.add_all([
+            ProductUsageEvent(
+                id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+                idempotency_key="adaptation-metrics-start-01",
+                event_name="workflow_started", workflow="daily_care",
+                outcome="neutral", properties={}, occurred_at=now,
+            ),
+            ProductUsageEvent(
+                id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+                idempotency_key="adaptation-metrics-abandon-01",
+                event_name="workflow_abandoned", workflow="daily_care",
+                outcome="abandoned", properties={}, occurred_at=now,
+            ),
+            ProductUsageEvent(
+                id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+                idempotency_key="adaptation-metrics-savefail-01",
+                event_name="save_failed", workflow="daily_care",
+                outcome="failure", properties={}, occurred_at=now,
+            ),
+        ])
+        db.commit()
+
+    summary = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
+    assert summary.status_code == 200, summary.text
+    activity = summary.json()["workflow_activity"]["daily_care"]
+    assert activity["started"] == 1
+    assert activity["abandoned"] == 1
+    assert activity["save_failures"] == 1
+    assert summary.json()["workflow_activity_consent"] == "active"
+
+    with Session() as db:
+        consent = db.query(ConsentRecord).filter_by(
+            person_id=person_id, caregiver_id=caregiver_id,
+        ).one()
+        consent.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+
+    after_revoke = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
+    assert after_revoke.status_code == 200, after_revoke.text
+    assert after_revoke.json()["workflow_activity"] == {}
+    assert after_revoke.json()["workflow_activity_consent"] == "not_enabled"
+
 
 
 def test_care_profile_inference_state_is_durable_scoped_and_server_identified():
