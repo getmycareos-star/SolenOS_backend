@@ -107,6 +107,14 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         assert db.query(CaregiverAdaptationEvent).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).count() == 1
+        immutable = db.query(CaregiverAdaptationEvent).filter_by(
+            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
+        ).one()
+        immutable.event_data = {"source": "appointments"}
+        with pytest.raises(Exception):
+            db.commit()
+        db.rollback()
+        assert db.query(CaregiverAdaptationEvent).filter_by(id=immutable.id).one().event_data["source"] == "night_supervision"
 
 
 def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
