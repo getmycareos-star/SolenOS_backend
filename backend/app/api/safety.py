@@ -850,7 +850,12 @@ def update_safety_incident(
                         CareAssertion.person_id == authorized_person_id,
                         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
                         CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
-                    ).all()
+                    ).limit(5001).all()
+                    if len(accepted_assertion_rows) > 5000:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="The Care Record is too large to verify this hazard safely right now. No verified status was recorded.",
+                        )
                     accepted_evidence_ids = {
                         str(evidence_id)
                         for row in accepted_assertion_rows
