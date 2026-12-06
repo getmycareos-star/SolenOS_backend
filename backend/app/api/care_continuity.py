@@ -3286,6 +3286,51 @@ def review_medication_change_question(
         )
         db.flush()
         new_assertions = [new_assertion]
+
+        # Several open questions can legitimately refer to the same medication
+        # status. Once one review supersedes that shared assertion, keep the
+        # remaining questions open but rebase their source pointer to the new
+        # accepted assertion. Their own evidence and unanswered state stay intact.
+        superseded_status_ids = {
+            str(row.id) for row in live_status_claims
+            if str(row.field).casefold() in {"medication_status", "status"}
+        }
+        rebased_open_question_ids: list[str] = []
+        if superseded_status_ids:
+            sibling_questions = db.query(OpenQuestion).filter(
+                OpenQuestion.person_id == person_id,
+                OpenQuestion.subject_type == "medication",
+                OpenQuestion.subject_id == subject_id,
+                OpenQuestion.id != question_id,
+                OpenQuestion.claim_id.in_(superseded_status_ids),
+                OpenQuestion.status.in_(("open", "unresolved")),
+            ).with_for_update().all()
+            for sibling in sibling_questions:
+                before_state = _open_question_state(sibling)
+                previous_claim_id = str(sibling.claim_id)
+                sibling.claim_id = str(new_assertion.id)
+                sibling_context = sibling.context if isinstance(sibling.context, list) else []
+                sibling.context = [
+                    *sibling_context,
+                    {
+                        "source_kind": "related_medication_review_rebase",
+                        "previous_claim_id": previous_claim_id,
+                        "new_claim_id": str(new_assertion.id),
+                        "triggering_question_id": question_id,
+                        "rebased_at": now.isoformat(),
+                        "interpretation": "question_remains_open_and_requires_its_own_confirmation",
+                    },
+                ]
+                _record_open_question_revision(
+                    db,
+                    sibling,
+                    before_state=before_state,
+                    change_kind="source_assertion_rebased",
+                    actor="related_medication_review_rebase",
+                    changed_by_caregiver_id=caregiver_id,
+                )
+                rebased_open_question_ids.append(str(sibling.id))
+
         for field, value in confirmed_instructions.items():
             instruction_assertion = create_assertion(
                 db,
@@ -3392,6 +3437,7 @@ def review_medication_change_question(
             "confirmed_status": confirmed_status,
             "confirmed_instructions": confirmed_instructions,
             "superseded_assertion_ids": [str(row.id) for row in live_status_claims],
+            "rebased_open_question_ids": rebased_open_question_ids,
             "answer_event_id": str(answer_event.id),
             "review_event_id": str(review_event.id),
             "care_continuity_execution": execution,
