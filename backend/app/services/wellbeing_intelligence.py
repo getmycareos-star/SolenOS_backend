@@ -245,6 +245,8 @@ def build_wellbeing_assessment(
         return {
             "status": "unavailable",
             "patterns": [],
+            "observations": [],
+            "eligible_observations_count": 0,
             "records_considered": 0,
             "history_complete": False,
             "interpretation_limit": (
