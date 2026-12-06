@@ -1,0 +1,136 @@
+"""PostgreSQL acceptance for durable, caregiver-isolated adaptation state."""
+import os
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import sessionmaker
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated PostgreSQL DATABASE_URL")
+
+from app.main import app
+from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile
+
+engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
+Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False) if engine else None
+
+
+def test_adaptation_is_durable_versioned_and_caregiver_scoped():
+    inspector = inspect(engine)
+    assert inspector.has_table("caregiver_adaptation_profiles")
+    assert inspector.has_table("caregiver_adaptation_events")
+    assert {"person_id", "caregiver_id", "version", "preferences", "capacity_state", "adaptation_state"} <= {
+        item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")
+    }
+
+    suffix = uuid.uuid4().hex[:10]
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Adaptation recipient {suffix}", "caregiver_name": f"Caregiver {suffix}"},
+    )
+    assert created.status_code == 201, created.text
+    first = created.json()
+    headers = {"Authorization": f"Bearer {first['access_token']}"}
+
+    initial = client.get("/api/v1/caregiver/adaptation", headers=headers)
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["version"] == 0
+
+    saved = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={
+            "expected_version": 0,
+            "preferences": {"communication_style": "concise", "interaction_density": "reduced"},
+            "capacity_state": {"available_time": "limited", "self_reported": True},
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 1
+    assert saved.json()["preferences"]["communication_style"] == "concise"
+
+    stale = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={"expected_version": 0, "preferences": {"communication_style": "detailed"}},
+    )
+    assert stale.status_code == 409
+
+    event = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=headers,
+        json={
+            "event_type": "burden_source_reported",
+            "source": "caregiver_report",
+            "event_data": {"source": "night_supervision", "intensity": "high"},
+            "occurred_at": "2026-12-06T10:00:00+00:00",
+        },
+    )
+    assert event.status_code == 201, event.text
+    history = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
+    assert history.status_code == 200, history.text
+    assert len(history.json()["items"]) == 1
+    assert history.json()["items"][0]["event_data"]["source"] == "night_supervision"
+
+    # A new authenticated session reads the same persisted profile.
+    account_email = f"adaptation-{suffix}@example.test"
+    account_password = f"adaptation-password-{suffix}"
+    account = client.post("/api/v1/accounts", headers=headers, json={"email": account_email, "password": account_password})
+    assert account.status_code == 201, account.text
+    login = client.post("/api/v1/accounts/login", json={"email": account_email, "password": account_password})
+    assert login.status_code == 200, login.text
+    new_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    restored = client.get("/api/v1/caregiver/adaptation", headers=new_headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["version"] == 1
+    assert restored.json()["preferences"] == saved.json()["preferences"]
+
+    # Another care record cannot read this caregiver's adaptation state.
+    other = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Other recipient {suffix}", "caregiver_name": f"Other caregiver {suffix}"},
+    )
+    assert other.status_code == 201, other.text
+    other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+    isolated = client.get("/api/v1/caregiver/adaptation", headers=other_headers)
+    assert isolated.status_code == 200
+    assert isolated.json()["version"] == 0
+
+    with Session() as db:
+        row = db.query(CaregiverAdaptationProfile).filter_by(
+            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
+        ).one()
+        assert row.version == 1
+        assert db.query(CaregiverAdaptationEvent).filter_by(
+            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
+        ).count() == 1
+
+
+def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Validation recipient", "caregiver_name": "Validation caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+
+    unknown = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={"expected_version": 0, "preferences": {"diagnose_burnout": True}},
+    )
+    assert unknown.status_code == 422
+
+    invalid_event = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=headers,
+        json={
+            "event_type": "burden_source_reported",
+            "event_data": {"free_text": "x" * 241},
+        },
+    )
+    assert invalid_event.status_code == 422
