@@ -152,3 +152,18 @@ No pending, queued, cancelled, or skipped workflow is counted as passing. The ne
 - The scanned-image review-status difference remains an intentional trust boundary: the backend preserves the client-submitted value separately and does not treat it as proof of caregiver review. No change was made to weaken that boundary.
 - The prior inventory's historical Verified labels refer to their cited earlier workflow runs and source snapshot. They do not establish that this newer source snapshot has passed current-main CI.
 - No Railway or Netlify deployment was performed. Production database reconciliation, production object-provider read/write, backup restoration against production data, and deployed-versus-candidate comparison remain separate release gates.
+
+
+## Latest read-only Railway PostgreSQL audit — 2026-12-06
+
+The production database audit returned no critical findings. The observed state was:
+
+- PostgreSQL 18.0.6; database size approximately 32.2 MB.
+- 6 of 100 connections in use: 1 active audit connection and 5 idle application/unnamed connections.
+- No idle-in-transaction sessions, blocked queries, waiting locks, deadlocks, invalid indexes or vacuum-health findings.
+- Table cache hit rate 100%; index cache hit rate 99.99%.
+- The oldest idle sessions were approximately 6.5 days old.
+- `pg_stat_statements` is not installed, so query-level execution timings are not available.
+- Thirteen duplicate-index groups were reported. These are informational, not authorization to drop indexes. Some duplicate pairs include unique constraints; any removal must first be reconciled against current ORM metadata, constraints and workload evidence.
+
+Current main now configures a 30-minute PostgreSQL pool recycle (overridable with `DATABASE_POOL_RECYCLE_SECONDS`) and labels sessions with `application_name=SolenOS_backend`. These settings are committed but are not live until an approved deployment. No production settings, indexes or extensions were changed during this audit.
