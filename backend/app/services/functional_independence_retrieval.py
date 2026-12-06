@@ -180,6 +180,22 @@ def load_functional_independence_baselines(
                 )
                 if coverage.get("coverage_status") != "covered" or coverage.get("coverage_fraction") != 1.0:
                     continue
+                coverage_records = coverage.get("records") or []
+                coverage_evidence_ids = sorted({
+                    str(evidence_id)
+                    for record in coverage_records
+                    for evidence_id in (record.source_evidence_ids or [])
+                    if evidence_id
+                })
+                if not coverage_records or not coverage_evidence_ids:
+                    continue
+                active_coverage_evidence = db.query(Evidence.id).filter(
+                    Evidence.person_id == person_id,
+                    Evidence.id.in_(coverage_evidence_ids),
+                    func.lower(Evidence.evidence_status) == "active",
+                ).all()
+                if {str(row[0]) for row in active_coverage_evidence} != set(coverage_evidence_ids):
+                    continue
                 baseline_evidence_ids = sorted({
                     str(evidence_id) for item in historical
                     for evidence_id in (item.get("evidence_ids") or []) if evidence_id
