@@ -116,8 +116,9 @@ def _healthcare_followups(payload: dict) -> list[dict]:
             })
 
     # Narrative recommendations and discharge instructions do not become
-    # actions by default. Require an explicit follow-up flag and a concrete
-    # next action to avoid generating caregiver task noise.
+    # actions by default. An explicit follow-up flag creates a continuity item;
+    # if the concrete action is missing, preserve that gap as a clarification
+    # action instead of silently dropping the required follow-up.
     for collection in ("recommendations", "discharge_instructions"):
         items = interaction.get(collection)
         if not isinstance(items, list):
@@ -125,10 +126,13 @@ def _healthcare_followups(payload: dict) -> list[dict]:
         for item in items:
             if not isinstance(item, dict) or item.get("follow_up_required") is not True:
                 continue
-            action = item.get("next_action")
-            if not isinstance(action, str) or not action.strip():
-                continue
             label = item.get("text") or item.get("label") or collection
+            raw_action = item.get("next_action")
+            action = (
+                raw_action.strip()
+                if isinstance(raw_action, str) and raw_action.strip()
+                else f"Clarify the next step for: {str(label).strip()}"
+            )
             raw_id = item.get("id")
             stable_id = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else hashlib.sha256(
                 f"{collection}:{str(label).casefold()}".encode("utf-8")
