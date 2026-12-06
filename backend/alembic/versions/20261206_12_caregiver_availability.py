@@ -1,12 +1,12 @@
 """Add explicit, expiring caregiver availability and willingness reports.
 
-Revision ID: 20261206_12_caregiver_availability
+Revision ID: 20261206_12_cgav
 Revises: 20261206_11_change_temporal
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "20261206_12_caregiver_availability"
+revision = "20261206_12_cgav"
 down_revision = "20261206_11_change_temporal"
 branch_labels = None
 depends_on = None
