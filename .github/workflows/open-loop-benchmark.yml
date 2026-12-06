@@ -12,15 +12,6 @@ on:
       - "backend/app/models/**"
       - "backend/alembic/**"
       - ".github/workflows/open-loop-benchmark.yml"
-      - ".github/workflows/pattern-postgres-integration.yml"
-      - "backend/quality/**"
-      - "backend/scripts/validate_quality_contracts.py"
-      - "backend/scripts/validate_quality_test_results.py"
-      - "backend/scripts/build_quality_run_evidence.py"
-      - "backend/scripts/quality_pytest_plugin.py"
-      - "backend/tests/test_quality_*.py"
-      - "backend/docs/QUALITY_ENGINE.md"
-      - ".github/workflows/quality-engine-release-certification.yml"
   workflow_dispatch:
 
 permissions:
