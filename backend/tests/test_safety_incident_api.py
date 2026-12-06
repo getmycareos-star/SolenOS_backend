@@ -89,7 +89,7 @@ def create_incident(client: TestClient, person_id: str, category: str, summary: 
         },
     )
     assert response.status_code == 201, response.text
-    return response.json()["incident"]
+    return response.json()
 
 
 def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated():
@@ -114,7 +114,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
         },
     )
     assert supervision.status_code == 200, supervision.text
-    current = supervision.json()["incident"]
+    current = supervision.json()
     assert current["current_supervision_reviews"][0]["coverage_status"] == "gap"
 
     assigned_caregivers = client.get("/api/v1/safety/caregivers/person-1")
@@ -132,7 +132,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
         },
     )
     assert follow_up.status_code == 200, follow_up.text
-    follow_up_id = follow_up.json()["incident"]["follow_ups"][0]["follow_up_id"]
+    follow_up_id = follow_up.json()["follow_ups"][0]["follow_up_id"]
     assert follow_up.json()["incident"]["follow_ups"][0]["status"] == "awaiting_acceptance"
 
     premature_resolution = client.patch(
@@ -170,7 +170,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
         },
     )
     assert resolved.status_code == 200, resolved.text
-    assert resolved.json()["incident"]["status"] == "resolved"
+    assert resolved.json()["status"] == "resolved"
 
     cross_person_read = client.get("/api/v1/safety/incidents/person-2")
     assert cross_person_read.status_code == 403
@@ -258,7 +258,7 @@ def test_hazard_verification_requires_accepted_care_record_evidence_and_reopens_
         },
     )
     assert verified.status_code == 200, verified.text
-    assert verified.json()["incident"]["hazard_mitigation"]["status"] == "verified_complete"
+    assert verified.json()["hazard_mitigation"]["status"] == "verified_complete"
 
     db = TestingSessionLocal()
     try:
