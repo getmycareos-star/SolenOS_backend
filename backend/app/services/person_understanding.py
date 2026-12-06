@@ -13,7 +13,7 @@ from app.core.personal_baseline_taxonomy import (
     monitoring_dimensions_for_subject,
 )
 
-ENGINE_VERSION = "person-understanding.v1"
+ENGINE_VERSION = "person-understanding.v2"
 
 
 def _rows(value: Any) -> list[dict[str, Any]]:
@@ -81,6 +81,7 @@ def build_person_understanding_projection(
     person_id: str,
     historical_understanding: dict[str, Any] | None,
     behavioral_intelligence: dict[str, Any] | None = None,
+    functional_independence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compose the existing evidence-grounded projections into seven dimensions.
 
@@ -91,6 +92,9 @@ def build_person_understanding_projection(
     """
     historical = historical_understanding if isinstance(historical_understanding, dict) else {}
     behavioural = behavioral_intelligence if isinstance(behavioral_intelligence, dict) else {}
+    functional = functional_independence if isinstance(functional_independence, dict) else {}
+    if str(functional.get("person_id") or "") != str(person_id):
+        functional = {}
     baseline_understanding = historical.get("personal_baseline_understanding")
     if not isinstance(baseline_understanding, dict):
         baseline_understanding = {}
@@ -300,6 +304,40 @@ def build_person_understanding_projection(
             ),
         },
         "functional_abilities": dimensions["daily_function_independence"],
+        "functional_ability_intelligence": {
+            "version": functional.get("version"),
+            "status": (
+                (functional.get("overall_interpretation") or {}).get("status", "unavailable")
+                if isinstance(functional.get("overall_interpretation"), dict) else "unavailable"
+            ),
+            "history_complete": functional.get("history_complete", False),
+            "truncated": functional.get("truncated", True),
+            "profiles": _rows(functional.get("profiles"))[:20],
+            "preserved_abilities": _rows(functional.get("preserved_abilities"))[:20],
+            "support_implications": (
+                functional.get("support_implications")
+                if isinstance(functional.get("support_implications"), dict) else {}
+            ),
+            "overall_interpretation": (
+                functional.get("overall_interpretation")
+                if isinstance(functional.get("overall_interpretation"), dict) else {
+                    "status": "unavailable",
+                    "statement": "Structured functional observations were not available in this retrieval.",
+                    "unobserved_activities_are_unknown": True,
+                    "causation_assessed": False,
+                    "clinical_diagnosis_made": False,
+                }
+            ),
+            "limitations": [
+                str(item)[:400] for item in (functional.get("limitations") or [])[:8]
+            ],
+            "retrieval_status": functional.get("retrieval_status", "unavailable"),
+            "interpretation_limit": (
+                "These are explicit, source-linked observations about activities and support. "
+                "The earliest available observation is provisional, not a verified historical baseline. "
+                "Unobserved activities remain unknown."
+            ),
+        },
         "health_and_treatment": dimensions["treatment_health"],
         "behavioural_understanding": dimensions["mood_behaviour"],
         "relationships": {
