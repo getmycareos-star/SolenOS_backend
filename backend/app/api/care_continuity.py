@@ -9473,3 +9473,34 @@ def get_information_integrity_overview(
             status_code=503,
             detail="The care-record integrity assessment is temporarily unavailable. No complete or healthy status can be inferred.",
         )
+
+
+@router.get("/information-integrity/history")
+def get_information_integrity_history_as_of(
+    request: Request,
+    as_of: datetime = Query(..., description="Timezone-aware ISO timestamp for the historical view"),
+    limit: int = Query(default=1000, ge=1, le=5000),
+    db: Session = Depends(get_db),
+):
+    """Return partial, revision-backed historical states for the authenticated LCR."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise HTTPException(
+            status_code=422,
+            detail="as_of must include a timezone offset; no local timezone is inferred.",
+        )
+    from app.services.information_integrity import reconstruct_revision_backed_history_as_of
+
+    try:
+        return reconstruct_revision_backed_history_as_of(
+            db, person_id, as_of, limit=limit
+        )
+    except Exception:
+        logger.exception(
+            "Revision-backed information history failed for authenticated care record"
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Revision-backed history is temporarily unavailable. No complete historical snapshot can be inferred.",
+        )
