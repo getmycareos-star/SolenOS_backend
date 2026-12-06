@@ -507,3 +507,60 @@ def test_hazard_resolution_requires_current_verification_evidence():
         "hazard_mitigation": {"status": "reported_complete", "verification_evidence_ids": ["evidence-current"]},
     }
     assert "requires verified mitigation" in hazard_resolution_block_reason(reported_only)
+
+
+def test_incident_effective_evidence_includes_hazard_verification_sources():
+    rows = [
+        _event("created", payload={
+            "category": "environmental_hazard",
+            "summary": "Loose rug near bathroom",
+            "event_occurred_at": None,
+            "event_time_precision": "unknown",
+            "evidence_ids": ["initial-report"],
+        }, minute=0),
+        _event("hazard_mitigation_recorded", payload={
+            "mitigation": {
+                "action_taken": "Rug removed",
+                "status": "verified_complete",
+                "verification_note": "Caregiver checked the walkway after removal",
+                "verification_evidence_ids": ["verification-photo"],
+            },
+        }, minute=1),
+    ]
+    incident = list_incidents(_DB(rows), "person-1")[0]
+    assert incident["evidence_ids"] == ["initial-report", "verification-photo"]
+    assert incident["source_review_state"] == "review_required"
+
+
+def test_superseded_supervision_report_evidence_is_not_in_current_effective_evidence_set():
+    rows = [
+        _event("created", payload={
+            "category": "supervision_or_left_alone",
+            "summary": "Overnight coverage concern",
+            "event_occurred_at": None,
+            "event_time_precision": "unknown",
+            "evidence_ids": [],
+        }, minute=0),
+        _event("supervision_review_recorded", payload={
+            "review": {
+                "review_id": "review-old",
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "evidence_ids": ["old-report"],
+            },
+        }, minute=1),
+        _event("supervision_review_recorded", payload={
+            "review": {
+                "review_id": "review-new",
+                "supersedes_review_id": "review-old",
+                "supervision_need": "periodic_check_ins",
+                "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "evidence_ids": ["corrected-report"],
+            },
+        }, minute=2),
+    ]
+    incident = list_incidents(_DB(rows), "person-1")[0]
+    assert incident["evidence_ids"] == ["corrected-report"]
+    assert incident["current_supervision_reviews"][0]["review_id"] == "review-new"
