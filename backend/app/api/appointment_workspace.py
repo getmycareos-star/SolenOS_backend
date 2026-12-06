@@ -1979,7 +1979,7 @@ def get_appointment_outcome_draft(record_id: str, request: Request, db: Session 
         }
         healthcare_interaction.update({
             key: raw_interaction.get(key)
-            for key in ("type", "occurred_at", "provider", "facility", "reason", "summary")
+            for key in ("type", "occurred_at", "provider", "facility", "reason", "summary", "admission_reason", "admitted_at", "discharged_at", "discharge_destination")
             if isinstance(raw_interaction.get(key), str)
         })
         healthcare_interaction.update({
