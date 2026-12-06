@@ -2433,8 +2433,13 @@ def current_medication_records(
         "history_events_promoted": False,
         "interpretation_limit": (
             "Only same-person medication assertions with an accepted review, an in-window "
-            "review date, an unambiguous name, and an explicit active status are returned. "
-            "Historical medication events are not active medication records."
+            "review date, and an unambiguous name are returned. "
+            + (
+                "Explicitly inactive records are included only because this caller requested historical reconciliation matches; they are not current prescriptions. "
+                if include_inactive else
+                "Only records with an explicit active status are returned. "
+            )
+            + "Historical administration events are not medication instructions."
         ),
     }
 
