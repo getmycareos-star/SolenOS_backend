@@ -708,6 +708,7 @@ def lock_incident_journal(db: Session, person_id: str, incident_id: str) -> bool
 SUPPORT_REVIEW_CATEGORIES = {
     "fall_or_near_fall", "wandering_or_getting_lost",
     "mobility_or_transfer_change", "supervision_or_left_alone",
+    "environmental_hazard", "injury_or_physical_harm",
 }
 
 
