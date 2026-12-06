@@ -1350,3 +1350,77 @@ def test_session_derived_caregiver_network_reads_use_bearer_scope():
     finally:
         teardown_db()
 
+def test_responsibility_coverage_assessment_distinguishes_gaps_from_unknowns():
+    from app.core.caregiver_enums import (
+        CaregiverAvailabilityStatus,
+        CaregiverInvolvementStatus,
+        CaregiverParticipationCategory,
+        ResponsibilityAcceptanceStatus,
+        ResponsibilityStatus,
+    )
+    from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+    from app.services.caregiver_intelligence import CaregiverIntelligenceService
+
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        create_test_person_and_caregivers(db)
+        profile = CaregiverProfile(
+            id="profile-sarah",
+            person_id="person-1",
+            name="Sarah",
+            relationship="Daughter",
+            participation_category=CaregiverParticipationCategory.FAMILY,
+            involvement_status=CaregiverInvolvementStatus.ACTIVE,
+            availability_status=CaregiverAvailabilityStatus.AVAILABLE,
+            timezone="UTC",
+        )
+        responsibility = CaregiverResponsibility(
+            id="responsibility-medication",
+            caregiver_id=profile.id,
+            person_id="person-1",
+            responsibility_type="medication",
+            scope="Confirm the recorded medication schedule is followed",
+            effective_start=datetime.now(timezone.utc),
+            status=ResponsibilityStatus.ACTIVE,
+            acceptance_status=ResponsibilityAcceptanceStatus.EXPLICIT,
+            assignment_source="caregiver_confirmed",
+        )
+        db.add_all([profile, responsibility])
+        db.commit()
+
+        service = CaregiverIntelligenceService(db)
+        assessments, gaps = service.assess_responsibility_coverage("person-1")
+        assert len(assessments) == 1
+        assert assessments[0]["coverage_status"] == "covered"
+        assert gaps == []
+
+        profile.availability_status = CaregiverAvailabilityStatus.UNAVAILABLE
+        db.commit()
+        assessments, gaps = service.assess_responsibility_coverage("person-1")
+        assert assessments[0]["coverage_status"] == "open"
+        assert "caregiver_reported_unavailable" in assessments[0]["reason_codes"]
+        assert len(gaps) == 1
+
+        profile.availability_status = CaregiverAvailabilityStatus.LIMITED
+        db.commit()
+        assessments, gaps = service.assess_responsibility_coverage("person-1")
+        assert assessments[0]["coverage_status"] == "partially_covered"
+        assert len(gaps) == 1
+
+        profile.availability_status = CaregiverAvailabilityStatus.AVAILABLE
+        responsibility.acceptance_status = ResponsibilityAcceptanceStatus.UNKNOWN
+        db.commit()
+        assessments, gaps = service.assess_responsibility_coverage("person-1")
+        assert assessments[0]["coverage_status"] == "needs_confirmation"
+        assert gaps == []
+
+        responsibility.status = ResponsibilityStatus.CONFLICTING
+        db.commit()
+        assessments, gaps = service.assess_responsibility_coverage("person-1")
+        assert assessments[0]["coverage_status"] == "needs_resolution"
+        assert len(gaps) == 1
+    finally:
+        db.close()
+        teardown_db()
+
