@@ -1652,6 +1652,8 @@ def _functional_independence_candidates(
                         "observation_count": track.get("observation_count", 0),
                         "distinct_observation_days": track.get("distinct_observation_days", 0),
                         "observation_span_days": track.get("observation_span_days", 0),
+                        "distinct_reporter_identity_count": track.get("distinct_reporter_identity_count", 0),
+                        "reporter_identity_coverage": track.get("reporter_identity_coverage", "unavailable"),
                         "coverage": track.get("coverage"),
                         "trend_assessment": track.get("trend_assessment"),
                         "conflict_count": track.get("conflict_count", len(track.get("same_time_disagreements") or [])),

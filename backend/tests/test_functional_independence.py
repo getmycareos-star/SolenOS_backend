@@ -9,7 +9,7 @@ from app.services.functional_independence import (
 def _row(*, obs_id, evidence_id, attribute="bathing.assistance_level",
          value="independent", occurred=None, person_id="person-1",
          status="reported", context=None, value_text=None, negated=False,
-         source_span_start=None, source_span_end=None):
+         source_span_start=None, source_span_end=None, observer_caregiver_id=None):
     now = occurred or datetime(2026, 1, 1, tzinfo=timezone.utc)
     return {
         "id": obs_id, "person_id": person_id, "evidence_id": evidence_id,
@@ -17,7 +17,7 @@ def _row(*, obs_id, evidence_id, attribute="bathing.assistance_level",
         "normalized_value": value, "value_text": value_text,
         "occurred_at": now, "occurred_at_precision": "exact", "recorded_at": now,
         "context": context or {}, "source_passage": "caregiver source statement",
-        "observer_label": "Family caregiver", "negated": negated,
+        "observer_label": "Family caregiver", "observer_caregiver_id": observer_caregiver_id, "negated": negated,
         "source_span_start": source_span_start, "source_span_end": source_span_end,
     }
 
@@ -608,3 +608,35 @@ def test_independent_with_difficulty_is_preserved_as_an_ability_not_lost_indepen
     profile = result["profiles"][0]
     assert profile["preserved_ability_observed"] is True
     assert profile["measure_profiles"]["demonstrated_ability"]["current"]["level"] == "independent_with_difficulty"
+
+
+
+def test_reporter_identity_counts_do_not_collapse_shared_display_labels():
+    occurred = datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="o1", evidence_id="e1", occurred=occurred, value="verbal prompting",
+             observer_caregiver_id="caregiver-1"),
+        _row(obs_id="o2", evidence_id="e2", occurred=occurred, value="verbal prompting",
+             observer_caregiver_id="caregiver-2"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    track = result["profiles"][0]["measure_profiles"]["assistance_required"]
+    assert track["distinct_reporter_identity_count"] == 2
+    assert track["reporter_identity_coverage"] == "complete"
+    assert track["baseline"]["reporters"] == ["Family caregiver"]
+    assert track["baseline"]["distinct_reporter_identity_count"] == 2
+
+
+def test_repeated_reports_from_one_caregiver_are_not_counted_as_multiple_reporters():
+    first = datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
+    second = first + timedelta(days=7)
+    rows = [
+        _row(obs_id="o1", evidence_id="e1", occurred=first, value="independent",
+             observer_caregiver_id="caregiver-1"),
+        _row(obs_id="o2", evidence_id="e2", occurred=second, value="verbal prompting",
+             observer_caregiver_id="caregiver-1"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    track = result["profiles"][0]["measure_profiles"]["assistance_required"]
+    assert track["distinct_reporter_identity_count"] == 1
+    assert track["reporter_identity_coverage"] == "complete"

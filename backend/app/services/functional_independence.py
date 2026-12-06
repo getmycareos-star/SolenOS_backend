@@ -410,6 +410,14 @@ def build_functional_independence_intelligence(
                         for item in occasion_rows
                         if item.get("observer_label") or item.get("observer_caregiver_id")
                     ))
+                    reporter_ids = list(dict.fromkeys(
+                        str(item["observer_caregiver_id"])
+                        for item in occasion_rows if item.get("observer_caregiver_id")
+                    ))
+                    reporter_identity_coverage = (
+                        "complete" if occasion_rows and all(item.get("observer_caregiver_id") for item in occasion_rows)
+                        else "partial" if reporter_ids else "unavailable"
+                    )
                     conflict = len(levels) > 1
                     occasions.append({
                         "occasion_key": occasion_key,
@@ -420,6 +428,8 @@ def build_functional_independence_intelligence(
                         "conflicting": conflict,
                         "evidence_ids": evidence_ids,
                         "reporters": reporters,
+                        "distinct_reporter_identity_count": len(reporter_ids),
+                        "reporter_identity_coverage": reporter_identity_coverage,
                         "observation_ids": [item["observation_id"] for item in occasion_rows],
                         "source_count": len(evidence_ids),
                         "report_count": len(occasion_rows),
@@ -556,6 +566,8 @@ def build_functional_independence_intelligence(
                     "evidence_ids_total_count": item.get("evidence_ids_total_count", len(item["evidence_ids"])),
                     "evidence_ids_truncated": item.get("evidence_ids_truncated", len(item["evidence_ids"]) > 50),
                     "reporters": item["reporters"][:20],
+                    "distinct_reporter_identity_count": item.get("distinct_reporter_identity_count", 0),
+                    "reporter_identity_coverage": item.get("reporter_identity_coverage", "unavailable"),
                     "report_count": item["report_count"],
                     "baseline_id": item.get("baseline_id"),
                     "baseline_qualification": item.get("baseline_qualification"),
@@ -601,6 +613,15 @@ def build_functional_independence_intelligence(
                     for item in measured_rows
                     if item["observer_label"] or item["observer_caregiver_id"]
                 )),
+                "distinct_reporter_identity_count": len({
+                    str(item["observer_caregiver_id"])
+                    for item in measured_rows if item.get("observer_caregiver_id")
+                }),
+                "reporter_identity_coverage": (
+                    "complete" if measured_rows and all(item.get("observer_caregiver_id") for item in measured_rows)
+                    else "partial" if any(item.get("observer_caregiver_id") for item in measured_rows)
+                    else "unavailable"
+                ),
                 "baseline_qualification": baseline_qualification,
                 "coverage": {
                     "recorded_observation_days": len(event_days),
