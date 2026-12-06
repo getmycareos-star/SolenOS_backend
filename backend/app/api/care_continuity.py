@@ -2554,6 +2554,14 @@ def medication_treatment_continuity_intelligence(
                 for field in (context_item.get(key) or [])
                 if isinstance(field, str) and field.strip()
             )),
+            "reported_change_kinds": list(dict.fromkeys(
+                str(field).strip().lower()
+                for context_item in (question.context or [])
+                if isinstance(context_item, dict)
+                for key in ("reported_change_fields", "instruction_conflict_fields")
+                for field in (context_item.get(key) or [])
+                if isinstance(field, str) and field.strip()
+            )),
             "question": str(question.question),
             "intended_answerer_label": question.intended_answerer_label,
             "priority": str(getattr(question.priority, "value", question.priority)),
