@@ -20,9 +20,12 @@ The Quality Engine coordinates verification of SolenOS software behavior. It is 
 - `backend/scripts/validate_quality_contracts.py` validates contract structure, repository-contained test paths, discoverable test files, exact test function names and evidence requirements.
 - `backend/scripts/validate_constitutional_register.py` invokes the quality-contract validator. The existing backend main validation workflow already runs the constitutional validator before the full test suite.
 - `backend/tests/test_quality_contract_registry.py` tests malformed mappings, missing files/functions, path traversal and exact-run evidence requirements.
-- `backend/scripts/build_quality_run_evidence.py` creates a workflow-level artifact bound to the exact commit SHA, workflow run, contract-register hash and required job outcomes.
+- `backend/scripts/quality_pytest_plugin.py` captures outcomes for every exact node ID in the contract register without recording test output or care content.
+- `backend/scripts/validate_quality_test_results.py` fails CI when a mapped test is missing, skipped, failed, stale or associated with a different contract-register hash.
+- `backend/tests/test_quality_test_evidence.py` tests exact-node outcome generation and fail-closed validation.
+- `backend/scripts/build_quality_run_evidence.py` creates a workflow-level artifact bound to the exact commit SHA, workflow run, contract-register hash, per-contract test outcome report and required job outcomes.
 - `backend/tests/test_quality_run_evidence.py` tests the evidence builder's pass/fail rules.
-- The backend main workflow now requires backend tests and PostgreSQL migration validation; on main pushes and manual dispatch it also requires the real Qwen image/inference acceptance job before publishing the combined success status. Pull requests do not claim that an unscheduled Qwen job passed.
+- The backend main workflow now requires backend tests, PostgreSQL migration validation and every registered quality test node to pass; on main pushes and manual dispatch it also requires the real Qwen image/inference acceptance job before publishing the combined success status. It publishes both per-contract test outcomes and a separate workflow-level evidence artifact. Pull requests do not claim that an unscheduled Qwen job passed.
 
 ## Contract states
 
