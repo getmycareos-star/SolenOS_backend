@@ -1,0 +1,195 @@
+"""PostgreSQL integration coverage for explicit medication change/discontinuation review."""
+import hashlib
+import os
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.database import get_db
+from app.main import app
+import app.main as main_module
+from app.models.anonymous_session import AnonymousSession
+from app.models.care import Evidence
+from app.models.care_continuity import CareAssertion
+from app.models.uncertainty import OpenQuestion, OpenQuestionAnswerEvent, OpenQuestionReviewEvent
+from app.core.uncertainty_enums import Priority
+
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+pytestmark = pytest.mark.skipif(
+    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")),
+    reason="requires the disposable PostgreSQL integration database",
+)
+
+
+def test_postgres_professional_confirmation_supersedes_old_medication_status_with_audit(monkeypatch):
+    database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def override_db():
+        db = test_session_local()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_db
+    monkeypatch.setattr(main_module, "SessionLocal", test_session_local)
+    suffix = uuid.uuid4().hex[:8]
+
+    try:
+        with TestClient(app) as client:
+            created = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": "Synthetic medication change reviewer"},
+            )
+            assert created.status_code == 201, created.text
+            token = created.json()["access_token"]
+            person_id = created.json()["person"]["id"]
+            caregiver_id = created.json()["caregiver"]["id"]
+            headers = {"Authorization": "Bearer " + token}
+            medication_id = "medication-" + suffix
+            now = datetime.now(timezone.utc)
+
+            db = test_session_local()
+            try:
+                evidence = Evidence(
+                    person_id=person_id,
+                    type="note",
+                    evidence_kind="caregiver_report",
+                    epistemic_status="caregiver_reported",
+                    source_text="Synthetic source evidence for medication change review.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id,
+                    collected_by_caregiver_id=caregiver_id,
+                    reported_by_label="Caregiver",
+                    source_type="medication_change_review_test",
+                    origin_channel="integration_test",
+                    collection_method="synthetic_fixture",
+                    ingestion_key="medication-change-review-evidence-" + suffix,
+                    ingestion_request_sha256=hashlib.sha256(suffix.encode()).hexdigest(),
+                )
+                db.add(evidence)
+                db.flush()
+                name_claim = CareAssertion(
+                    person_id=person_id,
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    field="medication_name",
+                    assertion_kind="current_state",
+                    asserted_value="Synthetic medicine " + suffix,
+                    source_label="Synthetic caregiver report",
+                    source_text="Synthetic medicine name fixture",
+                    evidence_ids=[evidence.id],
+                    review_after_days=30,
+                    epistemic_state="reported",
+                    assertion_status="accepted",
+                    recorded_at=now,
+                    created_by_caregiver_id=caregiver_id,
+                    updated_by_caregiver_id=caregiver_id,
+                )
+                status_claim = CareAssertion(
+                    person_id=person_id,
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    field="medication_status",
+                    assertion_kind="current_state",
+                    asserted_value="active",
+                    source_label="Synthetic caregiver report",
+                    source_text="Synthetic active medication status fixture",
+                    evidence_ids=[evidence.id],
+                    review_after_days=30,
+                    epistemic_state="reported",
+                    assertion_status="accepted",
+                    recorded_at=now,
+                    created_by_caregiver_id=caregiver_id,
+                    updated_by_caregiver_id=caregiver_id,
+                )
+                db.add_all([name_claim, status_claim])
+                db.flush()
+                question = OpenQuestion(
+                    person_id=person_id,
+                    question="Confirm the current instructions for this medicine with the prescriber or pharmacist.",
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    claim_id=status_claim.id,
+                    intended_answerer_role="professional",
+                    intended_answerer_label="Prescribing professional or pharmacist",
+                    necessity="necessary",
+                    necessity_rationale="Synthetic integration fixture",
+                    status="open",
+                    priority=Priority.HIGH,
+                    evidence_ids=[evidence.id],
+                    context=[{"source_kind": "synthetic_integration_fixture"}],
+                    created_by_caregiver_id=caregiver_id,
+                )
+                db.add(question)
+                db.commit()
+                question_id = question.id
+                old_status_assertion_id = status_claim.id
+                evidence_id = evidence.id
+            finally:
+                db.close()
+
+            response = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "discontinued",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed this medicine was discontinued.",
+                    "review_after_days": 30,
+                },
+            )
+            assert response.status_code == 200, response.text
+            result = response.json()
+            assert result["confirmed_status"] == "discontinued"
+            assert result["clinical_verification"] == "not_independently_verified"
+            assert old_status_assertion_id in result["superseded_assertion_ids"]
+
+            verify_db = test_session_local()
+            try:
+                old_claim = verify_db.query(CareAssertion).filter_by(id=old_status_assertion_id, person_id=person_id).one()
+                new_claim = verify_db.query(CareAssertion).filter_by(id=result["assertion_id"], person_id=person_id).one()
+                saved_question = verify_db.query(OpenQuestion).filter_by(id=question_id, person_id=person_id).one()
+                answer_event = verify_db.query(OpenQuestionAnswerEvent).filter_by(id=result["answer_event_id"], person_id=person_id).one()
+                review_event = verify_db.query(OpenQuestionReviewEvent).filter_by(id=result["review_event_id"], person_id=person_id).one()
+                assert old_claim.assertion_status == "superseded"
+                assert new_claim.assertion_status == "accepted"
+                assert new_claim.asserted_value == "discontinued"
+                assert new_claim.epistemic_state == "reported"
+                assert new_claim.source_event_id is not None
+                assert saved_question.status == "answered"
+                assert answer_event.answer == "discontinued"
+                assert review_event.decision == "accepted"
+                assert review_event.resulting_claim_id == new_claim.id
+            finally:
+                verify_db.close()
+
+            intelligence = client.get(
+                "/api/v1/care-continuity/medications/intelligence",
+                headers=headers,
+            )
+            assert intelligence.status_code == 200, intelligence.text
+            body = intelligence.json()
+            medication = next(item for item in body["medications"] if item["medication_id"] == medication_id)
+            assert medication["reported_status"] == "discontinued"
+            assert medication["conflict_count"] == 0
+            assert body["counts"]["unresolved_treatment_questions"] == 0
+
+            assert client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "discontinued",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed this medicine was discontinued.",
+                },
+            ).status_code == 409
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
