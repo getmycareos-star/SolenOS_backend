@@ -169,13 +169,19 @@ def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
     if status not in {"planned", "in_progress", "reported_complete", "verified_complete", "not_effective"}:
         raise ValueError("Invalid mitigation status")
     verifier_note = str(payload.get("verification_note") or "").strip() or None
-    if status == "verified_complete" and not verifier_note:
-        raise ValueError("A verification note is required before marking mitigation verified")
+    evidence_ids = payload.get("evidence_ids") or []
+    if not isinstance(evidence_ids, list) or len(evidence_ids) > 100:
+        raise ValueError("Verification evidence must be a list of at most 100 IDs")
+    if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) or not value for value in evidence_ids):
+        raise ValueError("Verification evidence must contain unique IDs")
+    if status == "verified_complete" and (not verifier_note or not evidence_ids):
+        raise ValueError("A verification note and linked evidence are required before marking mitigation verified")
     return {
         "action": "hazard_mitigation_recorded",
         "mitigation": {
             "action_taken": action, "status": status,
             "verification_note": verifier_note,
+            "verification_evidence_ids": evidence_ids,
             "verified_by_caregiver_id": payload.get("verified_by_caregiver_id"),
             "recorded_at": datetime.now(timezone.utc).isoformat(),
         },
