@@ -1453,9 +1453,9 @@ def _functional_independence_candidates_legacy(
                 "comparison": change,
             },
             evidence_assessment={
-                "supporting_evidence_count": len(evidence_ids),
-                "distinct_source_count": profile.get("distinct_source_count", 0),
-                "source_scan_truncated": intelligence.get("truncated") is True,
+                "supporting_evidence_count": profile.get("evidence_ids_total_count", len(evidence_ids)),
+                "distinct_source_count": profile.get("evidence_ids_total_count", profile.get("distinct_source_count", 0)),
+                "source_scan_truncated": intelligence.get("truncated") is True or profile.get("evidence_ids_total_count", 0) > 50,
                 "limitations": [
                     "This is a projection of reported or observed evidence, not direct observation.",
                     "The earliest available observation is not proof of usual or premorbid ability.",

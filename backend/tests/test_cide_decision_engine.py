@@ -652,3 +652,53 @@ def test_functional_independence_cide_does_not_raise_prompt_urgency_for_single_l
     assert candidates[0]["urgency"] == "routine"
     assert candidates[0]["classification"] == "clarification_required"
     assert candidates[0]["escalation_reason"] is None
+
+
+
+def test_functional_independence_cide_persists_bounded_measure_snapshot():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    evidence_ids = [f"e-{index}" for index in range(120)]
+    occasions = [
+        {"occasion_key": f"day-{index}", "occurred_at": f"2026-10-{(index % 28) + 1:02d}",
+         "level": "independent", "levels": ["independent"], "evidence_ids": [evidence_ids[index]]}
+        for index in range(120)
+    ]
+    intelligence = {
+        "person_id": "person-1",
+        "truncated": False,
+        "profiles": [{
+            "activity": "dressing",
+            "observation_count": 120,
+            "distinct_source_count": 120,
+            "first_observed": "2026-10-01",
+            "last_observed": "2026-12-01",
+            "potential_support_gap": None,
+            "review_flags": [],
+            "measure_profiles": {
+                "assistance_required": {
+                    "measure_label": "Help needed",
+                    "change": "increased_assistance",
+                    "baseline": {"level": "independent", "label": "Does it without help", "observed_at": "2026-10-01", "evidence_ids": ["e-0"]},
+                    "current": {"level": "verbal_prompting", "label": "Needs reminders or spoken guidance", "observed_at": "2026-12-01", "evidence_ids": ["e-119"]},
+                    "observations_compared": 120,
+                    "evidence_ids": evidence_ids,
+                    "same_time_disagreements": [],
+                    "occasion_count": 120,
+                    "occasions_truncated": True,
+                    "occasions": occasions[:25] + occasions[-25:],
+                    "coverage": {"recorded_observation_days": 120, "span_days": 60},
+                    "trend_assessment": {"persistence_established": False},
+                }
+            },
+        }],
+    }
+    candidates = _functional_independence_candidates(intelligence, now)
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert len(candidate["evidence_ids"]) <= 50
+    assert candidate["evidence_assessment"]["supporting_evidence_count"] == 120
+    summary = candidate["source_snapshot"]["measure_summary"]
+    assert summary["occasion_count"] == 120
+    assert "occasions" not in summary
+    assert summary["occasions_truncated"] is True
+    assert candidate["evidence_assessment"]["source_scan_truncated"] is True
