@@ -446,7 +446,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
         "healthcareInteraction": {
             "type": "hospital_discharge",
             "investigations": [
-                {"id": "blood-test-1", "name": "Blood test", "status": "pending", "owner_role": "clinic"},
+                {"id": "blood-test-1", "name": "Blood test", "status": "pending", "owner_role": "clinic", "next_action": "Call the clinic to confirm the test result"},
                 {"id": "cancelled-scan-1", "name": "Cancelled scan", "status": "cancelled"},
                 {"id": "documented-next-step", "name": "Follow-up blood test", "status": "action_documented"},
             ],
@@ -521,7 +521,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             "healthcareInteraction": {
                 **payload["healthcareInteraction"],
                 "investigations": [
-                    {"id": "blood-test-1", "name": "Blood test", "status": "result_available", "owner_role": "clinic"},
+                    {"id": "blood-test-1", "name": "Blood test", "status": "result_available", "owner_role": "clinic", "next_action": "Call the clinic to confirm the test result"},
                 ],
             }
         }
@@ -533,7 +533,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
         assert changed["created"] == 0
         lab = db.query(OpenLoopRecord).filter_by(id=lab_id).one()
         assert lab.status == "open"
-        assert "Review the available investigation result" in lab.title
+        assert lab.title == "Call the clinic to confirm the test result", "the explicit action should remain stable while the source status changes"
         assert lab.outcome_status == "outcome_unknown"
         assert any(
             item.get("healthcare_source_status") == "result_available"
