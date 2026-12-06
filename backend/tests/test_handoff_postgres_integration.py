@@ -916,7 +916,7 @@ def test_postgres_handoff_acceptance_is_blocked_when_source_changes_after_sharin
         db.close()
 
 def test_postgres_handoff_acceptance_rejects_a_modified_summary_snapshot():
-    from app.models.privacy_delivery import HandoffRecipient
+    from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
 
     client = TestClient(app)
     owner = _create_session(client, "Integrity sender")
