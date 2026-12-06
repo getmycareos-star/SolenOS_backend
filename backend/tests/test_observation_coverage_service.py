@@ -214,6 +214,7 @@ def test_personal_baseline_uses_subject_specific_coverage_not_domain_fallback():
             recorded_by_caregiver_id=caregiver.id,
         ))
         db.commit()
+        assert _assess_baseline_coverage(db, person.id, "daily_activity", "", start, end)["coverage_status"] == "covered"
         result = _assess_baseline_coverage(db, person.id, "daily_activity", "dressing", start, end)
         assert result["coverage_status"] == "unknown"
         assert result["records"] == []
