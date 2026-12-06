@@ -41,6 +41,46 @@ class SignificanceAssessment(Base):
     reassessment_reason = Column(String(80), nullable=True)
 
 
+
+class SignificanceAssessmentReviewEvent(Base):
+    """Append-only caregiver decisions about one immutable significance assessment."""
+    __tablename__ = "significance_assessment_review_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "person_id", "actor_caregiver_id", "request_fingerprint",
+            name="uq_sig_review_person_actor_request",
+        ),
+        Index(
+            "ix_sig_review_assessment_person_created",
+            "assessment_id", "person_id", "created_at",
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    assessment_id = Column(
+        String, ForeignKey("significance_assessments.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    actor_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="RESTRICT"), nullable=False)
+    action = Column(String(32), nullable=False)
+    reason = Column(Text, nullable=False)
+    corrected_interpretation = Column(Text, nullable=True)
+    evidence_ids = Column(JSONList, nullable=False)
+    expected_previous_review_id = Column(String, nullable=True)
+    request_fingerprint = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+@event.listens_for(Session, "before_flush")
+def _enforce_significance_review_events_append_only(session, flush_context, instances):
+    model = SignificanceAssessmentReviewEvent
+    if any(isinstance(item, model) for item in session.dirty):
+        raise ValueError("Significance assessment review history is append-only")
+    if any(isinstance(item, model) for item in session.deleted):
+        raise ValueError("Significance assessment review history cannot be deleted")
+
+
 class AssessmentDimension(Base):
     __tablename__ = "assessment_dimensions"
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
