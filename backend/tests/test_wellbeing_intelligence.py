@@ -330,3 +330,20 @@ def test_retired_missing_or_unverifiable_document_sources_are_excluded():
                     source_status="source_status_unknown"),
     ]
     assert evaluate_wellbeing_patterns(rows, NOW) == []
+
+
+
+def test_reported_eating_difficulty_state_changes_are_not_clinical_severity_scores():
+    rows = [
+        observation("chewing", "eating_difficulty", 5, value="chewing_difficulty_reported"),
+        observation("swallowing", "eating_difficulty", 2, value="swallowing_difficulty_reported"),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    item = next(
+        item for item in result
+        if item["pattern_type"] == "wellbeing_reported_state_sequence"
+    )
+    assert item["reported_states"] == [
+        "chewing_difficulty_reported", "swallowing_difficulty_reported"
+    ]
+    assert "not a validated clinical scale" in item["interpretation_limit"]
