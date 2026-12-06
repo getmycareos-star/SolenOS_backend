@@ -1279,3 +1279,68 @@ def test_closed_or_withdrawn_decisions_do_not_create_missing_outcome_followups()
     assert states["cancelled"] == "closed"
     assert states["proposed"] == "proposed_or_unreviewed"
     assert result["follow_up_candidate_count"] == 0
+
+
+def test_shared_caregiver_perspectives_remain_attributed_and_are_not_resolved_into_consensus():
+    result = build_historical_understanding({
+        "sources": {
+            "caregiver_perspectives": {
+                "status": "available",
+                "returned_history_complete": True,
+                "items": [
+                    {
+                        "id": "perspective-a", "caregiver_id": "caregiver-a",
+                        "claim_type": "support_preference",
+                        "claim_content": "She prefers help in the morning.",
+                        "is_promoted_to_shared": True,
+                        "timestamp": "2026-12-01T09:00:00+00:00",
+                    },
+                    {
+                        "id": "perspective-b", "caregiver_id": "caregiver-b",
+                        "claim_type": "support_preference",
+                        "claim_content": "She prefers help later in the day.",
+                        "is_promoted_to_shared": True,
+                        "timestamp": "2026-12-02T09:00:00+00:00",
+                    },
+                    {
+                        "id": "perspective-private", "caregiver_id": "caregiver-c",
+                        "claim_type": "support_preference",
+                        "claim_content": "Private perspective must not be exposed here.",
+                        "is_promoted_to_shared": False,
+                    },
+                ],
+            },
+        },
+    })["caregiver_perspectives"]
+    assert result["status"] == "available"
+    assert result["history_complete"] is True
+    assert result["private_perspective_count_not_included"] == 1
+    assert result["different_perspective_count"] == 1
+    difference = result["differences"][0]
+    assert difference["status"] == "different_shared_perspectives"
+    assert {item["caregiver_id"] for item in difference["statements"]} == {"caregiver-a", "caregiver-b"}
+    assert {item["record_id"] for item in difference["statements"]} == {"perspective-a", "perspective-b"}
+    assert "does not decide which account is correct" in difference["interpretation_limit"]
+    assert all("Private perspective" not in item["content"] for item in result["statements"])
+
+
+def test_incomplete_shared_perspective_history_is_not_reported_complete():
+    result = build_historical_understanding({
+        "sources": {
+            "caregiver_perspectives": {
+                "status": "partial",
+                "returned_history_complete": False,
+                "has_more": True,
+                "items": [
+                    {
+                        "id": "perspective-a", "caregiver_id": "caregiver-a",
+                        "claim_type": "support_preference", "claim_content": "Morning support.",
+                        "is_promoted_to_shared": True,
+                    },
+                ],
+            },
+        },
+    })["caregiver_perspectives"]
+    assert result["history_complete"] is False
+    assert result["status"] == "partial"
+    assert result["has_more"] is True
