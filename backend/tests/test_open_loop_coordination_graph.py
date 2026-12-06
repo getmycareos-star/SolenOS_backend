@@ -626,3 +626,72 @@ def test_healthcare_follow_up_surfaces_withdrawn_source_evidence_without_closing
     }]
     assert item["status"] == "open"
     assert item["outcome_status"] == "outcome_unknown"
+
+
+def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_answers_stay_unverified():
+    from app.services.appointment_followup_sync import sync_appointment_followups
+
+    client = TestClient(app)
+    session_response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Question continuity", "caregiver_name": "Family caregiver"},
+    )
+    assert session_response.status_code == 201, session_response.text
+    body = session_response.json()
+    person_id = body["person"]["id"]
+    caregiver_id = body["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        payload = {"healthcareInteraction": {"questions": [
+            {
+                "id": "question-open",
+                "question": "Should the evening dose timing change?",
+                "status": "open",
+                "intended_answerer_role": "professional",
+                "intended_answerer_label": "Prescribing clinician",
+            },
+            {
+                "id": "question-awaiting",
+                "question": "When will the blood test result be available?",
+                "status": "awaiting_response",
+                "intended_answerer_role": "clinic",
+                "intended_answerer_label": "Clinic",
+            },
+            {
+                "id": "question-answered",
+                "question": "Was the referral received?",
+                "status": "answered",
+                "intended_answerer_role": "specialist",
+                "intended_answerer_label": "Receiving specialist",
+            },
+        ]}}
+        result = sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id="healthcare-question-workspace", payload=payload,
+        )
+        db.commit()
+        assert result["created"] == 3
+        loops = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            OpenLoopRecord.source_id.like("healthcare-question-workspace:%"),
+        ).all()
+        assert len(loops) == 3
+        answered = next(loop for loop in loops if "reported answer" in loop.title.casefold())
+        assert answered.status == "open"
+        assert answered.outcome_status == "outcome_reported"
+        assert answered.closed_at is None
+        assert any(
+            item.get("healthcare_source_category") == "questions"
+            and item.get("healthcare_source_status") == "answered"
+            for item in answered.evidence
+        )
+        awaiting = next(loop for loop in loops if "blood test result" in loop.title.casefold())
+        assert awaiting.status == "open"
+        assert awaiting.outcome_status == "outcome_unknown"
+        assert any(
+            item.get("reported_owner") == "Clinic"
+            for item in awaiting.evidence
+        )
+    finally:
+        db.close()
