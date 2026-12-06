@@ -4114,3 +4114,62 @@ def test_explicit_medication_treatment_change_creates_a_source_linked_profession
         assert questions[0]["intended_answerer_label"] == "Prescribing healthcare professional or pharmacist"
     finally:
         teardown_db()
+
+def test_explicit_medication_discontinuation_creates_a_distinct_professional_review_question():
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "medication-discontinuation-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "medication_id": medication_id,
+                    "status": "discontinued",
+                    "note": "Caregiver reports the hospital discharge paperwork said to stop this medicine. Current instructions need confirmation.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                status="open",
+            ).one()
+            assert "stopped or discontinued" in question.question
+            assert question.intended_answerer_role == "professional"
+            assert question.evidence_ids
+            assert question.context[0]["source_field"] == "medication_discontinuation"
+            assert question.context[0]["reported_change_kind"] == "discontinued"
+            assertions = db.query(CareAssertion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+            ).all()
+            assert all(row.assertion_status == "reported" for row in assertions)
+        finally:
+            db.close()
+    finally:
+        teardown_db()
