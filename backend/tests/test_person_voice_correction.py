@@ -366,3 +366,48 @@ def test_postgres_idempotent_correction_replay_rejects_replacement_that_is_no_lo
         assert len([row for row in replacements if row.id == replacement_id]) == 1
     finally:
         db.close()
+
+
+
+def test_postgres_person_voice_accepts_identity_and_individuality_domain():
+    client = TestClient(app)
+    session, headers = _create_session(client, "PostgreSQL Person Voice identity recipient")
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+    value = "I want people to know I have always loved tending my garden."
+    response = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            "subject_type": "person",
+            "subject_id": person_id,
+            "field": "persons_voice.identity_individuality",
+            "assertion_kind": "current_state",
+            "asserted_value": value,
+            "source_label": "Person's Voice",
+            "source_text": value,
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "identity_individuality",
+                "source_kind": "direct_expression",
+                "communication_method": "spoken",
+            },
+            "epistemic_state": "reported",
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["field"] == "persons_voice.identity_individuality"
+    assert body["source_context"]["category"] == "identity_individuality"
+    assert body["source_context"]["source_kind"] == "direct_expression"
+
+    db = SessionLocal()
+    try:
+        persisted = db.query(CareAssertion).filter_by(
+            id=body["id"], person_id=person_id, subject_id=person_id,
+        ).one()
+        assert persisted.asserted_value == value
+        assert persisted.created_by_caregiver_id == caregiver_id
+        assert persisted.source_context["category"] == "identity_individuality"
+    finally:
+        db.close()
