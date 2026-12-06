@@ -904,6 +904,7 @@ def test_caregiver_decision_support_response_preserves_lifecycle_and_outcome_lin
         "decision_count": 8,
         "outcome_count": 7,
         "unlinked_outcome_count": 2,
+        "follow_up_candidate_count": 1,
         "decisions": [
             {
                 "decision_id": "decision-1",
@@ -942,6 +943,7 @@ def test_caregiver_decision_support_response_preserves_lifecycle_and_outcome_lin
     assert result["status"] == "partial"
     assert result["history_complete"] is False
     assert result["decision_count"] == 8
+    assert result["follow_up_candidate_count"] == 1
     assert len(result["decisions"]) == 5
     assert result["decisions"][0]["record_id"] == "decision-1"
     assert result["decisions"][0]["event_time"] == "2026-12-01T09:00:00+00:00"
