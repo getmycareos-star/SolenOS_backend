@@ -532,7 +532,22 @@ def test_repeated_increase_review_flag_requires_more_than_one_later_observation_
         _row(obs_id="later-2", evidence_id="e3", occurred=first + timedelta(days=14),
              value="partial physical assistance"),
     ]
-    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    baseline = {
+        "baseline_id": "review-qualified-baseline",
+        "activity": "bathing",
+        "measure": "assistance_required",
+        "level": "independent",
+        "window_start": first - timedelta(days=30),
+        "window_end": first - timedelta(days=1),
+        "event_count": 8,
+        "evidence_ids": ["baseline-evidence"],
+        "qualification": "coverage_qualified_personal_historical_baseline",
+        "provisional": False,
+        "documentation_bias_assessed": True,
+    }
+    result = build_functional_independence_intelligence(
+        rows, person_id="person-1", activity_baselines=[baseline],
+    )
     profile = result["profiles"][0]
     assert profile["change"] == "increased_assistance"
     assert profile["measure_profiles"]["assistance_required"]["repeated_increase_days"] == 2
