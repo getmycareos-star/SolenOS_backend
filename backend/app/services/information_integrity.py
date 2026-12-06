@@ -228,9 +228,11 @@ def build_information_integrity_overview(
         db.query(EvidenceFreshnessAssessment)
         .filter(EvidenceFreshnessAssessment.person_id == person_id)
         .order_by(EvidenceFreshnessAssessment.assessed_at.desc(), EvidenceFreshnessAssessment.id.desc())
-        .limit(bounded_limit)
+        .limit(bounded_limit + 1)
         .all()
     )
+    freshness_truncated = len(freshness) > bounded_limit
+    freshness = freshness[:bounded_limit]
     latest_freshness: dict[tuple[str, str], Any] = {}
     for row in freshness:
         latest_freshness.setdefault((str(row.evidence_id), str(row.policy_id)), row)
@@ -347,7 +349,7 @@ def build_information_integrity_overview(
         warnings.append("One or more care-continuity executions have pending or failed stages.")
     if assertions_without_revision:
         warnings.append("Some active assertions have no matching care-state revision in the available revision history.")
-    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated)):
+    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated)):
         warnings.append("One or more integrity collections reached the requested bound; counts are incomplete.")
 
     return {
@@ -384,6 +386,7 @@ def build_information_integrity_overview(
         "conflicts": {
             "examined": len(conflicts),
             "active_unresolved_or_partial": len(active_conflicts),
+            "details_truncated": len(active_conflicts) > 100,
             "status_counts": dict(Counter(str(row.resolution_status or "unresolved") for row in conflicts)),
             "items": [{
                 "id": str(row.id), "subject_type": row.subject_type,
@@ -418,6 +421,7 @@ def build_information_integrity_overview(
         },
         "freshness": {
             "latest_assessments_by_evidence_policy": len(latest_freshness),
+            "assessments_truncated": freshness_truncated,
             "latest_status_counts": dict(freshness_counts),
             "policy_limit": "Freshness is reported only where an explicit policy assessment exists. No global age threshold is inferred.",
         },
