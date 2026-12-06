@@ -1222,3 +1222,28 @@ def test_structured_hedge_and_ambiguity_are_carried_into_the_source_reference():
     assert reference["ambiguity_note"] == "The exact time is unclear."
     assert reference["source_passage"] == "Sarah reported that Mum may have fallen."
     assert reference["observation_frame"]["attribute"] == "fall"
+
+
+def test_structured_observation_qualifier_guard_requires_negation_and_uncertainty():
+    from app.services.claim_provenance import structured_observation_qualifiers_preserved
+
+    assert not structured_observation_qualifiers_preserved(
+        "Mum fell.",
+        {"source_passage": "Mum may have fallen.", "hedge_marker": "may"},
+    )
+    assert structured_observation_qualifiers_preserved(
+        "Mum may have fallen.",
+        {"source_passage": "Mum may have fallen.", "hedge_marker": "may"},
+    )
+    assert not structured_observation_qualifiers_preserved(
+        "Mum fell.",
+        {"source_passage": "Mum did not fall.", "negated": True},
+    )
+    assert structured_observation_qualifiers_preserved(
+        "Mum did not fall.",
+        {"source_passage": "Mum did not fall.", "negated": True},
+    )
+    assert not structured_observation_qualifiers_preserved(
+        "Mum fell.",
+        {"source_passage": "Mum fell.", "ambiguity_note": "The person referred to is unclear."},
+    )
