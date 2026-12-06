@@ -499,6 +499,13 @@ def _situation_candidate(situation: Situation, now: datetime, change_lookup: dic
     ):
         classification, urgency = "clarification_required", "unknown"
         action = "Some reports describe improvement, but there is not yet a reliable personal baseline to compare them with. Keep recording what the person can do; do not assume recovery."
+    elif (
+        baseline_lookup is not None
+        and (state == "worsening" or kind == "decline_trajectory")
+        and not usable_baseline_changes
+    ):
+        classification, urgency = "emerging_pattern", "unknown"
+        action = "The reports suggest a possible pattern, but SolenOS cannot confirm deterioration without a reliable personal baseline. Review the dated notes and contact the person's healthcare professional if the change is continuing, worsening, or affecting safety."
     if change_lookup is not None and classification != "clarification_required" and not evidence_ids:
         classification, urgency = "clarification_required", "unknown"
         action = "There are not enough linked care records to support this change yet. Review the original notes before treating it as established."
@@ -572,7 +579,7 @@ def _situation_candidate(situation: Situation, now: datetime, change_lookup: dic
         ) + (
             ["A reliable personal baseline is not yet available for this comparison."]
             if baseline_lookup is not None
-            and (state == "improving" or kind == "recovery_trajectory")
+            and (state in {"improving", "worsening"} or kind in {"recovery_trajectory", "decline_trajectory"})
             and not usable_baseline_changes else []
         ) + (
             ["Some linked source records are no longer eligible or could not be found."]
@@ -1166,9 +1173,6 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         changes_truncated, situations_truncated, contradictions_truncated,
         gaps_truncated, questions_truncated, emergency_truncated, source_refs_truncated,
     ))
-    for candidate in candidates:
-        candidate["source_snapshot"]["source_scan_truncated"] = source_scan_truncated
-        candidate["evidence_assessment"]["source_scan_truncated"] = source_scan_truncated
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
     limitations = [
         "CIDE provides advisory care decision support, not diagnosis or treatment.",

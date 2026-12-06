@@ -278,3 +278,33 @@ def test_situation_improvement_without_reliable_personal_baseline_requires_clari
     assert candidate["classification"] == "clarification_required"
     assert candidate["urgency"] == "unknown"
     assert any("personal baseline" in item.lower() for item in candidate["missing_information"])
+
+
+def test_deterioration_without_reliable_baseline_is_labelled_as_a_possible_pattern():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    change = SimpleNamespace(
+        id="change-pattern-only", evidence_ids=["e1"], baseline_id=None,
+        explanation="Walking difficulty was mentioned more than once.",
+        previous_state=None, current_state="walking difficulty reported",
+        created_at=now,
+    )
+    situation = SimpleNamespace(
+        state="worsening", situation_type="decline_trajectory",
+        signal_ids=["e1"], change_ids=["change-pattern-only"], pattern_ids=[],
+        id="situation-pattern-only", person_id="person-1", title="Walking reports are increasing",
+        description="Several reports mention walking difficulty.", explanation=None,
+        temporal_start=now, temporal_end=now, alternative_interpretations=[],
+        confidence=0.65, context=[],
+    )
+    source_lookup = {
+        "e1": {
+            "record_type": "evidence", "source_id": "e1", "eligible": True,
+            "retired": False, "source_excerpt": "Walking difficulty was reported.",
+        }
+    }
+    candidate = _situation_candidate(
+        situation, now, {"change-pattern-only": change}, source_lookup, {},
+    )
+    assert candidate["classification"] == "emerging_pattern"
+    assert candidate["urgency"] == "unknown"
+    assert "cannot confirm deterioration" in candidate["recommended_action"].lower()
