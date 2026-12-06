@@ -782,7 +782,7 @@ def _persist_structured_medication_treatment_questions(
             status_claim = max(
                 status_claims,
                 key=lambda row: (
-                    getattr(row, "recorded_at", None) or datetime.min.replace(tzinfo=timezone.utc),
+                    str(getattr(row, "recorded_at", None) or ""),
                     str(getattr(row, "id", "")),
                 ),
                 default=None,
