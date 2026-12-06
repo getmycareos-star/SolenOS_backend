@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MODULE_PATH = ROOT / "backend" / "scripts" / "validate_quality_contracts.py"
+SPEC = importlib.util.spec_from_file_location("validate_quality_contracts", MODULE_PATH)
+assert SPEC and SPEC.loader
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+def _payload(state: str = "mapped_unverified") -> dict:
+    return {
+        "schema_version": 1,
+        "purpose": "test fixture",
+        "evidence_policy": {
+            "allowed_states": ["mapped_unverified", "partially_mapped", "verified"],
+            "verified_requires": [
+                "commit_sha", "workflow_run_url", "workflow_run_id", "conclusion", "test_nodeids"
+            ],
+            "no_aggregate_accuracy_score": True,
+        },
+        "contracts": [{
+            "id": "QG-TEST-001",
+            "domain": "test",
+            "severity": "critical",
+            "invariant": "A test invariant.",
+            "authoritative_boundary": "A real enforcement boundary.",
+            "required_failure_modes": ["negative_case"],
+            "test_files": ["backend/tests/test_contract_anchor.py"],
+            "verification_state": state,
+        }],
+    }
+
+
+def _write_fixture(tmp_path: Path, payload: dict) -> Path:
+    test_file = tmp_path / "backend" / "tests" / "test_contract_anchor.py"
+    test_file.parent.mkdir(parents=True)
+    test_file.write_text("def test_anchor():\n    assert True\n", encoding="utf-8")
+    register = tmp_path / "backend" / "quality" / "quality_contracts.json"
+    register.parent.mkdir(parents=True)
+    register.write_text(json.dumps(payload), encoding="utf-8")
+    return register
+
+
+def test_current_quality_contract_register_has_valid_traceability():
+    errors = MODULE.validate_registry(
+        root=ROOT,
+        registry_path=ROOT / "backend" / "quality" / "quality_contracts.json",
+    )
+    assert errors == []
+
+
+def test_register_rejects_missing_test_anchor(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["test_files"] = ["backend/tests/test_missing.py"]
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("does not exist" in error for error in errors)
+
+
+def test_register_rejects_verified_state_without_exact_run_evidence(tmp_path: Path):
+    payload = _payload("verified")
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("requires verification_evidence" in error for error in errors)
+
+
+def test_register_rejects_test_anchor_path_escape(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["test_files"] = ["backend/tests/../../outside.py"]
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("escapes repository root" in error for error in errors)
+
+
+def test_register_rejects_test_file_without_test_declaration(tmp_path: Path):
+    payload = _payload()
+    register = _write_fixture(tmp_path, payload)
+    (tmp_path / "backend" / "tests" / "test_contract_anchor.py").write_text(
+        "def helper():\n    return True\n", encoding="utf-8"
+    )
+    errors = MODULE.validate_registry(tmp_path, register)
+    assert any("no discoverable test declaration" in error for error in errors)
