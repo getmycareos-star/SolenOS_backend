@@ -713,6 +713,10 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                         transition_label,
                         interaction.get("occurred_at"),
                         interaction.get("facility"),
+                        interaction.get("admission_reason"),
+                        interaction.get("admitted_at"),
+                        interaction.get("discharged_at"),
+                        interaction.get("discharge_destination"),
                         interaction.get("summary"),
                     ]
                     label = " — ".join(str(value).strip() for value in details if isinstance(value, str) and value.strip())
@@ -724,6 +728,10 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                         "healthcare_item_type": interaction_type,
                         "healthcare_workspace_id": str(item.get("id") or ""),
                         "healthcare_workspace_version": item.get("version_number"),
+                        "healthcare_admission_reason": interaction.get("admission_reason"),
+                        "healthcare_admitted_at": interaction.get("admitted_at"),
+                        "healthcare_discharged_at": interaction.get("discharged_at"),
+                        "healthcare_discharge_destination": interaction.get("discharge_destination"),
                         "workspace_information_status": workspace_information_status,
                         "workspace_freshness_status": freshness_status,
                         "epistemic_status": "caregiver_reported",
