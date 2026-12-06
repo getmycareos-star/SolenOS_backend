@@ -738,24 +738,25 @@ def _persist_structured_medication_treatment_questions(
                 "evidence_ids": evidence_ids,
             },
         }
-        existing_rows = db.query(OpenQuestion).filter(
+        all_question_rows = db.query(OpenQuestion).filter(
             OpenQuestion.person_id == person_id,
             OpenQuestion.subject_type == subject_type,
             OpenQuestion.subject_id == subject_id,
             OpenQuestion.question == question_text,
-            OpenQuestion.status.in_(("open", "unresolved")),
         ).order_by(OpenQuestion.asked_at.desc()).all()
-        existing = next((
-            row for row in existing_rows
-            if any(
-                isinstance(item, dict)
-                and item.get("source_id") == str(event.id)
-                and item.get("medication_entry_index") == index
-                for item in (row.context or [])
-            )
-        ), None)
-        if existing is not None:
+        already_recorded_for_source = any(
+            isinstance(item, dict)
+            and item.get("source_id") == str(event.id)
+            and item.get("medication_entry_index") == index
+            for row in all_question_rows
+            for item in (row.context or [])
+        )
+        if already_recorded_for_source:
             continue
+        existing_rows = [
+            row for row in all_question_rows
+            if row.status in {"open", "unresolved"}
+        ]
 
         claim_id = None
         if selected_id:
