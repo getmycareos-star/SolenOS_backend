@@ -39,7 +39,7 @@ def upgrade():
             sa.Column("action", sa.String(length=32), nullable=False),
             sa.Column("reason", sa.Text(), nullable=False),
             sa.Column("corrected_interpretation", sa.Text(), nullable=True),
-            sa.Column("evidence_ids", sa.JSON(), nullable=False),
+            sa.Column("evidence_ids", sa.Text(), nullable=False),
             sa.Column("expected_previous_review_id", sa.String(), nullable=True),
             sa.Column("request_fingerprint", sa.String(length=64), nullable=False),
             sa.Column("created_at", sa.DateTime(timezone=True),
