@@ -30,6 +30,8 @@ def upgrade():
             sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
             sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
             sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
+            sa.Column("care_profile_version", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("revision_version", sa.Integer(), nullable=False, server_default="0"),
             sa.Column("preferences", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
             sa.Column("capacity_state", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
             sa.Column("adaptation_state", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
@@ -38,6 +40,8 @@ def upgrade():
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "caregiver_id", name="uq_caregiver_adaptation_actor"),
             sa.CheckConstraint("version >= 1", name="ck_caregiver_adaptation_profile_version"),
+            sa.CheckConstraint("care_profile_version >= 0", name="ck_caregiver_adaptation_care_profile_version"),
+            sa.CheckConstraint("revision_version >= 0", name="ck_caregiver_adaptation_revision_counter"),
         )
     if not inspector.has_table("caregiver_adaptation_events"):
         op.create_table(
@@ -57,6 +61,10 @@ def upgrade():
         profile_columns = {item["name"] for item in sa.inspect(bind).get_columns("caregiver_adaptation_profiles")}
         if "care_profile_state" not in profile_columns:
             op.add_column("caregiver_adaptation_profiles", sa.Column("care_profile_state", sa.JSON(), nullable=True))
+        if "care_profile_version" not in profile_columns:
+            op.add_column("caregiver_adaptation_profiles", sa.Column("care_profile_version", sa.Integer(), nullable=False, server_default="0"))
+        if "revision_version" not in profile_columns:
+            op.add_column("caregiver_adaptation_profiles", sa.Column("revision_version", sa.Integer(), nullable=False, server_default="0"))
     if not inspector.has_table("caregiver_adaptation_revisions"):
         op.create_table(
             "caregiver_adaptation_revisions",
