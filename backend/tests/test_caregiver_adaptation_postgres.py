@@ -222,6 +222,9 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert [item["version"] for item in invited_revisions.json()["items"]] == [1]
     invited_readback = client.get("/api/v1/caregiver/adaptation", headers=invited_headers)
     assert invited_readback.json()["preferences"]["communication_style"] == "detailed"
+    invited_events = client.get("/api/v1/caregiver/adaptation/events", headers=invited_headers)
+    assert invited_events.status_code == 200, invited_events.text
+    assert invited_events.json()["items"] == []
     first_still_private = client.get("/api/v1/caregiver/adaptation", headers=new_headers)
     assert first_still_private.json()["preferences"]["communication_style"] == "concise"
 
@@ -235,6 +238,9 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     isolated = client.get("/api/v1/caregiver/adaptation", headers=other_headers)
     assert isolated.status_code == 200
     assert isolated.json()["version"] == 0
+    isolated_events = client.get("/api/v1/caregiver/adaptation/events", headers=other_headers)
+    assert isolated_events.status_code == 200
+    assert isolated_events.json()["items"] == []
 
     with Session() as db:
         # Forced RLS returns no adaptation rows until both authenticated scope
