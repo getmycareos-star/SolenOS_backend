@@ -35,8 +35,7 @@ def test_detects_increased_assistance_against_first_observed_reference():
     assert profile["baseline"]["level"] == "independent"
     assert profile["current"]["assistance_required"] == "partial_physical_assistance"
     assert profile["change"] == "increased_assistance"
-    assert profile["review_flags"][0]["type"] == "material_functional_change"
-    assert profile["review_flags"][0]["clinical_urgency"] == "not_assessed"
+    assert profile["review_flags"] == []
     assert profile["evidence_ids"] == ["e1", "e2"]
     assert profile["baseline"]["provisional"] is True
     assert profile["current"]["observer_label"] == "Family caregiver"
@@ -521,3 +520,21 @@ def test_qualified_activity_baseline_is_never_reused_for_another_activity_or_mea
     dressing = next(item for item in result["profiles"] if item["activity"] == "dressing")
     assert bathing["baseline"]["provisional"] is False
     assert dressing["baseline"]["provisional"] is True
+
+
+
+def test_repeated_increase_review_flag_requires_more_than_one_later_observation_day():
+    first = datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="base", evidence_id="e1", occurred=first, value="independent"),
+        _row(obs_id="later-1", evidence_id="e2", occurred=first + timedelta(days=7),
+             value="partial physical assistance"),
+        _row(obs_id="later-2", evidence_id="e3", occurred=first + timedelta(days=14),
+             value="partial physical assistance"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "increased_assistance"
+    assert profile["measure_profiles"]["assistance_required"]["repeated_increase_days"] == 2
+    assert profile["review_flags"][0]["type"] == "repeated_functional_change_review"
+    assert profile["review_flags"][0]["clinical_urgency"] == "not_assessed"
