@@ -264,6 +264,57 @@ def evaluate_wellbeing_patterns(
                 "interpretation_limit": "Reported recurrence is not a validated clinical screening result.",
             })
 
+    # Compare only a small, explicit vocabulary of reported everyday states.
+    # No sentiment model, severity score, or free-text similarity is used.
+    allowed_states = {
+        "nutrition": {"reduced_appetite_or_intake", "usual_or_good_appetite"},
+        "hydration": {"reduced_drinking", "usual_or_good_drinking"},
+        "sleep": {"disrupted_sleep", "reported_sleep_well"},
+        "energy_fatigue": {"low_energy_or_tiredness", "usual_energy"},
+        "bowel_discomfort": {"constipation_reported", "bowel_movement_reported"},
+        "physical_discomfort": {"discomfort_reported", "discomfort_not_reported"},
+    }
+    for (subject, domain), rows in by_subject_domain.items():
+        if domain not in allowed_states:
+            continue
+        state_rows = [
+            row for row in rows
+            if isinstance(row[3].get("normalized_value"), str)
+            and row[3]["normalized_value"] in allowed_states[domain]
+        ]
+        by_day = {}
+        for row in sorted(state_rows, key=lambda entry: entry[2]):
+            by_day[row[2].date()] = row
+        ordered = list(by_day.values())
+        if len(ordered) < 2:
+            continue
+        states = [row[3]["normalized_value"] for row in ordered]
+        sources = {source for row in ordered for source in row[4]}
+        if len(set(states)) < 2 or len(sources) < 2:
+            continue
+        refs = [_record_reference(row[3], domain) for row in ordered]
+        reviews.append({
+            "id": f"wellbeing-state-sequence:{subject}:{domain}",
+            "source": "wellbeing_intelligence",
+            "record_id": f"{subject}:{domain}",
+            "category": "important_to_address",
+            "title": f"Reports about {_domain_label(domain)} have changed",
+            "reason": (
+                f"Different descriptions of {_domain_label(domain)} were recorded on separate "
+                "days. Review the original notes and dates together. These labels reflect the "
+                "words recorded by caregivers; they do not measure severity or establish a cause."
+            ),
+            "pattern_type": "wellbeing_reported_state_sequence",
+            "wellbeing_domain": domain,
+            "reported_states": states,
+            "record_count": len(refs),
+            "records": refs,
+            "evidence_ids": sorted(sources),
+            "first_observed_at": refs[0]["occurred_at"],
+            "last_observed_at": refs[-1]["occurred_at"],
+            "interpretation_limit": "Explicit reported wording only; not a validated clinical scale.",
+        })
+
     for subject, rows in by_subject.items():
         latest_time = max(row[2] for row in rows)
         # Cross-domain relationships are only surfaced when source events
