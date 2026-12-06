@@ -96,6 +96,14 @@ def build_person_understanding_projection(
             "conflicts": [],
             "missing_information": [],
             "evidence_record_ids": [],
+            "evidence_record_count": 0,
+            "reporting_activity": {
+                "record_count": 0,
+                "distinct_event_days": 0,
+                "distinct_reporters": 0,
+                "source_types": [],
+                "is_observation_coverage": False,
+            },
             "baseline_status": "unknown",
             "interpretation_limit": (
                 "No supported information was retrieved for this dimension. "
@@ -173,7 +181,31 @@ def build_person_understanding_projection(
             if record_id
         })
         projection["evidence_record_ids"] = evidence_ids
-        has_data = bool(evidence_ids)
+        evidence_rows = projection["evidence"]
+        event_days = {
+            str(item.get("event_time"))[:10]
+            for item in evidence_rows if item.get("event_time")
+        }
+        reporters = {
+            str(item.get("reported_by"))
+            for item in evidence_rows if item.get("reported_by")
+        }
+        source_types = sorted({
+            str(item.get("source_type"))
+            for item in evidence_rows if item.get("source_type")
+        })
+        projection["evidence_record_count"] = len(evidence_rows)
+        projection["reporting_activity"] = {
+            "record_count": len(evidence_rows),
+            "distinct_event_days": len(event_days),
+            "distinct_reporters": len(reporters),
+            "source_types": source_types,
+            "is_observation_coverage": False,
+            "interpretation_limit": (
+                "These counts describe recorded reporting activity only. They do not establish how often the person was observed."
+            ),
+        }
+        has_data = bool(evidence_ids or evidence_rows)
         any_dimension_data = any_dimension_data or has_data
         active_baselines = [
             row for row in projection["personal_baselines"]
@@ -325,6 +357,13 @@ def build_person_understanding_projection(
             "source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
             "missing_information_count": len(_rows(historical.get("missing_information"))),
             "conflict_count": len(_rows(historical.get("conflicts"))),
+            "unclassified_record_count": len(unclassified),
+            "dimensions_with_supported_records": sum(
+                1 for item in dimensions.values() if item.get("status") == "available"
+            ),
+            "dimensions_with_unknown_state": sum(
+                1 for item in dimensions.values() if item.get("status") == "unknown"
+            ),
             "baseline_status": baseline_understanding.get("status", "unknown"),
             "limitations": [
                 str(item)[:400] for item in (
