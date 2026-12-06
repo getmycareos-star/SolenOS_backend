@@ -768,6 +768,12 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                             str(value).strip() for value in (
                                 entry_label, status_text, result_summary,
                                 entry.get("next_action"),
+                                (f"Follow-up owner: {entry.get('owner').strip()}"
+                                 if isinstance(entry.get("owner"), str) and entry.get("owner").strip() else None),
+                                (f"Expected answer from: {entry.get('intended_answerer_label').strip()}"
+                                 if isinstance(entry.get("intended_answerer_label"), str) and entry.get("intended_answerer_label").strip() else None),
+                                (f"Target date: {entry.get('due_at').strip()}"
+                                 if isinstance(entry.get("due_at"), str) and entry.get("due_at").strip() else None),
                             ) if isinstance(value, str) and value.strip()
                         )
                         nested_id = entry.get("id")
@@ -781,6 +787,11 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                             "healthcare_item_type": collection,
                             "healthcare_workspace_id": str(item.get("id") or ""),
                             "healthcare_workspace_version": item.get("version_number"),
+                            "healthcare_item_owner": entry.get("owner"),
+                            "healthcare_item_owner_role": entry.get("owner_role"),
+                            "healthcare_intended_answerer_label": entry.get("intended_answerer_label"),
+                            "healthcare_intended_answerer_role": entry.get("intended_answerer_role"),
+                            "healthcare_item_due_at": entry.get("due_at"),
                             "workspace_information_status": workspace_information_status,
                             "workspace_freshness_status": freshness_status,
                             "epistemic_status": "caregiver_reported",
