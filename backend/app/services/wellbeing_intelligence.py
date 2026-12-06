@@ -236,6 +236,66 @@ def _weight_kg(item: dict[str, Any]) -> Decimal | None:
     return None
 
 
+def build_wellbeing_assessment(
+    source: dict[str, Any] | None,
+    as_of: datetime | str | None = None,
+) -> dict[str, Any]:
+    """Evaluate a bounded LCR observation source without treating gaps as normality."""
+    if not isinstance(source, dict):
+        return {
+            "status": "unavailable",
+            "patterns": [],
+            "records_considered": 0,
+            "history_complete": False,
+            "interpretation_limit": (
+                "Structured observation history could not be retrieved. "
+                "No conclusion can be drawn about the person's wellbeing history."
+            ),
+        }
+    source_status = _key(source.get("status") or "unknown")
+    items = source.get("items") if isinstance(source.get("items"), list) else []
+    if source_status in {"failed", "unavailable", "unsearchable", "error"}:
+        return {
+            "status": "unavailable",
+            "patterns": [],
+            "records_considered": 0,
+            "source_status": source_status,
+            "history_complete": False,
+            "interpretation_limit": (
+                "Structured observations could not be checked. "
+                "This does not mean that no wellbeing changes were recorded."
+            ),
+        }
+    records = [
+        {**item, "source": "evidence_observations"}
+        for item in items if isinstance(item, dict)
+    ]
+    history_complete = bool(
+        source_status in {"available", "empty"}
+        and source.get("candidate_scan_complete") is True
+        and source.get("returned_history_complete") is True
+        and not source.get("has_more")
+    )
+    patterns = evaluate_wellbeing_patterns(records, as_of or datetime.now(timezone.utc))
+    return {
+        "status": "available" if history_complete else "partial",
+        "patterns": patterns,
+        "records_considered": len(records),
+        "source_status": source_status,
+        "candidate_count": source.get("candidate_count"),
+        "returned_count": source.get("returned_count", len(records)),
+        "has_more": bool(source.get("has_more")),
+        "history_complete": history_complete,
+        "interpretation_limit": (
+            "The available observation history was checked for supported patterns. "
+            "This is not a clinical screening result."
+            if history_complete else
+            "This review covers only the observations retrieved. Older or additional records may exist; "
+            "no pattern found here does not establish that no change occurred."
+        ),
+    }
+
+
 def evaluate_wellbeing_patterns(
     records: list[dict[str, Any]], now: datetime | str | None = None,
 ) -> list[dict[str, Any]]:
