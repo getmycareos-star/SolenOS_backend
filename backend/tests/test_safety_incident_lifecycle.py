@@ -13,6 +13,7 @@ from app.services.safety_incident_lifecycle import (
     validate_supervision_review,
     hazard_resolution_block_reason,
     incident_follow_up_resolution_block_reason,
+    incident_resolution_block_reason,
     build_incident_recurrence,
     validate_follow_up_creation,
     validate_follow_up_status_change,
@@ -947,3 +948,62 @@ def test_unresolved_home_hazards_and_injuries_request_support_review_without_cha
     assert {item["incident_id"] for item in signals["adaptation_review_candidates"]} == {"hazard", "injury"}
     assert all(item["support_requirement_changed"] is False for item in signals["adaptation_review_candidates"])
     assert signals["automatic_adaptation_changes"] == 0
+
+
+def test_supervision_gap_requires_a_completed_follow_up_linked_to_that_exact_report():
+    review = {
+        "review_id": "supervision-review-1",
+        "supervision_need": "continuous_presence",
+        "coverage_status": "gap",
+        "left_alone_outcome": "unsafe_situation_reported",
+        "reported_by_caregiver_id": "caregiver-a",
+    }
+    incident = {
+        "id": "incident-supervision",
+        "category": "supervision_or_left_alone",
+        "status": "monitoring",
+        "source_review_state": "linked_sources_current",
+        "journal_integrity_status": "current",
+        "current_supervision_reviews": [review],
+        "follow_ups": [],
+    }
+    assert "linked to that specific report" in incident_resolution_block_reason(incident)
+    incident["follow_ups"] = [{
+        "follow_up_id": "follow-up-1",
+        "related_supervision_review_id": "another-review",
+        "status": "completed",
+    }]
+    assert "linked to that specific report" in incident_resolution_block_reason(incident)
+    incident["follow_ups"][0]["related_supervision_review_id"] = "supervision-review-1"
+    assert incident_resolution_block_reason(incident) is None
+
+
+def test_incident_resolution_blocks_conflicting_supervision_reports_and_stale_sources():
+    incident = {
+        "id": "incident-conflict",
+        "category": "supervision_or_left_alone",
+        "status": "under_review",
+        "source_review_state": "linked_sources_current",
+        "journal_integrity_status": "current",
+        "current_supervision_reviews": [
+            {
+                "review_id": "a", "reported_by_caregiver_id": "caregiver-a",
+                "supervision_need": "continuous_presence", "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "event_occurred_at": "2026-12-01T20:00:00+00:00",
+                "event_time_precision": "exact",
+            },
+            {
+                "review_id": "b", "reported_by_caregiver_id": "caregiver-b",
+                "supervision_need": "periodic_check_ins", "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "event_occurred_at": "2026-12-01T21:00:00+01:00",
+                "event_time_precision": "exact",
+            },
+        ],
+        "follow_ups": [],
+    }
+    assert "differ for an overlapping supervision period" in incident_resolution_block_reason(incident)
+    incident["current_supervision_reviews"] = []
+    incident["source_review_state"] = "review_required"
+    assert "evidence needs review" in incident_resolution_block_reason(incident)
