@@ -3005,6 +3005,10 @@ def current_care_projection(
             if item.get("source_collection") in {
                 "decision_outcomes", "action_outcomes", "follow_up_outcomes",
             }
+            and not (
+                item.get("source_collection") == "decision_outcomes"
+                and item.get("decision_link_status") != "verified_same_person"
+            )
         ][:50],
         "decision_support": {
             "status": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("status", "unknown"),
