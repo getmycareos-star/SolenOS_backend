@@ -123,7 +123,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
     "evidence_observations": {
         "table": "evidence_observations",
         "required": False,
-        "fields": ["id", "evidence_id", "supersedes_observation_id", "correction_rationale",
+        "fields": ["id", "person_id", "evidence_id", "supersedes_observation_id", "correction_rationale",
                    "observation_kind", "epistemic_status", "subject_label", "attribute", "value_text",
                    "normalized_value", "units", "context", "occurred_at", "occurred_at_precision", "occurred_at_timezone", "observed_at", "reported_at",
                    "observer_label", "observer_caregiver_id", "observation_method", "source_passage",
