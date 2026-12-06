@@ -495,3 +495,78 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert len(projection["personhood"]["identity_and_individuality"]) == 5
     assert len(projection["personhood"]["identity_and_individuality"][0]["content"]) == 320
     assert "source_snapshot_sha256" not in projection
+
+
+
+def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status():
+    import json
+    from app.core.personal_baseline_taxonomy import MONITORING_DIMENSIONS
+    from app.services.lcr_context import format_lcr_context_for_prompt
+
+    personhood = {
+        key: [
+            {
+                "record_id": f"{key}-{index}",
+                "content": "A" * 500,
+                "epistemic_status": "reported",
+            }
+            for index in range(2)
+        ]
+        for key in (
+            "identity_and_individuality", "daily_routines", "personal_priorities",
+            "decision_participation", "preferences",
+        )
+    }
+    dimensions = {
+        name: {
+            "status": "available",
+            "baseline_status": "established",
+            "evidence_record_count": 12,
+            "reporting_activity": {
+                "record_count": 12,
+                "distinct_event_days": 8,
+                "distinct_reporters": 2,
+                "is_observation_coverage": False,
+            },
+            "interpretation_limit": "This is a bounded source-backed view.",
+        }
+        for name in MONITORING_DIMENSIONS
+    }
+    prompt = format_lcr_context_for_prompt(
+        {
+            "sources": {},
+            "person_understanding": {
+                "engine_version": "person-understanding.v1",
+                "status": "available",
+                "dimensions": dimensions,
+                "personhood": personhood,
+                "relationships": {
+                    "suspected_context_association_count": 2,
+                    "causation_established": False,
+                },
+                "quality": {
+                    "retrieval_complete": True,
+                    "history_coverage": "complete",
+                    "unclassified_record_count": 0,
+                },
+                "interpretation_boundary": "Read-only; not a diagnosis.",
+            },
+            "historical_understanding": {},
+            "behavioral_intelligence": {},
+            "evidence_lineage": {},
+            "entity_resolution": {},
+        },
+        max_chars=12000,
+    )
+    header = prompt.splitlines()[0].removeprefix("LCR context metadata: ")
+    payload = json.loads(header)
+    compacted = payload["person_understanding"]
+    assert set(compacted["dimensions"]) == set(MONITORING_DIMENSIONS)
+    assert compacted["dimensions"]["mobility"]["status"] == "available"
+    assert compacted["dimensions"]["mobility"]["baseline_status"] == "established"
+    assert compacted["relationships"]["causation_established"] is False
+    assert all(
+        len(row.get("content", "")) <= 80
+        for rows in compacted["personhood"].values()
+        for row in rows
+    )
