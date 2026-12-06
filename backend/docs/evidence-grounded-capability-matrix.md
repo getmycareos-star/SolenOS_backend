@@ -242,3 +242,18 @@ production application Python files as part of that guard.
 were queued at the last inspection. The new service and the restored LCR
 projection must not be called verified until the backend tests and PostgreSQL
 integration checks complete successfully.
+
+
+### Revision-backed historical reconstruction slice
+
+An authenticated, read-only endpoint is now available at
+`GET /api/v1/care-continuity/information-integrity/history?as_of=<timezone-aware-ISO-timestamp>`.
+It returns the before-state from the first revision after the requested time for
+each person-scoped target that has a later revision. It correctly marks entities
+created after the requested time as absent at that time, and ignores revisions
+belonging to another person.
+
+This is deliberately labelled partial. It does not include unchanged entities,
+source families outside the configured revision table set, or targets whose
+before-state is missing/unreadable. It must not be presented as a complete
+historical LCR snapshot. PostgreSQL integration verification remains pending.
