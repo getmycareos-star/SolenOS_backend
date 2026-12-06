@@ -1644,13 +1644,17 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
         ).all():
             context_items = question.context if isinstance(question.context, list) else []
             if any(
-                isinstance(item, dict) and item.get("source_sha256") == upload.sha256
+                isinstance(item, dict)
+                and item.get("source_sha256") == upload.sha256
+                and str(item.get("candidate_subject") or "").casefold() == str(candidate.get("subject") or "").casefold()
                 for item in context_items
             ):
                 existing_source_question = question
                 question_context = next(
                     item for item in context_items
-                    if isinstance(item, dict) and item.get("source_sha256") == upload.sha256
+                    if isinstance(item, dict)
+                    and item.get("source_sha256") == upload.sha256
+                    and str(item.get("candidate_subject") or "").casefold() == str(candidate.get("subject") or "").casefold()
                 )
                 if question.subject_type == "medication":
                     candidate["matched_lcr_medication_id"] = str(question.subject_id)
