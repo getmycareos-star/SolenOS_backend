@@ -205,6 +205,8 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
         effective_evidence_ids.update(mitigation.get("verification_evidence_ids") or [])
         for review in current_reviews:
             effective_evidence_ids.update(review.get("evidence_ids") or [])
+        for follow_up in item.get("follow_ups") or []:
+            effective_evidence_ids.update(follow_up.get("evidence_ids") or [])
         item["evidence_ids"] = sorted(effective_evidence_ids)
         item["current_supervision_reviews"] = current_reviews
     all_evidence_ids = sorted({
