@@ -138,7 +138,11 @@ def _is_paginated_pdf(metadata: dict) -> bool:
     return mime_type == "application/pdf" or filename.endswith(".pdf")
 
 
-def _verified_pdf_page_count(metadata: dict, upload: EvidenceUpload | None = None) -> int | None:
+def _verified_pdf_page_count(
+    metadata: dict,
+    upload: EvidenceUpload | None = None,
+    expected_person_id: str | None = None,
+) -> int | None:
     """Use the preserved PDF bytes as the authority when available."""
     if not _is_paginated_pdf(metadata):
         return None
@@ -240,7 +244,7 @@ def _require_complete_extraction(analysis: CaptureAnalysis, upload: EvidenceUplo
     source_text = analysis.source_text or ""
     unreadable_pages = _unreadable_page_numbers(source_text)
     metadata = _metadata(analysis)
-    verified_page_count = _verified_pdf_page_count(metadata, upload)
+    verified_page_count = _verified_pdf_page_count(metadata, upload, analysis.person_id)
     if _is_paginated_pdf(metadata) and verified_page_count is None:
         raise HTTPException(
             status_code=409,
