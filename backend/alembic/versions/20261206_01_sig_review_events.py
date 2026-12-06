@@ -95,6 +95,62 @@ def upgrade():
         f"CREATE TRIGGER {TRIGGER} BEFORE UPDATE OR DELETE ON {TABLE} "
         f"FOR EACH ROW EXECUTE FUNCTION {FUNCTION}()"
     ))
+    bind.execute(sa.text(f"""
+        CREATE OR REPLACE FUNCTION validate_significance_assessment_review_insert()
+        RETURNS trigger AS $
+        DECLARE
+            assessment_person_id text;
+            assessment_active boolean;
+            assessment_superseded_by text;
+            latest_review_id text;
+            latest_sequence integer;
+        BEGIN
+            -- Serialize even direct SQL writers on the assessment row. API
+            -- writers take the same lock before validating the predecessor.
+            SELECT person_id, is_active, superseded_by_assessment_id
+              INTO assessment_person_id, assessment_active, assessment_superseded_by
+              FROM significance_assessments
+             WHERE id = NEW.assessment_id
+             FOR UPDATE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'Significance assessment does not exist'
+                    USING ERRCODE = '23503';
+            END IF;
+            IF assessment_person_id IS DISTINCT FROM NEW.person_id THEN
+                RAISE EXCEPTION 'Review person does not match assessment person'
+                    USING ERRCODE = '23514';
+            END IF;
+            IF assessment_active IS NOT TRUE OR assessment_superseded_by IS NOT NULL THEN
+                RAISE EXCEPTION 'Superseded significance assessments cannot receive new reviews'
+                    USING ERRCODE = '55000';
+            END IF;
+
+            SELECT id, sequence_number
+              INTO latest_review_id, latest_sequence
+              FROM {TABLE}
+             WHERE assessment_id = NEW.assessment_id
+             ORDER BY sequence_number DESC
+             LIMIT 1;
+
+            IF latest_review_id IS NULL THEN
+                IF NEW.sequence_number <> 1 OR NEW.expected_previous_review_id IS NOT NULL THEN
+                    RAISE EXCEPTION 'First significance review must begin at sequence one'
+                        USING ERRCODE = '23514';
+                END IF;
+            ELSIF NEW.sequence_number <> latest_sequence + 1
+               OR NEW.expected_previous_review_id IS DISTINCT FROM latest_review_id THEN
+                RAISE EXCEPTION 'Significance review sequence or predecessor is stale'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END;
+        $ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text(
+        f"CREATE TRIGGER trg_significance_assessment_review_validate_insert "
+        f"BEFORE INSERT ON {TABLE} FOR EACH ROW "
+        f"EXECUTE FUNCTION validate_significance_assessment_review_insert()"
+    ))
     truncate_trigger = "trg_significance_assessment_review_no_truncate"
     bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {truncate_trigger} ON {TABLE}"))
     bind.execute(sa.text(
@@ -118,7 +174,9 @@ def downgrade():
             "Cannot discard caregiver significance review history; export and reconcile it first."
         )
     bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {TRIGGER} ON {TABLE}"))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_significance_assessment_review_validate_insert ON " + TABLE))
     bind.execute(sa.text(f"DROP TRIGGER IF EXISTS trg_significance_assessment_review_no_truncate ON {TABLE}"))
+    bind.execute(sa.text("DROP FUNCTION IF EXISTS validate_significance_assessment_review_insert()"))
     bind.execute(sa.text(f"DROP FUNCTION IF EXISTS {FUNCTION}()"))
     indexes = {item["name"] for item in inspect(bind).get_indexes(TABLE)}
     if "ix_sig_review_assessment_person_created" in indexes:
