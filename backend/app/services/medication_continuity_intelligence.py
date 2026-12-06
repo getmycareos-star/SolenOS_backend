@@ -160,11 +160,12 @@ def assess_medication_continuity(
     availability: list[dict[str, Any]] = []
     for event in events:
         event_type = _normal(_value(event, "event_type"))
+        event_type_words = event_type.replace("_", " ")
         title = str(_value(event, "title") or "")
         description = str(_value(event, "description") or "")
         text = (title + " " + description).strip()
-        text_norm = _normal(text)
-        if not ("medication" in event_type or "medication" in text_norm or "dose" in text_norm):
+        text_norm = _normal(text).replace("_", " ")
+        if not ("medication" in event_type_words or "medication" in text_norm or "dose" in text_norm):
             continue
         item = {
             "event_id": str(_value(event, "id") or ""),
@@ -176,15 +177,15 @@ def assess_medication_continuity(
             "evidence_ids": list(_value(event, "evidence_ids") or [])[:20],
         }
         administration.append(item)
-        if any(term in event_type or term in text_norm for term in ("missed dose", "missed_dose", "not taken", "dose not given")):
+        if any(term in event_type_words or term in text_norm for term in ("missed", "not taken", "not given", "not administered")):
             missed.append({**item, "classification": "explicitly_reported_missed_or_not_taken"})
-        if any(term in event_type or term in text_norm for term in ("side effect", "adverse effect", "reaction after")):
+        if any(term in event_type_words or term in text_norm for term in ("side effect", "adverse effect", "reaction after")):
             side_effects.append({
                 **item,
                 "classification": "reported_possible_side_effect",
                 "causation_established": False,
             })
-        if any(term in event_type or term in text_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage")):
+        if any(term in event_type_words or term in text_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage")):
             availability.append({**item, "classification": "reported_availability_issue"})
 
     return {
