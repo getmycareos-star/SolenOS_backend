@@ -763,6 +763,10 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                             continue
                         entry_status = entry.get("status", "not_recorded")
                         status_text = entry_status.strip() if isinstance(entry_status, str) else "not_recorded"
+                        if domain == "clinical_question" and status_text.casefold() in {"answered", "withdrawn"}:
+                            # This retrieval domain is specifically for questions
+                            # still requiring a response or clarification.
+                            continue
                         result_summary = entry.get("result_summary")
                         label = " — ".join(
                             str(value).strip() for value in (
