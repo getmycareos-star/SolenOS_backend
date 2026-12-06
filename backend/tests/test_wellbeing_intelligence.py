@@ -194,3 +194,51 @@ def test_care_attention_exposes_wellbeing_pattern_as_physical_wellbeing():
     )
     assert match["attention_category"] == "physical_wellbeing"
     assert match["attention_category_status"] == "classified_from_structured_record"
+
+
+
+def test_fluid_volume_sequence_normalizes_litres_to_millilitres_without_claiming_daily_total():
+    rows = [
+        observation("f1", "fluid_intake", 5, value="500", units="ml"),
+        observation("f2", "fluid_intake", 1, value="1", units="litres"),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    item = next(
+        item for item in result
+        if item["pattern_type"] == "wellbeing_fluid_volume_measurement_sequence"
+    )
+    assert item["first_volume_ml"] == "500.00"
+    assert item["latest_volume_ml"] == "1000.00"
+    assert "do not establish total daily fluid intake" in item["reason"]
+
+
+def test_sleep_duration_sequence_normalizes_hours_to_minutes():
+    rows = [
+        observation("s1", "sleep_duration", 5, value="6", units="hours"),
+        observation("s2", "sleep_duration", 1, value="300", units="minutes"),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    item = next(
+        item for item in result
+        if item["pattern_type"] == "wellbeing_sleep_duration_measurement_sequence"
+    )
+    assert item["first_duration_minutes"] == "360.00"
+    assert item["latest_duration_minutes"] == "300.00"
+    assert item["change_percent"] == "-16.67"
+
+
+def test_unknown_fluid_and_sleep_units_are_not_normalized():
+    rows = [
+        observation("f1", "fluid_intake", 5, value="2", units="cups"),
+        observation("f2", "fluid_intake", 1, value="1", units="cups"),
+        observation("s1", "sleep_duration", 5, value="8", units="sleep_cycles"),
+        observation("s2", "sleep_duration", 1, value="7", units="sleep_cycles"),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    assert not any(
+        item["pattern_type"] in {
+            "wellbeing_fluid_volume_measurement_sequence",
+            "wellbeing_sleep_duration_measurement_sequence",
+        }
+        for item in result
+    )
