@@ -15,6 +15,7 @@ from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.lcr_context import build_lcr_context
+from app.services.epistemic_contract import assertion_is_current_for_intelligence
 from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(tags=["capture review"])
@@ -367,7 +368,9 @@ def review_capture_candidate(
                 else []
             )
             assertion_retrieved = any(
-                isinstance(item, dict) and str(item.get("id")) == str(assertion_id)
+                isinstance(item, dict)
+                and str(item.get("id")) == str(assertion_id)
+                and assertion_is_current_for_intelligence(item)
                 for item in assertion_items
             )
             longitudinal_retrieval_status = (
