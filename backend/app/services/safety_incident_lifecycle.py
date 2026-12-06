@@ -859,7 +859,7 @@ def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[st
         for kind_b, start_b, end_b, date_b, second in comparable[index + 1:]:
             reporter_a = first.get("reported_by_caregiver_id")
             reporter_b = second.get("reported_by_caregiver_id")
-            if not reporter_a or not reporter_b or reporter_a == reporter_b:
+            if not reporter_a or not reporter_b:
                 continue
 
             if kind_a == "date_only" or kind_b == "date_only":
