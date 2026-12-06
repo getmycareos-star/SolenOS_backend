@@ -1266,7 +1266,7 @@ def _functional_independence_candidates_legacy(
                 "source_evidence_ids": conflict_evidence_ids,
                 "source_evidence_ids_total_count": len(conflict_evidence_ids_all),
                 "source_evidence_ids_truncated": len(conflict_evidence_ids_all) > 50,
-                "truncated": intelligence.get("truncated") is True,
+                "truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50,
             }
             candidates.append(_make_candidate(
                 person_id,
@@ -1281,8 +1281,14 @@ def _functional_independence_candidates_legacy(
                     else f"Reports differ about help needed for {activity.replace('_', ' ')}"
                 ),
                 (
-                    f"Different source records describe different accounts of {decision_measure.replace('_', ' ')} "
-                    f"during {activity.replace('_', ' ')} within the same recorded date/time group. The record "
+                    (
+                        f"Different source records describe what the person could do during {activity.replace('_', ' ')} "
+                        if decision_measure == "demonstrated_ability"
+                        else f"Different source records describe the help given during {activity.replace('_', ' ')} "
+                        if decision_measure == "assistance_received"
+                        else f"Different source records describe the help needed for {activity.replace('_', ' ')} "
+                    )
+                    + "within the same recorded date/time group. The record "
                     "does not establish which account is correct."
                 ),
                 (
@@ -1299,8 +1305,8 @@ def _functional_independence_candidates_legacy(
                 confidence=None,
                 baseline=None,
                 evidence_assessment={
-                    "supporting_evidence_count": len(conflict_evidence_ids),
-                    "distinct_source_count": len(conflict_evidence_ids),
+                    "supporting_evidence_count": len(conflict_evidence_ids_all),
+                    "distinct_source_count": len(conflict_evidence_ids_all),
                     "source_scan_truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50,
                     "limitations": [
                         "Different reports are not proof that either reporter is wrong.",
