@@ -873,6 +873,18 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
             assert profile["review_flags"] == []
             assert profile["current"]["assistance_required"] == "verbal_prompting"
             assert profile["change"] == "increased_assistance"
+
+            # The real CIDE evaluator must consume the same derived reference,
+            # persist only its advisory decision, and never write accepted LCR facts.
+            from app.services.cide_decision_engine import evaluate_cide_for_person
+            cide_result = evaluate_cide_for_person(
+                db, person_id, now, include_emergency=False,
+            )
+            assert cide_result["candidate_count"] >= 1
+            assert cide_result["decision_ids"]
+            assert cide_result["care_record_writes"] == 0
+            assert cide_result["automatic_actions_taken"] == []
+
             assert db.query(Baseline).filter(
                 Baseline.person_id == person_id,
                 Baseline.subject_type == "functional_activity",
