@@ -152,3 +152,28 @@ def test_register_rejects_failure_mode_mapped_to_undeclared_node_id(tmp_path: Pa
     payload["contracts"][0]["uncovered_failure_modes"] = []
     errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
     assert any("references an undeclared test node" in error for error in errors)
+
+
+
+def test_register_rejects_duplicate_required_failure_modes(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["required_failure_modes"] = ["negative_case", "negative_case"]
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("required_failure_modes contains duplicates" in error for error in errors)
+
+
+def test_register_rejects_duplicate_uncovered_failure_modes(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["uncovered_failure_modes"] = ["negative_case", "negative_case"]
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("uncovered_failure_modes contains duplicates" in error for error in errors)
+
+
+def test_register_rejects_invalid_failure_mode_mapping_key(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["failure_mode_coverage"] = {
+        "": ["backend/tests/test_contract_anchor.py::test_anchor"]
+    }
+    payload["contracts"][0]["uncovered_failure_modes"] = ["negative_case"]
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("invalid failure-mode key" in error for error in errors)
