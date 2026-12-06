@@ -6,7 +6,7 @@ The Adaptation Engine changes how SolenOS supports an authenticated caregiver. I
 
 ## Data ownership
 
-All adaptation state is scoped by both `person_id` and `caregiver_id`.
+All adaptation state is scoped by both `person_id` and `caregiver_id`. Preference writes, Care Profile inference writes and the append-only revision stream use separate concurrency counters, so ordinary inference updates do not invalidate a caregiver editing presentation preferences.
 
 - `caregiver_adaptation_profiles`: current caregiver-selected presentation preferences, current self-reported capacity selection, and the existing Care Profile Layer state (validated JSON, versioned with the adaptation profile).
 - `caregiver_adaptation_events`: append-only, structured reports with separate event and recorded timestamps.
