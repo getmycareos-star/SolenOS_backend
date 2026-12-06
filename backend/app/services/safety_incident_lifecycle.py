@@ -674,7 +674,7 @@ def build_incident_recurrence(incidents: list[dict[str, Any]]) -> list[dict[str,
                 else "event_time_unknown"
             ),
             "caregiver_review_required": any(
-                item["source_review_state"] != "linked_sources_current"
+                item["source_review_state"] == "review_required"
                 or item["journal_integrity_status"] != "current"
                 for item in records
             ),
