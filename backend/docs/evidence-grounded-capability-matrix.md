@@ -133,3 +133,41 @@ These additions improve the trust boundary but do not prove semantic entailment 
 - The endpoint does not mutate claim assessments, infer semantic entailment, or automatically invalidate claims. It marks affected claims for review and exposes explicit interpretation limits.
 - Added pure regression tests for transitive propagation, stable ordering, no-dependency cases, cycles, edge/node/depth truncation and immutable input handling.
 - Exact-main backend tests, PostgreSQL API integration, concurrent graph mutation, and frontend use remain unverified. The broader dependency-triggered reassessment and correction/withdrawal lifecycle remains incomplete.
+
+
+## Intelligence Engine implementation increment — 2026-12-06
+
+**Status: code committed directly to backend main; exact-current-main CI and PostgreSQL execution are pending. This increment does not complete the Intelligence Engine.**
+
+### Relationships
+- The LCR context now reads the versioned `care_record_relationships` ledger as a distinct, bounded, same-person source.
+- Both endpoints are resolved against canonical tables belonging to the authenticated care recipient before a link can be classified as active.
+- Endpoint labels, descriptions, event times, recording times and statuses are attached where the canonical table exposes them.
+- Latest versions supersede earlier versions; explicit `unrelated_to` / retraction versions do not remain active.
+- The historical projection retains unresolved and superseded relationship history, exposes only verified active links, and explicitly prohibits causal interpretation.
+- Companion context and the caregiver current-care projection receive bounded relationship summaries. The caregiver UI uses plain English and displays only complete, verified relationship projections.
+
+### Decision and outcome continuity
+- Historical understanding now distinguishes recorded decisions, intended outcomes and reported outcomes.
+- Decision outcomes are attached only when their parent decision resolves to the same care recipient; evidence and event references are independently checked against same-person records.
+- Missing outcomes become follow-up candidates only when both decision and outcome histories are complete within the bounded retrieval. Incomplete or truncated history never becomes a conclusion that no outcome exists.
+- Current-care performs a separate bounded full-history read of decisions and outcomes (maximum 200 per source); larger histories remain partial and do not generate absence-based follow-up claims.
+- The caregiver UI presents a small, plain-English "Decisions to check back on" section only when the bounded history is complete.
+
+### Claim and evidence grounding
+- Structured observation negation, hedge markers, ambiguity notes, source passages and source-span coordinates are preserved in claim provenance.
+- Claim assessments accept optional exact source-span coordinates and validate them against the persisted evidence text.
+- A supporting/partial-support/scope-limited claim is rejected when it drops negation, uncertainty or ambiguity from a linked current structured observation.
+- Superseded observation passages cannot be used as current support when the link refers only to an earlier corrected observation.
+- These are deterministic qualifier and source-span safeguards, not a general semantic-entailment engine. Paraphrases remain unsupported unless a separate validated source-bound representation is available.
+
+### Dependency impact
+- A bounded reverse dependency traversal reports downstream claims requiring review after an underlying claim changes.
+- Cycles and node/depth/edge caps make the result indeterminate; the endpoint does not automatically rewrite or invalidate claim assessments.
+
+### Verification still required
+- Run the focused claim-provenance and historical-understanding unit tests.
+- Run the new PostgreSQL relationship endpoint-isolation test and decision/outcome integration test.
+- Run the new PostgreSQL claim-assessment span/qualifier regression.
+- Run exact-main full backend tests, migration validation, backup/restore, and frontend typecheck/browser journeys against the final exact SHAs.
+- Exercise real Qwen responses using messy caregiver records and verify caregiver-visible wording. No general semantic accuracy or clinical safety claim is made by these deterministic checks.
