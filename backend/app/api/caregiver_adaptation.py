@@ -28,7 +28,7 @@ ALLOWED_EVENT_TYPES = {
     "responsibility_changed", "adaptation_feedback",
     "recovery_reported", "profile_corrected",
 }
-ALLOWED_SOURCES = {"caregiver_report", "explicit_preference"}
+ALLOWED_SOURCES = {"caregiver_report"}
 
 
 class AdaptationProfileUpdate(BaseModel):
@@ -41,7 +41,7 @@ class AdaptationProfileUpdate(BaseModel):
 class AdaptationEventCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event_type: str
-    source: str = "caregiver_report"
+    source: Literal["caregiver_report"] = "caregiver_report"
     event_data: dict[str, Any] = Field(default_factory=dict, max_length=12)
     occurred_at: datetime | None = None
 
