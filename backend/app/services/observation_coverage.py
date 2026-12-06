@@ -91,7 +91,14 @@ def assess_observation_coverage(
     else:
         status = "unknown"
         limitations = [
-            "No complete observation-coverage record establishes whether this domain was observed for the entire requested interval; available records do not establish observation status for uncovered or unrecorded intervals."
+            (
+                "Subject-level observation coverage is not recorded for this subject and interval; "
+                "domain-wide and sibling-subject records do not establish observation status."
+                if subject_id is not None
+                else
+                "No complete observation-coverage record establishes whether this domain was observed for the entire requested interval; "
+                "available records do not establish observation status for uncovered or unrecorded intervals."
+            )
         ]
     return {
         "person_id": person_id, "subject_type": subject_type, "subject_id": subject_id,
