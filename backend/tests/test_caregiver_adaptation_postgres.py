@@ -25,6 +25,31 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert {"person_id", "caregiver_id", "version", "preferences", "capacity_state", "adaptation_state"} <= {
         item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")
     }
+    with engine.connect() as connection:
+        secured = connection.execute(text("""
+            SELECT relname, relrowsecurity, relforcerowsecurity
+            FROM pg_class
+            WHERE relname IN (
+                'caregiver_adaptation_profiles',
+                'caregiver_adaptation_events',
+                'caregiver_adaptation_revisions'
+            )
+        """)).all()
+        assert len(secured) == 3
+        assert all(row.relrowsecurity and row.relforcerowsecurity for row in secured)
+        policies = connection.execute(text("""
+            SELECT tablename FROM pg_policies
+            WHERE policyname IN (
+                'caregiver_adaptation_profiles_scope_policy',
+                'caregiver_adaptation_events_scope_policy',
+                'caregiver_adaptation_revisions_scope_policy'
+            )
+        """)).scalars().all()
+        assert set(policies) == {
+            "caregiver_adaptation_profiles",
+            "caregiver_adaptation_events",
+            "caregiver_adaptation_revisions",
+        }
 
     suffix = uuid.uuid4().hex[:10]
     client = TestClient(app)
