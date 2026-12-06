@@ -723,3 +723,35 @@ def test_duration_baselines_require_consent_and_are_caregiver_scoped():
     assert listed.status_code == 200, listed.text
     assert listed.json()["items"][0]["task_key"] == "record_daily_update"
     assert listed.json()["items"][0]["baseline_method"] == "timed_observation"
+
+
+
+def test_duration_baseline_is_opt_in_and_persisted():
+    client = TestClient(app)
+    response = client.post("/api/v1/sessions/anonymous", json={
+        "name": "Baseline recipient", "caregiver_name": "Baseline caregiver",
+    })
+    assert response.status_code == 201, response.text
+    data = response.json()
+    headers = {"Authorization": "Bearer " + data["access_token"]}
+    payload = {
+        "workflow": "daily_care", "task_key": "record_daily_update",
+        "baseline_seconds": 180, "baseline_method": "timed_observation",
+        "sample_count": 3,
+    }
+    denied = client.post("/api/v1/caregiver/adaptation/duration-baselines", headers=headers, json=payload)
+    assert denied.status_code == 403
+    with Session() as db:
+        db.add(ConsentRecord(
+            id=str(uuid.uuid4()), person_id=data["person"]["id"],
+            caregiver_id=data["caregiver"]["id"],
+            medical_disclaimer_acknowledged=True, privacy_model_acknowledged=True,
+            multi_caregiver_acknowledged=True, no_advertising_acknowledged=True,
+            data_improvement_consent=True, accepted_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+    saved = client.post("/api/v1/caregiver/adaptation/duration-baselines", headers=headers, json=payload)
+    assert saved.status_code == 201, saved.text
+    listed = client.get("/api/v1/caregiver/adaptation/duration-baselines", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["items"][0]["baseline_seconds"] == 180
