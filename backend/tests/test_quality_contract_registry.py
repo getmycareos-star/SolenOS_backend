@@ -41,7 +41,7 @@ def _write_fixture(tmp_path: Path, payload: dict) -> Path:
     test_file.parent.mkdir(parents=True)
     test_file.write_text("def test_anchor():\n    assert True\n", encoding="utf-8")
     register = tmp_path / "backend" / "quality" / "quality_contracts.json"
-    register.parent.mkdir(parents=True)
+    register.parent.mkdir(parents=True, exist_ok=True)
     register.write_text(json.dumps(payload), encoding="utf-8")
     return register
 
@@ -82,3 +82,17 @@ def test_register_rejects_test_file_without_test_declaration(tmp_path: Path):
     )
     errors = MODULE.validate_registry(tmp_path, register)
     assert any("no discoverable test declaration" in error for error in errors)
+
+
+
+def test_register_accepts_verified_state_with_complete_exact_run_evidence(tmp_path: Path):
+    payload = _payload("verified")
+    payload["contracts"][0]["verification_evidence"] = {
+        "commit_sha": "a" * 40,
+        "workflow_run_url": "https://github.com/example/repo/actions/runs/123",
+        "workflow_run_id": 123,
+        "conclusion": "success",
+        "test_nodeids": ["backend/tests/test_contract_anchor.py::test_anchor"],
+    }
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert errors == []
