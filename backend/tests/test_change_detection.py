@@ -115,7 +115,7 @@ def test_baseline_selection_uses_longest_stable_window():
         assert baseline.observation_density is None
         assert baseline.documentation_bias_flag is True
         assert baseline.coverage_status == "unknown"
-        assert baseline.analysis_version == "longitudinal-baseline-v5-subject-coverage"
+        assert baseline.analysis_version == "longitudinal-baseline-v6-subject-scope-temporal-confidence"
         assert baseline.history_completeness == "complete"
         db.close()
     finally:
@@ -766,7 +766,7 @@ def test_insufficient_baseline_low_confidence():
         baseline = build_baseline(db, person.id, "fall", None, now)
         assert baseline is not None
         assert baseline.confidence.value == "low"
-        assert baseline.analysis_version == "longitudinal-baseline-v5-subject-coverage"
+        assert baseline.analysis_version == "longitudinal-baseline-v6-subject-scope-temporal-confidence"
 
         # A matching subject-specific observation window may establish this
         # baseline; domain-wide coverage above must never be borrowed.
@@ -791,7 +791,7 @@ def test_insufficient_baseline_low_confidence():
         assert updated_baseline.coverage_status == "covered"
         assert updated_baseline.is_stable is True
         assert updated_baseline.frequency_per_period is not None
-        assert updated_baseline.analysis_version == "longitudinal-baseline-v5-subject-coverage"
+        assert updated_baseline.analysis_version == "longitudinal-baseline-v6-subject-scope-temporal-confidence"
         db.refresh(baseline)
         assert baseline.is_active is False
         assert updated_baseline.is_active is True
