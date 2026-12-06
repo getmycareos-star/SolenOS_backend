@@ -5,7 +5,7 @@ receives this context as data; it never chooses the actor, recipient, or scope.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.services.caregiver_permissions import CAREGIVER_PERMISSION_KEYS, caregiver_has_permission
@@ -105,8 +105,65 @@ def _open_loop_context(row) -> dict:
     }
 
 
-def _safe_adaptation_capacity(event) -> dict | None:
-    """Expose only a recent, explicitly caregiver-reported capacity check-in."""
+def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | None:
+    """Reconcile recent explicit reports without letting an unknown answer erase recovery.
+
+    Callers may pass one event (legacy behavior) or the bounded event history.
+    A normal-capacity/recovery report clears older burden. A later unknown answer
+    reports uncertainty but does not reactivate burden that was already cleared.
+    Conversely, unknown never clears a still-current burden report.
+    """
+    if event is None:
+        return None
+    if isinstance(event, (list, tuple)):
+        instant = now or datetime.now(timezone.utc)
+        if instant.tzinfo is None:
+            instant = instant.replace(tzinfo=timezone.utc)
+        cutoff = instant - timedelta(days=21)
+        future_limit = instant + timedelta(days=1)
+        eligible = []
+        for item in event:
+            if _enum_value(getattr(item, "source", None)) != "caregiver_report":
+                continue
+            occurred = getattr(item, "occurred_at", None)
+            if not isinstance(occurred, datetime):
+                continue
+            if occurred.tzinfo is None:
+                occurred = occurred.replace(tzinfo=timezone.utc)
+            if cutoff <= occurred <= future_limit:
+                eligible.append((occurred, item))
+        if not eligible:
+            return None
+        eligible.sort(key=lambda pair: pair[0])
+        burdens = [
+            pair for pair in eligible
+            if _enum_value(getattr(pair[1], "event_type", None)) == "burden_source_reported"
+            and isinstance(getattr(pair[1], "event_data", None), dict)
+            and pair[1].event_data.get("intensity") in {"moderate", "high"}
+        ]
+        clearers = [
+            pair for pair in eligible
+            if _enum_value(getattr(pair[1], "event_type", None)) == "recovery_reported"
+            or (
+                _enum_value(getattr(pair[1], "event_type", None)) == "capacity_check_in"
+                and isinstance(getattr(pair[1], "event_data", None), dict)
+                and pair[1].event_data.get("capacity") == "normal"
+            )
+        ]
+        latest_burden = burdens[-1] if burdens else None
+        latest_clearer = clearers[-1] if clearers else None
+        if latest_burden and (latest_clearer is None or latest_burden[0] > latest_clearer[0]):
+            event = latest_burden[1]
+        else:
+            # Unknown/limited/very-limited reports are not clearing events, but
+            # the newest one is still the most accurate current self-report.
+            capacity_events = [
+                pair for pair in eligible
+                if _enum_value(getattr(pair[1], "event_type", None)) in {"capacity_check_in", "recovery_reported"}
+            ]
+            event = capacity_events[-1][1] if capacity_events else (latest_clearer[1] if latest_clearer else None)
+            if event is None and latest_burden:
+                event = latest_burden[1]
     if event is None or _enum_value(getattr(event, "source", None)) != "caregiver_report":
         return None
     data = getattr(event, "event_data", None)
@@ -129,7 +186,10 @@ def _safe_adaptation_capacity(event) -> dict | None:
     capacity = data.get("capacity")
     available_time = data.get("available_time")
     if capacity not in {"very_limited", "limited", "normal", "unknown"}:
-        return None
+        if event_type == "recovery_reported":
+            capacity = "normal"
+        else:
+            return None
     if available_time is not None and available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
         return None
     return {
@@ -282,7 +342,7 @@ def build_companion_caregiver_context(
         "measurement_system": _clean(getattr(caregiver, "measurement_system", None), limit=24),
         "communication_style": _clean(getattr(caregiver, "communication_style", None), limit=24),
         "adaptation_preferences": _safe_adaptation_preferences(getattr(adaptation_profile, "preferences", None)),
-        "caregiver_capacity": _safe_adaptation_capacity(adaptation_capacity),
+        "caregiver_capacity": _safe_adaptation_capacity(adaptation_capacity, now=now),
         "notification_preferences": ({
             "quiet_hours_enabled": bool(getattr(notification_preferences, "quiet_hours_enabled", False)),
             "quiet_hours_start": _clean(getattr(notification_preferences, "quiet_hours_start", None), limit=5),
