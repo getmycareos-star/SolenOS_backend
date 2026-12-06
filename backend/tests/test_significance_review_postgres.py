@@ -1,5 +1,6 @@
 """PostgreSQL API and append-only persistence tests for significance review decisions."""
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,7 +32,7 @@ def _session(client: TestClient, name: str):
     return value, {"Authorization": f"Bearer {value['access_token']}"}
 
 
-def _assessment(person_id: str):
+def _assessment(person_id: str, source_status: str = "recorded"):
     suffix = uuid.uuid4().hex
     assessment_id = f"sig-review-assessment-{suffix}"
     source_id = f"sig-review-source-{suffix}"
@@ -69,7 +70,7 @@ def _assessment(person_id: str):
             source_type="care_event",
             source_id=source_id,
             evidence_role="supporting",
-            source_status="recorded",
+            source_status=source_status,
             temporal_precision="exact",
         ))
         db.commit()
@@ -237,3 +238,68 @@ def test_postgres_significance_review_rejects_foreign_evidence_and_stale_review_
         },
     )
     assert stale.status_code == 409, stale.text
+
+
+
+def test_postgres_significance_review_rejects_retired_source_links():
+    client = TestClient(app)
+    owner, headers = _session(client, "Significance review retired source owner")
+    assessment_id, source_id = _assessment(owner["person"]["id"], source_status="withdrawn")
+    response = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+        json={
+            "action": "correct",
+            "reason": "This assessment relies on a source that has been withdrawn.",
+            "corrected_interpretation": "Do not treat the withdrawn source as current supporting evidence.",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert response.status_code == 422, response.text
+    db = SessionLocal()
+    try:
+        assert db.query(SignificanceAssessmentReviewEvent).filter_by(
+            assessment_id=assessment_id,
+        ).count() == 0
+    finally:
+        db.close()
+
+
+def test_postgres_significance_review_history_returns_latest_page_and_true_current_status():
+    client = TestClient(app)
+    owner, headers = _session(client, "Significance review bounded history owner")
+    assessment_id, _source_id = _assessment(owner["person"]["id"])
+    base_time = datetime.now(timezone.utc) - timedelta(minutes=5)
+    db = SessionLocal()
+    try:
+        db.add_all([
+            SignificanceAssessmentReviewEvent(
+                id=f"sig-review-history-{index}-{uuid.uuid4().hex}",
+                assessment_id=assessment_id,
+                person_id=owner["person"]["id"],
+                actor_caregiver_id=owner["caregiver"]["id"],
+                action="acknowledge" if index < 204 else "follow_up",
+                reason=f"Historical review decision number {index}.",
+                evidence_ids=[],
+                expected_previous_review_id=None,
+                request_fingerprint=f"{index:064x}",
+                created_at=base_time + timedelta(seconds=index),
+            )
+            for index in range(205)
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["review_history_truncated"] is True
+    assert len(body["reviews"]) == 200
+    assert body["reviews"][0]["reason"] == "Historical review decision number 5."
+    assert body["reviews"][-1]["reason"] == "Historical review decision number 204."
+    assert body["review_status"] == "follow_up"
