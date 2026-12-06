@@ -16,7 +16,10 @@ from sqlalchemy import and_, or_
 
 from app.core.database import SessionLocal
 from app.models.collaboration import EvidenceUpload
-from app.services.document_binary_storage import verify_document_binary
+from app.services.document_binary_storage import (
+    verify_document_binary,
+    verify_document_recovery_copy,
+)
 
 
 def _load_page(*, after, through, page_size: int):
@@ -89,6 +92,7 @@ def main() -> int:
     checked = 0
     failures = []
     counts = {"postgres": 0, "s3": 0, "unknown": 0}
+    recovery_copy_counts = {"checked": 0, "failed": 0}
     cursor = None
 
     while through is not None and (args.limit == 0 or checked < args.limit):
@@ -112,9 +116,23 @@ def main() -> int:
                 failures.append({
                     "evidence_id": str(upload.evidence_id),
                     "storage_backend": upload.storage_backend or "postgres",
+                    "storage_layer": "primary",
                     "error_type": type(exc).__name__,
                     "error": str(exc)[:300],
                 })
+            if backend == "s3":
+                recovery_copy_counts["checked"] += 1
+                try:
+                    verify_document_recovery_copy(upload)
+                except Exception as exc:
+                    recovery_copy_counts["failed"] += 1
+                    failures.append({
+                        "evidence_id": str(upload.evidence_id),
+                        "storage_backend": upload.storage_backend,
+                        "storage_layer": "postgres_recovery_copy",
+                        "error_type": type(exc).__name__,
+                        "error": str(exc)[:300],
+                    })
         cursor = next_cursor
 
     report = {
@@ -123,6 +141,7 @@ def main() -> int:
         "checked": checked,
         "failed": len(failures),
         "verified_by_backend": counts,
+        "s3_recovery_copies": recovery_copy_counts,
         "failures": failures,
         "read_only": True,
         "scan_consistency": "bounded_high_water_mark_not_transactional_snapshot",
