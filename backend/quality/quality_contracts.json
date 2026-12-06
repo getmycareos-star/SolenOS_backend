@@ -307,6 +307,47 @@
         "Sparse or missing baseline behavior requires broader longitudinal evaluation.",
         "All source families and consumer projections are not yet covered by as-of reconstruction tests."
       ]
+    },
+    {
+      "id": "QG-PUE-001",
+      "domain": "person_understanding",
+      "severity": "high",
+      "invariant": "Person understanding is a deterministic, read-only projection over the authenticated caregiver's person-scoped LCR retrieval; it preserves unknowns, source attribution, private/shared visibility, and non-causal interpretation boundaries.",
+      "authoritative_boundary": "LCR retrieval scope and visibility filters, historical_understanding.py, person_understanding.py, caregiver current-care API serializer, and caregiver-facing Care Record rendering.",
+      "required_failure_modes": [
+        "foreign_person_record",
+        "other_caregiver_private_perspective",
+        "partial_or_failed_retrieval",
+        "unknown_subject_classification",
+        "report_count_misrepresented_as_observation_coverage",
+        "association_misrepresented_as_causation",
+        "pending_baseline_promoted_without_review",
+        "unbounded_projection_payload"
+      ],
+      "test_files": [
+        "backend/tests/test_person_understanding.py",
+        "backend/tests/test_companion_conversation_postgres.py",
+        "backend/tests/test_appointment_workspace.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_person_understanding.py::test_person_understanding_composes_seven_dimensions_without_guessing_unknown_subjects",
+        "backend/tests/test_person_understanding.py::test_person_understanding_marks_partial_retrieval_instead_of_assuming_empty_domains_are_clear",
+        "backend/tests/test_person_understanding.py::test_person_understanding_includes_source_evidence_and_non_causal_relationships",
+        "backend/tests/test_person_understanding.py::test_person_understanding_preserves_decisions_and_outcomes_without_claiming_causation",
+        "backend/tests/test_person_understanding.py::test_dimension_reporting_activity_is_not_misrepresented_as_observation_coverage",
+        "backend/tests/test_person_understanding.py::test_personhood_preserves_private_vs_shared_caregiver_perspective_visibility",
+        "backend/tests/test_person_understanding.py::test_caregiver_person_understanding_response_is_bounded_and_preserves_unknowns",
+        "backend/tests/test_companion_conversation_postgres.py::test_lcr_context_excludes_other_caregivers_private_observations_perspectives_and_context",
+        "backend/tests/test_appointment_workspace.py::test_current_care_projection_is_read_only_and_person_scoped"
+      ],
+      "known_gaps": [
+        "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
+        "No labelled messy-care benchmark currently establishes domain-classification recall, false assignment rates, or coverage calibration.",
+        "Historical PUE snapshots are not persisted; immutable source revision reconstruction remains incomplete.",
+        "Caregiver usability and accessibility of the new progressive-disclosure summary require observed testing.",
+        "Concurrent corrections, withdrawals, and late-arriving evidence need end-to-end regression coverage."
+      ]
     }
   ]
 }
