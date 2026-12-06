@@ -2462,9 +2462,6 @@ def medication_treatment_continuity_intelligence(
         .all()
     )
     workspace_ids = [str(row.id) for row in appointment_workspace_rows]
-    appointment_ids = list({
-        str(row.appointment_id) for row in appointment_workspace_rows if row.appointment_id
-    })
     appointment_rows = (
         db.query(Appointment)
         .filter(Appointment.person_id == person_id)
