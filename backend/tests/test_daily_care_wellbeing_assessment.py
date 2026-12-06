@@ -97,3 +97,19 @@ def test_daily_care_missing_observation_source_is_unavailable_not_normal():
     result = _wellbeing_assessment_from_lcr({}, NOW)
     assert result["status"] == "unavailable"
     assert "No conclusion can be drawn" in result["interpretation_limit"]
+
+
+
+def test_daily_care_never_calls_partial_source_history_complete_even_if_flags_conflict():
+    result = _wellbeing_assessment_from_lcr(
+        _context(
+            [_observation("obs-1", 4, "evidence-1")],
+            status="partial",
+            candidate_scan_complete=True,
+            returned_history_complete=True,
+            has_more=False,
+        ),
+        NOW,
+    )
+    assert result["status"] == "partial"
+    assert result["history_complete"] is False
