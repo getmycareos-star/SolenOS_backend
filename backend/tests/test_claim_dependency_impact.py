@@ -79,3 +79,15 @@ def test_dict_edges_are_supported_without_mutating_input():
     result = build_claim_dependency_impact(source, "source")
     assert result["impacted_claims"][0]["claim_id"] == "summary"
     assert source == [{"claim_id": "summary", "depends_on_claim_id": "source", "dependency_type": "supports"}]
+
+
+def test_cycle_is_detected_when_both_cycle_nodes_were_discovered_from_separate_branches():
+    result = build_claim_dependency_impact([
+        edge("a", "root"),
+        edge("b", "root"),
+        edge("b", "a"),
+        edge("a", "b"),
+    ], "root")
+    assert result["status"] == "indeterminate_cycle"
+    assert result["cycle_detected"] is True
+    assert result["impact_complete"] is False
