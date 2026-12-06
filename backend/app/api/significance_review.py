@@ -80,7 +80,7 @@ def list_significance_assessment_reviews(
         SignificanceAssessmentReviewEvent.assessment_id == assessment_id,
         SignificanceAssessmentReviewEvent.person_id == person_id,
     ).order_by(
-        SignificanceAssessmentReviewEvent.created_at.desc(),
+        SignificanceAssessmentReviewEvent.sequence_number.desc(),
         SignificanceAssessmentReviewEvent.id.desc(),
     ).limit(201).all()
     truncated = len(rows) > 200
@@ -163,7 +163,7 @@ def create_significance_assessment_review(
         SignificanceAssessmentReviewEvent.assessment_id == assessment_id,
         SignificanceAssessmentReviewEvent.person_id == person_id,
     ).order_by(
-        SignificanceAssessmentReviewEvent.created_at.desc(),
+        SignificanceAssessmentReviewEvent.sequence_number.desc(),
         SignificanceAssessmentReviewEvent.id.desc(),
     ).first()
 
@@ -205,6 +205,7 @@ def create_significance_assessment_review(
         corrected_interpretation=(payload.corrected_interpretation or "").strip() or None,
         evidence_ids=normalized_evidence_ids,
         expected_previous_review_id=latest_id,
+        sequence_number=(int(latest.sequence_number) + 1) if latest else 1,
         request_fingerprint=request_fingerprint,
     )
     try:
