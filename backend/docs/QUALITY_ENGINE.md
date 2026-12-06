@@ -15,8 +15,8 @@ The Quality Engine coordinates verification of SolenOS software behavior. It is 
 
 ## Implemented foundations
 
-- `backend/quality/quality_contracts.json` contains thirteen contracts spanning identity, LCR promotion, provenance, correction, documents, Companion grounding, handoffs, PostgreSQL, privacy, longitudinal understanding, person understanding and Quality Engine self-verification.
-- Every contract has exact test node IDs, a per-failure-mode mapping to those node IDs, an explicit list of uncovered failure modes and a `known_gaps` list. The validator enforces a complete, non-overlapping partition of required failure modes. The current register contains 13 contracts, 60 unique test node IDs (66 contract-to-test mappings), and 22 explicitly uncovered failure modes; these are traceability counts, not pass rates.
+- `backend/quality/quality_contracts.json` contains fourteen contracts spanning identity, LCR promotion, provenance, correction, documents, Companion grounding, handoffs, PostgreSQL, privacy, longitudinal understanding, person understanding, Quality Engine self-verification, accuracy-evaluation governance and privacy-preserving product telemetry.
+- Every contract has exact test node IDs, a per-failure-mode mapping to those node IDs, an explicit list of uncovered failure modes and a `known_gaps` list. The validator enforces a complete, non-overlapping partition of required failure modes. The current register contains 14 contracts, 69 unique test node IDs (75 contract-to-test mappings), and 25 explicitly uncovered failure modes; these are traceability counts, not pass rates.
 - `backend/scripts/validate_quality_contracts.py` validates contract structure, repository-contained test paths, discoverable test files, exact test function names and evidence requirements.
 - `backend/scripts/validate_constitutional_register.py` invokes the quality-contract validator. The existing backend main validation workflow already runs the constitutional validator before the full test suite.
 - `backend/tests/test_quality_contract_registry.py` tests malformed mappings, missing files/functions, path traversal and exact-run evidence requirements.
@@ -24,6 +24,7 @@ The Quality Engine coordinates verification of SolenOS software behavior. It is 
 - `backend/scripts/validate_quality_test_results.py` fails CI when a mapped test is missing, skipped, failed, stale or associated with a different contract-register hash.
 - `backend/quality/accuracy_evaluation_policy.json` defines task-specific metrics and prohibits aggregate accuracy scores or model self-grading.
 - `backend/quality/accuracy_evaluation_dataset.json` is intentionally empty and marked `not_ready`; `backend/scripts/validate_accuracy_evaluation_dataset.py` prevents draft, single-reviewer, LLM-generated, tampered or non-held-out labels from becoming gold evaluation cases.
+- Existing `backend/docs/CONTINUOUS_PRODUCT_LEARNING.md` and its PostgreSQL tests are reused for product-quality telemetry. The Quality Engine does not create a second telemetry stream or treat usage events as care facts.
 - `backend/tests/test_quality_test_evidence.py` tests exact-node outcome generation and fail-closed validation.
 - `backend/scripts/build_quality_run_evidence.py` creates a workflow-level artifact bound to the exact commit SHA, workflow run, contract-register hash, per-contract test outcome report and required job outcomes.
 - `backend/tests/test_quality_run_evidence.py` tests the evidence builder's pass/fail rules.
@@ -65,7 +66,7 @@ Do not publish a single universal accuracy percentage. Measure separately by tas
 
 Report sample size, class distribution, precision/recall where applicable, critical error counts, abstention/unknown behavior, confidence calibration only when validated, and evaluator/model/prompt versions. Do not infer calibration from model self-reported confidence.
 
-The current accuracy dataset is NOT_READY: no independently adjudicated held-out cases exist, so no measured accuracy score is available. Clinical validity requires separately governed expert review and prospective evaluation. Software tests do not establish it.
+The current accuracy dataset is NOT_READY: no independently adjudicated held-out cases exist, so no measured accuracy score is available. Existing consent-gated product telemetry provides useful workflow-failure signals, but raw-event time-based retention, scheduled aggregation/reviewer operations and a production quality dashboard remain outstanding. Clinical validity requires separately governed expert review and prospective evaluation. Software tests do not establish it.
 
 ## Operational quality signals
 
