@@ -358,3 +358,70 @@ def test_deferred_follow_up_does_not_reopen_ahead_of_its_prerequisite():
     finally:
         db.close()
 
+def test_reappearing_appointment_follow_up_respects_existing_prerequisites():
+    from app.services.appointment_followup_sync import sync_appointment_followups
+
+    client = TestClient(app)
+    session_response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Appointment reappearance test", "caregiver_name": "Family caregiver"},
+    )
+    assert session_response.status_code == 201, session_response.text
+    body = session_response.json()
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+    person_id = body["person"]["id"]
+    caregiver_id = body["caregiver"]["id"]
+    workspace_id = "reappearing-follow-up-workspace"
+    payload = {
+        "followUps": [{
+            "id": "reappearing-stable-id",
+            "action": "Call the clinic to confirm the next appointment",
+            "status": "open",
+        }]
+    }
+
+    db = TestSessionLocal()
+    try:
+        sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=workspace_id, payload=payload,
+        )
+        db.commit()
+        follow_up = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
+        ).one()
+        follow_up_id = follow_up.id
+    finally:
+        db.close()
+
+    prerequisite = _loop(client, headers, "Receive the clinic response first")
+    linked = _add_dependency(client, headers, follow_up_id, prerequisite["id"])
+    assert linked.status_code == 200, linked.text
+
+    db = TestSessionLocal()
+    try:
+        sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=workspace_id, payload={"followUps": []},
+        )
+        db.commit()
+        cancelled = db.query(OpenLoopRecord).filter_by(id=follow_up_id).one()
+        assert cancelled.status == "cancelled"
+    finally:
+        db.close()
+
+    db = TestSessionLocal()
+    try:
+        sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=workspace_id, payload=payload,
+        )
+        db.commit()
+        reappeared = db.query(OpenLoopRecord).filter_by(id=follow_up_id).one()
+        assert reappeared.status == "blocked"
+        assert reappeared.dependency_blocked is True
+    finally:
+        db.close()
+
