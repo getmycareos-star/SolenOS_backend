@@ -220,3 +220,19 @@ def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
             "recorded_at": datetime.now(timezone.utc).isoformat(),
         },
     }
+
+
+def lock_incident_journal(db: Session, person_id: str, incident_id: str) -> bool:
+    """Serialize concurrent updates against the latest journal row on PostgreSQL."""
+    row = (
+        db.query(SafetyEventModel.id)
+        .filter(
+            SafetyEventModel.person_id == person_id,
+            SafetyEventModel.subject_type == "safety_incident",
+            SafetyEventModel.subject_id == incident_id,
+        )
+        .order_by(SafetyEventModel.timestamp.desc(), SafetyEventModel.id.desc())
+        .with_for_update()
+        .first()
+    )
+    return row is not None
