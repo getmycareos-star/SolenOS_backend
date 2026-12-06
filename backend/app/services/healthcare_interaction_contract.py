@@ -7,6 +7,7 @@ assertions and Open Loops continue to be written by their existing workflows.
 from __future__ import annotations
 
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 
 from fastapi import HTTPException
@@ -60,11 +61,29 @@ def _validate_items(items: Any, field: str, *, required_text: str, statuses: set
         return
     if not isinstance(items, list) or len(items) > _MAX_ITEMS:
         raise HTTPException(status_code=422, detail=f"{field} must be a list of at most {_MAX_ITEMS} items")
+    seen_ids: set[str] = set()
     for index, item in enumerate(items):
         prefix = f"{field}[{index}]"
         if not isinstance(item, dict):
             raise HTTPException(status_code=422, detail=f"{prefix} must be an object")
         _text(item.get(required_text), f"{prefix}.{required_text}", required=True)
+        raw_id = item.get("id")
+        if raw_id is not None:
+            if not isinstance(raw_id, str) or not raw_id.strip() or len(raw_id.strip()) > 200:
+                raise HTTPException(status_code=422, detail=f"{prefix}.id must be a non-empty string of at most 200 characters")
+            if raw_id.strip() in seen_ids:
+                raise HTTPException(status_code=422, detail=f"{field} contains duplicate item IDs")
+            seen_ids.add(raw_id.strip())
+        if "follow_up_required" in item and not isinstance(item.get("follow_up_required"), bool):
+            raise HTTPException(status_code=422, detail=f"{prefix}.follow_up_required must be a boolean")
+        timezone_value = item.get("timezone")
+        if timezone_value is not None:
+            if not isinstance(timezone_value, str) or not timezone_value.strip():
+                raise HTTPException(status_code=422, detail=f"{prefix}.timezone must be a valid IANA timezone")
+            try:
+                ZoneInfo(timezone_value.strip())
+            except (ZoneInfoNotFoundError, ValueError):
+                raise HTTPException(status_code=422, detail=f"{prefix}.timezone must be a valid IANA timezone")
         if statuses is not None:
             status = item.get("status", "unknown")
             if not isinstance(status, str) or status.strip().casefold() not in statuses:
@@ -77,7 +96,7 @@ def _validate_items(items: Any, field: str, *, required_text: str, statuses: set
             if (
                 not isinstance(evidence_ids, list)
                 or any(not isinstance(value, str) or not value.strip() for value in evidence_ids)
-                or len(set(evidence_ids)) != len(evidence_ids)
+                or len({value.strip() for value in evidence_ids if isinstance(value, str)}) != len(evidence_ids)
             ):
                 raise HTTPException(status_code=422, detail=f"{prefix}.evidence_ids must contain unique non-empty strings")
         for key in ("owner", "owner_role", "provider", "facility", "result_summary", "next_action", "source_quote"):
@@ -120,3 +139,36 @@ def validate_healthcare_interaction_payload(payload: dict[str, Any]) -> dict[str
         required_text="text",
     )
     return payload
+
+
+def validate_healthcare_interaction_evidence_references(db, person_id: str, payload: dict[str, Any]) -> set[str]:
+    """Ensure every nested source-evidence reference belongs to this person."""
+    from app.models.care import Evidence
+
+    interaction = payload.get("healthcareInteraction") if isinstance(payload, dict) else None
+    if not isinstance(interaction, dict):
+        return set()
+    evidence_ids: set[str] = set()
+    for collection in ("recommendations", "investigations", "referrals", "discharge_instructions"):
+        items = interaction.get(collection)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for raw_id in item.get("evidence_ids") or []:
+                evidence_ids.add(raw_id.strip())
+    if not evidence_ids:
+        return set()
+    found = {
+        str(row[0]) for row in db.query(Evidence.id).filter(
+            Evidence.person_id == str(person_id),
+            Evidence.id.in_(sorted(evidence_ids)),
+        ).all()
+    }
+    if found != evidence_ids:
+        raise HTTPException(
+            status_code=404,
+            detail="Healthcare interaction evidence must belong to this care record",
+        )
+    return evidence_ids
