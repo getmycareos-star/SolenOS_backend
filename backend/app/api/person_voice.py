@@ -16,11 +16,11 @@ from sqlalchemy.orm import Session
 
 from app.api.care_delta import _scoped_identity
 from app.core.database import get_db
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.care_continuity import create_assertion, _append_assertion_revision
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, _execution_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +72,7 @@ class PersonVoiceDecisionRecord(BaseModel):
     rationale: str | None = Field(default=None, max_length=2000)
     unresolved_questions: str | None = Field(default=None, max_length=2000)
     event_time_text: str | None = Field(default=None, max_length=80)
+    request_key: str | None = Field(default=None, min_length=8, max_length=128)
 
     @model_validator(mode="after")
     def validate_participation_evidence(self):
@@ -201,7 +202,61 @@ def create_person_voice_decision_record(
     """Persist the person's participation in a care decision as an attributed LCR assertion."""
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    request_fingerprint = _execution_fingerprint({
+        "decision_record": payload.model_dump(exclude={"request_key"}),
+    })
+    workflow = "person_voice_decision"
+    idempotency_fingerprint = (
+        _execution_fingerprint({
+            "person_id": str(person_id),
+            "workflow": workflow,
+            "caller_idempotency_key": payload.request_key.strip(),
+        })
+        if payload.request_key else None
+    )
     try:
+        if idempotency_fingerprint:
+            receipt = db.query(CareContinuityExecutionReceipt).filter(
+                CareContinuityExecutionReceipt.person_id == str(person_id),
+                CareContinuityExecutionReceipt.workflow == workflow,
+                CareContinuityExecutionReceipt.idempotency_key == idempotency_fingerprint,
+            ).one_or_none()
+            if receipt is not None:
+                source_refs = receipt.source_refs if isinstance(receipt.source_refs, dict) else {}
+                prior_assertion_id = str(source_refs.get("source_assertion_id") or "")
+                prior_assertion = db.query(CareAssertion).filter(
+                    CareAssertion.id == prior_assertion_id,
+                    CareAssertion.person_id == str(person_id),
+                    CareAssertion.field == "persons_voice.decision_participation",
+                ).one_or_none()
+                if prior_assertion is None:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="The earlier decision record exists in the execution history but its care record cannot be retrieved.",
+                    )
+                prior_context = prior_assertion.source_context if isinstance(prior_assertion.source_context, dict) else {}
+                if prior_context.get("decision_request_fingerprint") != request_fingerprint:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This request key was already used for a different Person's Voice decision record.",
+                    )
+                execution = execute_care_continuity_reconciliation(
+                    db,
+                    person_id,
+                    workflow=workflow,
+                    source_caregiver_id=caregiver_id,
+                    source_assertion_id=prior_assertion_id,
+                    idempotency_key=payload.request_key,
+                )
+                return {
+                    "assertion": _serialize(prior_assertion),
+                    "care_continuity_execution": execution,
+                    "idempotent_replay": True,
+                    "interpretation_limit": (
+                        "This is an attributed record of participation, not proof of consent, "
+                        "agreement, decision-making capacity, or that the outcome reflects the person's wishes."
+                    ),
+                }
         decision_summary = (
             f"Decision considered: {payload.decision_under_consideration.strip()}\n"
             f"Participation recorded: {payload.participation.replace('_', ' ')}\n"
@@ -231,6 +286,7 @@ def create_person_voice_decision_record(
             "rationale": (payload.rationale or "").strip() or None,
             "unresolved_questions": (payload.unresolved_questions or "").strip() or None,
             "decision_record_version": "person-voice-decision.v1",
+            "decision_request_fingerprint": request_fingerprint if payload.request_key else None,
             "assent_inferred": False,
         }
         source_text = "\n".join(
@@ -273,12 +329,14 @@ def create_person_voice_decision_record(
             workflow="person_voice_decision",
             source_caregiver_id=caregiver_id,
             source_assertion_id=str(assertion.id),
+            idempotency_key=payload.request_key,
         )
         db.commit()
         db.refresh(assertion)
         return {
             "assertion": _serialize(assertion),
             "care_continuity_execution": execution,
+            "idempotent_replay": False,
             "interpretation_limit": (
                 "This is an attributed record of participation, not proof of consent, "
                 "agreement, decision-making capacity, or that the outcome reflects the person's wishes."
