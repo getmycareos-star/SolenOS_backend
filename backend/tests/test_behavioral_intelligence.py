@@ -380,3 +380,84 @@ def test_uncertain_cause_does_not_discard_a_clearly_reported_behaviour():
     assert len(result["behavioural_findings"]) == 1
     assert result["behavioural_findings"][0]["category"] == "distress"
     assert result["coverage_and_uncertainty"]["excluded_observations"]["uncertain_or_inferred"] == 0
+
+
+
+def test_behavioral_baseline_requires_exact_subject_coverage_and_sufficient_history():
+    from app.services.behavioral_intelligence import apply_subject_specific_observation_coverage
+
+    rows = [
+        row(index, day=day, passage="Mum became agitated and paced around the room.")
+        for index, day in enumerate((1, 5, 10, 15, 20), start=1)
+    ]
+    projection = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    finding = projection["behavioural_findings"][0]
+    assert finding["category"] == "agitation"
+    assert finding["personal_history_reference"]["observation_coverage"] == "unknown"
+    assert projection["baseline"]["status"] == "not_established"
+
+    covered = apply_subject_specific_observation_coverage(
+        projection,
+        {
+            "agitation": {
+                "coverage_status": "covered",
+                "coverage_fraction": 1.0,
+                "records": [{"id": "agitation-coverage"}],
+                "limitations": [],
+            }
+        },
+    )
+    covered_finding = covered["behavioural_findings"][0]
+    assert covered["baseline"]["status"] == "established"
+    assert covered_finding["personal_history_reference"]["stable_personal_baseline_established"] is True
+    assert covered_finding["personal_history_reference"]["coverage_record_ids"] == ["agitation-coverage"]
+
+    partial = apply_subject_specific_observation_coverage(
+        projection,
+        {
+            "agitation": {
+                "coverage_status": "partial",
+                "coverage_fraction": 0.5,
+                "records": [{"id": "partial-agitation-coverage"}],
+                "limitations": ["Some days were not observed."],
+            }
+        },
+    )
+    assert partial["baseline"]["status"] == "provisional_only"
+    assert partial["behavioural_findings"][0]["personal_history_reference"]["stable_personal_baseline_established"] is False
+
+
+def test_behavioral_coverage_for_one_category_does_not_establish_another():
+    from app.services.behavioral_intelligence import apply_subject_specific_observation_coverage
+
+    rows = [
+        row(index, day=day, passage=passage)
+        for index, (day, passage) in enumerate((
+            (1, "Mum became agitated and paced around the room."),
+            (5, "Mum became agitated and paced around the room."),
+            (10, "Mum became agitated and paced around the room."),
+            (15, "Mum became agitated and paced around the room."),
+            (20, "Mum became agitated and paced around the room."),
+            (2, "Mum became distressed and cried."),
+            (6, "Mum became distressed and cried."),
+            (11, "Mum became distressed and cried."),
+            (16, "Mum became distressed and cried."),
+            (21, "Mum became distressed and cried."),
+        ), start=1)
+    ]
+    projection = build_behavioral_intelligence(rows, person_id=PERSON, as_of=NOW)
+    result = apply_subject_specific_observation_coverage(
+        projection,
+        {
+            "agitation": {
+                "coverage_status": "covered",
+                "coverage_fraction": 1.0,
+                "records": [{"id": "agitation-only"}],
+                "limitations": [],
+            }
+        },
+    )
+    by_category = {item["category"]: item for item in result["behavioural_findings"]}
+    assert by_category["agitation"]["personal_history_reference"]["stable_personal_baseline_established"] is True
+    assert by_category["distress"]["personal_history_reference"]["observation_coverage"] == "unknown"
+    assert by_category["distress"]["personal_history_reference"]["stable_personal_baseline_established"] is False
