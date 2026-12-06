@@ -727,6 +727,9 @@ def test_multi_caregiver_summary():
         data = response.json()
         assert len(data["caregivers"]) == 2
         assert len(data["active_responsibilities"]) == 2
+        assert len(data["coverage_assessments"]) == 2
+        assert all(item["coverage_status"] == "needs_confirmation" for item in data["coverage_assessments"])
+        assert data["coverage_gaps"] == []
 
         # The UI uses the session-scoped endpoint so a stale browser person ID
         # cannot cause a false 403 or be used to select another care record.
