@@ -74,7 +74,8 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
         if not isinstance(rows, list):
             return []
         allowed = {
-            "record_id", "source_type", "subject_type", "subject_id", "field",
+            "record_id", "decision_id", "outcome_id",
+            "source_type", "subject_type", "subject_id", "field",
             "claim_type", "title", "content", "caregiver_action",
             "lifecycle_status", "outcome_status",
             "decision_link_status", "is_intended_outcome", "epistemic_status", "information_status",
