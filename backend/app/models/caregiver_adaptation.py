@@ -38,3 +38,18 @@ class CaregiverAdaptationEvent(Base):
     event_data = Column(JSON, nullable=False, default=dict)
     occurred_at = Column(DateTime(timezone=True), nullable=False)
     recorded_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class CaregiverAdaptationRevision(Base):
+    __tablename__ = "caregiver_adaptation_revisions"
+    __table_args__ = (
+        UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
+        Index("ix_caregiver_adaptation_revisions_scope_time", "person_id", "caregiver_id", "created_at"),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
+    version = Column(Integer, nullable=False)
+    snapshot = Column(JSON, nullable=False)
+    change_source = Column(String(32), nullable=False, default="explicit_preference")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
