@@ -377,7 +377,9 @@ def _build_relationship_understanding(sources: dict[str, Any]) -> dict[str, Any]
         relation_type = str(row.get("relationship_type") or "").casefold()
         if relation_type in symmetric_types:
             left, right = sorted((left, right))
-        grouped[(left[0], left[1], right[0], right[1])].append(row)
+        # Different relationship predicates between the same endpoints are
+        # independent assertions, not successive versions of one assertion.
+        grouped[(left[0], left[1], relation_type, right[0], right[1])].append(row)
 
     latest_ids: set[str] = set()
     for versions in grouped.values():
