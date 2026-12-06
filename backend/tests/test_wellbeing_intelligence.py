@@ -317,3 +317,16 @@ def test_repeated_same_qualitative_state_does_not_claim_a_state_change():
         item["pattern_type"] == "wellbeing_reported_state_sequence"
         for item in evaluate_wellbeing_patterns(rows, NOW)
     )
+
+
+
+def test_retired_missing_or_unverifiable_document_sources_are_excluded():
+    rows = [
+        observation("retired", "appetite", 5, evidence=["retired-source"],
+                    evidence_status="deleted_by_caregiver"),
+        observation("missing", "appetite", 3, evidence=["missing-source"],
+                    source_status="missing_source"),
+        observation("unknown", "appetite", 1, evidence=["unknown-source"],
+                    source_status="source_status_unknown"),
+    ]
+    assert evaluate_wellbeing_patterns(rows, NOW) == []
