@@ -670,7 +670,13 @@ def _persist_structured_medication_treatment_questions(
         return re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
 
     for index, raw in enumerate(medications[:12]):
-        if not isinstance(raw, dict) or str(raw.get("status") or "").casefold() != "treatment_changed":
+        if not isinstance(raw, dict):
+            continue
+        treatment_status = str(raw.get("status") or "").strip().casefold()
+        if treatment_status not in {
+            "treatment_changed", "discontinued", "stopped", "started",
+            "dose_changed", "instructions_changed",
+        }:
             continue
         medication_name = str(raw.get("medication_name") or raw.get("name") or "").strip()
         selected_id = str(raw.get("medication_id") or "").strip()
@@ -712,7 +718,12 @@ def _persist_structured_medication_treatment_questions(
         subject_type = "medication" if selected_id else "medication_report"
         subject_id = selected_id or f"{event.id}:{index}"
         label = medication_name or "this medicine"
-        question_text = f"What are the current instructions for {label} after the reported treatment change?"
+        if treatment_status in {"discontinued", "stopped"}:
+            question_text = f"Was {label} stopped or discontinued, and what instructions should the care team follow now?"
+        elif treatment_status == "started":
+            question_text = f"What instructions were prescribed for {label}, and when should they take effect?"
+        else:
+            question_text = f"What are the current instructions for {label} after the reported treatment change?"
         rationale = (
             "A caregiver explicitly reported that medication treatment instructions changed. "
             "The current instruction must be confirmed before relying on the medication record."
@@ -725,7 +736,8 @@ def _persist_structured_medication_treatment_questions(
         context_item = {
             "source_kind": "daily_capture_extraction",
             "source_id": str(event.id),
-            "source_field": "treatment_change",
+            "source_field": "medication_discontinuation" if treatment_status in {"discontinued", "stopped"} else "medication_start" if treatment_status == "started" else "treatment_change",
+            "reported_change_kind": treatment_status,
             "medication_entry_index": index,
             "source_record_refs": [
                 {"record_type": "care_event", "record_id": str(event.id)},
