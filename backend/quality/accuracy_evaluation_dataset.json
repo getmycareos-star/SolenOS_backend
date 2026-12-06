@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "dataset_id": "solenos-heldout-accuracy-evaluation",
+  "dataset_version": "0.1.0",
+  "split": "held_out",
+  "status": "not_ready",
+  "cases": [],
+  "status_reason": "No independently adjudicated synthetic/de-identified cases have been registered. No accuracy score may be reported."
+}
