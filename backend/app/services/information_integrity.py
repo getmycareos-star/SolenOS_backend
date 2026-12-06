@@ -70,8 +70,9 @@ def build_information_integrity_overview(
     )
     late_recorded_evidence = sum(
         1 for row in evidence_inventory
-        if row.occurred_at is not None and row.uploaded_at is not None
-        and row.occurred_at < row.uploaded_at
+        if row.occurred_at is not None
+        and (getattr(row, "reported_at", None) or getattr(row, "created_at", None) or row.uploaded_at) is not None
+        and row.occurred_at < (getattr(row, "reported_at", None) or getattr(row, "created_at", None) or row.uploaded_at)
     )
 
     assertions = (
@@ -173,6 +174,11 @@ def build_information_integrity_overview(
         1 for row in observations
         if row.occurred_at is not None and row.recorded_at is not None
         and row.occurred_at < row.recorded_at
+    )
+    late_recorded_assertions = sum(
+        1 for row in assertions
+        if row.observed_at is not None and row.recorded_at is not None
+        and row.observed_at < row.recorded_at
     )
 
     dependencies = (
@@ -301,6 +307,14 @@ def build_information_integrity_overview(
             CareEvent.occurred_at_precision.in_(list(_UNKNOWN_TIME_STATES)),
         )
     )
+    late_recorded_events = _count(
+        db.query(func.count(CareEvent.id)).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.occurred_at.is_not(None),
+            CareEvent.recorded_at.is_not(None),
+            CareEvent.occurred_at < CareEvent.recorded_at,
+        )
+    )
     observation_time_unknown = _count(
         db.query(func.count(EvidenceObservation.id)).filter(
             EvidenceObservation.person_id == person_id,
@@ -316,7 +330,7 @@ def build_information_integrity_overview(
 
     warnings = []
     if assertions_without_source_anchor or missing_evidence_references:
-        warnings.append("Some active assertions lack a resolvable source anchor.")
+        warnings.append("Some active assertions lack a declared source anchor or contain an unresolved evidence reference.")
     if evidence_without_reporter:
         warnings.append("Some evidence has no explicit reporter/author attribution; uploader identity is not treated as reporter identity.")
     if observed_without_observer_or_method or observed_without_method:
@@ -408,11 +422,14 @@ def build_information_integrity_overview(
             "policy_limit": "Freshness is reported only where an explicit policy assessment exists. No global age threshold is inferred.",
         },
         "temporal_integrity": {
-            "evidence_with_unknown_or_legacy_precision": evidence_time_unknown,
-            "care_events_with_unknown_or_legacy_precision": event_time_unknown,
-            "observations_with_unknown_or_legacy_precision": observation_time_unknown,
+            "evidence_with_nonexact_or_legacy_precision": evidence_time_unknown,
+            "care_events_with_nonexact_or_legacy_precision": event_time_unknown,
+            "observations_with_nonexact_or_legacy_precision": observation_time_unknown,
             "late_recorded_evidence_after_event": late_recorded_evidence,
-            "interpretation_limit": "Counts identify declared unknown/approximate/legacy precision; they do not prove that exact timestamps are accurate.",
+            "late_recorded_care_events_after_event": late_recorded_events,
+            "late_recorded_assertions_after_observation": late_recorded_assertions,
+            "late_recorded_observations_after_event": late_recorded_observations,
+            "interpretation_limit": "Counts identify non-exact, approximate, date-only, unknown, or legacy precision; they do not prove that exact timestamps are accurate. Recording delay compares the event clock with the best available report/record clock and does not infer when a caregiver first knew the information.",
         },
         "reconciliation": {
             "pending_or_failed_execution_receipts": pending_receipts,
