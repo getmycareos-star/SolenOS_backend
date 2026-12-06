@@ -67,6 +67,9 @@ repeated reports prove deterioration.
 - No automatic emergency triage is performed.
 - Domain-specific extraction recall and precision have not been established against
   a clinically reviewed dementia-care corpus.
+- The PostgreSQL benchmark now exercises the Daily Care source-grounded extraction
+  persistence path, including the rule that relative time wording does not become
+  an invented event timestamp. That integration test still requires a passing CI run.
 - PostgreSQL integration tests have been added, but have not yet been executed in
   this working session against the dedicated benchmark database.
 
