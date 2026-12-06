@@ -22,6 +22,12 @@ database_url = configure_database_url(settings.database_url, railway_runtime=RAI
 
 # SQLite-only connection arguments must not leak into PostgreSQL.
 connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+if database_url.startswith(("postgresql://", "postgresql+")):
+    # Label sessions so Railway's database audit can distinguish backend
+    # connections from unnamed operator/maintenance sessions.
+    connect_args = {
+        "application_name": os.getenv("DATABASE_APPLICATION_NAME", "SolenOS_backend"),
+    }
 # The default SQLAlchemy QueuePool (5 connections + 10 overflow) was exhausted
 # by real caregiver browser journeys that load several LCR-backed panels at
 # once. Keep PostgreSQL concurrency bounded but large enough for normal page
