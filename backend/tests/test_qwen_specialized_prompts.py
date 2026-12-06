@@ -63,7 +63,7 @@ def test_all_ten_specialists_are_defined_and_have_distinct_responsibilities():
         "companion": ("actual question", "follow-up"),
         "handoff_appointment": ("recipient", "source-attributed", "product strength separate from prescribed dose", "prescriber or pharmacist"),
         "caregiver_continuity": ("does not prove", "without diagnosing"),
-        "medication_continuity": ("discontinued", "Never recommend", "temporal order does not establish medication causation", "validated clinical knowledge source", "missing administration records as unknown"),
+        "medication_continuity": ("discontinued", "Never recommend", "temporal order does not establish medication causation", "validated clinical knowledge source", "missing administration records as unknown", "scheduled as planned but not confirmed given", "medicine-supply concerns distinct"),
         "event_lifecycle": ("audit trail", "corrected"),
     }
     for domain, phrases in required.items():
