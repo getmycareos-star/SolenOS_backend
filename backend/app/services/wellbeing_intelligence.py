@@ -268,6 +268,10 @@ def evaluate_wellbeing_patterns(
     # Compare only a small, explicit vocabulary of reported everyday states.
     # No sentiment model, severity score, or free-text similarity is used.
     allowed_states = {
+        "eating_difficulty": {
+            "chewing_difficulty_reported", "swallowing_difficulty_reported",
+            "choking_reported", "eating_assistance_reported",
+        },
         "nutrition": {"reduced_appetite_or_intake", "usual_or_good_appetite"},
         "hydration": {"reduced_drinking", "usual_or_good_drinking"},
         "sleep": {"disrupted_sleep", "reported_sleep_well"},
