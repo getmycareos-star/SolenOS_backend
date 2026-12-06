@@ -130,7 +130,7 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
                 continue
             if occurred.tzinfo is None:
                 occurred = occurred.replace(tzinfo=timezone.utc)
-            if occurred < cutoff or occurred > instant + timedelta(minutes=5):
+            if occurred < cutoff or occurred > instant + timedelta(days=1):
                 continue
             event_type = _enum_value(getattr(item, "event_type", None))
             data = getattr(item, "event_data", None)
