@@ -905,6 +905,7 @@ def test_incident_recurrence_counts_distinct_event_days_not_incident_count():
     assert fall["recurrence_status"] == "repeated_on_distinct_days"
     assert fall["caregiver_review_required"] is True
     assert fall["recorded_time_used_as_event_time"] is False
+    assert fall["records"][0]["incident_id"] == "fall-c"
 
 
 def test_incident_recurrence_does_not_promote_approximate_or_unknown_dates():
