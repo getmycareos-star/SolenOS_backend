@@ -11,6 +11,7 @@ from app.services.safety_incident_lifecycle import (
     list_incidents,
     validate_hazard_mitigation,
     validate_supervision_review,
+    validate_incident_assignment,
     validate_incident_creation,
     validate_status_change,
 )
@@ -327,3 +328,40 @@ def test_supervision_reports_without_comparable_event_time_are_not_declared_conf
         ],
     }])
     assert signals["supervision_report_variances"] == []
+
+
+
+def test_incident_assignment_requires_same_record_validation_at_api_and_explained_unassignment():
+    assigned = validate_incident_assignment({
+        "caregiver_id": "caregiver-2",
+        "assignment_note": "Caregiver agreed to follow up on the reported overnight gap.",
+    })
+    assert assigned["assigned_to"] == "caregiver-2"
+    assert assigned["action"] == "assignment_changed"
+    with pytest.raises(ValueError):
+        validate_incident_assignment({"caregiver_id": None})
+    cleared = validate_incident_assignment({
+        "caregiver_id": None,
+        "assignment_note": "Previous owner is no longer available.",
+    })
+    assert cleared["assigned_to"] is None
+
+
+def test_incident_assignment_is_replayed_as_history_not_erased():
+    rows = [
+        _event("created", payload={
+            "category": "fall_or_near_fall",
+            "summary": "Reported near-fall",
+            "event_occurred_at": None,
+            "event_time_precision": "unknown",
+            "evidence_ids": [],
+        }, minute=0),
+        _event("assignment_changed", payload={
+            "assigned_to": "caregiver-2",
+            "assignment_note": "Agreed to check the handrail.",
+        }, minute=1),
+    ]
+    incident = list_incidents(_DB(rows), "person-1")[0]
+    assert incident["assigned_to"] == "caregiver-2"
+    assert incident["assignment_note"] == "Agreed to check the handrail."
+    assert incident["history"][-1]["action"] == "assignment_changed"
