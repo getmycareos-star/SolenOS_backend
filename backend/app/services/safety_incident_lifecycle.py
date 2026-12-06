@@ -113,6 +113,7 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "evidence_ids": payload.get("evidence_ids", []),
                 "status": "open", "resolution_note": None,
                 "hazard_mitigation": None, "assigned_to": None,
+                "assignment_note": None,
                 "supervision_reviews": [],
                 "created_at": event.timestamp.isoformat() if event.timestamp else None,
                 "updated_at": event.timestamp.isoformat() if event.timestamp else None,
@@ -140,6 +141,7 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 )
             elif action == "assignment_changed":
                 projection["assigned_to"] = payload.get("assigned_to")
+                projection["assignment_note"] = payload.get("assignment_note")
             elif action == "evidence_linked":
                 projection["evidence_ids"] = sorted(set(projection["evidence_ids"]) | set(payload.get("evidence_ids", [])))
             projection["updated_at"] = event.timestamp.isoformat() if event.timestamp else None
@@ -485,4 +487,21 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
             "recorded_at": datetime.now(timezone.utc).isoformat(),
             "review_status": "caregiver_report_not_independently_verified",
         },
+    }
+
+
+
+def validate_incident_assignment(payload: dict[str, Any]) -> dict[str, Any]:
+    caregiver_id = payload.get("caregiver_id")
+    if caregiver_id is not None and (not isinstance(caregiver_id, str) or not caregiver_id.strip()):
+        raise ValueError("A caregiver ID must be a non-empty string or null")
+    note = str(payload.get("assignment_note") or "").strip()
+    if len(note) > 1000:
+        raise ValueError("The assignment note is too long")
+    if caregiver_id is None and not note:
+        raise ValueError("Explain why the incident owner is being cleared")
+    return {
+        "action": "assignment_changed",
+        "assigned_to": caregiver_id,
+        "assignment_note": note or None,
     }
