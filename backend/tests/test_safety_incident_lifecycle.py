@@ -169,3 +169,20 @@ def test_active_safety_incidents_emit_review_candidates_without_changing_support
     assert result["automatic_adaptation_changes"] == 0
     assert result["automatic_handoffs_created"] == 0
     assert result["adaptation_review_candidates"][0]["support_requirement_changed"] is False
+
+
+def test_incident_event_time_must_be_valid_iso8601_and_never_falls_back_to_recorded_time():
+    with pytest.raises(ValueError):
+        validate_incident_creation({
+            "category": "fall_or_near_fall",
+            "summary": "Caregiver reports a fall",
+            "event_occurred_at": "sometime last week",
+            "event_time_precision": "approximate",
+        })
+    value = validate_incident_creation({
+        "category": "fall_or_near_fall",
+        "summary": "Caregiver reports a fall",
+        "event_occurred_at": "2026-12-02",
+        "event_time_precision": "date_only",
+    })
+    assert value["event_occurred_at"] == "2026-12-02"
