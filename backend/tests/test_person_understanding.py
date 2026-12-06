@@ -358,3 +358,37 @@ def test_personhood_category_can_be_explicitly_carried_by_assertion_kind_or_fiel
         },
     )
     assert result["personhood"]["identity_and_individuality"][0]["record_id"] == "identity-assertion"
+
+
+
+def test_companion_safe_person_understanding_preserves_domain_limits_and_is_bounded():
+    from app.services.lcr_context import _prompt_safe_person_understanding
+
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={"status": "unavailable"},
+    )
+    safe = _prompt_safe_person_understanding(projection)
+    assert safe["status"] == "unknown"
+    assert set(safe["dimensions"]) == {
+        "physical_condition", "cognitive_memory", "mood_behaviour", "mobility",
+        "daily_function_independence", "treatment_health", "lived_experience",
+    }
+    assert safe["dimensions"]["mobility"]["status"] == "unknown"
+    assert safe["dimensions"]["mobility"]["reporting_activity"]["is_observation_coverage"] is False
+    assert safe["relationships"]["causation_established"] is False
