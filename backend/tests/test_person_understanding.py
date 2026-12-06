@@ -1255,6 +1255,15 @@ def test_person_understanding_carries_source_coverage_aware_wellbeing_patterns()
             "status": "partial",
             "history_complete": False,
             "records_considered": 3,
+            "observations": [{
+                "record_id": "single-observation",
+                "domain": "hydration",
+                "attribute": "fluid_intake",
+                "value": "250",
+                "units": "ml",
+                "evidence_ids": ["single-source"],
+            }],
+            "eligible_observations_count": 1,
             "patterns": [{
                 "pattern_type": "wellbeing_domain_recurrence",
                 "title": "Repeated eating or appetite observations",
@@ -1269,7 +1278,9 @@ def test_person_understanding_carries_source_coverage_aware_wellbeing_patterns()
     assert projection["wellbeing_intelligence"]["status"] == "partial"
     assert physical["wellbeing_intelligence"]["history_complete"] is False
     assert physical["wellbeing_patterns"][0]["evidence_ids"] == ["evidence-1", "evidence-2"]
-    assert set(physical["evidence_record_ids"]) == {"evidence-1", "evidence-2"}
+    assert set(physical["evidence_record_ids"]) == {"evidence-1", "evidence-2", "single-source"}
+    assert physical["wellbeing_record_count"] == 1
+    assert physical["wellbeing_observations"][0]["record_id"] == "single-observation"
     assert physical["status"] == "available"
     assert projection["status"] == "partial"
     assert projection["wellbeing_intelligence"]["retrieval_complete"] is False
