@@ -798,7 +798,7 @@ def update_safety_incident(
     )
     if incident is None:
         raise HTTPException(status_code=404, detail="Safety incident not found in this care record")
-    if incident.get("category") == "unknown" and incident.get("journal_integrity_status") == "review_required":
+    if incident.get("journal_integrity_status") == "review_required":
         raise HTTPException(
             status_code=409,
             detail="This safety record could not be safely reconstructed. No changes can be made until its history is reviewed.",
