@@ -81,10 +81,10 @@ def upgrade():
             ),
         )
     indexes = {item["name"] for item in inspect(bind).get_indexes(TABLE)}
-    if "ix_sig_review_assessment_person_created" not in indexes:
+    if "ix_sig_review_assessment_person_sequence" not in indexes:
         op.create_index(
-            "ix_sig_review_assessment_person_created", TABLE,
-            ["assessment_id", "person_id", "created_at"],
+            "ix_sig_review_assessment_person_sequence", TABLE,
+            ["assessment_id", "person_id", "sequence_number"],
         )
     bind.execute(sa.text(f"""
         CREATE OR REPLACE FUNCTION {FUNCTION}()
@@ -189,8 +189,8 @@ def downgrade():
     bind.execute(sa.text("DROP FUNCTION IF EXISTS validate_significance_assessment_review_insert()"))
     bind.execute(sa.text(f"DROP FUNCTION IF EXISTS {FUNCTION}()"))
     indexes = {item["name"] for item in inspect(bind).get_indexes(TABLE)}
-    if "ix_sig_review_assessment_person_created" in indexes:
-        op.drop_index("ix_sig_review_assessment_person_created", table_name=TABLE)
+    if "ix_sig_review_assessment_person_sequence" in indexes:
+        op.drop_index("ix_sig_review_assessment_person_sequence", table_name=TABLE)
     op.drop_table(TABLE)
 ",
                 name="ck_sig_review_fingerprint_sha256",
@@ -201,9 +201,9 @@ def downgrade():
             ),
         )
     indexes = {item["name"] for item in inspect(bind).get_indexes(TABLE)}
-    if "ix_sig_review_assessment_person_created" not in indexes:
+    if "ix_sig_review_assessment_person_sequence" not in indexes:
         op.create_index(
-            "ix_sig_review_assessment_person_created", TABLE,
+            "ix_sig_review_assessment_person_sequence", TABLE,
             ["assessment_id", "person_id", "created_at"],
         )
     bind.execute(sa.text(f"""
@@ -253,6 +253,6 @@ def downgrade():
     bind.execute(sa.text(f"DROP TRIGGER IF EXISTS trg_significance_assessment_review_no_truncate ON {TABLE}"))
     bind.execute(sa.text(f"DROP FUNCTION IF EXISTS {FUNCTION}()"))
     indexes = {item["name"] for item in inspect(bind).get_indexes(TABLE)}
-    if "ix_sig_review_assessment_person_created" in indexes:
-        op.drop_index("ix_sig_review_assessment_person_created", table_name=TABLE)
+    if "ix_sig_review_assessment_person_sequence" in indexes:
+        op.drop_index("ix_sig_review_assessment_person_sequence", table_name=TABLE)
     op.drop_table(TABLE)
