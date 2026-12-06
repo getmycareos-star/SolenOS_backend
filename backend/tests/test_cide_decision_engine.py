@@ -9,6 +9,8 @@ from app.services.cide_decision_engine import (
     _information_gap_candidate,
     _open_question_candidate,
     _deduplicate_emergency_candidates,
+    _decision_instance_fingerprint,
+    _change_candidate,
 )
 
 
@@ -167,3 +169,82 @@ def test_rejected_change_is_not_reissued_and_inconclusive_change_requires_clarif
     candidate = _change_candidate(DB(), change, now)
     assert candidate["classification"] == "clarification_required"
     assert candidate["urgency"] == "unknown"
+
+
+def test_decision_instance_fingerprint_is_idempotent_but_allows_recurrence():
+    content = "same-decision-content"
+    first = _decision_instance_fingerprint(content, None)
+    repeated_first = _decision_instance_fingerprint(content, None)
+    recurrence_after_b = _decision_instance_fingerprint(content, "decision-b")
+    repeated_recurrence = _decision_instance_fingerprint(content, "decision-b")
+    recurrence_after_c = _decision_instance_fingerprint(content, "decision-c")
+    assert first == repeated_first
+    assert recurrence_after_b == repeated_recurrence
+    assert recurrence_after_b != first
+    assert recurrence_after_b != recurrence_after_c
+
+
+def test_change_decision_carries_same_person_supporting_source_and_requires_usable_baseline():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    baseline = SimpleNamespace(
+        confidence="high", coverage_status="covered",
+        history_completeness="complete", documentation_bias_flag=False,
+        is_active=True, is_stable=True, superseded_by_baseline_id=None,
+    )
+    change = SimpleNamespace(
+        significance_verdict="meaningful_candidate", change_type="increase",
+        change_direction="increasing", confirmation_status="confirmed",
+        baseline_id="baseline-1", current_coverage_status="covered",
+        previous_state="usually walks independently", current_state="needs help more often",
+        persistence_days=14, is_persistent=True, evidence_ids=["e1"],
+        subject_type="mobility", subject_id="person-1", id="change-supported-1",
+        person_id="person-1", explanation="Walking assistance was needed more often over two weeks.",
+        attention_candidate=True, follow_up_candidate=True, confidence=0.82,
+        comparison_window_start=now, comparison_window_end=now, created_at=now,
+    )
+    source_lookup = {
+        "e1": {
+            "record_type": "evidence", "source_id": "e1", "eligible": True,
+            "retired": False, "source_excerpt": "Caregiver reported increased walking assistance.",
+            "reported_by": "Family caregiver", "occurred_at": now.isoformat(),
+        }
+    }
+    candidate = _change_candidate(
+        object(), change, now, {"baseline-1": baseline}, source_lookup,
+    )
+    assert candidate["classification"] == "prompt_professional_attention"
+    assert candidate["evidence_ids"] == ["e1"]
+    assert candidate["source_snapshot"]["evidence_records"][0]["source_excerpt"].startswith("Caregiver reported")
+    assert candidate["baseline_comparison"]["baseline_history_completeness"] == "complete"
+
+
+def test_situation_decision_includes_linked_change_evidence_and_does_not_claim_recovery():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    change = SimpleNamespace(
+        id="change-1", evidence_ids=["e1"],
+        explanation="More help was needed when walking.",
+        previous_state="walks independently", current_state="needs assistance",
+        created_at=now,
+    )
+    situation = SimpleNamespace(
+        state="worsening", situation_type="decline_trajectory",
+        signal_ids=["e1"], change_ids=["change-1"], pattern_ids=[],
+        id="situation-1", person_id="person-1", title="Walking is becoming harder",
+        description="Walking assistance has increased.", explanation=None,
+        temporal_start=now, temporal_end=now, alternative_interpretations=[],
+        confidence=0.7, context=[],
+    )
+    source_lookup = {
+        "e1": {
+            "record_type": "evidence", "source_id": "e1", "eligible": True,
+            "retired": False, "source_excerpt": "Walking required more help.",
+        }
+    }
+    from app.services.cide_decision_engine import _situation_candidate
+    candidate = _situation_candidate(
+        situation, now, {"change-1": change}, source_lookup,
+    )
+    assert candidate["classification"] == "prompt_professional_attention"
+    assert candidate["evidence_ids"] == ["e1"]
+    assert candidate["source_snapshot"]["supporting_changes"][0]["change_id"] == "change-1"
+    assert candidate["source_snapshot"]["evidence_records"][0]["source_excerpt"] == "Walking required more help."

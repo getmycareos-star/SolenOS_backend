@@ -146,6 +146,15 @@ def _fingerprint(candidate: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+
+def _decision_instance_fingerprint(content_fingerprint: str, previous_decision_id: str | None) -> str:
+    if not previous_decision_id:
+        return content_fingerprint
+    return hashlib.sha256(
+        f"{content_fingerprint}|supersedes:{previous_decision_id}".encode("utf-8")
+    ).hexdigest()
+
+
 def _make_candidate(
     person_id: str, scope: str, classification: str, urgency: str,
     title: str, text: str, action: str, source_type: str, source_id: str,
@@ -187,7 +196,100 @@ def _make_candidate(
     return candidate
 
 
-def _change_candidate(db: Session, change: Change, now: datetime, baseline_lookup: dict[str, Baseline] | None = None) -> dict[str, Any] | None:
+
+def _load_source_record_lookup(
+    db: Session, person_id: str, source_ids: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Batch-resolve source references only within this person's care record."""
+    ids = sorted({str(value) for value in source_ids if value})
+    if not ids:
+        return {}
+    lookup: dict[str, dict[str, Any]] = {}
+
+    evidence_rows = db.query(Evidence).filter(
+        Evidence.person_id == person_id, Evidence.id.in_(ids),
+    ).all()
+    for row in evidence_rows:
+        retired = _value(row.evidence_status) in RETIRED_EVIDENCE_STATUSES
+        lookup[str(row.id)] = {
+            "record_type": "evidence",
+            "source_id": str(row.id),
+            "eligible": not retired,
+            "retired": retired,
+            "source_type": row.source_type,
+            "evidence_kind": row.evidence_kind,
+            "epistemic_status": row.epistemic_status,
+            "source_excerpt": (row.source_text or "")[:600],
+            "reported_by": row.reported_by_label or row.original_author,
+            "occurred_at": _iso(row.occurred_at),
+            "reported_at": _iso(row.reported_at),
+            "collected_at": _iso(row.collected_at),
+            "uploaded_at": _iso(row.uploaded_at),
+            "occurred_at_precision": row.occurred_at_precision,
+            "time_provenance": row.time_provenance,
+            "evidence_status": row.evidence_status,
+            "source_span_start": row.source_span_start,
+            "source_span_end": row.source_span_end,
+        }
+
+    assertion_rows = db.query(CareAssertion).filter(
+        CareAssertion.person_id == person_id,
+        CareAssertion.id.in_(ids),
+        CareAssertion.assertion_status.in_(("reported", "accepted")),
+    ).all()
+    for row in assertion_rows:
+        lookup[str(row.id)] = {
+            "record_type": "care_statement",
+            "source_id": str(row.id),
+            "eligible": True,
+            "retired": False,
+            "field": row.field,
+            "assertion_kind": row.assertion_kind,
+            "epistemic_status": row.epistemic_state,
+            "source_excerpt": " ".join(filter(None, (row.source_text, row.asserted_value)))[:600],
+            "reported_by": row.source_label,
+            "occurred_at": _iso(row.observed_at),
+            "recorded_at": _iso(row.recorded_at),
+            "event_time_text": row.event_time_text,
+            "source_context": row.source_context,
+        }
+
+    event_rows = db.query(CareEvent).filter(
+        CareEvent.person_id == person_id,
+        CareEvent.id.in_(ids),
+        ~func.lower(CareEvent.status).in_(tuple(_RETIRED_EVENT_STATES)),
+    ).all()
+    for row in event_rows:
+        lookup[str(row.id)] = {
+            "record_type": "care_event",
+            "source_id": str(row.id),
+            "eligible": True,
+            "retired": False,
+            "event_type": row.event_type,
+            "source_excerpt": " ".join(filter(None, (row.title, row.description)))[:600],
+            "occurred_at": _iso(row.occurred_at),
+            "recorded_at": _iso(row.recorded_at),
+            "occurred_at_precision": row.occurred_at_precision,
+            "time_provenance": row.time_provenance,
+            "status": row.status,
+        }
+    return lookup
+
+
+def _source_record_snapshots(
+    source_ids: list[str], source_lookup: dict[str, dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], list[str], list[str], list[str]]:
+    ids = sorted({str(value) for value in source_ids if value})
+    lookup = source_lookup or {}
+    records = [lookup[source_id] for source_id in ids if source_id in lookup]
+    eligible_ids = sorted(source_id for source_id in ids if source_id in lookup and lookup[source_id]["eligible"])
+    retired_ids = sorted(source_id for source_id in ids if source_id in lookup and lookup[source_id]["retired"])
+    unresolved_ids = sorted(set(ids) - set(eligible_ids) - set(retired_ids))
+    records.sort(key=lambda item: (item["record_type"], item["source_id"]))
+    records_truncated = len(records) > 20
+    return records[:20], eligible_ids, retired_ids, unresolved_ids, records_truncated
+
+def _change_candidate(db: Session, change: Change, now: datetime, baseline_lookup: dict[str, Baseline] | None = None, source_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     verdict = _value(change.significance_verdict)
     change_type = _value(change.change_type)
     direction = _value(change.change_direction)
@@ -265,9 +367,31 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         return None
 
     source_ids = [str(x) for x in (change.evidence_ids or []) if x]
+    if source_lookup is None and hasattr(db, "query"):
+        evidence_records, eligible_source_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(
+            source_ids, _load_source_record_lookup(db, str(change.person_id), source_ids),
+        )
+    else:
+        evidence_records, eligible_source_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(
+            source_ids, source_lookup,
+        )
+    if classification not in {"clarification_required", "conflicting_evidence"} and not eligible_source_ids:
+        classification, urgency = "clarification_required", "unknown"
+        action = "There is not enough linked source information to support this change yet. Review the original care notes before treating it as established."
+        missing.append("No eligible supporting care record could be linked to this change.")
+        escalation_reason = None
+    if retired_source_ids:
+        missing.append("Some linked records are no longer eligible to support the current assessment.")
+    if unresolved_source_ids:
+        missing.append("Some linked source references could not be found in this person's care record.")
     snapshot = {
         "source_type": "change",
         "source_id": str(change.id),
+        "raw_evidence_ids": source_ids,
+        "evidence_records": evidence_records,
+        "evidence_records_truncated": evidence_records_truncated,
+        "retired_source_ids": retired_source_ids,
+        "unresolved_source_ids": unresolved_source_ids,
         "subject_type": change.subject_type,
         "subject_id": change.subject_id,
         "change_type": change_type,
@@ -285,13 +409,17 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         str(change.person_id), f"change:{change.id}", classification, urgency,
         f"Change in {str(change.subject_type or 'care information').replace('_', ' ')}",
         change.explanation or "A change was identified in the person's care information.",
-        action, "change", str(change.id), source_ids, [],
+        action, "change", str(change.id), eligible_source_ids, [],
         snapshot, confidence=change.confidence,
         escalation_reason="The existing change assessment marked this finding for attention or follow-up."
         if urgency == "prompt" else None,
         baseline=baseline_comparison,
         evidence_assessment={
-            "evidence_count": len(source_ids),
+            "evidence_count": len(eligible_source_ids),
+            "evidence_records": evidence_records,
+            "evidence_records_truncated": evidence_records_truncated,
+            "retired_source_ids": retired_source_ids,
+            "unresolved_source_ids": unresolved_source_ids,
             "change_confidence": change.confidence,
             "significance_verdict": verdict,
             "confirmation_status": confirmation or "not_confirmed",
@@ -305,13 +433,15 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
             "finding_created_at": _iso(change.created_at),
             "evaluated_at": _iso(now),
         },
-        known_information=[change.previous_state, change.current_state] if change.previous_state or change.current_state else [],
+        known_information=[
+            value for value in (change.explanation, change.previous_state, change.current_state) if value
+        ],
         missing_information=missing,
         conflicting_information=conflicts,
     )
 
 
-def _situation_candidate(situation: Situation, now: datetime) -> dict[str, Any] | None:
+def _situation_candidate(situation: Situation, now: datetime, change_lookup: dict[str, Change] | None = None, source_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     state = _value(situation.state)
     kind = _value(situation.situation_type)
     if state == "improving" or kind == "recovery_trajectory":
@@ -329,17 +459,54 @@ def _situation_candidate(situation: Situation, now: datetime) -> dict[str, Any] 
     else:
         return None
 
-    evidence_ids = sorted({str(x) for x in (situation.signal_ids or []) if x})
     change_ids = sorted({str(x) for x in (situation.change_ids or []) if x})
+    linked_changes = [
+        change_lookup[change_id] for change_id in change_ids
+        if change_lookup is not None and change_id in change_lookup
+    ]
+    raw_evidence_ids = sorted({
+        str(source_id)
+        for source_id in (
+            [value for value in (situation.signal_ids or [])]
+            + [
+                evidence_id
+                for change in linked_changes
+                for evidence_id in (change.evidence_ids or [])
+            ]
+        )
+        if source_id
+    })
+    evidence_records, evidence_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(
+        raw_evidence_ids, source_lookup,
+    )
     pattern_ids = sorted({str(x) for x in (situation.pattern_ids or []) if x})
+    if change_lookup is not None and classification != "clarification_required" and not evidence_ids:
+        classification, urgency = "clarification_required", "unknown"
+        action = "There are not enough linked care records to support this change yet. Review the original notes before treating it as established."
     snapshot = {
         "source_type": "situation",
         "source_id": str(situation.id),
+        "raw_evidence_ids": raw_evidence_ids,
+        "evidence_records": evidence_records,
+        "evidence_records_truncated": evidence_records_truncated,
+        "retired_source_ids": retired_source_ids,
+        "unresolved_source_ids": unresolved_source_ids,
+        "supporting_changes": [
+            {
+                "change_id": str(change.id),
+                "explanation": change.explanation,
+                "previous_state": change.previous_state,
+                "current_state": change.current_state,
+                "evidence_ids": [str(x) for x in (change.evidence_ids or []) if x],
+                "created_at": _iso(change.created_at),
+            } for change in linked_changes
+        ],
         "situation_type": kind,
         "state": state,
         "title": situation.title,
         "description": situation.description,
-        "signal_ids": evidence_ids,
+        "signal_ids": [str(x) for x in (situation.signal_ids or []) if x],
+        "evidence_ids": evidence_ids,
         "change_ids": change_ids,
         "pattern_ids": pattern_ids,
         "temporal_start": _iso(situation.temporal_start),
@@ -349,12 +516,16 @@ def _situation_candidate(situation: Situation, now: datetime) -> dict[str, Any] 
     return _make_candidate(
         str(situation.person_id), f"situation:{situation.id}", classification, urgency,
         situation.title or "Care situation", situation.description or situation.explanation or "A care situation was identified.",
-        action, "situation", str(situation.id), [], [], snapshot,
+        action, "situation", str(situation.id), evidence_ids, [], snapshot,
         confidence=situation.confidence,
         escalation_reason="The existing situation assessment indicates worsening." if urgency == "prompt" else None,
         evidence_assessment={
-            "linked_signal_count": len(evidence_ids),
-            "linked_change_count": len(change_ids),
+            "linked_evidence_count": len(evidence_ids),
+            "evidence_records": evidence_records,
+            "evidence_records_truncated": evidence_records_truncated,
+            "retired_source_ids": retired_source_ids,
+            "unresolved_source_ids": unresolved_source_ids,
+            "linked_change_count": len(linked_changes),
             "linked_pattern_count": len(pattern_ids),
             "confidence": situation.confidence,
             "limitations": ["Situation confidence is not a clinically validated probability."],
@@ -368,9 +539,19 @@ def _situation_candidate(situation: Situation, now: datetime) -> dict[str, Any] 
             "reported_context": situation.context if isinstance(situation.context, (list, dict)) else [],
             "possible_explanations": situation.alternative_interpretations or [],
         },
-        known_information=[situation.description or situation.explanation] if (situation.description or situation.explanation) else [],
-        missing_information=["The cause of this change has not been established."]
-        if state in {"worsening", "improving"} else [],
+        known_information=[
+            value for value in (
+                situation.description or situation.explanation,
+                *[change.explanation for change in linked_changes if change.explanation],
+            ) if value
+        ],
+        missing_information=(
+            ["The cause of this change has not been established."]
+            if state in {"worsening", "improving"} else []
+        ) + (
+            ["Some linked source records are no longer eligible or could not be found."]
+            if retired_source_ids or unresolved_source_ids else []
+        ),
         conflicting_information=[],
     )
 
@@ -459,7 +640,9 @@ def _deduplicate_emergency_candidates(candidates: list[dict[str, Any]]) -> list[
         snapshot = {
             "source_type": "emergency_source_thread",
             "source_ids": sorted({str(item["source_id"]) for item in group}),
-            "source_records": snapshots,
+            "source_records": snapshots[:20],
+            "source_records_total_count": len(snapshots),
+            "source_records_truncated": len(snapshots) > 20,
             "matched_safety_phrases": signals,
             "evidence_ids": evidence_ids,
             "source_event_ids": event_ids,
@@ -611,11 +794,12 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
 
 
 
-def _contradiction_candidate(item: Contradiction) -> dict[str, Any] | None:
+def _contradiction_candidate(item: Contradiction, source_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     status = _value(item.resolution_status)
     if status in {"resolved", "closed", "dismissed", "withdrawn", "superseded"}:
         return None
-    evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    raw_evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    evidence_records, evidence_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(raw_evidence_ids, source_lookup)
     event_ids = [str(item.event_id)] if item.event_id else []
     snapshot = {
         "source_type": "contradiction", "source_id": str(item.id),
@@ -624,7 +808,12 @@ def _contradiction_candidate(item: Contradiction) -> dict[str, Any] | None:
         "resolution_status": status, "resolution_notes": item.resolution_notes,
         "unresolved_remainder": item.unresolved_remainder,
         "effective_from": _iso(item.effective_from), "effective_to": _iso(item.effective_to),
-        "evidence_ids": evidence_ids, "source_assertion_ids": item.source_assertion_ids or [],
+        "raw_evidence_ids": raw_evidence_ids,
+        "evidence_ids": evidence_ids,
+        "evidence_records": evidence_records,
+        "retired_source_ids": retired_source_ids,
+        "unresolved_source_ids": unresolved_source_ids,
+        "source_assertion_ids": item.source_assertion_ids or [],
     }
     return _make_candidate(
         str(item.person_id), f"contradiction:{item.id}", "conflicting_evidence", "unknown",
@@ -633,15 +822,24 @@ def _contradiction_candidate(item: Contradiction) -> dict[str, Any] | None:
         "Review the original reports and clarify what each person observed and when. Keep both reports visible until the difference is understood.",
         "contradiction", str(item.id), evidence_ids, event_ids, snapshot,
         escalation_reason="An unresolved conflict exists in the person's care information.",
-        evidence_assessment={"evidence_count": len(evidence_ids), "resolution_status": status},
+        evidence_assessment={
+            "evidence_count": len(evidence_ids), "evidence_records": evidence_records,
+            "evidence_records_truncated": evidence_records_truncated,
+            "retired_source_ids": retired_source_ids,
+            "unresolved_source_ids": unresolved_source_ids,
+            "resolution_status": status,
+        },
         temporal_assessment={"effective_from": _iso(item.effective_from), "effective_to": _iso(item.effective_to)},
         known_information=[item.description] if item.description else [],
-        missing_information=["Which report applies to the same time period and care detail?"],
+        missing_information=["Which report applies to the same time period and care detail?"] + (
+            ["Some linked source records are no longer eligible or could not be found."]
+            if retired_source_ids or unresolved_source_ids else []
+        ),
         conflicting_information=[item.description] if item.description else ["The reports disagree."],
     )
 
 
-def _information_gap_candidate(item: InformationGap) -> dict[str, Any] | None:
+def _information_gap_candidate(item: InformationGap, source_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     status = _value(item.lifecycle_status)
     if status not in {"open", "partially_resolved", "reopened"}:
         return None
@@ -652,7 +850,8 @@ def _information_gap_candidate(item: InformationGap) -> dict[str, Any] | None:
     if priority not in {"critical", "high"} and reason != "conflicting":
         return None
     classification = "conflicting_evidence" if reason == "conflicting" else "clarification_required"
-    evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    raw_evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    evidence_records, evidence_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(raw_evidence_ids, source_lookup)
     question = item.description or f"More information is needed about {item.field.replace('_', ' ')}."
     snapshot = {
         "source_type": "information_gap", "source_id": str(item.id),
@@ -660,7 +859,10 @@ def _information_gap_candidate(item: InformationGap) -> dict[str, Any] | None:
         "field": item.field, "epistemic_state": _value(item.epistemic_state),
         "gap_reason": reason, "priority": _value(item.priority),
         "lifecycle_status": status, "description": item.description,
-        "expected_by": _iso(item.expected_by), "evidence_ids": evidence_ids,
+        "expected_by": _iso(item.expected_by), "raw_evidence_ids": raw_evidence_ids,
+        "evidence_ids": evidence_ids, "evidence_records": evidence_records,
+        "evidence_records_truncated": evidence_records_truncated,
+        "retired_source_ids": retired_source_ids, "unresolved_source_ids": unresolved_source_ids,
         "context": item.context or [],
     }
     return _make_candidate(
@@ -669,15 +871,23 @@ def _information_gap_candidate(item: InformationGap) -> dict[str, Any] | None:
         question,
         "Answer this only if you know. If you are unsure, leave it unanswered; SolenOS will keep the information marked as unknown.",
         "information_gap", str(item.id), evidence_ids, [], snapshot,
-        evidence_assessment={"epistemic_state": _value(item.epistemic_state), "gap_reason": reason},
+        evidence_assessment={
+            "epistemic_state": _value(item.epistemic_state), "gap_reason": reason,
+            "evidence_records": evidence_records,
+            "retired_source_ids": retired_source_ids,
+            "unresolved_source_ids": unresolved_source_ids,
+        },
         temporal_assessment={"expected_by": _iso(item.expected_by), "created_at": _iso(item.created_at)},
         known_information=[item.description] if item.description else [],
-        missing_information=[question],
+        missing_information=[question] + (
+            ["Some linked source records are no longer eligible or could not be found."]
+            if retired_source_ids or unresolved_source_ids else []
+        ),
         conflicting_information=[question] if classification == "conflicting_evidence" else [],
     )
 
 
-def _open_question_candidate(item: OpenQuestion) -> dict[str, Any] | None:
+def _open_question_candidate(item: OpenQuestion, source_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     status = _value(item.status)
     necessity = _value(item.necessity)
     if (
@@ -686,7 +896,8 @@ def _open_question_candidate(item: OpenQuestion) -> dict[str, Any] | None:
         or necessity not in {"necessary", "required"}
     ):
         return None
-    evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    raw_evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    evidence_records, evidence_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(raw_evidence_ids, source_lookup)
     snapshot = {
         "source_type": "open_question", "source_id": str(item.id),
         "subject_type": item.subject_type, "subject_id": item.subject_id,
@@ -694,16 +905,26 @@ def _open_question_candidate(item: OpenQuestion) -> dict[str, Any] | None:
         "priority": _value(item.priority), "status": status,
         "intended_answerer_role": item.intended_answerer_role,
         "intended_answerer_label": item.intended_answerer_label,
-        "asked_at": _iso(item.asked_at), "evidence_ids": evidence_ids,
+        "asked_at": _iso(item.asked_at), "raw_evidence_ids": raw_evidence_ids,
+        "evidence_ids": evidence_ids, "evidence_records": evidence_records,
+        "retired_source_ids": retired_source_ids, "unresolved_source_ids": unresolved_source_ids,
     }
     return _make_candidate(
         str(item.person_id), f"open_question:{item.id}", "clarification_required", "unknown",
         "A care detail still needs clarification", item.question,
         "Answer only if you know. If you are unsure, leave it open rather than guessing.",
         "open_question", str(item.id), evidence_ids, [], snapshot,
-        evidence_assessment={"necessity": _value(item.necessity), "priority": _value(item.priority)},
+        evidence_assessment={
+            "necessity": _value(item.necessity), "priority": _value(item.priority),
+            "evidence_records": evidence_records,
+            "retired_source_ids": retired_source_ids,
+            "unresolved_source_ids": unresolved_source_ids,
+        },
         temporal_assessment={"asked_at": _iso(item.asked_at)},
-        missing_information=[item.question],
+        missing_information=[item.question] + (
+            ["Some linked source records are no longer eligible or could not be found."]
+            if retired_source_ids or unresolved_source_ids else []
+        ),
     )
 
 
@@ -741,23 +962,44 @@ def screen_cide_emergency_safety(
 
 
 def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, decisions: Table) -> tuple[str, bool]:
-    fingerprint = candidate["decision_fingerprint"]
+    content_fingerprint = candidate["decision_fingerprint"]
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"), {
             "lock_key": "cide-decision:" + candidate["person_id"] + ":" + candidate["decision_scope_key"],
         })
+    superseded_ids = select(decisions.c.supersedes_decision_id).where(
+        decisions.c.person_id == candidate["person_id"],
+        decisions.c.decision_scope_key == candidate["decision_scope_key"],
+        decisions.c.supersedes_decision_id.is_not(None),
+    )
+    previous = db.execute(select(
+        decisions.c.id, decisions.c.decision_fingerprint, decisions.c.source_snapshot,
+    ).where(
+        decisions.c.person_id == candidate["person_id"],
+        decisions.c.decision_scope_key == candidate["decision_scope_key"],
+        decisions.c.decision_engine_version.is_not(None),
+        ~decisions.c.id.in_(superseded_ids),
+    ).order_by(decisions.c.created_at.desc(), decisions.c.id.desc()).limit(1)).first()
+    previous_id = str(previous.id) if previous else None
+    previous_snapshot = previous.source_snapshot if previous and isinstance(previous.source_snapshot, dict) else {}
+    previous_content_fingerprint = previous_snapshot.get("decision_content_fingerprint")
+    if previous and (
+        previous_content_fingerprint == content_fingerprint
+        or (previous_content_fingerprint is None and previous.decision_fingerprint == content_fingerprint)
+    ):
+        return previous_id, False
+
+    fingerprint = _decision_instance_fingerprint(content_fingerprint, previous_id)
     existing = db.execute(select(decisions.c.id).where(
         decisions.c.person_id == candidate["person_id"],
         decisions.c.decision_fingerprint == fingerprint,
     )).first()
     if existing:
         return str(existing[0]), False
-
-    previous = db.execute(select(decisions.c.id).where(
-        decisions.c.person_id == candidate["person_id"],
-        decisions.c.decision_scope_key == candidate["decision_scope_key"],
-        decisions.c.decision_engine_version.is_not(None),
-    ).order_by(decisions.c.created_at.desc(), decisions.c.id.asc()).limit(1)).first()
+    source_snapshot = {
+        **candidate["source_snapshot"],
+        "decision_content_fingerprint": content_fingerprint,
+    }
 
     values = {
         "id": str(uuid.uuid4()),
@@ -767,7 +1009,7 @@ def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, de
         "decision_status": "recorded",
         "decided_at": now,
         "recorded_at": now,
-        "context": json.dumps(candidate["source_snapshot"], sort_keys=True, ensure_ascii=False),
+        "context": json.dumps(source_snapshot, sort_keys=True, ensure_ascii=False),
         "evidence_ids": candidate["evidence_ids"],
         "created_at": now,
         "decision_scope_key": candidate["decision_scope_key"],
@@ -786,8 +1028,8 @@ def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, de
         "conflicting_information": candidate["conflicting_information"],
         "recommended_action": candidate["recommended_action"],
         "escalation_reason": candidate["escalation_reason"],
-        "source_snapshot": candidate["source_snapshot"],
-        "supersedes_decision_id": str(previous[0]) if previous else None,
+        "source_snapshot": source_snapshot,
+        "supersedes_decision_id": previous_id,
     }
     allowed = set(decisions.c.keys())
     try:
@@ -822,20 +1064,50 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
     situations_truncated = len(situations) > 500
     situations = situations[:500]
 
+    contradictions = db.query(Contradiction).filter(
+        Contradiction.person_id == person_id,
+    ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).limit(501).all()
+    contradictions_truncated = len(contradictions) > 500
+    contradictions = contradictions[:500]
+    gaps = db.query(InformationGap).filter(
+        InformationGap.person_id == person_id,
+    ).order_by(InformationGap.created_at.asc(), InformationGap.id.asc()).limit(501).all()
+    gaps_truncated = len(gaps) > 500
+    gaps = gaps[:500]
+    questions = db.query(OpenQuestion).filter(
+        OpenQuestion.person_id == person_id,
+    ).order_by(OpenQuestion.asked_at.asc(), OpenQuestion.id.asc()).limit(501).all()
+    questions_truncated = len(questions) > 500
+    questions = questions[:500]
+
     baseline_ids = sorted({str(change.baseline_id) for change in changes if change.baseline_id})
     baseline_rows = db.query(Baseline).filter(
         Baseline.person_id == person_id,
         Baseline.id.in_(baseline_ids),
     ).all() if baseline_ids else []
     baseline_lookup = {str(row.id): row for row in baseline_rows}
+    change_lookup = {str(row.id): row for row in changes}
+    raw_source_ids = sorted({
+        str(source_id)
+        for source_id in (
+            [value for change in changes for value in (change.evidence_ids or [])]
+            + [value for situation in situations for value in (situation.signal_ids or [])]
+            + [value for item in contradictions for value in (item.evidence_ids or [])]
+            + [value for item in gaps for value in (item.evidence_ids or [])]
+            + [value for item in questions for value in (item.evidence_ids or [])]
+        )
+        if source_id
+    })
+    source_refs_truncated = len(raw_source_ids) > 5000
+    source_lookup = _load_source_record_lookup(db, person_id, raw_source_ids[:5000])
 
     candidates: list[dict[str, Any]] = []
     for change in changes:
-        candidate = _change_candidate(db, change, now, baseline_lookup)
+        candidate = _change_candidate(db, change, now, baseline_lookup, source_lookup)
         if candidate:
             candidates.append(candidate)
     for situation in situations:
-        candidate = _situation_candidate(situation, now)
+        candidate = _situation_candidate(situation, now, change_lookup, source_lookup)
         if candidate:
             candidates.append(candidate)
     emergency_truncated = bool(db.info.pop("cide_emergency_scan_truncated", False))
@@ -844,28 +1116,16 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         candidates.extend(emergency_candidates)
     else:
         emergency_truncated = emergency_truncated
-    contradictions = db.query(Contradiction).filter(
-        Contradiction.person_id == person_id,
-    ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).limit(501).all()
-    contradictions_truncated = len(contradictions) > 500
-    for contradiction in contradictions[:500]:
-        candidate = _contradiction_candidate(contradiction)
+    for contradiction in contradictions:
+        candidate = _contradiction_candidate(contradiction, source_lookup)
         if candidate:
             candidates.append(candidate)
-    gaps = db.query(InformationGap).filter(
-        InformationGap.person_id == person_id,
-    ).order_by(InformationGap.created_at.asc(), InformationGap.id.asc()).limit(501).all()
-    gaps_truncated = len(gaps) > 500
-    for gap in gaps[:500]:
-        candidate = _information_gap_candidate(gap)
+    for gap in gaps:
+        candidate = _information_gap_candidate(gap, source_lookup)
         if candidate:
             candidates.append(candidate)
-    questions = db.query(OpenQuestion).filter(
-        OpenQuestion.person_id == person_id,
-    ).order_by(OpenQuestion.asked_at.asc(), OpenQuestion.id.asc()).limit(501).all()
-    questions_truncated = len(questions) > 500
-    for question in questions[:500]:
-        candidate = _open_question_candidate(question)
+    for question in questions:
+        candidate = _open_question_candidate(question, source_lookup)
         if candidate:
             candidates.append(candidate)
 
@@ -874,10 +1134,11 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "contradictions_scanned": min(len(contradictions), 500),
         "information_gaps_scanned": min(len(gaps), 500),
         "open_questions_scanned": min(len(questions), 500),
+        "source_references_scanned": min(len(raw_source_ids), 5000),
     }
     source_scan_truncated = any((
         changes_truncated, situations_truncated, contradictions_truncated,
-        gaps_truncated, questions_truncated, emergency_truncated,
+        gaps_truncated, questions_truncated, emergency_truncated, source_refs_truncated,
     ))
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
     limitations = [
