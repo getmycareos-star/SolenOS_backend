@@ -243,6 +243,9 @@ def test_person_understanding_preserves_decisions_and_outcomes_without_claiming_
     support = result["care_support_considerations"]
     assert support["decision_support_status"] == "available"
     assert support["recorded_decisions"][0]["decision_id"] == "decision-1"
+    assert support["recorded_decisions"][0]["record_id"] == "decision-1"
+    assert support["reported_outcomes"][0]["record_id"] == "outcome-1"
+    assert support["reported_outcomes"][0]["decision_id"] == "decision-1"
     assert support["reported_outcomes"][0]["decision_link_status"] == "verified_same_person"
     assert support["recorded_decisions"][0]["lifecycle_status"] == "recorded"
     assert support["reported_outcomes"][0]["content"] == "Caregiver reported a calmer evening."
