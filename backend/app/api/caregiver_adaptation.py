@@ -387,10 +387,23 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
     if payload.capacity_state is not None and payload.capacity_state != previous_capacity_state:
         capacity_event_data = _capacity_event_data(payload.capacity_state)
         if capacity_event_data is not None:
+            previous_available_time = previous_capacity_state.get("available_time")
+            previous_capacity = (
+                "very_limited" if previous_available_time == "very_limited"
+                else "limited" if previous_available_time == "limited"
+                else "normal" if previous_available_time in {"some", "available"}
+                else "unknown"
+            )
+            is_reported_recovery = (
+                previous_capacity in {"very_limited", "limited"}
+                and capacity_event_data.get("capacity") == "normal"
+            )
             db.add(CaregiverAdaptationEvent(
                 id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-                event_type="capacity_check_in", source="caregiver_report",
-                event_data=capacity_event_data, occurred_at=datetime.now(timezone.utc),
+                event_type="recovery_reported" if is_reported_recovery else "capacity_check_in",
+                source="caregiver_report",
+                event_data={"capacity": "normal"} if is_reported_recovery else capacity_event_data,
+                occurred_at=datetime.now(timezone.utc),
             ))
     if payload.burden_report is not None:
         db.add(CaregiverAdaptationEvent(
