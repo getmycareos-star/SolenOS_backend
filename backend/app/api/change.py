@@ -2126,15 +2126,22 @@ def get_functional_independence_intelligence(
     from app.services.functional_independence import build_functional_independence_intelligence
 
     reference_time = _parse_reference_time(as_of) or datetime.now(timezone.utc)
-    from app.services.functional_independence_retrieval import load_functional_independence_observations
+    from app.services.functional_independence_retrieval import (
+        load_functional_independence_observations,
+        load_functional_independence_baselines,
+    )
 
     source_rows, truncated = load_functional_independence_observations(
         db,
         person_id,
         limit=limit,
     )
+    activity_baselines = load_functional_independence_baselines(
+        db, person_id, as_of=reference_time,
+    )
     return build_functional_independence_intelligence(
         source_rows, person_id=person_id, as_of=reference_time, truncated=truncated,
+        activity_baselines=activity_baselines,
     )
 
 class CideOutcomeInput(BaseModel):

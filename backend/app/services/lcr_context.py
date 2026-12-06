@@ -3314,11 +3314,15 @@ def build_lcr_context(
     # retrieve only a small recent slice; that slice is not a sound basis for
     # longitudinal ability comparisons.
     from app.services.functional_independence import build_functional_independence_intelligence
-    from app.services.functional_independence_retrieval import load_functional_independence_observations
+    from app.services.functional_independence_retrieval import (
+        load_functional_independence_observations,
+        load_functional_independence_baselines,
+    )
     if only_sources is not None and "evidence_observations" not in only_sources:
         # Source-filtered retrievals must not silently expand into a full
         # functional-history query outside the caller's requested source set.
         functional_rows = []
+        functional_baselines = []
         functional_truncated = False
         functional_retrieval_status = "unavailable"
     else:
@@ -3328,6 +3332,7 @@ def build_lcr_context(
                 str(person_id),
                 limit=2000,
             )
+            functional_baselines = load_functional_independence_baselines(db, str(person_id))
             functional_retrieval_status = (
                 "partial" if functional_truncated
                 else "available" if functional_rows
@@ -3335,12 +3340,14 @@ def build_lcr_context(
             )
         except SQLAlchemyError:
             functional_rows = []
+            functional_baselines = []
             functional_truncated = True
             functional_retrieval_status = "unavailable"
     result["functional_independence"] = build_functional_independence_intelligence(
         functional_rows,
         person_id=str(person_id),
         truncated=bool(functional_truncated),
+        activity_baselines=functional_baselines,
     )
     result["functional_independence"]["retrieval_status"] = functional_retrieval_status
     result["functional_independence"]["history_complete"] = not bool(functional_truncated)

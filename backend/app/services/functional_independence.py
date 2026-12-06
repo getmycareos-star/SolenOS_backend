@@ -509,6 +509,9 @@ def build_functional_independence_intelligence(
                     "evidence_ids": item["evidence_ids"],
                     "reporters": item["reporters"],
                     "report_count": item["report_count"],
+                    "baseline_id": item.get("baseline_id"),
+                    "baseline_qualification": item.get("baseline_qualification"),
+                    "provisional": item.get("baseline_provisional", True),
                 }
 
             measure_profiles[measure] = {
@@ -531,9 +534,10 @@ def build_functional_independence_intelligence(
                 "distinct_observation_days": len(event_days),
                 "observation_span_days": span_days,
                 "repeated_increase_days": repeated_increase_days,
-                "conflict_count": len(conflicts),
-                "conflicts_truncated": len(conflicts) > 20,
-                "same_time_disagreements": conflicts[:20],
+                "conflict_count": len(trend_conflicts),
+                "historical_conflict_count": len(conflicts) - len(trend_conflicts),
+                "conflicts_truncated": len(trend_conflicts) > 20,
+                "same_time_disagreements": trend_conflicts[:20],
                 "evidence_ids": list(dict.fromkeys(
                     str(item["evidence_id"]) for item in measured_rows if item.get("evidence_id")
                 )),
