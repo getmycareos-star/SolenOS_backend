@@ -119,9 +119,9 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         ):
             return None
         follow_up_evidence = follow_up.get("evidence_ids", [])
-        if not isinstance(follow_up_evidence, list) or len(set(follow_up_evidence)) != len(follow_up_evidence):
+        if not isinstance(follow_up_evidence, list) or any(not isinstance(item, str) or not item for item in follow_up_evidence):
             return None
-        if any(not isinstance(item, str) or not item for item in follow_up_evidence):
+        if len(set(follow_up_evidence)) != len(follow_up_evidence):
             return None
     elif action == "follow_up_status_changed":
         if not isinstance(value.get("follow_up_id"), str) or not value["follow_up_id"].strip() or value.get("status") not in {
@@ -393,7 +393,9 @@ def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 100:
         raise ValueError("Verification evidence must be a list of at most 100 IDs")
-    if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) or not value for value in evidence_ids):
+    if any(not isinstance(value, str) or not value for value in evidence_ids):
+        raise ValueError("Verification evidence must contain unique IDs")
+    if len(set(evidence_ids)) != len(evidence_ids):
         raise ValueError("Verification evidence must contain unique IDs")
     if status == "verified_complete" and (not verifier_note or not evidence_ids):
         raise ValueError("A verification note and linked evidence are required before marking mitigation verified")
@@ -640,7 +642,9 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 50:
         raise ValueError("Evidence references must be a list of at most 50 IDs")
-    if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) or not value for value in evidence_ids):
+    if any(not isinstance(value, str) or not value for value in evidence_ids):
+        raise ValueError("Evidence references must contain unique IDs")
+    if len(set(evidence_ids)) != len(evidence_ids):
         raise ValueError("Evidence references must contain unique IDs")
     return {
         "action": "supervision_review_recorded",
@@ -690,7 +694,9 @@ def validate_follow_up_creation(payload: dict[str, Any], creator_id: str) -> dic
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 50:
         raise ValueError("Follow-up evidence must be a list of at most 50 IDs")
-    if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) or not value for value in evidence_ids):
+    if any(not isinstance(value, str) or not value for value in evidence_ids):
+        raise ValueError("Follow-up evidence references must be unique IDs")
+    if len(set(evidence_ids)) != len(evidence_ids):
         raise ValueError("Follow-up evidence references must be unique IDs")
     follow_up = {
         "follow_up_id": str(uuid.uuid4()),
