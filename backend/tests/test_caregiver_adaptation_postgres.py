@@ -21,6 +21,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     inspector = inspect(engine)
     assert inspector.has_table("caregiver_adaptation_profiles")
     assert inspector.has_table("caregiver_adaptation_events")
+    assert inspector.has_table("caregiver_adaptation_revisions")
     assert {"person_id", "caregiver_id", "version", "preferences", "capacity_state", "adaptation_state"} <= {
         item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")
     }
