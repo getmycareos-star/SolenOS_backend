@@ -1069,6 +1069,21 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 "contributor_label": source_context.get("contributor_label"),
                 "communication_method": source_context.get("communication_method"),
                 "support_used": source_context.get("support_used"),
+                "record_kind": source_context.get("record_kind"),
+                "decision_under_consideration": source_context.get("decision_under_consideration"),
+                "decision_context": source_context.get("decision_context"),
+                "participation": source_context.get("participation"),
+                "person_expression": (
+                    source_context.get("person_expression")
+                    if person_voice_source_kind == "direct_expression" else None
+                ),
+                "support_provided": source_context.get("support_provided") or source_context.get("support_used"),
+                "outcome": source_context.get("outcome"),
+                "relationship_to_wishes": source_context.get("relationship_to_wishes"),
+                "rationale": source_context.get("rationale"),
+                "unresolved_questions": source_context.get("unresolved_questions"),
+                "assent_inferred": False,
+                "decision_record_version": source_context.get("decision_record_version"),
                 "currentness": "not_established",
                 "wording_status": "not_verified_verbatim",
             }
