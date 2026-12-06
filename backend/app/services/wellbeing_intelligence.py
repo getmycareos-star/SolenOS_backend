@@ -434,6 +434,7 @@ def evaluate_wellbeing_patterns(
             "id": f"wellbeing-cooccurrence:{subject}",
             "source": "wellbeing_intelligence",
             "record_id": subject,
+            "subject_label": subject.rsplit("::", 1)[-1],
             "category": "important_to_address",
             "title": "Changes reported across several areas of physical wellbeing",
             "reason": (
