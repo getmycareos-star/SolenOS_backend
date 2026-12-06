@@ -598,7 +598,7 @@ def save_persisted_care_profile_state(
             "capacity_state": row.capacity_state or {},
             "care_profile_state": care_profile_state,
         },
-        change_source="explicit_preference",
+        change_source="care_profile_update",
     ))
     db.commit()
     return {"version": next_version, "care_profile_state": care_profile_state}
