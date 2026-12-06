@@ -585,7 +585,7 @@ def _build_caregiver_export(db: Session, person_id: str, caregiver_id: str) -> t
             safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", raw_name)[:180] or f"{evidence.id}.bin"
             path = f"documents/{evidence.id}_{safe_name}"
             try:
-                content = read_document_binary(upload)
+                content = read_document_binary(upload, expected_person_id=evidence.person_id)
             except Exception as exc:
                 raise HTTPException(status_code=500, detail="A stored document failed its integrity check; export was not completed") from exc
             archive.writestr(path, content)
