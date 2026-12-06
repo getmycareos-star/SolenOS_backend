@@ -15,7 +15,7 @@ Medication current-state information remains represented by append-only `care_as
 - medication review freshness, including expired caregiver review windows that require confirmation, with explicit review timestamps distinguished from observed/recorded-time fallbacks;
 - structured Daily Care reports for given, missed, refused, withheld, uncertain, scheduled, running-low, out-of-stock, refill-requested, pharmacy-unavailable, possible-side-effect, and treatment-changed states;
 - medication-event linkage only to an exact same-person medication assertion ID or a unique same-person medication-name match;
-- caregiver reporter attribution and separate event-time versus record-time provenance for medication reports;
+- caregiver entry-author attribution and separate event-time versus record-time provenance for medication reports;
 - source event/assertion identifiers, event time and recorded time;
 - explicit safety boundaries and interpretation limitations.
 
