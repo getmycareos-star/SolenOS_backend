@@ -815,12 +815,18 @@
         "backend/tests/test_companion_caregiver_context.py::test_companion_context_includes_only_allowlisted_caregiver_adaptation_preferences",
         "backend/tests/test_companion_caregiver_context.py::test_companion_context_includes_only_explicit_caregiver_capacity_reports",
         "backend/tests/test_companion_caregiver_context.py::test_companion_context_uses_recent_moderate_or_high_burden_report_without_inventing_capacity",
-        "backend/tests/test_caregiver_adaptation_postgres.py::test_care_profile_inference_state_is_durable_scoped_and_server_identified"
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_care_profile_inference_state_is_durable_scoped_and_server_identified",
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baselines_require_consent_and_are_caregiver_scoped",
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted",
+        "backend/tests/test_companion_caregiver_context.py::test_companion_capacity_history_recovery_then_unknown_does_not_resurrect_old_burden",
+        "backend/tests/test_companion_caregiver_context.py::test_companion_capacity_unknown_does_not_clear_burden_without_recovery",
+        "backend/tests/test_companion_response_contract.py::test_live_companion_uses_recovery_then_unknown_capacity_as_current_state"
       ],
       "known_gaps": [
         "Documents, Appointments, Handoffs and notification dispatch do not yet consume one shared adaptation policy end to end.",
-        "Family-wide availability remains unknown because existing profile availability lacks reliable caregiver-reporter provenance.",
-        "Outcome telemetry measures caregiver-reported usefulness only; objective or causal burden reduction is not established.",
+        "Availability and willingness now have explicit expiring reports; live multi-caregiver PostgreSQL visibility and real-team adoption still require verification.",
+        "Task-duration comparisons require matched consented start/completion events and caregiver baselines; elapsed time may include idle time and is not active-work time.",
+        "Repeated effort check-ins are self-reports; real caregiver longitudinal evidence and causal burden-reduction validation remain outstanding.",
         "Runtime database-role BYPASSRLS/ownership posture requires independent Railway role verification.",
         "Longitudinal capacity trends and recovery thresholds have not been validated against real caregiver outcomes."
       ],
