@@ -68,6 +68,8 @@ def test_integrity_overview_preserves_reported_uncertainty_and_open_conflict():
         assert result["trust_score"] is None
         assert result["assertions"]["active_unverified_or_nonfactual_states"] == 1
         assert result["assertions"]["active_without_source_anchor"] == 0
+        assert result["source_attribution"]["evidence_without_explicit_reporter_or_original_author"] == 1
+        assert result["temporal_integrity"]["evidence_with_nonexact_or_legacy_precision"] == 1
         assert result["conflicts"]["active_unresolved_or_partial"] == 1
         assert result["information_gaps"]["open_or_partial"] == 1
         assert result["status"] == "attention_required"
