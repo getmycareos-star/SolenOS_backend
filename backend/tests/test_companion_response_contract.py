@@ -4694,6 +4694,7 @@ def test_live_companion_uses_recovery_then_unknown_capacity_as_current_state(mon
         assert '"kind":"capacity_report"' in prompt
         assert '"prior_burden"' in prompt
         assert '"status":"recovery_reported"' in prompt
+        assert '"burden_signal_active":false' in prompt
         assert '"kind":"burden_report"' not in prompt
     finally:
         teardown()
