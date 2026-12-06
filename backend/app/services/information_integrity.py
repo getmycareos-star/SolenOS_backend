@@ -250,24 +250,43 @@ def build_information_integrity_overview(
     active_assertion_ids = {str(row.id) for row in active_assertions}
     assertions_without_revision = sorted(active_assertion_ids - assertion_revision_ids)
 
-    dependency_reassessment_ids = []
+    dependency_statuses = {
+        str(row.id): str(row.assertion_status or "")
+        for row in dependency_claim_rows
+    }
+    dependency_edge_data = [{
+        "claim_id": str(edge.claim_id),
+        "depends_on_claim_id": str(edge.depends_on_claim_id),
+        "dependency_type": str(edge.dependency_type or ""),
+    } for edge in dependencies]
+    # Reuse the canonical LCR dependency semantics: derived_from/requires are
+    # conjunctive, supports are alternatives, and qualifies/supersedes do not
+    # invalidate a replacement merely because the older claim was withdrawn.
+    from app.services.lcr_context import _claim_dependency_blockers
+    dependency_blockers = _claim_dependency_blockers(
+        dependency_statuses, dependency_edge_data
+    )
+    dependent_claim_ids = {str(edge.claim_id) for edge in dependencies}
+    dependency_reassessment_ids = {
+        claim_id for claim_id in dependent_claim_ids
+        if claim_id in dependency_blockers
+        and dependency_statuses.get(claim_id, "").casefold() not in _TERMINAL_ASSERTION_STATES
+    }
     for edge in dependencies:
+        if str(edge.dependency_type or "").casefold() not in {"derived_from", "requires"}:
+            continue
         dependent_id = str(edge.claim_id)
         upstream_id = str(edge.depends_on_claim_id)
         dependent = dependency_claim_by_id.get(dependent_id)
         upstream = dependency_claim_by_id.get(upstream_id)
         if dependent is None or upstream is None:
             continue
-        upstream_lifecycle = str(upstream.assertion_status or "").casefold()
         upstream_revision = latest_revision_by_target.get(upstream_id)
         dependent_revision = latest_revision_by_target.get(dependent_id)
         upstream_changed = _utc(upstream_revision.changed_at if upstream_revision else upstream.recorded_at)
         dependent_changed = _utc(dependent_revision.changed_at if dependent_revision else dependent.recorded_at)
-        if (
-            upstream_lifecycle in _TERMINAL_ASSERTION_STATES
-            or (upstream_changed is not None and dependent_changed is not None and upstream_changed > dependent_changed)
-        ):
-            dependency_reassessment_ids.append(dependent_id)
+        if upstream_changed is not None and dependent_changed is not None and upstream_changed > dependent_changed:
+            dependency_reassessment_ids.add(dependent_id)
 
 
     evidence_time_unknown = _count(
@@ -373,8 +392,8 @@ def build_information_integrity_overview(
             "examined": len(dependencies),
             "invalid_or_cross_person_edges": len(invalid_dependency_edges),
             "invalid_edge_ids": invalid_dependency_edges[:100],
-            "dependent_claims_potentially_requiring_reassessment": len(set(dependency_reassessment_ids)),
-            "potentially_stale_dependent_claim_ids": sorted(set(dependency_reassessment_ids))[:100],
+            "dependent_claims_potentially_requiring_reassessment": len(dependency_reassessment_ids),
+            "potentially_stale_dependent_claim_ids": sorted(dependency_reassessment_ids)[:100],
             "interpretation_limit": "A dependency edge identifies a relationship, not proof that downstream recomputation occurred. Potentially affected claims are surfaced conservatively.",
         },
         "source_independence": {
