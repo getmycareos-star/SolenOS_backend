@@ -521,18 +521,40 @@ def confirm_family_availability(
 
 @router.post("/caregiver/adaptation/family-availability/withdraw", status_code=201)
 def withdraw_family_availability(request: Request, db: Session = Depends(get_db)):
-    """Append a withdrawal; never edits or deletes the earlier confirmation."""
+    """Append a withdrawal for every currently reported support scope."""
     person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     now = datetime.now(timezone.utc)
-    row = CaregiverAvailabilityReport(
-        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-        availability_status="unknown", willingness_status="unknown",
-        support_scope="general", report_status="withdrawn",
-        effective_from=now, expires_at=now,
-    )
-    db.add(row)
+    history = db.query(CaregiverAvailabilityReport).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).order_by(
+        CaregiverAvailabilityReport.reported_at.desc(),
+        CaregiverAvailabilityReport.id.desc(),
+    ).limit(101).all()
+    latest_by_scope = {}
+    for report in history[:100]:
+        latest_by_scope.setdefault(report.support_scope, report)
+    scopes = [
+        scope for scope, report in latest_by_scope.items()
+        if report.report_status == "confirmed"
+        and report.effective_from <= now
+        and report.expires_at > now
+    ] or ["general"]
+    withdrawals = []
+    for scope in scopes:
+        row = CaregiverAvailabilityReport(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            availability_status="unknown", willingness_status="unknown",
+            support_scope=scope, report_status="withdrawn",
+            effective_from=now, expires_at=now,
+        )
+        db.add(row)
+        withdrawals.append(row)
     db.commit()
-    return {"id": row.id, "report_status": "withdrawn", "withdrawn_at": row.reported_at.isoformat()}
+    return {
+        "withdrawn_count": len(withdrawals),
+        "withdrawn_scopes": scopes,
+        "withdrawn_at": now.isoformat(),
+    }
 
 
 @router.get("/caregiver/adaptation/family-availability")
