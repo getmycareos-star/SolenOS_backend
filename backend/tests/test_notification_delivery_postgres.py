@@ -167,6 +167,7 @@ def test_notification_attempt_persists_opaque_notification_ids_longer_than_uuid(
     caregiver_id = session["caregiver"]["id"]
     notification_id = f"notification-{uuid.uuid4().hex}-external-reference-{uuid.uuid4().hex}"
     assert len(notification_id) > 36
+    assert NotificationDeliveryAttempt.__table__.c.notification_id.type.length >= 255
 
     try:
         with Session() as db:
