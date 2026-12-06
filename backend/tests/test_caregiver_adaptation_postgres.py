@@ -122,6 +122,17 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     current_reports = client.get("/api/v1/caregiver/adaptation/family-availability", headers=headers)
     assert current_reports.status_code == 200, current_reports.text
     assert any(item["willingness_status"] == "willing" for item in current_reports.json()["items"])
+    scoped_confirmation = client.post(
+        "/api/v1/caregiver/adaptation/family-availability",
+        headers=headers,
+        json={
+            "availability_status": "available",
+            "willingness_status": "willing",
+            "support_scope": "appointments",
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+        },
+    )
+    assert scoped_confirmation.status_code == 201, scoped_confirmation.text
 
     withdrawn = client.post(
         "/api/v1/caregiver/adaptation/family-availability/withdraw",
@@ -130,7 +141,8 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert withdrawn.status_code == 201, withdrawn.text
     after_withdrawal = client.get("/api/v1/caregiver/adaptation/family-availability", headers=headers)
     assert after_withdrawal.status_code == 200, after_withdrawal.text
-    assert any(item["report_status"] == "withdrawn" for item in after_withdrawal.json()["items"])
+    assert sum(1 for item in after_withdrawal.json()["items"] if item["is_mine"] and item["report_status"] == "withdrawn") == 2
+    assert not any(item["is_mine"] and item["is_current"] for item in after_withdrawal.json()["items"])
 
     initial = client.get("/api/v1/caregiver/adaptation", headers=headers)
     assert initial.status_code == 200, initial.text
