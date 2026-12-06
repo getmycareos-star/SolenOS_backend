@@ -147,6 +147,39 @@ def test_preference_history_keeps_earlier_and_later_statements():
     assert history["earlier"]["source_type"] == "caregiver_perspectives"
 
 
+def test_person_voice_attribution_survives_historical_evidence_projection():
+    record = {
+        "id": "identity-observation",
+        "field": "persons_voice.identity_individuality",
+        "asserted_value": "Gardening and jazz music have been important interests.",
+        "source_text": "Her daughter reports that gardening and jazz music have mattered to her for decades.",
+        "source_label": "Daughter's account",
+        "assertion_status": "reported",
+        "epistemic_state": "reported",
+        "recorded_at": "2026-12-01T10:00:00+00:00",
+        "created_by_caregiver_id": "caregiver-1",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "third_party_report",
+            "contributor_label": "Daughter",
+        },
+    }
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"assertions": {"status": "available", "items": [record]}},
+    })
+    evidence = next(item for item in result["evidence"] if item["record_id"] == "identity-observation")
+    attribution = evidence["person_voice_attribution"]
+    assert evidence["person_voice_category"] == "identity_individuality"
+    assert attribution["source_kind"] == "third_party_report"
+    assert attribution["contributor_label"] == "Daughter"
+    assert attribution["person_expression"] is None
+    assert attribution["currentness"] == "not_established"
+    assert "not proof of current wishes" in attribution["interpretation_limit"]
+
+
 def test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence():
     ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "sources": {"evidence_observations": {"status": "available", "items": [
         {"id": "accepted", "value_text": "Observed", "source_passage": "Observed", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "epistemic_status": "reported"},
