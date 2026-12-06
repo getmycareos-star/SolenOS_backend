@@ -120,3 +120,15 @@ At the latest observed frontend production workflow, the production build and va
 - Added regression coverage includes positive and negative Companion grounding paths, no-false-pass audit behavior, source-span validation, care-understanding schema/causality checks, worker provenance persistence, and Unicode source-pointer parity.
 
 These additions improve the trust boundary but do not prove semantic entailment for every generated statement, independent truth of a source, or end-to-end caregiver usability. Backend, PostgreSQL, frontend and live-Qwen workflows must pass on the exact current commits before these capabilities are called verified.
+
+
+## Direct-main claim dependency impact projection — 2026-12-06
+
+**Status: implemented in source; exact-current-main execution pending. This is a bounded review-impact capability, not automatic invalidation.**
+
+- Added `app/services/claim_dependency_impact.py`, which traverses persisted claim-dependency edges in the reverse direction from a changed source claim to dependent claims.
+- The projection is deterministic, reports shortest dependency paths, and explicitly reports cycles, edge caps, node caps and depth caps as indeterminate rather than presenting a partial graph as complete.
+- Added an authenticated `GET /api/v1/uncertainty/claims/{claim_id}/impact` projection. It reads only dependency edges and assessments scoped to the authenticated person's care record and returns the latest known assessment for each impacted claim.
+- The endpoint does not mutate claim assessments, infer semantic entailment, or automatically invalidate claims. It marks affected claims for review and exposes explicit interpretation limits.
+- Added pure regression tests for transitive propagation, stable ordering, no-dependency cases, cycles, edge/node/depth truncation and immutable input handling.
+- Exact-main backend tests, PostgreSQL API integration, concurrent graph mutation, and frontend use remain unverified. The broader dependency-triggered reassessment and correction/withdrawal lifecycle remains incomplete.

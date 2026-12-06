@@ -32,6 +32,7 @@ from app.models.care_continuity import EvidenceClaimDependency, EvidenceClaimAss
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.claim_dependency_impact import build_claim_dependency_impact
 
 router = APIRouter(prefix="/uncertainty", tags=["uncertainty"])
 
@@ -729,6 +730,78 @@ def list_claim_dependencies(
         "dependencies": [ClaimDependency.model_validate(row).model_dump(mode="json") for row in rows if row.claim_id == claim_id],
         "dependents": [ClaimDependency.model_validate(row).model_dump(mode="json") for row in rows if row.depends_on_claim_id == claim_id],
         "notice": "Dependency links record declared relationships; they do not prove semantic entailment or clinical truth.",
+    }
+
+
+@router.get("/claims/{claim_id}/impact")
+def get_claim_dependency_impact(
+    claim_id: str,
+    engine: UncertaintyEngine = Depends(get_engine),
+):
+    """Return the bounded downstream claim set requiring evidence re-review.
+
+    This is an impact projection, not an automatic claim invalidation or a
+    semantic-entailment verdict. The authenticated person's graph is the only
+    graph queried; incomplete graph reads are reported as indeterminate.
+    """
+    _require_person_scope(engine, str(engine.person_id or ""))
+    claim = engine.db.query(CareAssertion.id).filter(
+        CareAssertion.id == claim_id,
+        CareAssertion.person_id == engine.person_id,
+    ).first()
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+
+    edge_limit = 5001
+    edges = engine.db.query(EvidenceClaimDependency).filter(
+        EvidenceClaimDependency.person_id == engine.person_id,
+    ).order_by(
+        EvidenceClaimDependency.claim_id.asc(),
+        EvidenceClaimDependency.depends_on_claim_id.asc(),
+        EvidenceClaimDependency.dependency_type.asc(),
+        EvidenceClaimDependency.id.asc(),
+    ).limit(edge_limit).all()
+    impact = build_claim_dependency_impact(
+        edges,
+        claim_id,
+        edge_limit_reached=len(edges) >= edge_limit,
+        max_nodes=500,
+        max_depth=32,
+    )
+
+    impacted_ids = [item["claim_id"] for item in impact["impacted_claims"]]
+    latest_assessments = {}
+    if impacted_ids:
+        assessments = engine.db.query(EvidenceClaimAssessment).filter(
+            EvidenceClaimAssessment.person_id == engine.person_id,
+            EvidenceClaimAssessment.claim_id.in_(impacted_ids),
+        ).order_by(
+            EvidenceClaimAssessment.claim_id.asc(),
+            EvidenceClaimAssessment.claim_version.desc(),
+            EvidenceClaimAssessment.created_at.desc(),
+        ).all()
+        for assessment in assessments:
+            latest_assessments.setdefault(assessment.claim_id, {
+                "assessment_id": assessment.id,
+                "claim_version": assessment.claim_version,
+                "status": assessment.status,
+                "policy_version": assessment.policy_version,
+                "assessed_at": assessment.created_at.isoformat() if assessment.created_at else None,
+            })
+
+    for item in impact["impacted_claims"]:
+        item["latest_assessment"] = latest_assessments.get(item["claim_id"])
+        item["reassessment_required"] = True
+
+    return {
+        "changed_claim_id": claim_id,
+        **impact,
+        "automatic_invalidation_performed": False,
+        "notice": (
+            "A dependency link records a declared relationship, not proof that one claim "
+            "semantically entails another. This projection identifies claims whose evidence "
+            "should be reviewed; it does not invalidate, rewrite, or promote any claim."
+        ),
     }
 
 
