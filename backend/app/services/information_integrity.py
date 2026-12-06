@@ -27,6 +27,13 @@ MAX_ROWS = 5000
 _TERMINAL_ASSERTION_STATES = {"rejected", "superseded", "retracted", "withdrawn"}
 _ACTIVE_CONFLICT_STATES = {"unresolved", "reopened", "partially_resolved", "qualified"}
 _UNKNOWN_TIME_STATES = {"unknown", "legacy_unverified", "approximate", "date", "week", "month", "year"}
+_REVISION_TARGET_ALIASES = {
+    "care_assertion": "care_assertions",
+    "care_event": "care_events",
+    "evidence_observation": "evidence_observations",
+    "person": "persons",
+    "caregiver": "caregivers",
+}
 
 
 def _count(query: Any) -> int:
@@ -501,12 +508,14 @@ def reconstruct_revision_backed_history_as_of(
     unavailable = []
     unsupported = []
     for (target_type, target_id), revision in sorted(first_revision_by_target.items()):
-        if target_type not in TRACKED_TABLES:
+        canonical_target_type = _REVISION_TARGET_ALIASES.get(target_type, target_type)
+        if canonical_target_type not in TRACKED_TABLES:
             unsupported.append({"target_type": target_type, "target_id": target_id})
             continue
         if str(revision.change_kind).casefold() == "created":
             reconstructed.append({
-                "target_type": target_type,
+                "target_type": canonical_target_type,
+                "recorded_target_type": target_type,
                 "target_id": target_id,
                 "state_at_as_of": None,
                 "existence_at_as_of": "did_not_exist",
@@ -527,14 +536,16 @@ def reconstruct_revision_backed_history_as_of(
                 raw_state = None
         if not isinstance(raw_state, dict):
             unavailable.append({
-                "target_type": target_type,
+                "target_type": canonical_target_type,
+                "recorded_target_type": target_type,
                 "target_id": target_id,
                 "reason": "before_state_missing_or_unreadable",
                 "revision_id": str(revision.id),
             })
             continue
         reconstructed.append({
-            "target_type": target_type,
+            "target_type": canonical_target_type,
+            "recorded_target_type": target_type,
             "target_id": target_id,
             "state_at_as_of": raw_state,
             "existence_at_as_of": "existed",
