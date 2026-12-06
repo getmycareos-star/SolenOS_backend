@@ -24,7 +24,7 @@ ALLOWED_PREFERENCE_KEYS = {
 }
 ALLOWED_EVENT_TYPES = {
     "capacity_check_in", "burden_source_reported", "support_changed",
-    "responsibility_changed", "adaptation_feedback", "workflow_abandoned",
+    "responsibility_changed", "adaptation_feedback",
     "recovery_reported", "profile_corrected",
 }
 ALLOWED_SOURCES = {"caregiver_report", "explicit_preference"}
@@ -144,6 +144,17 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
     if unknown:
         raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
     _validate_small_json(payload.preferences)
+    preference_values = {
+        "communication_style": {"concise", "balanced", "detailed"},
+        "response_length": {"short", "standard", "expanded"},
+        "interaction_density": {"reduced", "standard", "expanded"},
+        "reminder_tolerance": {"low", "standard"},
+        "preferred_check_in": {"never", "weekly", "when_needed"},
+        "accessibility_needs": {"large_text", "reduced_motion", "high_contrast", "screen_reader"},
+    }
+    for key, value in payload.preferences.items():
+        if key not in preference_values or isinstance(value, (dict, list)) or value not in preference_values[key]:
+            raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
     if payload.capacity_state is not None:
         _validate_small_json(payload.capacity_state)
         _validate_capacity_state(payload.capacity_state)
