@@ -223,6 +223,19 @@ def get_longitudinal_event_counts(
 
 
 
+def _baseline_confidence_for_history(
+    *, coverage_complete: bool, history_truncated: bool,
+    event_count: int, distinct_observation_days: int,
+) -> BaselineConfidence:
+    if not coverage_complete or history_truncated:
+        return BaselineConfidence.LOW
+    if event_count >= 5 and distinct_observation_days >= 3:
+        return BaselineConfidence.HIGH
+    if event_count >= 2 and distinct_observation_days >= 2:
+        return BaselineConfidence.MODERATE
+    return BaselineConfidence.LOW
+
+
 def _assess_baseline_coverage(
     db: Session,
     person_id: str,
@@ -302,12 +315,11 @@ def build_baseline(
         for event in baseline_events
         if event.occurred_at is not None
     }
-    confidence = (
-        BaselineConfidence.HIGH
-        if baseline_complete and event_count >= 5 and len(distinct_observation_days) >= 3
-        else BaselineConfidence.MODERATE
-        if baseline_complete and event_count >= 2 and len(distinct_observation_days) >= 2
-        else BaselineConfidence.LOW
+    confidence = _baseline_confidence_for_history(
+        coverage_complete=coverage_complete,
+        history_truncated=history_truncated,
+        event_count=event_count,
+        distinct_observation_days=len(distinct_observation_days),
     )
     observation_density = coverage["coverage_fraction"]
     evidence_ids = sorted({e.id for e in baseline_events if e.id})
