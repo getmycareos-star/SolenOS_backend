@@ -2663,3 +2663,42 @@ def test_postgres_wellbeing_weight_sequence_uses_persisted_units():
         assert item["latest_weight_kg"] == "68.04"
     finally:
         db.close()
+
+
+
+def test_postgres_wellbeing_fluid_and_sleep_measurements_use_persisted_units():
+    db = TestingSessionLocal()
+    try:
+        person, caregiver = make_person(db, "wellbeing-fluid-sleep")
+        _persist_wellbeing_observation(
+            db, person, caregiver, suffix="fluid-1",
+            attribute="fluid_intake", days_ago=5, value="500", units="ml",
+        )
+        _persist_wellbeing_observation(
+            db, person, caregiver, suffix="fluid-2",
+            attribute="fluid_intake", days_ago=1, value="1", units="litres",
+        )
+        _persist_wellbeing_observation(
+            db, person, caregiver, suffix="sleep-1",
+            attribute="sleep_duration", days_ago=4, value="6", units="hours",
+        )
+        _persist_wellbeing_observation(
+            db, person, caregiver, suffix="sleep-2",
+            attribute="sleep_duration", days_ago=1, value="300", units="minutes",
+        )
+        db.commit()
+        assessment = evaluate_wellbeing_patterns(_wellbeing_projection(db, person.id), NOW)
+        fluid = next(
+            item for item in assessment
+            if item["pattern_type"] == "wellbeing_fluid_volume_measurement_sequence"
+        )
+        sleep = next(
+            item for item in assessment
+            if item["pattern_type"] == "wellbeing_sleep_duration_measurement_sequence"
+        )
+        assert fluid["first_volume_ml"] == "500.00"
+        assert fluid["latest_volume_ml"] == "1000.00"
+        assert sleep["first_duration_minutes"] == "360.00"
+        assert sleep["latest_duration_minutes"] == "300.00"
+    finally:
+        db.close()
