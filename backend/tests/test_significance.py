@@ -1534,3 +1534,29 @@ def test_missing_or_malformed_baseline_confidence_fails_closed():
     assert _baseline_confidence(None) == BaselineConfidence.INSUFFICIENT
     assert _baseline_confidence("not-a-confidence-level") == BaselineConfidence.INSUFFICIENT
     assert _baseline_confidence("low") == BaselineConfidence.LOW
+
+
+def test_personal_baseline_confidence_requires_observations_across_multiple_days():
+    from app.core.change_enums import BaselineConfidence
+    from app.services.baseline import _baseline_confidence_for_history
+
+    assert _baseline_confidence_for_history(
+        coverage_complete=True, history_truncated=False,
+        event_count=8, distinct_observation_days=1,
+    ) == BaselineConfidence.LOW
+    assert _baseline_confidence_for_history(
+        coverage_complete=True, history_truncated=False,
+        event_count=2, distinct_observation_days=2,
+    ) == BaselineConfidence.MODERATE
+    assert _baseline_confidence_for_history(
+        coverage_complete=True, history_truncated=False,
+        event_count=5, distinct_observation_days=3,
+    ) == BaselineConfidence.HIGH
+    assert _baseline_confidence_for_history(
+        coverage_complete=False, history_truncated=False,
+        event_count=20, distinct_observation_days=10,
+    ) == BaselineConfidence.LOW
+    assert _baseline_confidence_for_history(
+        coverage_complete=True, history_truncated=True,
+        event_count=20, distinct_observation_days=10,
+    ) == BaselineConfidence.LOW
