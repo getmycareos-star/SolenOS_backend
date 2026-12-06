@@ -2436,7 +2436,7 @@ def medication_treatment_continuity_intelligence(
         ).all()
     } if reporter_ids else {}
     for event_list_key in (
-        "reported_medication_events", "reported_administration_events",
+        "reported_medication_events", "reported_administration_events", "reported_given_doses",
         "reported_missed_or_not_taken_doses", "reported_withheld_doses",
         "reported_refusals", "reported_uncertain_administration",
         "scheduled_doses_not_confirmed_as_given", "other_medication_reports",
