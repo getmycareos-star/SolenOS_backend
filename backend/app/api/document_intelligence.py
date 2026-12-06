@@ -642,10 +642,12 @@ def _persist_medication_document_conflict_question(
     # A hospital document may concern a medicine currently recorded as active,
     # paused, held, or discontinued. Reconciliation must not silently skip it
     # merely because the current caregiver-reviewed status is not "active".
+    expected_status = str(medication_record.get("status") or "active").strip().casefold()
     current_status_claim = next(
         (
             row for row in current_status_claims
-            if row.epistemic_state in {"reported", "observed", "verified"}
+            if str(row.asserted_value or "").strip().casefold() == expected_status
+            and row.epistemic_state in {"reported", "observed", "verified"}
         ),
         None,
     )
@@ -726,6 +728,7 @@ def _persist_medication_document_conflict_question(
         "source_quote": quote,
         "existing_medication_assertion_id": current_status_claim.id,
         "existing_medication_name": medication_record.get("name"),
+        "existing_medication_status": expected_status,
         "existing_medication_dose": medication_record.get("dose"),
         "existing_medication_strength": medication_record.get("strength"),
         "candidate_medication_details": (
@@ -739,9 +742,10 @@ def _persist_medication_document_conflict_question(
     question = OpenQuestion(
         person_id=person_id,
         question=(
-            f"The hospital document appears to contain a medication instruction that differs from the current care record for {subject}. "
-            "What are the current prescribing instructions? Please confirm with the prescribing clinician or pharmacist before administering. "
-            "SolenOS has not advised stopping, restarting, or changing this medicine."
+            f"The hospital document reports a medication instruction for {subject}. "
+            f"The care record last shows its status as {expected_status.replace('_', ' ')}. "
+            "Please confirm the current instructions with the prescribing clinician or pharmacist before anyone acts on this medicine. "
+            "SolenOS has not advised stopping, restarting, or changing it."
         ),
         subject_type="medication",
         subject_id=medication_id,
@@ -1418,7 +1422,7 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
     # or an inferred administration instruction.
     try:
         from app.api.care_continuity import current_medication_records
-        medication_projection = current_medication_records(request, db)
+        medication_projection = current_medication_records(request, db, include_inactive=True)
         medication_records = medication_projection.get("medications", [])
     except Exception:
         logger.exception("Current medication projection unavailable during document reconciliation")
