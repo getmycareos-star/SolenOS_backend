@@ -161,7 +161,7 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -d solenos_test -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS solenos_consent_test"
       - name: Verify significance evidence lineage, correction retirement and historical source integrity on PostgreSQL
         working-directory: backend
-        run: python -m pytest tests/test_significance_postgres.py -q -vv
+        run: python -m pytest tests/test_significance_postgres.py tests/test_significance_review_postgres.py -q -vv
 
       - name: Verify Daily Care to LCR to Companion retrieval against PostgreSQL
         working-directory: backend
