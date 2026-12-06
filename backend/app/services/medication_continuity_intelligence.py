@@ -36,6 +36,13 @@ FIELD_ALIASES = {
     "effective_to": "effective_to",
     "end_date": "effective_to",
     "pharmacy": "pharmacy",
+    "medication_formulation": "formulation",
+    "medication_route": "route",
+    "medication_frequency": "frequency",
+    "medication_schedule": "schedule",
+    "medication_prescriber": "prescriber",
+    "prescribing_professional": "prescriber",
+    "medication_pharmacy": "pharmacy",
 }
 REQUIRED_IDENTITY_FIELDS = ("medication_name", "medication_status")
 INSTRUCTION_FIELDS = ("dose", "strength", "formulation", "route", "frequency", "schedule", "prescriber")
