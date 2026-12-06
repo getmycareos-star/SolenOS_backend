@@ -3843,7 +3843,7 @@ def test_medication_review_refuses_conflicting_dose_instructions():
         created = client.post(
             "/api/v1/care-continuity/medications",
             headers=headers,
-            json={"name": "Example medicine", "dose": "5 mg"},
+            json={"name": "Example medicine", "dose": "5 mg", "attributes": {"route": "by mouth"}},
         )
         assert created.status_code == 201, created.text
         medication_id = created.json()["medication_id"]
@@ -3859,6 +3859,21 @@ def test_medication_review_refuses_conflicting_dose_instructions():
                 asserted_value="10 mg",
                 source_label="Caregiver report",
                 source_text="A different caregiver reported 10 mg.",
+                evidence_ids=[],
+                assertion_status="reported",
+                epistemic_state="reported",
+                review_after_days=30,
+                created_by_caregiver_id="caregiver-daily-test",
+            ))
+            db.add(CareAssertion(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="route",
+                assertion_kind="current_state",
+                asserted_value="topically",
+                source_label="Caregiver report",
+                source_text="A different caregiver reported a different route.",
                 evidence_ids=[],
                 assertion_status="reported",
                 epistemic_state="reported",
@@ -3892,7 +3907,7 @@ def test_medication_review_refuses_conflicting_dose_instructions():
         )
         assert reviewed.status_code == 409, reviewed.text
         assert reviewed.json()["detail"]["code"] == "medication_instruction_conflict"
-        assert "dose" in reviewed.json()["detail"]["conflicting_fields"]
+        assert {"dose", "route"} <= set(reviewed.json()["detail"]["conflicting_fields"])
 
         db = TestingSessionLocal()
         try:
