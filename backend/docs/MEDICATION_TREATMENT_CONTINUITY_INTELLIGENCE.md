@@ -118,6 +118,12 @@ missing schedule or route, or choose between duplicate medication records. Disti
 passages for the same medicine remain distinct questions; duplicate uploads of the same
 passage retain their additional evidence lineage.
 
+When multiple open medication questions share a status assertion, answering one
+question does not strand the others. The backend preserves each question and its own
+source evidence, then rebases the remaining open questions to the newly accepted
+caregiver-reported assertion when their shared source assertion is superseded. Each
+question still requires its own confirmation and answer event.
+
 ## Scope boundaries
 
 This implementation does not calculate drug interactions, recommend doses, prescribe, discontinue, pause, substitute, or schedule medication. It does not claim a prescription is current based only on caregiver review. Medication availability and administration status are reported only when recorded in source events.
