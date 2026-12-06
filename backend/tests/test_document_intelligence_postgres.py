@@ -1730,6 +1730,11 @@ def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_obse
                 id=caregiver_id, name="Document reviewer",
                 relationship="family", person_id=person_id,
             ))
+            db.add(CaregiverAccessGrant(
+                person_id=person_id, caregiver_id=caregiver_id,
+                role="primary", access_scope="full_record", status="active",
+                can_manage_members=True, granted_by_caregiver_id=caregiver_id,
+            ))
             db.add(Evidence(
                 id=evidence_id, person_id=person_id, type="document",
                 source_text=source_text,
@@ -1766,6 +1771,29 @@ def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_obse
             assert saved.source_passage == quote
             assert source_text[saved.source_span_start:saved.source_span_end] == quote
             assert saved.observer_caregiver_id is None
+
+        with Session() as db:
+            projection = build_lcr_context(
+                db, person_id, caregiver_id=caregiver_id,
+                limit_per_source=50, only_sources={"evidence_observations"},
+            )
+            projected = projection["sources"]["evidence_observations"]["items"]
+            projected_row = next(item for item in projected if item["id"] == observation_id)
+            assert projected_row["evidence_status"] is None
+            assert projected_row["information_status"] != "observation_source_currentness_unknown"
+            source = db.query(Evidence).filter(Evidence.id == evidence_id).one()
+            source.evidence_status = "deleted_by_caregiver"
+            db.commit()
+
+        with Session() as db:
+            projection = build_lcr_context(
+                db, person_id, caregiver_id=caregiver_id,
+                limit_per_source=50, only_sources={"evidence_observations"},
+            )
+            projected = projection["sources"]["evidence_observations"]["items"]
+            projected_row = next(item for item in projected if item["id"] == observation_id)
+            assert projected_row["evidence_status"] == "deleted_by_caregiver"
+            assert projected_row["information_status"] == "historical_observation_source_retired"
 
         with Session() as db:
             assert persist_document_wellbeing_observation(
