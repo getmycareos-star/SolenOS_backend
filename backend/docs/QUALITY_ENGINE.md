@@ -25,6 +25,7 @@ The Quality Engine coordinates verification of SolenOS software behavior. It is 
 - `backend/tests/test_quality_test_evidence.py` tests exact-node outcome generation and fail-closed validation.
 - `backend/scripts/build_quality_run_evidence.py` creates a workflow-level artifact bound to the exact commit SHA, workflow run, contract-register hash, per-contract test outcome report and required job outcomes.
 - `backend/tests/test_quality_run_evidence.py` tests the evidence builder's pass/fail rules.
+- `.github/workflows/quality-engine-release-certification.yml` aggregates seven exact-SHA backend workflow results: backend main tests, backend validation, PostgreSQL migration, document lifecycle, backup/recovery, messy-care benchmark and change-pattern integration. It publishes `pending` while any required run is missing or active, `failure` for any non-success conclusion, and `success` only when all seven exact-SHA runs succeed. This is backend certification, not frontend or clinical certification.
 - The backend main workflow now requires backend tests, PostgreSQL migration validation and every registered quality test node to pass; on main pushes and manual dispatch it also requires the real Qwen image/inference acceptance job before publishing the combined success status. It publishes both per-contract test outcomes and a separate workflow-level evidence artifact. Pull requests do not claim that an unscheduled Qwen job passed.
 
 ## Contract states
