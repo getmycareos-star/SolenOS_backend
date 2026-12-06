@@ -175,7 +175,9 @@
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_unified_lcr_retrieval.py::test_corrected_care_event_remains_historical_and_links_original_wording",
-        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time",
+        "backend/tests/test_unified_lcr_retrieval.py::test_withdrawn_or_superseded_evidence_never_reads_as_current",
+        "backend/tests/test_unified_care_spine_capture.py::test_postgres_historical_context_excludes_corrected_event_as_current_but_keeps_lineage"
       ],
       "known_gaps": [
         "Correction-triggered invalidation across every downstream projection is not yet proven.",
@@ -221,7 +223,9 @@
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_document_lifecycle.py::test_extract_and_analysis_retrieval_deny_cross_person_document_access",
-        "backend/tests/test_document_lifecycle.py::test_scanned_pdf_processes_more_than_25_pages_and_reports_partial_results"
+        "backend/tests/test_document_lifecycle.py::test_scanned_pdf_processes_more_than_25_pages_and_reports_partial_results",
+        "backend/tests/test_document_lifecycle.py::test_image_ocr_resource_limit_is_blocked_not_marked_unreadable",
+        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible"
       ],
       "known_gaps": [
         "Original binary/object-provider restoration after provider outage is not fully verified.",
@@ -268,7 +272,10 @@
       "test_nodeids": [
         "backend/tests/test_companion_response_contract.py::test_companion_rejects_fabricated_long_source_quotations",
         "backend/tests/test_companion_response_contract.py::test_companion_accepts_exact_source_quotations_and_standard_uncertainty_disclosure",
-        "backend/tests/test_companion_response_contract.py::test_history_page_failure_cannot_be_reported_as_a_complete_projection"
+        "backend/tests/test_companion_response_contract.py::test_history_page_failure_cannot_be_reported_as_a_complete_projection",
+        "backend/tests/test_companion_response_contract.py::test_direct_care_history_recall_preserves_correction_lineage_and_never_answers_from_old_wording",
+        "backend/tests/test_companion_response_contract.py::test_lcr_context_ranking_balances_conflicts_gaps_questions_and_outcomes",
+        "backend/tests/test_companion_response_contract.py::test_companion_uses_source_grounded_history_when_qwen_returns_http_unavailable"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -316,7 +323,9 @@
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_acceptance_is_blocked_when_source_changes_after_sharing",
-        "backend/tests/test_privacy_delivery.py::test_handoff_rejects_recipient_from_another_person"
+        "backend/tests/test_privacy_delivery.py::test_handoff_rejects_recipient_from_another_person",
+        "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke",
+        "backend/tests/test_handoff_postgres_integration.py::test_handoff_source_freshness_detects_changed_and_missing_records"
       ],
       "known_gaps": [
         "Source correction after approval and before sharing requires broader coverage.",
