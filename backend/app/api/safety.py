@@ -399,7 +399,10 @@ def create_safety_event(
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety events are scoped to the authenticated care record")
     if subject_type == "safety_incident":
-        raise HTTPException(status_code=422, detail="Safety incident journal events must use the incident lifecycle endpoint")
+        raise HTTPException(
+            status_code=422,
+            detail="Safety incident journal events must use the incident lifecycle endpoint",
+        )
     if evidence_ids:
         found = db.query(Evidence.id).filter(Evidence.person_id == authorized_person_id, Evidence.id.in_(evidence_ids)).count()
         if found != len(set(evidence_ids)) or len(evidence_ids) != len(set(evidence_ids)):
@@ -806,7 +809,10 @@ def update_safety_incident(
     if incident.get("journal_integrity_status") == "review_required":
         raise HTTPException(
             status_code=409,
-            detail="This safety record could not be safely reconstructed. No changes can be made until its history is reviewed.",
+            detail=(
+                "This safety record could not be safely reconstructed. "
+                "No changes can be made until its history is reviewed."
+            ),
         )
 
     action = str(payload.get("action") or "")
@@ -861,7 +867,10 @@ def update_safety_incident(
                     if len(accepted_assertion_rows) > 5000:
                         raise HTTPException(
                             status_code=503,
-                            detail="The Care Record is too large to verify this hazard safely right now. No verified status was recorded.",
+                            detail=(
+                                "The Care Record is too large to verify this hazard safely right now. "
+                                "No verified status was recorded."
+                            ),
                         )
                     accepted_evidence_ids = {
                         str(evidence_id)
@@ -916,7 +925,10 @@ def update_safety_incident(
                 ):
                     raise HTTPException(
                         status_code=409,
-                        detail="Only the current supervision report can be corrected; refresh the incident history before trying again",
+                        detail=(
+                            "Only the current supervision report can be corrected; "
+                            "refresh the incident history before trying again"
+                        ),
                     )
             review_ids = review_payload["review"]["evidence_ids"]
             if review_ids:
