@@ -2602,6 +2602,7 @@ def build_lcr_context(
             })
             try:
                 source_status_by_id = {}
+                blocked_source_ids = set()
                 if source_ids:
                     with db.begin_nested():
                         source_rows = db.query(
