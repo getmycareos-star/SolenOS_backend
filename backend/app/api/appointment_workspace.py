@@ -1065,6 +1065,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                     "caregiver_observation": "caregiver_observation_not_person_expression",
                     "caregiver_interpretation": "caregiver_interpretation_not_person_expression",
                     "third_party_report": "third_party_report_not_direct_capture",
+                    "professional_documented_assessment": "professional_document_not_person_expression",
                 }.get(person_voice_source_kind, "person_voice_source_kind_unknown"),
                 "contributor_label": source_context.get("contributor_label"),
                 "communication_method": source_context.get("communication_method"),
@@ -1103,6 +1104,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         elif is_person_voice and person_voice_source_kind == "third_party_report":
             interpretation_limit = (
                 "Third-party report about the person's perspective; it is not direct capture from the person."
+            )
+        elif is_person_voice and person_voice_source_kind == "professional_documented_assessment":
+            interpretation_limit = (
+                "Information documented by a professional; it is not direct capture of the person's own expression."
             )
         else:
             interpretation_limit = (
