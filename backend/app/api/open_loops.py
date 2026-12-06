@@ -923,6 +923,9 @@ def get_loop(loop_id: str, request: Request, db: Session = Depends(get_db)):
 def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    # Serialize all state-changing edits with dependency graph transitions so
+    # an update cannot validate against a prerequisite that is reopening.
+    _lock_dependency_graph(db, person_id)
     loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
     replay = _replay_event(db, person_id, caregiver_id, loop_id, "updated", payload.idempotency_key, payload)
     if replay is not None:
