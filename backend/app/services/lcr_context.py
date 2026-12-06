@@ -3332,7 +3332,10 @@ def build_lcr_context(
                 str(person_id),
                 limit=2000,
             )
-            functional_baselines = load_functional_independence_baselines(db, str(person_id))
+            functional_baselines = load_functional_independence_baselines(
+                db, str(person_id), source_rows=functional_rows,
+                history_truncated=functional_truncated,
+            )
             functional_retrieval_status = (
                 "partial" if functional_truncated
                 else "available" if functional_rows

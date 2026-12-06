@@ -2138,6 +2138,7 @@ def get_functional_independence_intelligence(
     )
     activity_baselines = load_functional_independence_baselines(
         db, person_id, as_of=reference_time,
+        source_rows=source_rows, history_truncated=truncated,
     )
     return build_functional_independence_intelligence(
         source_rows, person_id=person_id, as_of=reference_time, truncated=truncated,

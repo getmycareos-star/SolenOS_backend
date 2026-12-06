@@ -1802,7 +1802,8 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         )
         functional_observations_scanned = len(functional_rows)
         functional_baselines = load_functional_independence_baselines(
-            db, person_id, as_of=now,
+            db, person_id, as_of=now, source_rows=functional_rows,
+            history_truncated=functional_scan_truncated,
         )
         functional_intelligence = build_functional_independence_intelligence(
             functional_rows, person_id=person_id, as_of=now,
