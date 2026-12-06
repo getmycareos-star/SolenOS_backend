@@ -3942,3 +3942,83 @@ def test_appointment_document_retrieval_completeness_fails_closed_for_partial_or
 
 
 
+
+
+def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person(client):
+    test_client, owner, other = client
+    foreign_evidence = Evidence(
+        person_id=other["person"]["id"],
+        type="document",
+        source_text="Private laboratory report from another care record.",
+        uploaded_by_caregiver_id=other["caregiver"]["id"],
+        source_type="caregiver_upload",
+    )
+    own_evidence = Evidence(
+        person_id=owner["person"]["id"],
+        type="document",
+        source_text="Laboratory report belonging to this care record.",
+        uploaded_by_caregiver_id=owner["caregiver"]["id"],
+        source_type="caregiver_upload",
+    )
+    with TestSessionLocal() as db:
+        db.add_all([foreign_evidence, own_evidence])
+        db.commit()
+        foreign_id = foreign_evidence.id
+        own_id = own_evidence.id
+
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    foreign = test_client.post("/api/v1/appointment-workspaces", headers=headers, json={
+        "status": "outcome_pending",
+        "change_reason": "Reject cross-person healthcare evidence",
+        "payload": {"healthcareInteraction": {
+            "type": "consultation",
+            "investigations": [{
+                "id": "foreign-lab-result",
+                "name": "Blood test",
+                "status": "result_available",
+                "evidence_ids": [foreign_id],
+            }],
+        }},
+    })
+    assert foreign.status_code == 404, foreign.text
+    assert "must belong to this care record" in foreign.json()["detail"]
+
+    own = test_client.post("/api/v1/appointment-workspaces", headers=headers, json={
+        "status": "outcome_pending",
+        "change_reason": "Save person-scoped healthcare evidence",
+        "payload": {"healthcareInteraction": {
+            "type": "consultation",
+            "investigations": [{
+                "id": "own-lab-result",
+                "name": "Blood test",
+                "status": "result_available",
+                "evidence_ids": [own_id],
+            }],
+        }},
+    })
+    assert own.status_code == 201, own.text
+
+
+def test_structured_healthcare_items_reject_duplicate_ids_and_invalid_timezones():
+    from app.services.healthcare_interaction_contract import validate_healthcare_interaction_payload
+
+    with pytest.raises(Exception):
+        validate_healthcare_interaction_payload({
+            "healthcareInteraction": {
+                "investigations": [
+                    {"id": "same-id", "name": "Blood test", "status": "pending"},
+                    {"id": "same-id", "name": "Imaging", "status": "scheduled"},
+                ],
+            },
+        })
+    with pytest.raises(Exception):
+        validate_healthcare_interaction_payload({
+            "healthcareInteraction": {
+                "referrals": [{
+                    "id": "referral-1",
+                    "specialty_or_provider": "Memory clinic",
+                    "status": "issued",
+                    "timezone": "Not/A_Real_Zone",
+                }],
+            },
+        })
