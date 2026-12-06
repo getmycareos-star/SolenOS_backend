@@ -33,6 +33,10 @@ if database_url.startswith(("postgresql://", "postgresql+")):
         "pool_size": max(1, int(os.getenv("DATABASE_POOL_SIZE", "10"))),
         "max_overflow": max(0, int(os.getenv("DATABASE_MAX_OVERFLOW", "10"))),
         "pool_timeout": max(1, int(os.getenv("DATABASE_POOL_TIMEOUT", "30"))),
+        # Recycle idle connections on checkout so long-lived application pools
+        # do not retain multi-day PostgreSQL sessions. pre_ping remains enabled
+        # as a separate liveness check.
+        "pool_recycle": max(60, int(os.getenv("DATABASE_POOL_RECYCLE_SECONDS", "1800"))),
     }
 engine = create_engine(
     database_url,
