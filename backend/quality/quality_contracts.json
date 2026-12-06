@@ -544,6 +544,86 @@
       "uncovered_failure_modes": [
         "pending_baseline_promoted_without_review"
       ]
+    },
+    {
+      "id": "QG-QUALITY-GATE-001",
+      "domain": "quality_engine_integrity",
+      "severity": "critical",
+      "invariant": "Quality certification is emitted only when the exact registered test nodes pass for the exact commit and workflow run, required infrastructure/model jobs pass, and uncovered failure modes remain visible.",
+      "authoritative_boundary": "Machine-readable quality contract registry, pytest outcome plugin, quality test result validator, exact-SHA workflow evidence builder and required GitHub status check.",
+      "required_failure_modes": [
+        "missing_contract_anchor",
+        "incomplete_failure_mode_partition",
+        "missing_test_function",
+        "missing_workflow_evidence",
+        "skipped_or_uncollected_test",
+        "stale_commit_or_registry",
+        "workflow_run_mismatch",
+        "backend_or_postgres_job_failure",
+        "qwen_failure_on_main",
+        "missing_test_artifact",
+        "branch_protection_not_enforced",
+        "artifact_tampering_after_upload"
+      ],
+      "test_files": [
+        "backend/tests/test_quality_contract_registry.py",
+        "backend/tests/test_quality_test_evidence.py",
+        "backend/tests/test_quality_run_evidence.py"
+      ],
+      "test_nodeids": [
+        "backend/tests/test_quality_contract_registry.py::test_register_rejects_missing_test_anchor",
+        "backend/tests/test_quality_contract_registry.py::test_register_rejects_failure_mode_missing_from_covered_and_uncovered_sets",
+        "backend/tests/test_quality_contract_registry.py::test_register_rejects_node_id_for_missing_test_function",
+        "backend/tests/test_quality_contract_registry.py::test_register_rejects_verified_state_without_exact_run_evidence",
+        "backend/tests/test_quality_test_evidence.py::test_quality_report_does_not_treat_skipped_or_missing_nodes_as_passed",
+        "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_stale_commit_and_registry_hash",
+        "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_changed_workflow_run_id",
+        "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_postgres_job_is_missing",
+        "backend/tests/test_quality_run_evidence.py::test_push_gate_requires_backend_postgres_qwen_and_exact_test_evidence",
+        "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_exact_quality_test_report_is_missing"
+      ],
+      "failure_mode_coverage": {
+        "missing_contract_anchor": [
+          "backend/tests/test_quality_contract_registry.py::test_register_rejects_missing_test_anchor"
+        ],
+        "incomplete_failure_mode_partition": [
+          "backend/tests/test_quality_contract_registry.py::test_register_rejects_failure_mode_missing_from_covered_and_uncovered_sets"
+        ],
+        "missing_test_function": [
+          "backend/tests/test_quality_contract_registry.py::test_register_rejects_node_id_for_missing_test_function"
+        ],
+        "missing_workflow_evidence": [
+          "backend/tests/test_quality_contract_registry.py::test_register_rejects_verified_state_without_exact_run_evidence"
+        ],
+        "skipped_or_uncollected_test": [
+          "backend/tests/test_quality_test_evidence.py::test_quality_report_does_not_treat_skipped_or_missing_nodes_as_passed"
+        ],
+        "stale_commit_or_registry": [
+          "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_stale_commit_and_registry_hash"
+        ],
+        "workflow_run_mismatch": [
+          "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_changed_workflow_run_id"
+        ],
+        "backend_or_postgres_job_failure": [
+          "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_postgres_job_is_missing"
+        ],
+        "qwen_failure_on_main": [
+          "backend/tests/test_quality_run_evidence.py::test_push_gate_requires_backend_postgres_qwen_and_exact_test_evidence"
+        ],
+        "missing_test_artifact": [
+          "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_exact_quality_test_report_is_missing"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "branch_protection_not_enforced",
+        "artifact_tampering_after_upload"
+      ],
+      "known_gaps": [
+        "GitHub branch protection and required-check configuration are not verified by this repository-local validator.",
+        "Artifact tampering and long-term evidence retention controls are not yet independently attested.",
+        "The main validation gate does not yet aggregate all browser, document, backup/recovery and frontend workflow results into one system-wide release certificate."
+      ],
+      "verification_state": "partially_mapped"
     }
   ]
 }
