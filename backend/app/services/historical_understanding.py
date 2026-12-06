@@ -319,6 +319,122 @@ def _build_personal_baseline_understanding(sources: dict[str, Any]) -> dict[str,
     }
 
 
+def _build_relationship_understanding(sources: dict[str, Any]) -> dict[str, Any]:
+    """Project versioned typed links without treating association as causation."""
+    source = sources.get("relationships") if isinstance(sources.get("relationships"), dict) else {}
+    rows = [row for row in (source.get("items") or []) if isinstance(row, dict)]
+    symmetric_types = {"related_to", "unrelated_to", "not_related_to"}
+    grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
+
+    def endpoint_key(row: dict[str, Any], side: str) -> tuple[str, str]:
+        return (
+            str(row.get(f"{side}_type") or "").casefold(),
+            str(row.get(f"{side}_id") or ""),
+        )
+
+    for row in rows:
+        left, right = endpoint_key(row, "source"), endpoint_key(row, "target")
+        relation_type = str(row.get("relationship_type") or "").casefold()
+        if relation_type in symmetric_types:
+            left, right = sorted((left, right))
+        grouped[(left[0], left[1], right[0], right[1])].append(row)
+
+    latest_ids: set[str] = set()
+    for versions in grouped.values():
+        latest = max(
+            versions,
+            key=lambda row: (
+                int(row.get("relationship_version") or 0),
+                _iso(row.get("created_at")) or "",
+                str(row.get("id") or ""),
+            ),
+        )
+        latest_ids.add(str(latest.get("id") or ""))
+
+    history: list[dict[str, Any]] = []
+    active: list[dict[str, Any]] = []
+    retracted_count = 0
+    endpoint_unverified_count = 0
+    for row in rows:
+        record_id = str(row.get("id") or "")
+        relation_type = str(row.get("relationship_type") or "unknown").casefold()
+        is_latest = record_id in latest_ids
+        source_state = str(row.get("source_endpoint_status") or "endpoint_validation_unavailable")
+        target_state = str(row.get("target_endpoint_status") or "endpoint_validation_unavailable")
+        endpoints_verified = (
+            source_state == "verified_same_person"
+            and target_state == "verified_same_person"
+        )
+        if not is_latest:
+            lifecycle = "superseded_version"
+        elif relation_type in {"unrelated_to", "not_related_to", "retracted", "unlinked"}:
+            lifecycle = "retracted"
+            retracted_count += 1
+        elif not endpoints_verified:
+            lifecycle = "endpoint_unverified"
+            endpoint_unverified_count += 1
+        else:
+            lifecycle = "active"
+        item = {
+            "relationship_id": record_id,
+            "source_type": row.get("source_type"),
+            "source_id": row.get("source_id"),
+            "relationship_type": relation_type,
+            "relationship_version": row.get("relationship_version"),
+            "target_type": row.get("target_type"),
+            "target_id": row.get("target_id"),
+            "created_at": _iso(row.get("created_at")),
+            "created_by_caregiver_id": row.get("created_by_caregiver_id"),
+            "provenance": str(row.get("provenance") or "")[:1000] or None,
+            "source_endpoint_status": source_state,
+            "target_endpoint_status": target_state,
+            "lifecycle_status": lifecycle,
+            "causal_interpretation": "not_established",
+            "interpretation_limit": (
+                "This is an explicit record relationship, not proof that one event caused another. "
+                "Both endpoints must belong to the same care record; the relationship does not "
+                "independently establish either endpoint's clinical truth."
+            ),
+        }
+        history.append(item)
+        if lifecycle == "active":
+            active.append(item)
+
+    history.sort(key=lambda item: (
+        item.get("created_at") or "",
+        item.get("relationship_id") or "",
+    ), reverse=True)
+    active.sort(key=lambda item: (
+        item.get("source_type") or "",
+        item.get("source_id") or "",
+        item.get("relationship_type") or "",
+        item.get("target_type") or "",
+        item.get("target_id") or "",
+    ))
+    source_status = str(source.get("status") or "unavailable")
+    complete = (
+        source_status in {"available", "empty"}
+        and source.get("returned_history_complete") is True
+    )
+    return {
+        "status": "available" if complete else "partial" if rows or source_status != "empty" else "unknown",
+        "history_complete": complete,
+        "candidate_count": source.get("candidate_count"),
+        "returned_count": len(rows),
+        "active_relationship_count": len(active),
+        "retracted_relationship_count": retracted_count,
+        "endpoint_unverified_count": endpoint_unverified_count,
+        "active_relationships": active[:40],
+        "history": history[:80],
+        "has_more": bool(source.get("has_more")),
+        "interpretation_limit": (
+            "Only the latest non-retracted relationship version with two endpoints verified "
+            "inside this care record is included as active. Associations do not establish cause, "
+            "and missing or unverified links do not prove that records are unrelated."
+        ),
+    }
+
+
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
@@ -857,6 +973,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "patterns": patterns[:projection_limits["patterns"]],
         "preferences": preferences[:projection_limits["preferences"]],
         "personal_baseline_understanding": _build_personal_baseline_understanding(sources),
+        "relationships": _build_relationship_understanding(sources),
         "changes": changes[:projection_limits["changes"]],
         "conflicts": conflicts[:projection_limits["conflicts"]],
         "corrections": corrections[:projection_limits["corrections"]],
