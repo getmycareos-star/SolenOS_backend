@@ -3642,3 +3642,28 @@ def test_handoff_attribution_does_not_represent_observation_as_person_expression
     assert context["person_expression"] is None
     assert context["source_kind"] == "caregiver_observation"
     assert context["attribution_status"] == "caregiver_observation_not_person_expression"
+
+
+
+def test_handoff_attribution_keeps_professional_documentation_distinct_from_person_expression():
+    from app.api.handoff_drafts import _handoff_source_attribution
+
+    attributed = _handoff_source_attribution({
+        "source_type": "care_assertion",
+        "details": {
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "decision_participation",
+                "record_kind": "care_decision_participation",
+                "source_kind": "professional_documented_assessment",
+                "contributor_label": "Occupational therapist report",
+                "participation": "unable_to_determine",
+                "outcome": "not_recorded",
+            },
+        },
+    })
+    assert attributed is not None
+    context = attributed["person_voice_context"]
+    assert context["source_kind"] == "professional_documented_assessment"
+    assert context["attribution_status"] == "professional_document_not_person_expression"
+    assert context["person_expression"] is None
