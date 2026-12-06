@@ -3952,6 +3952,58 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
         header_payload["source_caveats"] = header_payload.get("source_caveats", [])[:4]
         if isinstance(lineage_payload, dict):
             lineage_payload["groups"] = lineage_payload.get("groups", [])[:2]
+        # Person Understanding is useful context, but it must not crowd out
+        # source records or break the caller's prompt budget. Keep domain state
+        # and uncertainty metadata while dropping per-record detail on overflow.
+        person_payload = header_payload.get("person_understanding")
+        if isinstance(person_payload, dict):
+            raw_dimensions = person_payload.get("dimensions")
+            if isinstance(raw_dimensions, dict):
+                person_payload["dimensions"] = {
+                    name: {
+                        "status": row.get("status", "unknown"),
+                        "baseline_status": row.get("baseline_status", "unknown"),
+                        "evidence_record_count": row.get("evidence_record_count", 0),
+                        "reporting_activity": {
+                            "record_count": ((row.get("reporting_activity") or {}).get("record_count", 0)
+                                if isinstance(row.get("reporting_activity"), dict) else 0),
+                            "distinct_event_days": ((row.get("reporting_activity") or {}).get("distinct_event_days", 0)
+                                if isinstance(row.get("reporting_activity"), dict) else 0),
+                            "is_observation_coverage": False,
+                        },
+                    }
+                    for name, row in raw_dimensions.items()
+                    if isinstance(row, dict)
+                }
+            personhood_payload = person_payload.get("personhood")
+            if isinstance(personhood_payload, dict):
+                person_payload["personhood"] = {
+                    key: rows[:1] if isinstance(rows, list) else []
+                    for key, rows in personhood_payload.items()
+                }
+            relationships_payload = person_payload.get("relationships")
+            person_payload["relationships"] = {
+                "suspected_context_association_count": (
+                    relationships_payload.get("suspected_context_association_count", 0)
+                    if isinstance(relationships_payload, dict) else 0
+                ),
+                "causation_established": False,
+            }
+            quality_payload = person_payload.get("quality")
+            person_payload["quality"] = {
+                "retrieval_complete": (
+                    quality_payload.get("retrieval_complete", False)
+                    if isinstance(quality_payload, dict) else False
+                ),
+                "history_coverage": (
+                    quality_payload.get("history_coverage")
+                    if isinstance(quality_payload, dict) else None
+                ),
+                "unclassified_record_count": (
+                    quality_payload.get("unclassified_record_count", 0)
+                    if isinstance(quality_payload, dict) else 0
+                ),
+            }
         header = header_prefix + json.dumps(
             header_payload, ensure_ascii=False, separators=(",", ":")
         )
