@@ -10078,10 +10078,16 @@ async def companion_message(
         and event.event_data.get("intensity") in {"moderate", "high"}
     ), None)
     burden_is_material = latest_burden_report is not None
+    latest_capacity_is_unknown = bool(
+        latest_capacity_report is not None
+        and isinstance(latest_capacity_report.event_data, dict)
+        and latest_capacity_report.event_data.get("capacity") == "unknown"
+    )
     recent_capacity_report = (
         latest_burden_report
         if burden_is_material and (
             latest_capacity_report is None
+            or latest_capacity_is_unknown
             or latest_burden_report.occurred_at > latest_capacity_report.occurred_at
         )
         else latest_capacity_report
