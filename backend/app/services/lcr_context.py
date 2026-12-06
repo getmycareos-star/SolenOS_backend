@@ -3260,7 +3260,7 @@ def _prompt_safe_personal_baseline_understanding(value: Any) -> dict[str, Any]:
             )),
         },
         "historical_baselines": compact(value.get("historical_baselines"), (
-            "baseline_id", "subject_type", "subject_id", "baseline_state",
+            "baseline_id", "subject_type", "subject_id", "baseline_state", "state_value",
             "window_start", "window_end", "event_count", "frequency_per_period",
             "confidence", "coverage_status", "history_completeness",
             "observation_density", "analysis_version", "is_active",
