@@ -147,6 +147,7 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
         assert stored.person_id == owner["person"]["id"]
         assert stored.actor_caregiver_id == owner["caregiver"]["id"]
         assert stored.evidence_ids == [source_id]
+        assert stored.sequence_number == 1
         assert db.query(SignificanceAssessmentReviewEvent).filter_by(assessment_id=assessment_id).count() == 1
         truncate_trigger = db.execute(text("""
             SELECT tgtype, tgenabled
@@ -297,6 +298,7 @@ def test_postgres_significance_review_history_returns_latest_page_and_true_curre
                 evidence_ids=[],
                 expected_previous_review_id=None,
                 request_fingerprint=f"{index:064x}",
+                sequence_number=index + 1,
                 created_at=base_time + timedelta(seconds=index),
             )
             for index in range(205)
@@ -315,6 +317,8 @@ def test_postgres_significance_review_history_returns_latest_page_and_true_curre
     assert len(body["reviews"]) == 200
     assert body["reviews"][0]["reason"] == "Historical review decision number 5."
     assert body["reviews"][-1]["reason"] == "Historical review decision number 204."
+    assert body["reviews"][0]["sequence_number"] == 6
+    assert body["reviews"][-1]["sequence_number"] == 205
     assert body["review_status"] == "follow_up"
 
 def test_postgres_approved_privacy_erasure_removes_significance_review_history(monkeypatch):
@@ -414,17 +418,18 @@ def test_postgres_significance_review_database_rejects_invalid_direct_writes():
             "corrected_interpretation": None,
             "evidence_ids": "[]",
             "expected_previous_review_id": None,
+            "sequence_number": 1,
             "request_fingerprint": "b" * 64,
         }
         insert_sql = text("""
             INSERT INTO significance_assessment_review_events
                 (id, assessment_id, person_id, actor_caregiver_id, action, reason,
                  corrected_interpretation, evidence_ids, expected_previous_review_id,
-                 request_fingerprint)
+                 sequence_number, request_fingerprint)
             VALUES
                 (:id, :assessment_id, :person_id, :actor_caregiver_id, :action, :reason,
                  :corrected_interpretation, :evidence_ids, :expected_previous_review_id,
-                 :request_fingerprint)
+                 :sequence_number, :request_fingerprint)
         """)
 
         invalid_cases = [
