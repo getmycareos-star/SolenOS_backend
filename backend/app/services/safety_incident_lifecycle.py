@@ -57,6 +57,8 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         "supervision_review_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "assignment_changed": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "evidence_linked": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+        "follow_up_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+        "follow_up_status_changed": SafetyEventType.HUMAN_REVIEW_REQUESTED,
     }.get(action)
     if expected_event_type is None or event.event_type != expected_event_type:
         return None
@@ -96,6 +98,19 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
     elif action == "evidence_linked":
         if not isinstance(value.get("evidence_ids"), list):
             return None
+    elif action == "follow_up_recorded":
+        follow_up = value.get("follow_up")
+        if not isinstance(follow_up, dict) or not isinstance(follow_up.get("follow_up_id"), str):
+            return None
+        if follow_up.get("status") not in {"awaiting_acceptance", "unassigned"}:
+            return None
+        if not str(follow_up.get("next_step") or "").strip():
+            return None
+    elif action == "follow_up_status_changed":
+        if not isinstance(value.get("follow_up_id"), str) or value.get("status") not in {
+            "accepted", "in_progress", "completed", "blocked", "cancelled"
+        }:
+            return None
     return value
 
 
@@ -128,6 +143,7 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "hazard_mitigation": None, "assigned_to": None,
                 "assignment_note": None,
                 "supervision_reviews": [],
+                "follow_ups": [],
                 "created_at": event.timestamp.isoformat() if event.timestamp else None,
                 "updated_at": event.timestamp.isoformat() if event.timestamp else None,
                 "created_by_caregiver_id": event.created_by_caregiver_id,
@@ -156,6 +172,16 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 projection["manual_evidence_ids"] = sorted(
                     set(projection["manual_evidence_ids"]) | set(payload.get("evidence_ids", []))
                 )
+            elif action == "follow_up_recorded":
+                projection["follow_ups"].append(payload["follow_up"])
+            elif action == "follow_up_status_changed":
+                for follow_up in projection["follow_ups"]:
+                    if follow_up.get("follow_up_id") == payload["follow_up_id"]:
+                        follow_up["status"] = payload["status"]
+                        follow_up["status_note"] = payload.get("status_note")
+                        follow_up["updated_by_caregiver_id"] = payload.get("updated_by_caregiver_id")
+                        follow_up["updated_at"] = event.timestamp.isoformat() if event.timestamp else None
+                        break
             projection["updated_at"] = event.timestamp.isoformat() if event.timestamp else None
         projection["history"].append({
             "action": action, "at": event.timestamp.isoformat() if event.timestamp else None,
@@ -579,6 +605,74 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
         },
     }
 
+
+
+FOLLOW_UP_TRANSITIONS = {
+    "awaiting_acceptance": {"accepted", "blocked", "cancelled"},
+    "unassigned": set(),
+    "accepted": {"in_progress", "blocked", "completed", "cancelled"},
+    "in_progress": {"blocked", "completed", "cancelled"},
+    "blocked": {"in_progress", "cancelled"},
+    "completed": set(),
+    "cancelled": set(),
+}
+
+
+def validate_follow_up_creation(payload: dict[str, Any], creator_id: str) -> dict[str, Any]:
+    next_step = str(payload.get("next_step") or "").strip()
+    if not next_step or len(next_step) > 1200:
+        raise ValueError("Describe the specific safety follow-up (up to 1,200 characters)")
+    assigned_to = payload.get("assigned_to")
+    if assigned_to is not None and (not isinstance(assigned_to, str) or not assigned_to.strip()):
+        raise ValueError("A follow-up owner must be a valid caregiver ID or null")
+    due_at_raw = payload.get("due_at")
+    due_at = _parse_aware_timestamp(due_at_raw) if due_at_raw else None
+    if due_at_raw and due_at is None:
+        raise ValueError("Follow-up due time must be a timezone-aware ISO 8601 timestamp")
+    evidence_ids = payload.get("evidence_ids") or []
+    if not isinstance(evidence_ids, list) or len(evidence_ids) > 50:
+        raise ValueError("Follow-up evidence must be a list of at most 50 IDs")
+    if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) or not value for value in evidence_ids):
+        raise ValueError("Follow-up evidence references must be unique IDs")
+    follow_up = {
+        "follow_up_id": str(uuid.uuid4()),
+        "next_step": next_step,
+        "assigned_to": assigned_to,
+        "status": "awaiting_acceptance" if assigned_to else "unassigned",
+        "due_at": due_at.isoformat() if due_at else None,
+        "evidence_ids": evidence_ids,
+        "created_by_caregiver_id": creator_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status_note": None,
+    }
+    return {"action": "follow_up_recorded", "follow_up": follow_up}
+
+
+def validate_follow_up_status_change(
+    follow_up: dict[str, Any], payload: dict[str, Any], actor_id: str,
+) -> dict[str, Any]:
+    target = str(payload.get("status") or "")
+    current = str(follow_up.get("status") or "")
+    if target not in FOLLOW_UP_TRANSITIONS.get(current, set()):
+        raise ValueError("That follow-up status transition is not allowed")
+    if target in {"accepted", "in_progress", "completed", "blocked"} and actor_id != follow_up.get("assigned_to"):
+        raise ValueError("Only the assigned caregiver can accept or update this follow-up")
+    if target == "cancelled" and actor_id not in {
+        follow_up.get("assigned_to"), follow_up.get("created_by_caregiver_id")
+    }:
+        raise ValueError("Only the follow-up creator or assigned caregiver can cancel it")
+    note = str(payload.get("note") or "").strip()
+    if target in {"completed", "blocked", "cancelled"} and not note:
+        raise ValueError("Record a completion, blocker, or cancellation note")
+    if len(note) > 2000:
+        raise ValueError("The follow-up note is too long")
+    return {
+        "action": "follow_up_status_changed",
+        "follow_up_id": follow_up["follow_up_id"],
+        "status": target,
+        "status_note": note or None,
+        "updated_by_caregiver_id": actor_id,
+    }
 
 
 def validate_incident_assignment(payload: dict[str, Any]) -> dict[str, Any]:
