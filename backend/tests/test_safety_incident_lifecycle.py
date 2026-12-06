@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.safety_enums import SafetyEventType
 from app.services.safety_incident_lifecycle import (
     JOURNAL_PREFIX,
     _decode,
@@ -16,8 +17,14 @@ from app.services.safety_incident_lifecycle import (
 
 def _event(action, *, incident_id="incident-1", payload=None, minute=0):
     data = {"action": action, **(payload or {})}
+    event_type = (
+        SafetyEventType.ESCALATION_CREATED if action == "created"
+        else SafetyEventType.ESCALATION_RESOLVED
+        if action == "status_changed" and data.get("status") in {"resolved", "dismissed"}
+        else SafetyEventType.HUMAN_REVIEW_REQUESTED
+    )
     return SimpleNamespace(
-        id=f"event-{minute}", person_id="person-1",
+        id=f"event-{minute}", event_type=event_type, person_id="person-1",
         subject_type="safety_incident", subject_id=incident_id,
         description=JOURNAL_PREFIX + json.dumps(data),
         timestamp=datetime(2026, 12, 1, 12, minute, tzinfo=timezone.utc),
