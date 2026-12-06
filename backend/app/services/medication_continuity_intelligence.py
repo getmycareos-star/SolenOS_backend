@@ -387,11 +387,36 @@ def assess_medication_continuity(
         )):
             treatment_changes.append({**item, "classification": "reported_treatment_change", "requires_confirmation": True})
 
+    medication_list = sorted(
+        medications,
+        key=lambda item: ((item["name"] or "").casefold(), item["medication_id"]),
+    )
+    active_records_by_name: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for medication in medication_list:
+        if medication.get("reported_status") == "active" and medication.get("name"):
+            active_records_by_name[_normal(medication["name"])].append(medication)
+    possible_duplicate_records = [
+        {
+            "name": records[0]["name"],
+            "medication_ids": [record["medication_id"] for record in records],
+            "strengths": [record["reported_instructions"].get("strength") for record in records],
+            "doses": [record["reported_instructions"].get("dose") for record in records],
+            "reason": (
+                "More than one active medication record uses this name. These may be separate prescriptions "
+                "or duplicate entries. Confirm before combining, changing, or removing any record."
+            ),
+            "requires_confirmation": True,
+        }
+        for records in active_records_by_name.values()
+        if len(records) > 1
+    ]
+
     return {
         "engine": ENGINE_VERSION,
         "as_of": _iso(now),
         "status": "assessed" if grouped or medication_events else "insufficient_recorded_information",
-        "medications": sorted(medications, key=lambda x: ((x["name"] or "").casefold(), x["medication_id"])),
+        "medications": medication_list,
+        "possible_duplicate_medication_records": possible_duplicate_records,
         "discrepancies": discrepancies,
         "information_gaps": information_gaps,
         "reported_medication_events": medication_events,
@@ -408,6 +433,7 @@ def assess_medication_continuity(
         "reported_availability_issues": availability,
         "counts": {
             "medications": len(medications),
+            "possible_duplicate_medication_records": len(possible_duplicate_records),
             "discrepancies": len(discrepancies),
             "information_gaps": len(information_gaps),
             "medication_events": len(medication_events),
