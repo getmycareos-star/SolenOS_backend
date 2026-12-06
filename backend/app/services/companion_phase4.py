@@ -50,6 +50,7 @@ _INTENT_PATTERNS = (
         r"\b(who is (?:this )?person|who (?:is|was) (?:he|she|they)|tell me about (?:him|her|them|this person)|"
         r"life story|personal background|personal history|interests and roles|"
         r"what (?:are|were) (?:his|her|their) (?:hobbies|interests|roles|relationships|background|personality)|"
+        r"what (?:is|was) (?:his|her|their) (?:job|work|occupation|career)|"
         r"(?:hobbies|interests|background|life history) of (?:him|her|them)|"
         r"what makes (?:him|her|them) who (?:he|she|they) (?:is|are))\b", re.I,
     )),
