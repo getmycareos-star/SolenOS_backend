@@ -1538,7 +1538,11 @@ def loop_history(
 
 
 @router.post("/reassess")
-def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
+def reassess_open_loops(
+    request: Request,
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     _lock_dependency_graph(db, person_id)
@@ -1553,7 +1557,7 @@ def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
     ).order_by(OpenLoopRecord.id.asc())
     if db.get_bind().dialect.name == "postgresql":
         loop_query = loop_query.with_for_update().populate_existing()
-    loops = loop_query.limit(501).all()
+    loops = loop_query.offset(offset).limit(501).all()
     has_more = len(loops) > 500
     loops = loops[:500]
     changed = []
@@ -1616,6 +1620,8 @@ def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
         "changed_ids": changed,
         "audited_count": len(loops),
         "has_more": has_more,
+        "offset": offset,
+        "next_offset": offset + len(loops) if has_more else None,
         "scope": "all_nonterminal_open_loops_for_person",
         "as_of": datetime.now(timezone.utc),
     }
