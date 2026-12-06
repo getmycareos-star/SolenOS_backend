@@ -932,3 +932,17 @@ def test_incident_recurrence_does_not_promote_approximate_or_unknown_dates():
     assert patterns[0]["distinct_event_days"] == 0
     assert patterns[0]["recurrence_status"] == "event_time_unknown"
     assert patterns[0]["event_date_unknown_count"] == 2
+
+
+def test_unresolved_home_hazards_and_injuries_request_support_review_without_changing_support():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([
+        {"id": "hazard", "category": "environmental_hazard", "status": "open",
+         "evidence_ids": [], "source_review_state": "no_linked_source"},
+        {"id": "injury", "category": "injury_or_physical_harm", "status": "under_review",
+         "evidence_ids": ["evidence-1"], "source_review_state": "linked_sources_current"},
+    ])
+    assert {item["incident_id"] for item in signals["adaptation_review_candidates"]} == {"hazard", "injury"}
+    assert all(item["support_requirement_changed"] is False for item in signals["adaptation_review_candidates"])
+    assert signals["automatic_adaptation_changes"] == 0
