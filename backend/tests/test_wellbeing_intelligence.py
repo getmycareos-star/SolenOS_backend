@@ -551,3 +551,19 @@ def test_reported_state_sequence_does_not_choose_between_conflicting_same_day_re
         item["pattern_type"] == "wellbeing_reported_state_sequence"
         for item in result
     )
+
+
+
+def test_fluid_measurement_sequence_converts_fluid_ounces_to_millilitres():
+    rows = [
+        observation("fluid-ounce", "fluid_intake", 4, value="8", units="fl_oz", evidence=["source-a"]),
+        observation("fluid-ml", "fluid_intake", 2, value="500", units="ml", evidence=["source-b"]),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    sequence = next(
+        item for item in result
+        if item["pattern_type"] == "wellbeing_fluid_volume_measurement_sequence"
+    )
+    assert sequence["measurement_unit"] == "mL"
+    assert sequence["first_volume_ml"] == "236.59"
+    assert sequence["latest_volume_ml"] == "500.00"
