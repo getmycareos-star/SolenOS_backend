@@ -8,6 +8,8 @@ on:
       - "PostgreSQL migration validation"
       - "Document lifecycle PostgreSQL integration"
       - "Backup and recovery verification"
+      - "On-demand messy-care benchmark"
+      - "PostgreSQL change-pattern integration"
     types: [completed]
 
 permissions:
@@ -31,6 +33,8 @@ jobs:
               { name: "PostgreSQL migration validation", id: 394805112 },
               { name: "Document lifecycle PostgreSQL integration", id: 407399241 },
               { name: "Backup and recovery verification", id: 414590232 },
+              { name: "On-demand messy-care benchmark", id: 400673451 },
+              { name: "PostgreSQL change-pattern integration", id: 400914122 },
             ];
 
             const results = [];
