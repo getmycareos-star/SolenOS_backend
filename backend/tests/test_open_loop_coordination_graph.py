@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
 
 pytestmark = pytest.mark.session_security
 
@@ -425,3 +425,126 @@ def test_reappearing_appointment_follow_up_respects_existing_prerequisites():
     finally:
         db.close()
 
+
+
+def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve_lifecycle():
+    from app.services.appointment_followup_sync import sync_appointment_followups
+
+    client = TestClient(app)
+    session_response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Healthcare lifecycle test", "caregiver_name": "Family caregiver"},
+    )
+    assert session_response.status_code == 201, session_response.text
+    body = session_response.json()
+    person_id = body["person"]["id"]
+    caregiver_id = body["caregiver"]["id"]
+    workspace_id = "healthcare-lifecycle-workspace"
+
+    payload = {
+        "healthcareInteraction": {
+            "type": "hospital_discharge",
+            "investigations": [
+                {"id": "blood-test-1", "name": "Blood test", "status": "pending", "owner_role": "clinic"},
+            ],
+            "referrals": [
+                {"id": "memory-referral-1", "specialty_or_provider": "Memory clinic", "status": "issued"},
+                {"id": "old-referral", "specialty_or_provider": "Completed physiotherapy referral", "status": "completed"},
+            ],
+            "recommendations": [
+                {
+                    "id": "review-recommendation",
+                    "text": "A clinician review was recommended",
+                    "status": "reported",
+                    "follow_up_required": True,
+                    "next_action": "Call the clinic to arrange the review",
+                },
+                {
+                    "id": "narrative-only",
+                    "text": "Continue the usual routine",
+                    "status": "reported",
+                },
+            ],
+            "discharge_instructions": [
+                {"id": "routine-instruction", "text": "Keep the discharge paperwork available"},
+            ],
+        }
+    }
+
+    db = TestSessionLocal()
+    try:
+        first = sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=workspace_id, payload=payload,
+        )
+        db.commit()
+        assert first == {"created": 3, "updated": 0, "cancelled_not_completed": 0}
+
+        loops = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
+        ).all()
+        assert len(loops) == 3
+        by_title = {loop.title: loop for loop in loops}
+        assert "Completed physiotherapy referral" not in by_title
+        assert "Continue the usual routine" not in by_title
+        assert all(loop.status == "open" for loop in loops)
+        assert all(loop.outcome_status == "outcome_unknown" for loop in loops)
+        lab = next(loop for loop in loops if "Blood test" in loop.title)
+        lab_id = lab.id
+        assert lab.evidence[0]["healthcare_source_category"] == "investigations"
+        assert lab.evidence[0]["healthcare_source_status"] == "pending"
+
+        repeated = sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=workspace_id, payload=payload,
+        )
+        db.commit()
+        assert repeated["created"] == 0
+        assert db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
+        ).count() == 3
+
+        revised = {
+            "healthcareInteraction": {
+                **payload["healthcareInteraction"],
+                "investigations": [
+                    {"id": "blood-test-1", "name": "Blood test", "status": "result_available", "owner_role": "clinic"},
+                ],
+            }
+        }
+        changed = sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=workspace_id, payload=revised,
+        )
+        db.commit()
+        assert changed["created"] == 0
+        lab = db.query(OpenLoopRecord).filter_by(id=lab_id).one()
+        assert lab.status == "open"
+        assert "Review the available investigation result" in lab.title
+        assert lab.outcome_status == "outcome_unknown"
+        assert any(
+            item.get("healthcare_source_status") == "result_available"
+            for item in lab.evidence
+        )
+        events = db.query(OpenLoopEvent).filter(
+            OpenLoopEvent.loop_id == lab_id,
+            OpenLoopEvent.event_type == "source_reconciled",
+        ).all()
+        assert events
+
+        removed = sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=workspace_id, payload={},
+        )
+        db.commit()
+        assert removed["cancelled_not_completed"] == 3
+        lab = db.query(OpenLoopRecord).filter_by(id=lab_id).one()
+        assert lab.status == "cancelled"
+        assert lab.closure_result == "cancelled_not_resolved"
+        assert lab.outcome_status == "outcome_unknown"
+    finally:
+        db.close()
