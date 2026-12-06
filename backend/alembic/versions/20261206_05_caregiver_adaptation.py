@@ -33,6 +33,7 @@ def upgrade():
             sa.Column("preferences", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
             sa.Column("capacity_state", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
             sa.Column("adaptation_state", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
+            sa.Column("care_profile_state", sa.JSON(), nullable=True),
             sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "caregiver_id", name="uq_caregiver_adaptation_actor"),
@@ -52,6 +53,10 @@ def upgrade():
             sa.CheckConstraint("event_type IN ('capacity_check_in', 'burden_source_reported', 'support_changed', 'responsibility_changed', 'adaptation_feedback', 'recovery_reported', 'profile_corrected')", name="ck_caregiver_adaptation_event_type"),
             sa.CheckConstraint("source = 'caregiver_report'", name="ck_caregiver_adaptation_event_source"),
         )
+    if inspector.has_table("caregiver_adaptation_profiles"):
+        profile_columns = {item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")}
+        if "care_profile_state" not in profile_columns:
+            op.add_column("caregiver_adaptation_profiles", sa.Column("care_profile_state", sa.JSON(), nullable=True))
     if not inspector.has_table("caregiver_adaptation_revisions"):
         op.create_table(
             "caregiver_adaptation_revisions",
