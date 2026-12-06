@@ -4175,3 +4175,111 @@ def test_explicit_medication_discontinuation_creates_a_distinct_professional_rev
             db.close()
     finally:
         teardown_db()
+
+
+def test_discontinuation_review_supersedes_only_reviewed_status_and_preserves_other_reports():
+    from app.models.care_continuity import CareAssertion
+    from app.services.medication_continuity_intelligence import assess_medication_continuity
+
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+        reviewed = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/review",
+            headers=headers,
+            json={},
+        )
+        assert reviewed.status_code == 200, reviewed.text
+
+        db = TestingSessionLocal()
+        try:
+            db.add(CareAssertion(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="medication_status",
+                assertion_kind="current_state",
+                asserted_value="paused",
+                source_label="Earlier caregiver report",
+                source_text="Another caregiver reported that the medicine was paused.",
+                evidence_ids=[],
+                assertion_status="reported",
+                epistemic_state="reported",
+                created_by_caregiver_id="caregiver-daily-test",
+            ))
+            db.commit()
+        finally:
+            db.close()
+
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "medication-discontinuation-review-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "medication_id": medication_id,
+                    "status": "discontinued",
+                    "note": "Caregiver reports the prescriber confirmed that this medicine should be discontinued.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                status="open",
+            ).one()
+            response = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question.id}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "discontinued",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed discontinuation in the discharge plan.",
+                },
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["clinical_verification"] == "not_independently_verified"
+            assert len(response.json()["superseded_assertion_ids"]) == 1
+
+            status_claims = db.query(CareAssertion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="medication_status",
+                assertion_kind="current_state",
+            ).all()
+            earlier_report = next(row for row in status_claims if row.asserted_value == "paused")
+            assert earlier_report.assertion_status == "reported"
+            assert any(row.asserted_value == "active" and row.assertion_status == "superseded" for row in status_claims)
+            assert any(row.asserted_value == "discontinued" and row.assertion_status == "accepted" for row in status_claims)
+            assert question.status == "answered"
+
+            projection = assess_medication_continuity(status_claims, [])
+            item = next(row for row in projection["medications"] if row["medication_id"] == medication_id)
+            assert item["review_state"] == "conflicting_instructions_need_confirmation"
+            assert item["conflict_count"] == 1
+        finally:
+            db.close()
+    finally:
+        teardown_db()
