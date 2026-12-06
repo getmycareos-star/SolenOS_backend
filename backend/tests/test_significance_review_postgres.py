@@ -158,6 +158,16 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
               AND tgname = 'trg_significance_assessment_review_no_truncate'
               AND NOT tgisinternal
         """)).one()
+        insert_trigger = db.execute(text("""
+            SELECT tgtype, tgenabled
+            FROM pg_trigger
+            WHERE tgrelid = 'significance_assessment_review_events'::regclass
+              AND tgname = 'trg_significance_assessment_review_validate_insert'
+              AND NOT tgisinternal
+        """)).one()
+        # BEFORE (2) + ROW (1) + INSERT (4) = 7.
+        assert insert_trigger.tgtype == 7
+        assert insert_trigger.tgenabled == "O"
         # BEFORE (2) + statement-level (no ROW bit) + TRUNCATE (32) = 34.
         assert truncate_trigger.tgtype == 34
         assert truncate_trigger.tgenabled == "O"
@@ -407,6 +417,7 @@ def test_postgres_approved_privacy_erasure_removes_significance_review_history(m
 def test_postgres_significance_review_database_rejects_invalid_direct_writes():
     client = TestClient(app)
     owner, _headers = _session(client, "Significance review database constraint owner")
+    foreign, _foreign_headers = _session(client, "Significance review database foreign owner")
     assessment_id, _source_id = _assessment(owner["person"]["id"])
     db = SessionLocal()
     try:
@@ -451,6 +462,28 @@ def test_postgres_significance_review_database_rejects_invalid_direct_writes():
                 getattr(error.value.orig, "pgcode", None),
             )
             db.rollback()
+
+        # Direct SQL cannot skip the predecessor chain or bind the review to
+        # a different person's identity, even if all scalar fields are valid.
+        stale_values = {
+            **common,
+            "id": f"stale-sequence-{uuid.uuid4().hex}",
+            "sequence_number": 2,
+        }
+        with pytest.raises(DBAPIError) as stale_error:
+            db.execute(insert_sql, stale_values)
+        assert getattr(stale_error.value.orig, "pgcode", None) == "23514"
+        db.rollback()
+
+        foreign_values = {
+            **common,
+            "id": f"foreign-person-{uuid.uuid4().hex}",
+            "person_id": foreign["person"]["id"],
+        }
+        with pytest.raises(DBAPIError) as foreign_error:
+            db.execute(insert_sql, foreign_values)
+        assert getattr(foreign_error.value.orig, "pgcode", None) == "23514"
+        db.rollback()
     finally:
         db.close()
 
