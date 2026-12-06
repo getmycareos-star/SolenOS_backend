@@ -118,11 +118,26 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
     assert len(history.json()["reviews"]) == 1
     assert history.json()["reviews"][0]["corrected_interpretation"] == first_payload["corrected_interpretation"]
 
+    # A valid session belonging to a different person must not be able to
+    # discover the assessment or append a review to its history. An invalid
+    # bearer token would test authentication only, not person isolation.
     foreign_read = client.get(
         f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
-        headers={"Authorization": "Bearer invalid"},
+        headers=_foreign_headers,
     )
-    assert foreign_read.status_code in (401, 403)
+    assert foreign_read.status_code == 404, foreign_read.text
+
+    foreign_write = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=_foreign_headers,
+        json={
+            "action": "acknowledge",
+            "reason": "Attempted review from a separate care record.",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert foreign_write.status_code == 404, foreign_write.text
 
     db = SessionLocal()
     try:
@@ -130,6 +145,7 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
         assert stored.person_id == owner["person"]["id"]
         assert stored.actor_caregiver_id == owner["caregiver"]["id"]
         assert stored.evidence_ids == [source_id]
+        assert db.query(SignificanceAssessmentReviewEvent).filter_by(assessment_id=assessment_id).count() == 1
         assessment = db.query(SignificanceAssessment).filter_by(id=assessment_id).one()
         assert assessment.explanation == "The available history is insufficient to establish a reliable change."
         assert assessment.is_active is True
