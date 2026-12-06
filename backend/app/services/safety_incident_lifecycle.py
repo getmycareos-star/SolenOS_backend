@@ -1242,6 +1242,10 @@ def validate_follow_up_status_change(
 ) -> dict[str, Any]:
     target = str(payload.get("status") or "")
     current = str(follow_up.get("status") or "")
+    if target in {"accepted", "in_progress", "completed"}:
+        source_block_reason = follow_up_source_block_reason(follow_up)
+        if source_block_reason:
+            raise ValueError(source_block_reason)
     if target not in FOLLOW_UP_TRANSITIONS.get(current, set()):
         raise ValueError("That follow-up status transition is not allowed")
     if target in {"accepted", "in_progress", "completed", "blocked"} and actor_id != follow_up.get("assigned_to"):
