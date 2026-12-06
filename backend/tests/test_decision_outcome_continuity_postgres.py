@@ -572,6 +572,15 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                 hedge_claim = db.query(CareAssertion).filter(CareAssertion.id == hedge_claim_id).one()
                 hedge_claim.asserted_value = "Mum may have fallen."
                 db.commit()
+            wrong_span_payload = assessment_payload(hedge_evidence_id, hedge_passage)
+            wrong_span_payload["evidence_links"][0]["source_span_start"] = 1
+            wrong_span_payload["evidence_links"][0]["source_span_end"] = len(hedge_passage) + 1
+            wrong_span = client.post(
+                f"/api/v1/care-continuity/claims/{hedge_claim_id}/assessments",
+                headers=headers, json=wrong_span_payload,
+            )
+            assert wrong_span.status_code == 422, wrong_span.text
+
             preserved_qualifiers = client.post(
                 f"/api/v1/care-continuity/claims/{hedge_claim_id}/assessments",
                 headers=headers,
