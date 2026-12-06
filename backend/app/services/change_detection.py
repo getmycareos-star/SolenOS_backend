@@ -730,6 +730,18 @@ def _create_change(
             f"current observation coverage: {comparison.get('current_coverage_status', 'unknown')}. "
             "Unknown or incomplete coverage limits interpretation of the true occurrence rate."
         )
+    for limitation_key in (
+        "baseline_coverage_limitations",
+        "current_coverage_limitations",
+        "coverage_limitations",
+    ):
+        limitations = comparison.get(limitation_key)
+        if not isinstance(limitations, list):
+            continue
+        for limitation in limitations:
+            text = str(limitation or "").strip()
+            if text and text not in explanation:
+                explanation += " " + text
     relative_change = comparison.get("relative_change_percent")
     if isinstance(relative_change, (int, float)) and isfinite(relative_change):
         explanation += f" Relative change: {relative_change:.1f}%."
