@@ -72,11 +72,11 @@ def upgrade():
     # application writes cannot rewrite a previously recorded report.
     bind.execute(sa.text("""
         CREATE OR REPLACE FUNCTION reject_caregiver_adaptation_event_update()
-        RETURNS trigger AS $
+        RETURNS trigger AS $adaptation$
         BEGIN
             RAISE EXCEPTION 'caregiver adaptation events are append-only';
         END;
-        $ LANGUAGE plpgsql
+        $adaptation$ LANGUAGE plpgsql
     """))
     bind.execute(sa.text("""
         DROP TRIGGER IF EXISTS trg_caregiver_adaptation_event_no_update
