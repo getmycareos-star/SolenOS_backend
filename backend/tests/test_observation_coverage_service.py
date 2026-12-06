@@ -138,6 +138,10 @@ def test_subject_coverage_never_borrows_domain_coverage_and_is_independently_ass
         unknown_subject = assess_observation_coverage(db, person.id, "daily_activity", start, end, "bathing")
         assert broad["coverage_status"] == "covered"
         assert broad["records"][0].subject_id is None
+        from app.services.change_detection import _assess_change_coverage
+        from app.services.pattern_detection import _assess_pattern_coverage
+        assert _assess_change_coverage(db, person.id, "daily_activity", "", start, end)["coverage_status"] == "covered"
+        assert _assess_pattern_coverage(db, person.id, "daily_activity", "", start, end)["coverage_status"] == "covered"
         assert dressing["coverage_status"] == "partial"
         assert dressing["records"][0].subject_id == "dressing"
         assert unknown_subject["coverage_status"] == "unknown"
