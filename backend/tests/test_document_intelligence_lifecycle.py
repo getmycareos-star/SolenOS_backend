@@ -1257,3 +1257,29 @@ def test_document_medication_dose_comparison_does_not_confuse_per_tablet_strengt
         },
     )
     assert conflicts == []
+
+
+def test_document_medication_matching_requires_one_exact_name_and_never_picks_between_duplicates():
+    one, count = intelligence_module._match_exact_medication_record(
+        "Aspirin",
+        [{"medication_id": "med-1", "name": "Aspirin", "status": "paused"}],
+    )
+    assert count == 1
+    assert one["medication_id"] == "med-1"
+
+    ambiguous, count = intelligence_module._match_exact_medication_record(
+        "Aspirin",
+        [
+            {"medication_id": "med-1", "name": "Aspirin", "status": "active"},
+            {"medication_id": "med-2", "name": "Aspirin", "status": "discontinued"},
+        ],
+    )
+    assert count == 2
+    assert ambiguous is None
+
+    near_match, count = intelligence_module._match_exact_medication_record(
+        "Aspirin",
+        [{"medication_id": "med-3", "name": "Aspirin EC", "status": "active"}],
+    )
+    assert count == 0
+    assert near_match is None
