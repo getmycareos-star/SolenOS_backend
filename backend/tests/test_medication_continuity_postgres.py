@@ -94,6 +94,22 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                         person_id=owner_person_id,
                         subject_type="medication",
                         subject_id=medication_id,
+                        field="dose",
+                        assertion_kind="current_state",
+                        asserted_value="5 mg",
+                        source_label="Caregiver-reviewed discharge document",
+                        source_text="Synthetic discharge instruction source",
+                        evidence_ids=["synthetic-discharge-evidence-" + suffix],
+                        assertion_status="reported",
+                        epistemic_state="reported",
+                        observed_at=now,
+                        recorded_at=now,
+                        created_by_caregiver_id=owner_session.caregiver_id,
+                    ),
+                    CareAssertion(
+                        person_id=owner_person_id,
+                        subject_type="medication",
+                        subject_id=medication_id,
                         field="medication_status",
                         assertion_kind="current_state",
                         asserted_value="active",
@@ -171,6 +187,9 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
             assert response.status_code == 200, response.text
             body = response.json()
             assert any(item["name"] == medication_name for item in body["medications"])
+            medication = next(item for item in body["medications"] if item["name"] == medication_name)
+            discharge_source = next(source for source in medication["assertion_sources"] if source["source_label"] == "Caregiver-reviewed discharge document")
+            assert discharge_source["source_evidence_ids"] == ["synthetic-discharge-evidence-" + suffix]
             assert body["counts"]["reported_given_doses"] == 1
             assert body["counts"]["reported_availability_issues"] == 1
             assert body["reported_given_doses"][0]["reported_dose"] == "5 mg"
