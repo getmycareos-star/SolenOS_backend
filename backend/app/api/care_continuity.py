@@ -30,7 +30,7 @@ from app.services.claim_provenance import structured_observation_qualifiers_pres
 from app.services.temporal import parse_occurred_at, OCCURRED_AT_PRECISIONS
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
 from app.services.care_attention_intelligence import build_care_attention_assessment, CARE_ATTENTION_POLICY_VERSION
-from app.services.care_continuity import create_assertion, get_freshness
+from app.services.care_continuity import create_assertion, get_freshness, _open_question_state, _record_open_question_revision
 from app.services.medication_continuity_intelligence import assess_medication_continuity, normalize_medication_assertion_value
 from app.services.medication_appointment_context import project_appointment_medication_context
 from app.models.care import Evidence, Caregiver, CareEvent
@@ -2898,6 +2898,108 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
         ),
     }
 
+
+
+@router.post("/medication-reports/{question_id}/link")
+def link_unmatched_medication_report(
+    question_id: str,
+    request: Request,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+):
+    """Let a caregiver explicitly link an unmatched medicine report to one exact-name LCR record."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    medication_id = str(payload.get("medication_id") or "").strip()
+    if not medication_id:
+        raise HTTPException(status_code=422, detail="Choose the medication record this report belongs to")
+
+    question = db.query(OpenQuestion).filter(
+        OpenQuestion.id == question_id,
+        OpenQuestion.person_id == person_id,
+        OpenQuestion.subject_type == "medication_report",
+        OpenQuestion.status.in_(("open", "unresolved")),
+    ).with_for_update().first()
+    if question is None:
+        raise HTTPException(status_code=404, detail="Unmatched medication report not found")
+
+    context_items = question.context if isinstance(question.context, list) else []
+    reported_names = {
+        normalize_medication_assertion_value("medication_name", item.get("reported_medication_name"))
+        for item in context_items
+        if isinstance(item, dict) and item.get("reported_medication_name")
+    }
+    reported_names.discard("")
+    if len(reported_names) != 1:
+        raise HTTPException(status_code=409, detail="This report does not have one clear medicine name to match. Keep it as an unmatched report.")
+    reported_name = next(iter(reported_names))
+
+    medication_claims = db.query(CareAssertion).filter(
+        CareAssertion.person_id == person_id,
+        CareAssertion.subject_type.in_(("medication", "medications")),
+        CareAssertion.subject_id == medication_id,
+        CareAssertion.assertion_kind == "current_state",
+        CareAssertion.assertion_status.in_(("reported", "review_required", "accepted", "caregiver_reviewed")),
+    ).all()
+    matching_name_claims = [
+        row for row in medication_claims
+        if str(row.field).casefold() in {"medication_name", "name"}
+        and normalize_medication_assertion_value("medication_name", row.asserted_value) == reported_name
+    ]
+    if not matching_name_claims:
+        raise HTTPException(status_code=422, detail="The selected medication record does not have the same medicine name as this report.")
+
+    status_claims = [
+        row for row in medication_claims
+        if str(row.field).casefold() in {"medication_status", "status"}
+    ]
+    status_claim = max(
+        status_claims,
+        key=lambda row: (str(getattr(row, "recorded_at", None) or ""), str(getattr(row, "id", ""))),
+        default=None,
+    )
+    if status_claim is None:
+        raise HTTPException(status_code=409, detail="The selected medication record has no recorded status to review yet.")
+
+    evidence_ids = list(dict.fromkeys(str(value) for value in (question.evidence_ids or []) if value))
+    evidence_rows = db.query(Evidence).filter(
+        Evidence.person_id == person_id,
+        Evidence.id.in_(evidence_ids),
+        Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+    ).all() if evidence_ids else []
+    if not evidence_ids or {str(row.id) for row in evidence_rows} != set(evidence_ids):
+        raise HTTPException(status_code=409, detail="The report's source evidence is no longer available in this care record.")
+
+    before_state = _open_question_state(question)
+    question.subject_type = "medication"
+    question.subject_id = medication_id
+    question.claim_id = str(status_claim.id)
+    question.context = [
+        *context_items,
+        {
+            "source_kind": "caregiver_explicit_medication_record_link",
+            "reported_medication_name": next(
+                item.get("reported_medication_name") for item in context_items
+                if isinstance(item, dict) and item.get("reported_medication_name")
+            ),
+            "linked_medication_id": medication_id,
+            "linked_by_caregiver_id": caregiver_id,
+            "linked_at": datetime.now(timezone.utc).isoformat(),
+            "matching_rule": "exact_normalized_medication_name_and_explicit_caregiver_selection",
+        },
+    ]
+    _record_open_question_revision(
+        db, question, before_state=before_state, change_kind="subject_linked",
+        actor="caregiver_explicit_medication_link", changed_by_caregiver_id=caregiver_id,
+    )
+    db.commit()
+    return {
+        "question_id": question_id,
+        "medication_id": medication_id,
+        "status": "linked_pending_professional_confirmation",
+        "matching_rule": "exact_normalized_medication_name_and_explicit_caregiver_selection",
+        "message": "The report is linked to the medication record you selected. The reported change is still unconfirmed.",
+    }
 
 
 @router.post("/medications/{subject_id}/change-questions/{question_id}/review")
