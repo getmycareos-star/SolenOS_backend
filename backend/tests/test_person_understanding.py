@@ -1278,7 +1278,8 @@ def test_person_understanding_carries_source_coverage_aware_wellbeing_patterns()
     assert projection["wellbeing_intelligence"]["status"] == "partial"
     assert physical["wellbeing_intelligence"]["history_complete"] is False
     assert physical["wellbeing_patterns"][0]["evidence_ids"] == ["evidence-1", "evidence-2"]
-    assert set(physical["evidence_record_ids"]) == {"evidence-1", "evidence-2", "single-source"}
+    assert set(physical["evidence_record_ids"]) == {"single-observation"}
+    assert set(physical["wellbeing_evidence_ids"]) == {"evidence-1", "evidence-2", "single-source"}
     assert physical["wellbeing_record_count"] == 1
     assert physical["wellbeing_observations"][0]["record_id"] == "single-observation"
     assert physical["status"] == "available"
@@ -1365,6 +1366,7 @@ def test_complete_wellbeing_source_contributes_to_person_understanding_status():
     assert projection["status"] == "available"
     assert projection["wellbeing_intelligence"]["retrieval_complete"] is True
     assert projection["dimensions"]["physical_condition"]["status"] == "available"
-    assert set(projection["dimensions"]["physical_condition"]["evidence_record_ids"]) == {
+    assert projection["dimensions"]["physical_condition"]["evidence_record_ids"] == []
+    assert set(projection["dimensions"]["physical_condition"]["wellbeing_evidence_ids"]) == {
         "evidence-a", "evidence-b"
     }
