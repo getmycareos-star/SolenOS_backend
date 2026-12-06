@@ -66,6 +66,8 @@ def persist_document_wellbeing_observation(
     observation = candidate.get("observation")
     if not all(isinstance(value, str) and value.strip() for value in (quote, subject, observation)):
         return None
+    if subject.casefold() not in quote.casefold():
+        return None
     if source_text.count(quote) != 1:
         return None
     if quote not in source_text or observation.casefold() not in quote.casefold():
