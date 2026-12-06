@@ -114,6 +114,9 @@ def test_current_care_projection_is_read_only_and_person_scoped(client):
     person_understanding = body["person_understanding"]
     assert person_understanding["person_id"] == owner["person"]["id"]
     assert person_understanding["status"] in {"partial", "unknown", "available"}
+    functional = person_understanding["functional_ability_intelligence"]
+    assert functional["unobserved_activities_are_unknown"] is True
+    assert functional["causation_assessed"] is False
     assert "Other person private care detail" not in str(person_understanding)
     assert any(item["id"] == "owner-fact" for item in body["items"])
     assert all(item["id"] != "other-fact" for item in body["items"])
