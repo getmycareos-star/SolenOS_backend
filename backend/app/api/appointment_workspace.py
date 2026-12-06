@@ -77,6 +77,72 @@ def _request_fingerprint(value: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+
+def _appointment_medication_change_kind(source_text: str) -> str | None:
+    """Recognize an asserted medication change without treating negated advice as an action."""
+    value = str(source_text or "").casefold()
+    negated = re.search(
+        r"\\b(?:not|never)\\s+(?:(?:been|yet)\\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\\b"
+        r"|\\b(?:was|were|is|are)\\s+not\\s+(?:discontinued|stopped|held|suspended)\\b"
+        r"|\\b(?:do|does|did|should|must|may|can|will|would|could)\\s+not\\s+(?:be\\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\\b"
+        r"|\\bnot\\s+to\\s+(?:be\\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\\b"
+        r"|\\bno\\s+(?:need|plan|intention|instruction|discontinuation|stoppage|hold)\\b"
+        r"|\\bwithout\\s+(?:(?:the\\s+medicine|medication)\\s+being\\s+)?(?:discontinuation|stopping|discontinuing|holding|suspending)\\b",
+        value,
+    )
+    instruction_change = re.search(
+        r"\\b(?:dose|dosage|strength|route|frequency|schedule|formulation)\\b.{0,50}\\b(?:changed|increased|decreased|reduced|lowered|raised|adjusted)\\b"
+        r"|\\b(?:changed|increased|decreased|reduced|lowered|raised|adjusted)\\b.{0,50}\\b(?:dose|dosage|strength|route|frequency|schedule|formulation)\\b"
+        r"|\\b(?:new dose|new strength|new formulation|new prescription|new medication)\\b",
+        value,
+    )
+    if negated:
+        return "medication_instruction_change_reported" if instruction_change else None
+    if re.search(r"\\b(?:discontinued|discontinue|stopped|stop)\\b", value):
+        return "discontinuation_reported"
+    if re.search(r"\\b(?:restart|restarted|resume|resumed)\\b", value):
+        return "restart_or_resumption_reported"
+    if re.search(r"\\b(?:held|hold|suspended|suspend)\\b", value):
+        return "temporary_hold_reported"
+    if instruction_change:
+        return "medication_instruction_change_reported"
+    return None
+
+
+def _appointment_medication_name_tokens(value: object) -> tuple[str, ...]:
+    """Normalize punctuation and Unicode variants while retaining strength tokens."""
+    import unicodedata
+
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return tuple(re.findall(r"[a-z0-9]+", normalized))
+
+
+def _match_appointment_medication_records(
+    source_text: str, medication_records: list[dict]
+) -> tuple[str, dict | None, list[dict]]:
+    """Match complete normalized names; duplicate medication records remain ambiguous."""
+    source_tokens = _appointment_medication_name_tokens(source_text)
+    matched: dict[str, dict] = {}
+    for item in medication_records:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            continue
+        medication_id = str(item.get("medication_id") or "").strip()
+        name_tokens = _appointment_medication_name_tokens(item.get("name"))
+        if not medication_id or not name_tokens or len(name_tokens) > len(source_tokens):
+            continue
+        width = len(name_tokens)
+        if any(source_tokens[i:i + width] == name_tokens for i in range(len(source_tokens) - width + 1)):
+            matched.setdefault(medication_id, item)
+    matches = list(matched.values())
+    if len(matches) == 1:
+        status = "unique_current_medication_match" if str(matches[0].get("status") or "").casefold() == "active" else "unique_existing_medication_record_match"
+        return status, matches[0], matches
+    if len(matches) > 1:
+        return "ambiguous_existing_medication_record_match", None, matches
+    return "no_exact_reviewed_medication_record_match", None, []
+
+
+
 def _scope(request: Request, db: Session) -> tuple[str, str]:
     authorization = request.headers.get("authorization", "")
     scheme, _, token = authorization.partition(" ")
@@ -2005,14 +2071,6 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
     # current, caregiver-reviewed medication projection. A unique exact name
     # match can create a professional clarification after caregiver acceptance;
     # it never changes the medication assertion itself.
-    medication_change_pattern = re.compile(
-        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|"
-        r"dose changed|new dose|dose increased|dose decreased|dose reduced|"
-        r"dose lowered|dose raised|dose adjusted|strength changed|new strength|"
-        r"route changed|frequency changed|schedule changed|new prescription|"
-        r"new medication|medication changed|medicine changed|restart|restarted|resume|resumed)\b",
-        re.I,
-    )
     active_medication_matches = []
     if any(candidate.get("field") == "medication_information" for candidate in candidates):
         try:
@@ -2025,7 +2083,8 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
         if candidate.get("field") != "medication_information":
             continue
         quote = str(candidate.get("source_quote") or "")
-        candidate["change_language_detected"] = bool(medication_change_pattern.search(quote))
+        candidate["reported_change_kind"] = _appointment_medication_change_kind(quote)
+        candidate["change_language_detected"] = candidate["reported_change_kind"] is not None
         candidate["reported_change_fields"] = [
             field for field, pattern in (
                 ("dose", r"\b(?:dose|dosage)\b"),
@@ -2040,19 +2099,11 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
         if not candidate["change_language_detected"]:
             candidate["medication_match_status"] = "no_change_language"
             continue
-        matches = [
-            item for item in active_medication_matches
-            if isinstance(item, dict)
-            and isinstance(item.get("name"), str)
-            and re.search(r"(?<![A-Za-z0-9])" + re.escape(item["name"].strip()) + r"(?![A-Za-z0-9])", quote, re.I)
-        ]
-        if len(matches) == 1:
-            match = matches[0]
-            candidate["medication_match_status"] = (
-                "unique_current_medication_match"
-                if str(match.get("status") or "").casefold() == "active"
-                else "unique_existing_medication_record_match"
-            )
+        match_status, match, matches = _match_appointment_medication_records(
+            quote, active_medication_matches
+        )
+        candidate["medication_match_status"] = match_status
+        if match is not None:
             candidate["matched_lcr_medication_status"] = str(match.get("status") or "unknown")
             candidate["matched_lcr_medication_id"] = str(match.get("medication_id") or "")
             candidate["matched_lcr_medication_name"] = str(match.get("name") or "")
@@ -2060,10 +2111,6 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
                 (match.get("assertion_refs") or {}).get("status")
                 if isinstance(match.get("assertion_refs"), dict) else None
             )
-        elif len(matches) > 1:
-            candidate["medication_match_status"] = "ambiguous_existing_medication_record_match"
-        else:
-            candidate["medication_match_status"] = "no_exact_reviewed_medication_record_match"
 
     created = []
     for candidate in candidates:
