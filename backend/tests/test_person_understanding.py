@@ -1270,3 +1270,41 @@ def test_person_understanding_carries_source_coverage_aware_wellbeing_patterns()
     assert physical["wellbeing_intelligence"]["history_complete"] is False
     assert physical["wellbeing_patterns"][0]["evidence_ids"] == ["evidence-1", "evidence-2"]
     assert physical["wellbeing_intelligence"]["interpretation_limit"] == "Only retrieved observations were checked."
+
+
+
+def test_companion_safe_projection_carries_only_bounded_wellbeing_evidence():
+    from app.services.lcr_context import _prompt_safe_person_understanding
+
+    safe = _prompt_safe_person_understanding({
+        "engine_version": "person-understanding.test",
+        "status": "partial",
+        "dimensions": {},
+        "wellbeing_intelligence": {
+            "status": "partial",
+            "history_complete": False,
+            "patterns": [{
+                "title": "Repeated eating or appetite observations",
+                "reason": "Reports were recorded on different days.",
+                "pattern_type": "wellbeing_domain_recurrence",
+                "wellbeing_domain": "nutrition",
+                "record_count": 2,
+                "evidence_ids": ["evidence-1", "evidence-2"],
+                "records": [{
+                    "record_id": "observation-1",
+                    "attribute": "appetite",
+                    "value": "reduced appetite",
+                    "units": None,
+                    "occurred_at": "2026-12-01T09:00:00+00:00",
+                    "evidence_ids": ["evidence-1"],
+                }],
+            }],
+            "interpretation_limit": "Only retrieved observations were checked.",
+        },
+    })
+    assert safe["wellbeing_intelligence"]["status"] == "partial"
+    pattern = safe["wellbeing_intelligence"]["patterns"][0]
+    assert pattern["evidence_ids"] == ["evidence-1", "evidence-2"]
+    assert pattern["records"][0]["record_id"] == "observation-1"
+    assert pattern["records"][0]["value"] == "reduced appetite"
+    assert safe["wellbeing_intelligence"]["interpretation_limit"] == "Only retrieved observations were checked."
