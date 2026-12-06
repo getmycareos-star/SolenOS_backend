@@ -12,7 +12,7 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
-def _payload(state: str = "mapped_unverified") -> dict:
+def _payload(state: str = "partially_mapped") -> dict:
     return {
         "schema_version": 1,
         "purpose": "test fixture",
