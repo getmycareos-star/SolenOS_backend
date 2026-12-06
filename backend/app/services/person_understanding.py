@@ -126,6 +126,7 @@ def build_person_understanding_projection(
     historical_understanding: dict[str, Any] | None,
     behavioral_intelligence: dict[str, Any] | None = None,
     functional_independence: dict[str, Any] | None = None,
+    wellbeing_intelligence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compose the existing evidence-grounded projections into seven dimensions.
 
@@ -138,6 +139,13 @@ def build_person_understanding_projection(
     behavioural = behavioral_intelligence if isinstance(behavioral_intelligence, dict) else {}
     functional_input_provided = isinstance(functional_independence, dict)
     functional = functional_independence if functional_input_provided else {}
+    wellbeing = wellbeing_intelligence if isinstance(wellbeing_intelligence, dict) else {
+        "status": "unavailable",
+        "patterns": [],
+        "history_complete": False,
+        "interpretation_limit": "Structured wellbeing observations were not included in this retrieval.",
+    }
+    wellbeing_patterns = _rows(wellbeing.get("patterns"))
     if str(functional.get("person_id") or "") != str(person_id):
         functional = {}
     functional_profiles = _rows(functional.get("profiles"))
@@ -154,6 +162,8 @@ def build_person_understanding_projection(
             "baseline_candidates_pending_review": [],
             "changes": [],
             "patterns": [],
+            "wellbeing_patterns": [],
+            "wellbeing_intelligence": None,
             "behavioural_findings": [],
             "preferences": [],
             "conflicts": [],
@@ -218,6 +228,16 @@ def build_person_understanding_projection(
         dimensions["mood_behaviour"]["behavioural_findings"].append(
             _record_ref(finding, "behavioural_finding")
         )
+
+    physical_projection = dimensions["physical_condition"]
+    physical_projection["wellbeing_intelligence"] = {
+        "status": wellbeing.get("status", "unavailable"),
+        "history_complete": wellbeing.get("history_complete", False),
+        "records_considered": wellbeing.get("records_considered", 0),
+        "patterns": wellbeing_patterns[:20],
+        "interpretation_limit": wellbeing.get("interpretation_limit"),
+    }
+    physical_projection["wellbeing_patterns"] = wellbeing_patterns[:20]
 
     history_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
     retrieval_complete = (
@@ -323,6 +343,12 @@ def build_person_understanding_projection(
         "historical_understanding_status": historical.get("retrieval_status", "unavailable"),
         "behavioural_understanding_status": behavioural.get("status", "unavailable"),
         "dimensions": dimensions,
+        "wellbeing_intelligence": {
+            "status": wellbeing.get("status", "unavailable"),
+            "history_complete": wellbeing.get("history_complete", False),
+            "patterns": wellbeing_patterns[:20],
+            "interpretation_limit": wellbeing.get("interpretation_limit"),
+        },
         "correction_history": [
             {
                 "record_id": row.get("record_id"),
