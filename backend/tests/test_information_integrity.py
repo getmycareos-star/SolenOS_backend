@@ -3,9 +3,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base
+from app.main import app  # register the complete ORM metadata before create_all
 from app.models.care import Person, Caregiver, Evidence
 from app.models.care_continuity import CareAssertion
 from app.models.uncertainty import Contradiction, InformationGap
+from app.core.uncertainty_enums import EpistemicState, GapReason, Priority, GapLifecycleStatus
 from app.services.information_integrity import build_information_integrity_overview
 
 
@@ -56,8 +58,8 @@ def test_integrity_overview_preserves_reported_uncertainty_and_open_conflict():
             id="integrity-gap", person_id=person.id,
             subject_type="person", subject_id=person.id, field="event_time",
             description="The event time is not known.",
-            epistemic_state="unknown", gap_reason="not_documented",
-            priority="informational", lifecycle_status="open",
+            epistemic_state=EpistemicState.UNKNOWN, gap_reason=GapReason.NOT_DOCUMENTED,
+            priority=Priority.INFORMATIONAL, lifecycle_status=GapLifecycleStatus.OPEN,
             evidence_ids=[evidence.id],
         ))
         db.commit()
