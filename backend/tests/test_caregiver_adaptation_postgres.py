@@ -119,6 +119,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     family_after_confirmation = client.get("/api/v1/caregiver/adaptation/family-capacity", headers=headers)
     assert family_after_confirmation.status_code == 200, family_after_confirmation.text
     assert family_after_confirmation.json()["availability"]["limited"] == 1
+    assert family_after_confirmation.json()["willingness"]["willing"] == 1
     current_reports = client.get("/api/v1/caregiver/adaptation/family-availability", headers=headers)
     assert current_reports.status_code == 200, current_reports.text
     assert any(item["willingness_status"] == "willing" for item in current_reports.json()["items"])
