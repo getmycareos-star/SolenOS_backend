@@ -6,7 +6,7 @@ from datetime import timezone
 
 from app.core.database import Base
 from app.main import app  # register the complete ORM metadata before create_all
-from app.models.care import Person, Caregiver, Evidence
+from app.models.care import Person, Caregiver, Evidence, Correction
 from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency
 from app.models.uncertainty import Contradiction, InformationGap
 from app.core.uncertainty_enums import EpistemicState, GapReason, Priority, GapLifecycleStatus
@@ -364,5 +364,43 @@ def test_revision_backed_history_rejects_naive_as_of_time():
             reconstruct_revision_backed_history_as_of(
                 db, person.id, __import__("datetime").datetime(2026, 12, 1)
             )
+    finally:
+        db.close()
+
+
+def test_integrity_overview_surfaces_corrections_not_fully_applied():
+    db = _session()
+    try:
+        person = Person(id="integrity-correction-person", name="Test person")
+        caregiver = Caregiver(
+            id="integrity-correction-caregiver", name="Reporter",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        db.add_all([
+            Correction(
+                id="integrity-correction-failed", person_id=person.id,
+                target_type="care_assertion", target_id="claim-a",
+                original_text="She stopped the medication.",
+                corrected_text="She continued taking the medication.",
+                reason="The earlier report was mistaken.",
+                caregiver_id=caregiver.id, processing_status="failed",
+            ),
+            Correction(
+                id="integrity-correction-completed", person_id=person.id,
+                target_type="care_assertion", target_id="claim-b",
+                original_text="She was confused.",
+                corrected_text="She was tired.",
+                reason="The caregiver clarified the observation.",
+                caregiver_id=caregiver.id, processing_status="completed",
+            ),
+        ])
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        assert result["corrections"]["processing_status_counts"] == {"failed": 1, "completed": 1}
+        assert result["corrections"]["queued_processing_failed_or_legacy_unverified"] == 1
+        assert result["status"] == "attention_required"
     finally:
         db.close()
