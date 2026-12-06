@@ -877,5 +877,38 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
                 Baseline.person_id == person_id,
                 Baseline.subject_type == "functional_activity",
             ).count() == 0
+
+            # A later different historical level makes the reference unstable;
+            # the same coverage declaration must no longer qualify it.
+            unstable_evidence_id = f"functional-derived-unstable-evidence-{suffix}"
+            unstable_passage = "Caregiver reports bathing assistance level: verbal prompting."
+            db.add(Evidence(
+                id=unstable_evidence_id, person_id=person_id,
+                type="caregiver_report", source_text=unstable_passage,
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id, evidence_status="active",
+            ))
+            db.flush()
+            db.add(EvidenceObservation(
+                id=f"functional-derived-unstable-observation-{suffix}",
+                person_id=person_id, evidence_id=unstable_evidence_id,
+                observation_kind="caregiver_report", epistemic_status="reported",
+                subject_label="Person", attribute="bathing.assistance_level",
+                normalized_value="verbal prompting", context={},
+                occurred_at=datetime(2026, 9, 25, 8, tzinfo=timezone.utc),
+                occurred_at_precision="exact", observer_label="Family caregiver",
+                observer_caregiver_id=caregiver_id, source_passage=unstable_passage,
+                source_span_start=0, source_span_end=len(unstable_passage),
+                extraction_method="structured_daily_capture",
+                extraction_version="functional-baseline-derivation-test-v1",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+            updated_rows, updated_truncated = load_functional_independence_observations(db, person_id)
+            assert updated_truncated is False
+            assert load_functional_independence_baselines(
+                db, person_id, as_of=now, source_rows=updated_rows,
+                history_truncated=updated_truncated,
+            ) == []
     finally:
         engine.dispose()
