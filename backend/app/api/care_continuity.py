@@ -2242,6 +2242,10 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
             if pending_name and pending_status and str(pending_status.asserted_value).strip().casefold() == "active":
                 pending_dose = pending_claim(("dose",))
                 pending_strength = pending_claim(("strength",))
+                pending_instruction_claims = {
+                    field: pending_claim((field,))
+                    for field in ("formulation", "route", "frequency", "schedule", "prescriber", "effective_from", "effective_to", "pharmacy")
+                }
                 reviewed_before = any(
                     claim.assertion_status in {"accepted", "caregiver_reviewed"}
                     for claim in (pending_name, pending_status)
@@ -2268,6 +2272,11 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                     "name": str(pending_name.asserted_value).strip(),
                     "dose": str(pending_dose.asserted_value).strip() if pending_dose else None,
                     "strength": str(pending_strength.asserted_value).strip() if pending_strength else None,
+                    "instructions": {
+                        field: str(claim.asserted_value).strip()
+                        for field, claim in pending_instruction_claims.items()
+                        if claim is not None
+                    },
                     "record_status": "needs_caregiver_review" if reviewed_before else "awaiting_caregiver_review",
                     "review_overdue": review_days is None or age_days > review_days,
                     "source_label": pending_name.source_label,
@@ -2278,16 +2287,30 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                         "status": str(pending_status.id),
                         "dose": str(pending_dose.id) if pending_dose else None,
                         "strength": str(pending_strength.id) if pending_strength else None,
+                        **{
+                            field: str(claim.id)
+                            for field, claim in pending_instruction_claims.items()
+                            if claim is not None
+                        },
                     },
                 })
             continue
         dose_claim = accepted_current(("dose",))
         strength_claim = accepted_current(("strength",))
+        instruction_claims = {
+            field: accepted_current((field,))
+            for field in ("formulation", "route", "frequency", "schedule", "prescriber", "effective_from", "effective_to", "pharmacy")
+        }
         active_records.append({
             "medication_id": subject_id,
             "name": str(name_claim.asserted_value).strip(),
             "dose": str(dose_claim.asserted_value).strip() if dose_claim else None,
             "strength": str(strength_claim.asserted_value).strip() if strength_claim else None,
+            "instructions": {
+                field: str(claim.asserted_value).strip()
+                for field, claim in instruction_claims.items()
+                if claim is not None
+            },
             "status": "active",
             "record_status": "caregiver_reviewed_current_report",
             "epistemic_state": name_claim.epistemic_state,
@@ -2301,6 +2324,11 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                 "status": str(status_claim.id),
                 "dose": str(dose_claim.id) if dose_claim else None,
                 "strength": str(strength_claim.id) if strength_claim else None,
+                **{
+                    field: str(claim.id)
+                    for field, claim in instruction_claims.items()
+                    if claim is not None
+                },
             },
             "interpretation_limit": (
                 "Caregiver-reviewed report within its review window; this is not independent "
