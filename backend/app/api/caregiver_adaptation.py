@@ -507,7 +507,7 @@ def confirm_family_availability(
         availability_status=payload.availability_status,
         willingness_status=payload.willingness_status,
         support_scope=payload.support_scope, report_status="confirmed",
-        effective_from=now, expires_at=expires_at,
+        effective_from=now, expires_at=expires_at, reported_at=now,
     )
     db.add(row)
     db.commit()
@@ -545,7 +545,7 @@ def withdraw_family_availability(request: Request, db: Session = Depends(get_db)
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
             availability_status="unknown", willingness_status="unknown",
             support_scope=scope, report_status="withdrawn",
-            effective_from=now, expires_at=now,
+            effective_from=now, expires_at=now, reported_at=now,
         )
         db.add(row)
         withdrawals.append(row)
