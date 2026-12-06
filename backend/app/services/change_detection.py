@@ -772,6 +772,17 @@ def _create_change(
         persistence_days >= persistence_threshold_days
         if persistence_days is not None else None
     )
+    # Persist only temporal facts directly supported by eligible, dated source
+    # events. The span is not an onset date and does not imply continuous presence.
+    first_observed_at = min(dated_event_times) if dated_event_times else None
+    last_observed_at = max(dated_event_times) if dated_event_times else None
+    related_observation_count = len(evidence_ids)
+    allowed_reported_timings = {
+        "sudden", "gradual", "intermittent", "recurring", "persistent", "unknown",
+    }
+    reported_timing = comparison.get("reported_timing")
+    if reported_timing not in allowed_reported_timings:
+        reported_timing = None
     normalized_subject_id = subject_id or ""
     existing = (
         db.query(Change)
@@ -875,6 +886,10 @@ def _create_change(
         comparison_window_end=comparison.get("current_window_end"),
         persistence_days=persistence_days,
         is_persistent=is_persistent,
+        related_observation_count=related_observation_count,
+        first_observed_at=first_observed_at,
+        last_observed_at=last_observed_at,
+        reported_timing=reported_timing,
         confidence=None,
         baseline_coverage_status=comparison.get("baseline_coverage_status"),
         current_coverage_status=comparison.get("current_coverage_status"),
