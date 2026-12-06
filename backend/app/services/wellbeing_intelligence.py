@@ -29,6 +29,7 @@ WELLBEING_DOMAINS = {
     },
     "weight": {
         "weight", "body_weight", "weight_measurement", "measured_weight",
+        "reported_weight_change",
     },
     "sleep": {
         "sleep", "sleep_duration", "sleep_quality", "sleep_disturbance",
@@ -290,6 +291,7 @@ def evaluate_wellbeing_patterns(
             "choking_reported", "eating_assistance_reported",
         },
         "nutrition": {"reduced_appetite_or_intake", "usual_or_good_appetite"},
+        "weight": {"possible weight loss", "possible weight gain"},
         "hydration": {"reduced_drinking", "usual_or_good_drinking"},
         "sleep": {"disrupted_sleep", "reported_sleep_well"},
         "energy_fatigue": {"low_energy_or_tiredness", "usual_energy"},
