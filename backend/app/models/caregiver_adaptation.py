@@ -1,6 +1,6 @@
 """Durable caregiver-specific adaptation state; separate from the Living Care Record."""
 import uuid
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint, Index
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint, Index
 from sqlalchemy.sql import func
 from app.core.database import Base
 
@@ -10,6 +10,7 @@ class CaregiverAdaptationProfile(Base):
     __table_args__ = (
         UniqueConstraint("person_id", "caregiver_id", name="uq_caregiver_adaptation_actor"),
         Index("ix_caregiver_adaptation_person_updated", "person_id", "updated_at"),
+        CheckConstraint("version >= 1", name="ck_caregiver_adaptation_profile_version"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
@@ -28,6 +29,8 @@ class CaregiverAdaptationEvent(Base):
     __table_args__ = (
         Index("ix_caregiver_adaptation_events_scope_time", "person_id", "caregiver_id", "occurred_at"),
         Index("ix_caregiver_adaptation_events_type_time", "person_id", "event_type", "occurred_at"),
+        CheckConstraint("event_type IN ('capacity_check_in', 'burden_source_reported', 'support_changed', 'responsibility_changed', 'adaptation_feedback', 'recovery_reported', 'profile_corrected')", name="ck_caregiver_adaptation_event_type"),
+        CheckConstraint("source IN ('caregiver_report', 'explicit_preference')", name="ck_caregiver_adaptation_event_source"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
@@ -45,6 +48,8 @@ class CaregiverAdaptationRevision(Base):
     __table_args__ = (
         UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
         Index("ix_caregiver_adaptation_revisions_scope_time", "person_id", "caregiver_id", "created_at"),
+        CheckConstraint("version >= 1", name="ck_caregiver_adaptation_revision_version"),
+        CheckConstraint("change_source IN ('explicit_preference', 'restore')", name="ck_caregiver_adaptation_revision_source"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
