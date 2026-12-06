@@ -511,3 +511,20 @@ def test_functional_cide_supersedes_prior_decision_when_source_is_no_longer_elig
         )
         assert not_stale_when_truncated == []
     engine.dispose()
+
+
+
+def test_functional_cide_keeps_help_received_separate_in_decision_evidence():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    intelligence = _functional_intelligence("increased_assistance")
+    intelligence["profiles"][0]["latest_help_received"] = {
+        "level": "partial_physical_assistance",
+        "label": "Needs partial physical assistance",
+        "observed_at": "2026-12-05T09:00:00+00:00",
+        "evidence_id": "help-given-evidence",
+        "observer_label": "Family caregiver",
+        "same_observation_as_current_ability": False,
+    }
+    candidate = _functional_independence_candidates(intelligence, now)[0]
+    assert candidate["source_snapshot"]["latest_help_received"]["evidence_id"] == "help-given-evidence"
+    assert "Needs partial physical assistance" in candidate["known_information"]

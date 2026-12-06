@@ -1343,6 +1343,7 @@ def _functional_independence_candidates(
             "change": change,
             "baseline": baseline,
             "current": current,
+            "latest_help_received": profile.get("latest_help_received"),
             "observation_count": profile.get("observation_count"),
             "distinct_source_count": profile.get("distinct_source_count"),
             "potential_support_gap": support_gap,
@@ -1396,6 +1397,7 @@ def _functional_independence_candidates(
                 str(value) for value in (
                     profile.get("change"), current.get("assistance_required_label"),
                     current.get("demonstrated_ability_label"),
+                    (profile.get("latest_help_received") or {}).get("label"),
                 ) if value
             ],
             missing_information=missing,
