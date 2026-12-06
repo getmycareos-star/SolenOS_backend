@@ -1346,3 +1346,28 @@ def test_incomplete_shared_perspective_history_is_not_reported_complete():
     assert result["history_complete"] is False
     assert result["status"] == "partial"
     assert result["has_more"] is True
+
+
+def test_different_claims_without_shared_context_are_not_assumed_to_conflict():
+    result = build_historical_understanding({
+        "sources": {
+            "caregiver_perspectives": {
+                "status": "available",
+                "returned_history_complete": True,
+                "items": [
+                    {
+                        "id": "perspective-a", "caregiver_id": "caregiver-a",
+                        "claim_type": "support_preference", "claim_content": "Morning support.",
+                        "is_promoted_to_shared": True,
+                    },
+                    {
+                        "id": "perspective-b", "caregiver_id": "caregiver-b",
+                        "claim_type": "support_preference", "claim_content": "Evening support.",
+                        "is_promoted_to_shared": True,
+                    },
+                ],
+            },
+        },
+    })["caregiver_perspectives"]
+    assert result["statement_count"] == 2
+    assert result["different_perspective_count"] == 0
