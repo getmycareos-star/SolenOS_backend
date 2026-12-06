@@ -32,6 +32,7 @@ The projection is person-scoped from the authenticated session and requires `vie
 - A medication-start, stop, discontinuation, or change event is displayed as a reported treatment change, never silently promoted to a current instruction.
 - A scheduled dose is never counted as administered. Refused, missed, withheld, and uncertain administration reports remain distinct.
 - Structured supply concerns remain separate from dose administration and do not change the medication's active status.
+- An explicitly captured treatment change creates an evidence-linked, idempotent open question for the prescribing professional or pharmacist. The question does not alter medication assertions; its answer must be reviewed and recorded through the governed clarification workflow.
 - Conflicting live values for any medication field block the caregiver review endpoint; the conflict must be resolved before the report can be accepted as current.
 
 ## Scope boundaries
