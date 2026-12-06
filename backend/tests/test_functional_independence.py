@@ -180,3 +180,36 @@ def test_unspecified_assistance_levels_never_crash_or_create_false_support_gap()
     profile = result["profiles"][0]
     assert profile["change"] == "not_comparable_levels"
     assert profile["potential_support_gap"] == "not_assessable_from_recorded_levels"
+
+
+
+def test_variable_assistance_history_is_not_reduced_to_endpoint_direction():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(
+            obs_id="variable-1",
+            evidence_id="e1",
+            attribute="bathing.assistance_level",
+            value="independent",
+            occurred=start,
+        ),
+        _row(
+            obs_id="variable-2",
+            evidence_id="e2",
+            attribute="bathing.assistance_level",
+            value="total assistance",
+            occurred=start + timedelta(days=15),
+        ),
+        _row(
+            obs_id="variable-3",
+            evidence_id="e3",
+            attribute="bathing.assistance_level",
+            value="verbal prompting",
+            occurred=start + timedelta(days=30),
+        ),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "variable_assistance"
+    assert profile["change_basis"] == "same_measure_observation_sequence"
+    assert profile["observations_compared"] == 3
