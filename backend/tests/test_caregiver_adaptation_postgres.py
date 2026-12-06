@@ -215,7 +215,9 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         row = db.query(CaregiverAdaptationProfile).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
-        assert row.version == 2
+        assert row.version == 1
+        assert row.care_profile_version == 1
+        assert row.revision_version == 2
         revision = db.query(CaregiverAdaptationRevision).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"], version=1
         ).one()
