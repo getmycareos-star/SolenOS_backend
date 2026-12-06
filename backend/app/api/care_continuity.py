@@ -26,6 +26,7 @@ from app.api.care_delta import _scoped_identity
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.core.caregiver_enums import ClaimType, ObservationType, InformationVisibility
 from app.services.lcr_context import SOURCE_SPECS, build_lcr_context
+from app.services.claim_provenance import structured_observation_qualifiers_preserved
 from app.services.temporal import parse_occurred_at, OCCURRED_AT_PRECISIONS
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
 from app.services.care_attention_intelligence import build_care_attention_assessment, CARE_ATTENTION_POLICY_VERSION
@@ -700,14 +701,82 @@ def create_claim_assessment(
                 detail=f"Claim status {payload.status!r} requires matching explicit evidence relationships and cannot conceal incompatible links",
             )
 
+    observations_by_evidence: dict[str, list[EvidenceObservation]] = {}
+    if any(item["relationship"] in {"supports", "partial_support", "scope_limited"} for item in links):
+        observation_rows = db.query(EvidenceObservation).filter(
+            EvidenceObservation.person_id == person_id,
+            EvidenceObservation.evidence_id.in_(evidence_ids or ["__no_evidence__"]),
+        ).order_by(EvidenceObservation.recorded_at.asc(), EvidenceObservation.id.asc()).all()
+        for observation in observation_rows:
+            observations_by_evidence.setdefault(str(observation.evidence_id), []).append(observation)
+
     for item in links:
         evidence = evidence_rows[item["evidence_id"]]
         passage = item.get("source_passage")
-        if passage is not None and passage not in (evidence.source_text or ""):
+        source_text = evidence.source_text or ""
+        if passage is not None and passage not in source_text:
             raise HTTPException(
                 status_code=422,
                 detail=f"source_passage must be an exact substring of linked evidence {evidence.id}",
             )
+        span_start = item.get("source_span_start")
+        span_end = item.get("source_span_end")
+        if span_start is not None and span_end is not None:
+            if span_end > len(source_text) or source_text[span_start:span_end] != passage:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"source span must identify the exact linked passage in evidence {evidence.id}",
+                )
+
+        if item["relationship"] not in {"supports", "partial_support", "scope_limited"}:
+            continue
+        observations = observations_by_evidence.get(str(evidence.id), [])
+        superseded_observation_ids = {
+            str(observation.supersedes_observation_id)
+            for observation in observations if observation.supersedes_observation_id
+        }
+        current_observations = [
+            observation for observation in observations
+            if str(observation.id) not in superseded_observation_ids
+        ]
+        matched_observations = []
+        historical_observation_match = False
+        for observation in observations:
+            observation_passage = str(observation.source_passage or "")
+            passage_overlap = bool(
+                passage and observation_passage
+                and (observation_passage in passage or passage in observation_passage)
+            )
+            span_overlap = bool(
+                span_start is not None and span_end is not None
+                and max(span_start, int(observation.source_span_start or 0))
+                < min(span_end, int(observation.source_span_end or 0))
+            )
+            if passage_overlap or span_overlap:
+                if str(observation.id) in superseded_observation_ids:
+                    historical_observation_match = True
+                elif observation in current_observations:
+                    matched_observations.append(observation)
+        if historical_observation_match and not matched_observations:
+            raise HTTPException(
+                status_code=422,
+                detail=f"source passage for evidence {evidence.id} refers only to an earlier corrected observation",
+            )
+        for observation in matched_observations:
+            qualifier_source = {
+                "source_passage": observation.source_passage,
+                "negated": observation.negated,
+                "hedge_marker": observation.hedge_marker,
+                "ambiguity_note": observation.ambiguity_note,
+            }
+            if not structured_observation_qualifiers_preserved(claim.asserted_value, qualifier_source):
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "A supporting claim must preserve the source observation's negation, "
+                        "uncertainty and ambiguity. Review the wording or use a different evidence relationship."
+                    ),
+                )
 
     latest = (
         db.query(EvidenceClaimAssessment)
