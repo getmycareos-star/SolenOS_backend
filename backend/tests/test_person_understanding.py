@@ -952,3 +952,49 @@ def test_caregiver_decision_support_response_preserves_lifecycle_and_outcome_lin
     assert result["follow_up_candidates"][0]["content"].startswith("No outcome was found")
     assert result["follow_up_candidates"][0]["caregiver_action"] == "Check whether an outcome needs to be recorded."
     assert result["source_coverage"]["outcome_history_complete"] is False
+
+
+
+def test_person_understanding_preserves_explicit_person_voice_and_choice_attribution():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [{
+                "record_id": "voice-1",
+                "source_type": "caregiver_observations",
+                "content": "The person pointed to the family photo.",
+                "person_voice_category": "choice_and_expression",
+                "person_voice_attribution": {
+                    "category": "choice_and_expression",
+                    "communication_method": "pointing",
+                    "support_used": "familiar photographs",
+                    "participation": "selected one of two options",
+                    "person_expression": "Pointed to the photograph of their sister.",
+                    "decision_under_consideration": "Which family member to call.",
+                    "relationship_to_wishes": "Consistent with previously expressed wish to speak with sister.",
+                    "assent_inferred": False,
+                    "unresolved_questions": ["Whether the person wanted a longer call."],
+                },
+            }],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+    )
+    voice = result["personhood"]["voice_and_choice"][0]
+    assert voice["record_id"] == "voice-1"
+    assert voice["person_voice_attribution"]["communication_method"] == "pointing"
+    assert voice["person_voice_attribution"]["support_used"] == "familiar photographs"
+    assert voice["person_voice_attribution"]["assent_inferred"] is False
+    assert voice["person_voice_attribution"]["unresolved_questions"] == [
+        "Whether the person wanted a longer call."
+    ]
