@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 
@@ -413,6 +413,80 @@ def _emergency_candidate(
     )
 
 
+
+def _deduplicate_emergency_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge source-linked emergency matches so one report does not create duplicate alerts."""
+    groups: list[list[dict[str, Any]]] = []
+    for candidate in candidates:
+        refs = set(candidate["evidence_ids"]) | set(candidate["source_event_ids"])
+        matches = [
+            index for index, group in enumerate(groups)
+            if any(
+                refs & (set(item["evidence_ids"]) | set(item["source_event_ids"]))
+                for item in group
+            )
+        ]
+        if not matches:
+            groups.append([candidate])
+            continue
+        first = matches[0]
+        groups[first].append(candidate)
+        for index in reversed(matches[1:]):
+            groups[first].extend(groups.pop(index))
+
+    merged: list[dict[str, Any]] = []
+    for group in groups:
+        if len(group) == 1:
+            merged.append(group[0])
+            continue
+        evidence_ids = sorted({value for item in group for value in item["evidence_ids"]})
+        event_ids = sorted({value for item in group for value in item["source_event_ids"]})
+        snapshots = [item["source_snapshot"] for item in group]
+        signals = sorted({
+            phrase
+            for snapshot in snapshots
+            for phrase in snapshot.get("matched_safety_phrases", [])
+        })
+        person_id = group[0]["person_id"]
+        stable_ref = evidence_ids[0] if evidence_ids else (event_ids[0] if event_ids else group[0]["source_id"])
+        scope = f"emergency:source-thread:{stable_ref}"
+        snapshot = {
+            "source_type": "emergency_source_thread",
+            "source_ids": sorted({str(item["source_id"]) for item in group}),
+            "source_records": snapshots,
+            "matched_safety_phrases": signals,
+            "evidence_ids": evidence_ids,
+            "source_event_ids": event_ids,
+        }
+        merged.append(_make_candidate(
+            person_id, scope, "immediate_safety_concern", "immediate",
+            "A possible emergency warning sign was reported",
+            "One or more linked care records contain wording that may need immediate safety attention. This is not a diagnosis.",
+            (
+                "If any of these symptoms is happening now, began suddenly, or the person may be in immediate danger, "
+                "call local emergency services now. Do not wait for more observations or an AI response. "
+                "If the symptom has passed, seek urgent medical advice about what happened. Follow the emergency dispatcher's instructions."
+            ),
+            "emergency_source_thread", stable_ref, evidence_ids, event_ids, snapshot,
+            escalation_reason="One or more linked source records contain wording associated with a potentially time-critical safety concern.",
+            evidence_assessment={
+                "matching_method": "deterministic_phrase_screen",
+                "matched_phrases": signals,
+                "linked_source_count": len(snapshots),
+                "clinical_validation_status": "requires_clinical_review_before_production",
+            },
+            temporal_assessment={"source_records": [
+                {
+                    "occurred_at": item.get("occurred_at"),
+                    "recorded_at": item.get("recorded_at"),
+                } for item in snapshots
+            ]},
+            known_information=["Linked source records contain potential emergency warning signs."],
+            missing_information=["Whether any symptom is happening now and whether emergency help has already been contacted."],
+        ))
+    return merged
+
+
 def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) -> tuple[list[dict[str, Any]], bool]:
     candidates: list[dict[str, Any]] = []
     scan_truncated = False
@@ -466,6 +540,41 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
             },
         ))
 
+    assertions = db.query(CareAssertion).filter(
+        CareAssertion.person_id == person_id,
+        CareAssertion.assertion_status.in_(("reported", "accepted")),
+        CareAssertion.epistemic_state.in_(("reported", "observed", "verified", "uncertain")),
+    ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc()).limit(501).all()
+    if len(assertions) > 500:
+        scan_truncated = True
+        assertions = assertions[:500]
+    for assertion in assertions:
+        source_text = " ".join(filter(None, (assertion.source_text, assertion.asserted_value)))
+        signals = detect_emergency_phrases(source_text)
+        if not signals:
+            continue
+        assertions_event_ids = [str(assertion.source_event_id)] if assertion.source_event_id else []
+        candidates.append(_emergency_candidate(
+            person_id, "care_assertion", str(assertion.id), source_text,
+            assertion.observed_at, assertion.recorded_at,
+            [str(x) for x in (assertion.evidence_ids or []) if x],
+            assertions_event_ids, signals, now,
+            source_provenance={
+                "assertion_status": assertion.assertion_status,
+                "epistemic_state": assertion.epistemic_state,
+                "assertion_kind": assertion.assertion_kind,
+                "field": assertion.field,
+                "source_label": assertion.source_label,
+                "source_context": assertion.source_context,
+                "created_by_caregiver_id": str(assertion.created_by_caregiver_id) if assertion.created_by_caregiver_id else None,
+                "source_event_id": str(assertion.source_event_id) if assertion.source_event_id else None,
+                "source_conversation_id": str(assertion.source_conversation_id) if assertion.source_conversation_id else None,
+                "source_message_id": str(assertion.source_message_id) if assertion.source_message_id else None,
+                "event_time_text": assertion.event_time_text,
+                "recorded_at": _iso(assertion.recorded_at),
+            },
+        ))
+
     events = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.status.notin_(tuple(_RETIRED_EVENT_STATES)),
@@ -492,7 +601,7 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
                 "created_at": _iso(event.created_at),
             },
         ))
-    return candidates, scan_truncated
+    return _deduplicate_emergency_candidates(candidates), scan_truncated
 
 
 

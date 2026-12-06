@@ -8,6 +8,7 @@ from app.services.cide_decision_engine import (
     _contradiction_candidate,
     _information_gap_candidate,
     _open_question_candidate,
+    _deduplicate_emergency_candidates,
 )
 
 
@@ -114,3 +115,32 @@ def test_open_information_gap_and_question_are_clarification_candidates():
     assert "leave it open" in question_candidate["recommended_action"].lower()
     low_priority_gap = SimpleNamespace(**{**gap.__dict__, "priority": "low"})
     assert _information_gap_candidate(low_priority_gap) is None
+
+
+def test_linked_emergency_sources_are_merged_into_one_decision_thread():
+    candidates = [
+        {
+            "person_id": "person-1", "source_id": "observation-1",
+            "evidence_ids": ["evidence-1"], "source_event_ids": [],
+            "source_snapshot": {
+                "source_type": "evidence_observation", "source_id": "observation-1",
+                "matched_safety_phrases": ["difficulty breathing"],
+                "occurred_at": None, "recorded_at": "2026-12-06T10:00:00+00:00",
+            },
+        },
+        {
+            "person_id": "person-1", "source_id": "event-1",
+            "evidence_ids": ["evidence-1"], "source_event_ids": ["event-1"],
+            "source_snapshot": {
+                "source_type": "care_event", "source_id": "event-1",
+                "matched_safety_phrases": ["difficulty breathing"],
+                "occurred_at": None, "recorded_at": "2026-12-06T10:00:00+00:00",
+            },
+        },
+    ]
+    merged = _deduplicate_emergency_candidates(candidates)
+    assert len(merged) == 1
+    assert merged[0]["classification"] == "immediate_safety_concern"
+    assert merged[0]["evidence_ids"] == ["evidence-1"]
+    assert merged[0]["source_event_ids"] == ["event-1"]
+    assert len(merged[0]["source_snapshot"]["source_records"]) == 2
