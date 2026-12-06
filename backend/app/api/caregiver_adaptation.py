@@ -19,6 +19,18 @@ from app.models.caregiver_intelligence import CaregiverProfile, CaregiverRespons
 
 router = APIRouter(tags=["caregiver adaptation"])
 
+def _adaptation_scope(request: Request, db: Session, *, required_permission: str):
+    person_id, caregiver_id = _scope(request, db, required_permission=required_permission)
+    if db.get_bind().dialect.name == "postgresql":
+        # Transaction-local identity is required by the forced PostgreSQL RLS
+        # policies on adaptation profiles, events, and immutable revisions.
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": str(person_id), "caregiver_id": str(caregiver_id)})
+    return person_id, caregiver_id
+
+
 ALLOWED_PREFERENCE_KEYS = {
     "communication_style", "response_length", "interaction_density",
     "reminder_tolerance", "preferred_check_in", "accessibility_needs",
@@ -277,7 +289,7 @@ def _profile_json(row: CaregiverAdaptationProfile) -> dict:
 
 @router.get("/caregiver/adaptation")
 def get_caregiver_adaptation(request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     row = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id
     ).first()
@@ -288,7 +300,7 @@ def get_caregiver_adaptation(request: Request, db: Session = Depends(get_db)):
 
 @router.put("/caregiver/adaptation")
 def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     _validate_preferences(payload.preferences)
     if payload.capacity_state is not None:
         _validate_small_json(payload.capacity_state)
@@ -339,7 +351,7 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
 
 @router.post("/caregiver/adaptation/events", status_code=201)
 def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     if payload.event_type not in ALLOWED_EVENT_TYPES or payload.source not in ALLOWED_SOURCES:
         raise HTTPException(status_code=422, detail="This update type is not supported.")
     _validate_small_json(payload.event_data)
@@ -364,7 +376,7 @@ def list_caregiver_adaptation_events(
     request: Request, limit: int = 50, before: datetime | None = None,
     db: Session = Depends(get_db),
 ):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     limit = max(1, min(limit, 100))
     query = db.query(CaregiverAdaptationEvent).filter_by(
         person_id=person_id, caregiver_id=caregiver_id
@@ -389,7 +401,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     provenance. Membership in a care team is not evidence of willingness.
     Inferred and unconfirmed assignments stay separate.
     """
-    person_id, _caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, _caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     profiles = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id
     ).order_by(CaregiverProfile.id.asc()).limit(51).all()
@@ -453,7 +465,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
 def list_caregiver_adaptation_revisions(
     request: Request, limit: int = 20, db: Session = Depends(get_db),
 ):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     limit = max(1, min(limit, 50))
     rows = db.query(CaregiverAdaptationRevision).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
@@ -473,7 +485,7 @@ def get_caregiver_adaptation_outcomes(
     """Return caregiver-reported usefulness signals, not a causal burden score."""
     from datetime import timedelta
 
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     since = datetime.now(timezone.utc) - timedelta(days=30)
     rows = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == person_id,
@@ -510,7 +522,7 @@ def restore_caregiver_adaptation_revision(
     version: int, payload: RestoreAdaptationRevision,
     request: Request, db: Session = Depends(get_db),
 ):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     if version < 1:
         raise HTTPException(status_code=422, detail="That saved version is not valid.")
     if db.get_bind().dialect.name == "postgresql":
@@ -571,7 +583,7 @@ def restore_caregiver_adaptation_revision(
 
 @router.get("/caregiver/adaptation/care-profile")
 def get_persisted_care_profile_state(request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     row = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
@@ -585,7 +597,7 @@ def get_persisted_care_profile_state(request: Request, db: Session = Depends(get
 def save_persisted_care_profile_state(
     payload: CareProfileStateUpdate, request: Request, db: Session = Depends(get_db),
 ):
-    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     care_profile_state = _validate_care_profile_state(payload.care_profile_state)
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text(
