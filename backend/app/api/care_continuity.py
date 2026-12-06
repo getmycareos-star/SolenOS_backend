@@ -2458,9 +2458,11 @@ def medication_treatment_continuity_intelligence(
         db.query(AppointmentWorkspaceRecord)
         .filter(AppointmentWorkspaceRecord.person_id == person_id)
         .order_by(desc(AppointmentWorkspaceRecord.updated_at), desc(AppointmentWorkspaceRecord.id))
-        .limit(100)
+        .limit(101)
         .all()
     )
+    appointment_workspaces_truncated = len(appointment_workspace_rows) > 100
+    appointment_workspace_rows = appointment_workspace_rows[:100]
     workspace_ids = [str(row.id) for row in appointment_workspace_rows]
     appointment_rows = (
         db.query(Appointment)
@@ -2492,7 +2494,7 @@ def medication_treatment_continuity_intelligence(
     result["appointment_medication_context"] = appointment_context
     result["source_coverage"]["appointment_workspaces_returned"] = len(appointment_workspace_rows)
     result["source_coverage"]["appointment_workspaces_limit"] = 100
-    result["source_coverage"]["appointment_workspaces_may_be_truncated"] = len(appointment_workspace_rows) == 100
+    result["source_coverage"]["appointment_workspaces_may_be_truncated"] = appointment_workspaces_truncated
     result["source_coverage"]["appointment_records_returned"] = len(appointment_rows)
     result["source_coverage"]["appointment_records_limit"] = 200
     result["source_coverage"]["appointment_records_may_be_truncated"] = appointment_rows_truncated
@@ -2500,7 +2502,7 @@ def medication_treatment_continuity_intelligence(
     result["source_coverage"]["appointment_workspace_revisions_limit"] = 500
     result["source_coverage"]["appointment_workspace_revisions_may_be_truncated"] = revision_rows_truncated
     if (
-        len(appointment_workspace_rows) == 100 or appointment_rows_truncated
+        appointment_workspaces_truncated or appointment_rows_truncated
         or revision_rows_truncated or appointment_context["source_coverage"]["records_may_be_truncated"]
     ):
         result["status"] = "partial"
