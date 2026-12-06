@@ -2875,6 +2875,12 @@ def build_lcr_context(
         result["behavioral_intelligence"]["cide_assessment"] = evaluate_behavioral_intelligence(behavioural_projection)
     from app.services.historical_understanding import build_historical_understanding
     result["historical_understanding"] = build_historical_understanding(result, query=query)
+    from app.services.person_understanding import build_person_understanding_projection
+    result["person_understanding"] = build_person_understanding_projection(
+        person_id=str(person_id),
+        historical_understanding=result["historical_understanding"],
+        behavioral_intelligence=result.get("behavioral_intelligence"),
+    )
     return result
 
 
