@@ -43,8 +43,12 @@ def load_functional_independence_observations(
             ~EvidenceObservation.id.in_(superseded_ids),
         )
     )
+    event_time = func.coalesce(
+        EvidenceObservation.occurred_at,
+        EvidenceObservation.observed_at,
+    )
     chronological = (
-        EvidenceObservation.occurred_at.asc().nullslast(),
+        event_time.asc().nullslast(),
         EvidenceObservation.recorded_at.asc(),
         EvidenceObservation.id.asc(),
     )
@@ -59,7 +63,7 @@ def load_functional_independence_observations(
         newest_count = bounded_limit - oldest_count
         oldest = query.order_by(*chronological).limit(oldest_count).all()
         newest = query.order_by(
-            EvidenceObservation.occurred_at.desc().nullsfirst(),
+            event_time.desc().nullslast(),
             EvidenceObservation.recorded_at.desc(),
             EvidenceObservation.id.desc(),
         ).limit(newest_count).all()
