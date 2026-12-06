@@ -10060,38 +10060,20 @@ async def companion_message(
     adaptation_profile = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
-    latest_capacity_report = db.query(CaregiverAdaptationEvent).filter(
+    adaptation_capacity_history = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == person_id,
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
-        CaregiverAdaptationEvent.event_type.in_(("capacity_check_in", "recovery_reported")),
+        CaregiverAdaptationEvent.source == "caregiver_report",
+        CaregiverAdaptationEvent.event_type.in_(
+            ("capacity_check_in", "recovery_reported", "burden_source_reported")
+        ),
         CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
-    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).first()
-    recent_burden_reports = db.query(CaregiverAdaptationEvent).filter(
-        CaregiverAdaptationEvent.person_id == person_id,
-        CaregiverAdaptationEvent.caregiver_id == caregiver_id,
-        CaregiverAdaptationEvent.event_type == "burden_source_reported",
-        CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
-    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).limit(50).all()
-    latest_burden_report = next((
-        event for event in recent_burden_reports
-        if isinstance(event.event_data, dict)
-        and event.event_data.get("intensity") in {"moderate", "high"}
-    ), None)
-    burden_is_material = latest_burden_report is not None
-    latest_capacity_is_unknown = bool(
-        latest_capacity_report is not None
-        and isinstance(latest_capacity_report.event_data, dict)
-        and latest_capacity_report.event_data.get("capacity") == "unknown"
-    )
-    recent_capacity_report = (
-        latest_burden_report
-        if burden_is_material and (
-            latest_capacity_report is None
-            or latest_capacity_is_unknown
-            or latest_burden_report.occurred_at > latest_capacity_report.occurred_at
-        )
-        else latest_capacity_report
-    )
+        CaregiverAdaptationEvent.occurred_at <= context_now + timedelta(minutes=5),
+    ).order_by(
+        CaregiverAdaptationEvent.occurred_at.desc(),
+        CaregiverAdaptationEvent.recorded_at.desc(),
+        CaregiverAdaptationEvent.id.desc(),
+    ).limit(100).all()
     active_roles = []
     active_roles_truncated = False
     active_responsibilities = []
@@ -10178,7 +10160,7 @@ async def companion_message(
         ),
         notification_preferences=notification_preference,
         adaptation_profile=adaptation_profile,
-        adaptation_capacity=recent_capacity_report,
+        adaptation_capacity=adaptation_capacity_history,
         caregiver_profile=caregiver_profile,
         active_roles=active_roles,
         active_roles_truncated=active_roles_truncated,
