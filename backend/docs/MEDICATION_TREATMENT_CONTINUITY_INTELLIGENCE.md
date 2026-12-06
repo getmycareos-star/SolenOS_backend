@@ -11,7 +11,8 @@ Medication current-state information remains represented by append-only `care_as
 - caregiver-entered instruction details remain reported assertions until explicitly reviewed;
 - unresolved same-field conflicts without choosing a winner by recency;
 - absent instruction fields as information gaps, not clinical deficiencies;
-- explicit reported administration, missed/not-taken, possible side-effect, and availability events;
+- medication-related events separated from actual administration-status reports, missed/not-taken reports, withheld doses, reported treatment changes, possible side effects, and supply concerns;
+- medication review freshness, including expired caregiver review windows that require confirmation;
 - source event/assertion identifiers, event time and recorded time;
 - explicit safety boundaries and interpretation limitations.
 
@@ -25,6 +26,9 @@ The projection is person-scoped from the authenticated session and requires `vie
 - A treatment instruction conflict remains unresolved until a qualified human confirms it.
 - The newest report never wins automatically.
 - Current medication assertions and administration events remain distinct.
+- Product strength and prescribed dose remain separate fields; a tablet's strength is not assumed to be the amount prescribed per administration.
+- A medication-start, stop, discontinuation, or change event is displayed as a reported treatment change, never silently promoted to a current instruction.
+- Conflicting live values for any medication field block the caregiver review endpoint; the conflict must be resolved before the report can be accepted as current.
 
 ## Scope boundaries
 
