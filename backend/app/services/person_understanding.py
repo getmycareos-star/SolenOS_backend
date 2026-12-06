@@ -84,6 +84,7 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "field": row.get("field") or row.get("attribute") or row.get("claim_type") or row.get("category"),
         "claim_type": row.get("claim_type"),
         "title": row.get("title"),
+        "caregiver_action": row.get("caregiver_action"),
         "lifecycle_status": row.get("lifecycle_status"),
         "outcome_status": row.get("outcome_status"),
         "decision_link_status": row.get("decision_link_status"),
