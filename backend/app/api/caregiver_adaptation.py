@@ -18,6 +18,7 @@ from app.models.caregiver_adaptation import CaregiverAdaptationProfile, Caregive
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.caregiver_availability import CaregiverAvailabilityReport
 
 router = APIRouter(tags=["caregiver adaptation"])
 
@@ -68,6 +69,14 @@ class AdaptationEventCreate(BaseModel):
     source: Literal["caregiver_report"] = "caregiver_report"
     event_data: dict[str, Any] = Field(default_factory=dict, max_length=12)
     occurred_at: datetime | None = None
+
+
+class FamilyAvailabilityReportInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    availability_status: Literal["available", "limited", "unavailable"]
+    willingness_status: Literal["willing", "not_willing"]
+    support_scope: Literal["general", "daily_care", "medication", "appointments", "documents", "supervision", "transport", "other"] = "general"
+    expires_at: datetime
 
 
 class RestoreAdaptationRevision(BaseModel):
@@ -464,6 +473,95 @@ def list_caregiver_adaptation_events(
     } for item in rows]}
 
 
+@router.post("/caregiver/adaptation/family-availability", status_code=201)
+def confirm_family_availability(
+    payload: FamilyAvailabilityReportInput, request: Request, db: Session = Depends(get_db),
+):
+    """Record the authenticated caregiver's own explicit, time-bounded report.
+
+    A report is shared with authorized members of this care record. It is not a
+    responsibility assignment and does not mean a task has been accepted.
+    """
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    now = datetime.now(timezone.utc)
+    if payload.expires_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Please include the time zone for the expiry date.")
+    expires_at = payload.expires_at.astimezone(timezone.utc)
+    if expires_at <= now or expires_at > now + timedelta(days=90):
+        raise HTTPException(status_code=422, detail="Availability confirmation must expire within the next 90 days.")
+    row = CaregiverAvailabilityReport(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+        availability_status=payload.availability_status,
+        willingness_status=payload.willingness_status,
+        support_scope=payload.support_scope, report_status="confirmed",
+        effective_from=now, expires_at=expires_at,
+    )
+    db.add(row)
+    db.commit()
+    return {
+        "id": row.id, "availability_status": row.availability_status,
+        "willingness_status": row.willingness_status, "support_scope": row.support_scope,
+        "report_status": row.report_status, "effective_from": row.effective_from.isoformat(),
+        "expires_at": row.expires_at.isoformat(), "reported_at": row.reported_at.isoformat(),
+    }
+
+
+@router.post("/caregiver/adaptation/family-availability/withdraw", status_code=201)
+def withdraw_family_availability(request: Request, db: Session = Depends(get_db)):
+    """Append a withdrawal; never edits or deletes the earlier confirmation."""
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    now = datetime.now(timezone.utc)
+    row = CaregiverAvailabilityReport(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+        availability_status="unknown", willingness_status="unknown",
+        support_scope="general", report_status="withdrawn",
+        effective_from=now, expires_at=now,
+    )
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "report_status": "withdrawn", "withdrawn_at": row.reported_at.isoformat()}
+
+
+@router.get("/caregiver/adaptation/family-availability")
+def list_family_availability(request: Request, db: Session = Depends(get_db)):
+    """Show latest explicit team reports; expired and withdrawn reports are not current."""
+    person_id, _caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    now = datetime.now(timezone.utc)
+    rows = db.query(CaregiverAvailabilityReport).filter(
+        CaregiverAvailabilityReport.person_id == person_id,
+    ).order_by(
+        CaregiverAvailabilityReport.reported_at.desc(),
+        CaregiverAvailabilityReport.id.desc(),
+    ).limit(501).all()
+    truncated = len(rows) > 500
+    latest = {}
+    for row in rows[:500]:
+        key = (str(row.caregiver_id), row.support_scope)
+        latest.setdefault(key, row)
+    current = []
+    for row in latest.values():
+        active = (
+            row.report_status == "confirmed"
+            and row.effective_from <= now
+            and row.expires_at > now
+        )
+        profile = db.query(CaregiverProfile).filter_by(
+            person_id=person_id, session_caregiver_id=row.caregiver_id,
+        ).first()
+        current.append({
+            "caregiver_id": row.caregiver_id,
+            "caregiver_label": profile.name if profile is not None else "Caregiver",
+            "availability_status": row.availability_status if active else "unknown",
+            "willingness_status": row.willingness_status if active else "unknown",
+            "support_scope": row.support_scope,
+            "report_status": row.report_status if active else ("withdrawn" if row.report_status == "withdrawn" else "expired"),
+            "confirmed_at": row.reported_at.isoformat(),
+            "expires_at": row.expires_at.isoformat(),
+            "is_current": active,
+        })
+    return {"items": current, "sample_truncated": truncated, "as_of": now.isoformat()}
+
+
 @router.get("/caregiver/adaptation/family-capacity")
 def get_family_capacity_summary(request: Request, db: Session = Depends(get_db)):
     """Summarize care-team profiles and explicitly accepted responsibilities.
@@ -484,11 +582,32 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     responsibilities_truncated = len(responsibilities) > 500
     responsibilities = responsibilities[:500]
 
-    # caregiver_profiles.availability_status has no reliable per-value
-    # reporter/provenance field. Do not treat it as explicit willingness or
-    # capacity. Until a caregiver-authored availability event exists, count it
-    # as unknown rather than converting a default or inferred value into fact.
+    now = datetime.now(timezone.utc)
+    reports = db.query(CaregiverAvailabilityReport).filter(
+        CaregiverAvailabilityReport.person_id == person_id,
+    ).order_by(
+        CaregiverAvailabilityReport.reported_at.desc(),
+        CaregiverAvailabilityReport.id.desc(),
+    ).limit(501).all()
+    availability_truncated = len(reports) > 500
+    latest_reports = {}
+    for report in reports[:500]:
+        latest_reports.setdefault((str(report.caregiver_id), report.support_scope), report)
     availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": len(profiles)}
+    confirmed_reports = []
+    for report in latest_reports.values():
+        if report.report_status != "confirmed" or report.effective_from > now or report.expires_at <= now:
+            continue
+        availability[report.availability_status] += 1
+        availability["unknown"] = max(0, availability["unknown"] - 1)
+        confirmed_reports.append({
+            "caregiver_id": report.caregiver_id,
+            "availability_status": report.availability_status,
+            "willingness_status": report.willingness_status,
+            "support_scope": report.support_scope,
+            "confirmed_at": report.reported_at.isoformat(),
+            "expires_at": report.expires_at.isoformat(),
+        })
 
     accepted = 0
     pending = 0
@@ -518,6 +637,8 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
         "caregiver_count": len(profiles),
         "caregiver_list_truncated": profiles_truncated,
         "responsibilities_truncated": responsibilities_truncated,
+        "availability_reports_truncated": availability_truncated,
+        "availability_reports": confirmed_reports,
         "availability": availability,
         "responsibilities": {
             "explicitly_accepted": accepted,
@@ -528,7 +649,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
             "ambiguous_or_conflicting": ambiguous_or_conflicting,
             "by_type": distribution,
         },
-        "interpretation": "Availability has not yet been captured with caregiver-confirmed provenance, so it remains unknown. Only explicitly accepted responsibilities are counted; being listed as a caregiver does not mean someone is available to help.",
+        "interpretation": "Availability and willingness come only from each caregiver’s explicit, time-bounded report. Expired, withdrawn, or absent reports remain unknown. A willingness report is not acceptance of a specific responsibility; only explicitly accepted responsibilities count as accepted.",
     }
 
 
