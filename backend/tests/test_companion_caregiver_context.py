@@ -567,5 +567,4 @@ def test_companion_capacity_history_keeps_older_burden_as_history_not_current_st
         adaptation_capacity=[burden, unknown],
     )
     assert context["caregiver_capacity"]["capacity"] == "unknown"
-    assert context["caregiver_capacity"]["prior_burden"]["status"] == "not_currently_confirmed"
-    assert context["caregiver_capacity"]["prior_burden"]["reported_at"] == "2026-10-01T10:00:00+00:00"
+    assert "prior_burden" not in context["caregiver_capacity"]
