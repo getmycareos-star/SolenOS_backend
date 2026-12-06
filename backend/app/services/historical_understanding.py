@@ -654,7 +654,7 @@ def _build_caregiver_perspective_understanding(sources: dict[str, Any]) -> dict[
     source = sources.get("caregiver_perspectives") if isinstance(sources.get("caregiver_perspectives"), dict) else {}
     rows = source.get("items") if isinstance(source.get("items"), list) else []
     statements: list[dict[str, Any]] = []
-    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     private_count = 0
     for row in rows:
         if not isinstance(row, dict):
@@ -683,16 +683,22 @@ def _build_caregiver_perspective_understanding(sources: dict[str, Any]) -> dict[
             ),
         }
         statements.append(item)
-        groups[claim_type.casefold()].append(item)
+        # Claim type alone is too broad: two caregivers may discuss different
+        # episodes or settings. Compare only when both statements carry the
+        # same explicit, non-empty context scope.
+        context_scope = str(row.get("context") or "").strip().casefold()
+        if context_scope:
+            groups[(claim_type.casefold(), context_scope)].append(item)
 
     differences: list[dict[str, Any]] = []
-    for claim_type, entries in groups.items():
+    for (claim_type, context_scope), entries in groups.items():
         reporters = {entry.get("caregiver_id") for entry in entries if entry.get("caregiver_id")}
         distinct_content = {entry.get("content", "").strip().casefold() for entry in entries}
         if len(reporters) < 2 or len(distinct_content) < 2:
             continue
         differences.append({
             "claim_type": claim_type,
+            "context_scope": context_scope,
             "status": "different_shared_perspectives",
             "caregiver_count": len(reporters),
             "statement_count": len(entries),
