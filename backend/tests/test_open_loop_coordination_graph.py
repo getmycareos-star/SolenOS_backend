@@ -654,6 +654,8 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
                 "id": "question-awaiting",
                 "question": "When will the blood test result be available?",
                 "status": "awaiting_response",
+                "owner": "Family caregiver",
+                "owner_role": "caregiver",
                 "intended_answerer_role": "clinic",
                 "intended_answerer_label": "Clinic",
             },
@@ -663,6 +665,13 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
                 "status": "answered",
                 "intended_answerer_role": "specialist",
                 "intended_answerer_label": "Receiving specialist",
+            },
+            {
+                "id": "question-withdrawn",
+                "question": "Does the old appointment still need confirmation?",
+                "status": "withdrawn",
+                "intended_answerer_role": "clinic",
+                "intended_answerer_label": "Clinic",
             },
         ]}}
         result = sync_appointment_followups(
@@ -677,6 +686,7 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
             OpenLoopRecord.source_id.like("healthcare-question-workspace:%"),
         ).all()
         assert len(loops) == 3
+        assert all("old appointment" not in loop.title.casefold() for loop in loops), "withdrawn questions must not remain active follow-ups"
         answered = next(loop for loop in loops if "reported answer" in loop.title.casefold())
         assert answered.status == "open"
         assert answered.outcome_status == "outcome_reported"
@@ -690,9 +700,11 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
         assert awaiting.status == "open"
         assert awaiting.outcome_status == "outcome_unknown"
         assert any(
-            item.get("reported_owner") == "Clinic"
+            item.get("reported_owner") == "Family caregiver"
+            and item.get("intended_answerer_label") == "Clinic"
+            and item.get("intended_answerer_role") == "clinic"
             for item in awaiting.evidence
-        )
+        ), "the follow-up owner and intended answerer must remain distinct in the audit evidence"
     finally:
         db.close()
 
