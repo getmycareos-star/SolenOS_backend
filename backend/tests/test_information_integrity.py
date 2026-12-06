@@ -5,7 +5,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import Base
 from app.main import app  # register the complete ORM metadata before create_all
 from app.models.care import Person, Caregiver, Evidence
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, EvidenceClaimDependency
 from app.models.uncertainty import Contradiction, InformationGap
 from app.core.uncertainty_enums import EpistemicState, GapReason, Priority, GapLifecycleStatus
 from app.services.information_integrity import build_information_integrity_overview
@@ -102,5 +102,84 @@ def test_integrity_overview_flags_missing_source_anchor_and_partial_history():
         assert result["coverage"]["historical_reconstruction"] == "partial_revision_history_only"
         assert result["trust_score"] is None
         assert result["status"] == "attention_required"
+    finally:
+        db.close()
+
+
+
+def test_integrity_overview_detects_cross_person_evidence_reference_without_exposing_foreign_record():
+    db = _session()
+    try:
+        first = Person(id="integrity-owner", name="Record owner")
+        second = Person(id="integrity-other", name="Other person")
+        reporter = Caregiver(
+            id="integrity-owner-caregiver", name="Reporter",
+            relationship="Family", person_id=first.id,
+        )
+        other_reporter = Caregiver(
+            id="integrity-other-caregiver", name="Other reporter",
+            relationship="Family", person_id=second.id,
+        )
+        db.add_all([first, second, reporter, other_reporter])
+        db.flush()
+        db.add(Evidence(
+            id="foreign-evidence-id", person_id=second.id, type="text",
+            source_text="Private information belonging to another person.",
+            uploaded_by_caregiver_id=other_reporter.id,
+        ))
+        db.add(CareAssertion(
+            id="cross-person-reference-claim", person_id=first.id,
+            subject_type="person", subject_id=first.id, field="status",
+            asserted_value="reported", source_label="Caregiver report",
+            assertion_status="reported", epistemic_state="reported",
+            evidence_ids=["foreign-evidence-id"],
+            created_by_caregiver_id=reporter.id,
+        ))
+        db.commit()
+
+        result = build_information_integrity_overview(db, first.id)
+        assert result["assertions"]["missing_or_cross_person_evidence_references"] == 1
+        assert "foreign-evidence-id" not in str(result)
+    finally:
+        db.close()
+
+
+def test_integrity_overview_flags_dependents_of_withdrawn_upstream_claim():
+    db = _session()
+    try:
+        person = Person(id="integrity-dependency-person", name="Test person")
+        caregiver = Caregiver(
+            id="integrity-dependency-caregiver", name="Reviewer",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        upstream = CareAssertion(
+            id="integrity-upstream", person_id=person.id,
+            subject_type="person", subject_id=person.id, field="medication",
+            asserted_value="stopped", source_label="Caregiver report",
+            assertion_status="withdrawn", epistemic_state="reported",
+            created_by_caregiver_id=caregiver.id,
+        )
+        dependent = CareAssertion(
+            id="integrity-dependent", person_id=person.id,
+            subject_type="person", subject_id=person.id, field="medication_risk",
+            asserted_value="possible interruption", source_label="Derived assessment",
+            assertion_status="accepted", epistemic_state="inferred",
+            created_by_caregiver_id=caregiver.id,
+        )
+        db.add_all([upstream, dependent])
+        db.flush()
+        db.add(EvidenceClaimDependency(
+            id="integrity-dependency-edge", person_id=person.id,
+            claim_id=dependent.id, depends_on_claim_id=upstream.id,
+            dependency_type="derived_from", rationale="The assessment depends on the medication report.",
+            created_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 1
+        assert result["dependencies"]["potentially_stale_dependent_claim_ids"] == [dependent.id]
     finally:
         db.close()
