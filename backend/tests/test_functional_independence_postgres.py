@@ -848,6 +848,10 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
                 history_truncated=truncated,
             )
             assert len(baselines) == 1
+            assert load_functional_independence_baselines(
+                db, person_id, as_of=now, source_rows=source_rows,
+                history_truncated=True,
+            ) == []
             baseline = baselines[0]
             assert baseline["baseline_id"] is None
             assert baseline["baseline_source"] == "derived_read_only_from_accepted_lcr_observations"
