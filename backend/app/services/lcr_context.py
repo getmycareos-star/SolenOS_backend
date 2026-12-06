@@ -3432,6 +3432,36 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
     personhood = value.get("personhood") if isinstance(value.get("personhood"), dict) else {}
     quality = value.get("quality") if isinstance(value.get("quality"), dict) else {}
     relationships = value.get("relationships") if isinstance(value.get("relationships"), dict) else {}
+    functional = value.get("functional_ability_intelligence")
+    functional = functional if isinstance(functional, dict) else {}
+    functional_profiles = []
+    for profile in functional.get("profiles", [])[:4] if isinstance(functional.get("profiles"), list) else []:
+        if not isinstance(profile, dict):
+            continue
+        baseline = profile.get("baseline") if isinstance(profile.get("baseline"), dict) else {}
+        current = profile.get("current") if isinstance(profile.get("current"), dict) else {}
+        functional_profiles.append({
+            "activity": profile.get("activity"),
+            "activity_label": profile.get("activity_label"),
+            "baseline": {
+                "label": baseline.get("label"),
+                "provisional": baseline.get("provisional", True),
+            } if baseline else None,
+            "current": {
+                "assistance_required_label": current.get("assistance_required_label"),
+                "demonstrated_ability_label": current.get("demonstrated_ability_label"),
+                "assistance_received_label": current.get("assistance_received_label"),
+                "observed_at": current.get("observed_at"),
+            } if current else None,
+            "change": profile.get("change", "unknown"),
+            "preserved_ability_observed": profile.get("preserved_ability_observed", False),
+            "potential_support_gap": profile.get("potential_support_gap"),
+            "evidence_ids": [
+                str(item) for item in profile.get("evidence_ids", [])[:3]
+            ] if isinstance(profile.get("evidence_ids"), list) else [],
+        })
+    functional_interpretation = functional.get("overall_interpretation")
+    functional_interpretation = functional_interpretation if isinstance(functional_interpretation, dict) else {}
     return {
         "engine_version": value.get("engine_version"),
         "status": value.get("status", "unknown"),
@@ -3443,6 +3473,14 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                 "identity_and_individuality", "daily_routines",
                 "personal_priorities", "decision_participation", "preferences",
             )
+        },
+        "functional_ability_intelligence": {
+            "status": functional.get("status", "unavailable"),
+            "history_complete": functional.get("history_complete", False),
+            "profiles": functional_profiles,
+            "overall_interpretation": str(functional_interpretation.get("statement") or "")[:320],
+            "unobserved_activities_are_unknown": functional_interpretation.get("unobserved_activities_are_unknown", True),
+            "causation_assessed": False,
         },
         "relationships": {
             "suspected_context_association_count": len(
@@ -4075,6 +4113,12 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     if isinstance(quality_payload, dict) else 0
                 ),
             }
+        functional_payload = person_payload.get("functional_ability_intelligence")
+        if isinstance(functional_payload, dict):
+            functional_payload["profiles"] = functional_payload.get("profiles", [])[:2]
+            functional_payload["overall_interpretation"] = str(
+                functional_payload.get("overall_interpretation") or ""
+            )[:160]
         header = header_prefix + json.dumps(
             header_payload, ensure_ascii=False, separators=(",", ":")
         )
