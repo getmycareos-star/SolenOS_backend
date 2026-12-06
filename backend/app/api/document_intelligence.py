@@ -54,6 +54,8 @@ from app.models.collaboration import EvidenceUpload
 from app.services.qwen_gateway import extract_review_candidates, get_ollama_config
 from app.services.uncertainty import persist_source_clarification_questions
 from app.services.document_candidate_schema import canonical_candidate, candidate_warnings, medication_details_for_candidate, classify_field, split_document_pages, chunk_document_pages, apply_medication_conflict_warnings, unreadable_page_numbers
+from app.services.capture_review import normalize_source_grounded_wellbeing_detail
+from app.services.document_wellbeing import persist_document_wellbeing_observation
 
 router = APIRouter(prefix="/documents", tags=["document intelligence"])
 logger = logging.getLogger(__name__)
@@ -1622,6 +1624,19 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
             document_id=str(evidence.id),
             source_text=source_text,
         )
+        wellbeing_detail = normalize_source_grounded_wellbeing_detail(
+            source_text=quote,
+            observation_text=observation,
+        )
+        if wellbeing_detail is not None:
+            canonical["wellbeing_details"] = {
+                "attribute": wellbeing_detail["attribute"],
+                "normalized_value": wellbeing_detail.get("normalized_value"),
+                "units": wellbeing_detail.get("units"),
+                "epistemic_status": wellbeing_detail["epistemic_status"],
+                "negated": wellbeing_detail["negated"],
+                "has_hedge": bool(wellbeing_detail.get("hedge_marker")),
+            }
         extraction_method = str(metadata.get("extraction_method") or "")
         if duplicate_of_evidence_id:
             canonical["warnings"].append(DUPLICATE_COPY_WARNING)
