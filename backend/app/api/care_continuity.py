@@ -2576,6 +2576,13 @@ def medication_treatment_continuity_intelligence(
         "appointment_workspaces_returned": len(appointment_workspace_rows),
         "appointment_workspaces_limit": 100,
         "appointment_workspaces_may_be_truncated": len(appointment_workspace_rows) == 100,
+        "appointment_records_returned": len(appointment_rows),
+        "appointment_records_limit": 200,
+        "appointment_records_may_be_truncated": appointment_rows_truncated,
+        "appointment_workspace_revisions_returned": len(revision_rows),
+        "appointment_workspace_revisions_limit": 500,
+        "appointment_workspace_revisions_may_be_truncated": revision_rows_truncated,
+        "appointment_context_records_may_be_truncated": bool(appointment_context.get("source_coverage", {}).get("records_may_be_truncated")),
         "scope": "authenticated_person_only",
     }
     if result["source_coverage"]["assertions_may_be_truncated"] or result["source_coverage"]["events_may_be_truncated"]:
