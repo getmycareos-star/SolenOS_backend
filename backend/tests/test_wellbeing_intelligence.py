@@ -347,3 +347,13 @@ def test_reported_eating_difficulty_state_changes_are_not_clinical_severity_scor
         "chewing_difficulty_reported", "swallowing_difficulty_reported"
     ]
     assert "not a validated clinical scale" in item["interpretation_limit"]
+
+
+
+def test_source_quality_or_reliability_review_blocks_wellbeing_patterns():
+    rows = [
+        observation("reviewed-1", "appetite", 5, evidence=["source-1"],
+                    source_status="source_review_blocked"),
+        observation("reviewed-2", "appetite", 2, evidence=["source-2"]),
+    ]
+    assert evaluate_wellbeing_patterns(rows, NOW) == []
