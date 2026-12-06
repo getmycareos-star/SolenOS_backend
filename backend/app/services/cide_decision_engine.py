@@ -1220,7 +1220,7 @@ def load_current_cide_decision_context(
         }
 
 
-def _functional_independence_candidates(
+def _functional_independence_candidates_legacy(
     intelligence: dict[str, Any], now: datetime,
 ) -> list[dict[str, Any]]:
     """Translate functional findings into advisory CIDE decisions.
@@ -1312,7 +1312,7 @@ def _functional_independence_candidates(
                     "Whether a correction or additional source record resolves the difference.",
                 ],
                 conflicting_information=[
-                    "The recorded assistance levels differ for the same precisely dated occasion."
+                    "The recorded levels differ within the same date/time group; the exact occasion or ordering may be unknown."
                 ],
             ))
             continue
@@ -1478,6 +1478,100 @@ def _functional_independence_candidates(
             missing_information=missing,
             conflicting_information=[],
         ))
+    return candidates
+
+
+
+def _functional_independence_candidates(
+    intelligence: dict[str, Any], now: datetime,
+) -> list[dict[str, Any]]:
+    """Create separate CIDE candidates for help-needed and ability timelines.
+
+    Help received is retained as contextual evidence but does not create an
+    ability or need decision by itself. Every decision is scoped to one
+    activity and one measure so unlike timelines cannot overwrite each other.
+    """
+    person_id = str(intelligence.get("person_id") or "")
+    if not person_id:
+        return []
+    candidates: list[dict[str, Any]] = []
+    for original in intelligence.get("profiles") or []:
+        if not isinstance(original, dict):
+            continue
+        tracks = original.get("measure_profiles")
+        if not isinstance(tracks, dict):
+            candidates.extend(_functional_independence_candidates_legacy(
+                {"person_id": person_id, "profiles": [original]}, now,
+            ))
+            continue
+        for measure in ("assistance_required", "demonstrated_ability"):
+            track = tracks.get(measure)
+            if not isinstance(track, dict):
+                continue
+            current_event = track.get("current") or {}
+            baseline_event = track.get("baseline") or {}
+            current = None
+            if current_event:
+                current = {
+                    "assistance_required": current_event.get("level") if measure == "assistance_required" else None,
+                    "assistance_required_label": current_event.get("label") if measure == "assistance_required" else None,
+                    "demonstrated_ability": current_event.get("level") if measure == "demonstrated_ability" else None,
+                    "demonstrated_ability_label": current_event.get("label") if measure == "demonstrated_ability" else None,
+                    "measure": measure,
+                    "observed_at": current_event.get("observed_at"),
+                    "evidence_ids": current_event.get("evidence_ids") or [],
+                }
+            baseline = {
+                "level": baseline_event.get("level"),
+                "label": baseline_event.get("label"),
+                "basis": "earliest_explicit_observation",
+                "provisional": True,
+                "measure": measure,
+                "qualification": track.get("baseline_qualification"),
+            } if baseline_event else {}
+            projection = dict(original)
+            projection.update({
+                "baseline": baseline,
+                "current": current or {},
+                "change": track.get("change") or "unknown",
+                "change_basis": track.get("change_basis"),
+                "observations_compared": track.get("observations_compared", 0),
+                "same_time_disagreements": track.get("same_time_disagreements") or [],
+                "evidence_ids": track.get("evidence_ids") or [],
+                "review_flags": original.get("review_flags") or [] if measure == "assistance_required" else [],
+                "potential_support_gap": original.get("potential_support_gap") if measure == "assistance_required" else None,
+                "decision_measure": measure,
+            })
+            produced = _functional_independence_candidates_legacy(
+                {"person_id": person_id, "profiles": [projection]}, now,
+            )
+            for candidate in produced:
+                candidate["decision_scope_key"] = (
+                    "functional_independence:" + str(original.get("activity")) + ":" + measure
+                )[:180]
+                candidate["source_id"] = str(original.get("activity")) + ":" + measure
+                snapshot = candidate.get("source_snapshot")
+                if isinstance(snapshot, dict):
+                    snapshot["measure"] = measure
+                    snapshot["measure_label"] = track.get("measure_label")
+                    snapshot["measure_profile"] = track
+                if measure == "demonstrated_ability":
+                    activity_label = str(original.get("activity") or "activity").replace("_", " ")
+                    candidate["title"] = "Change reported in ability during " + activity_label
+                    candidate["decision_text"] = (
+                        "The recorded descriptions of what the person could do during "
+                        + activity_label
+                        + " changed compared with the earliest available report. "
+                        "The first report is only a provisional reference."
+                    )
+                    candidate["recommended_action"] = (
+                        "Review the original reports and confirm what the person could do "
+                        "on each occasion, what support was present, and whether the "
+                        "circumstances were similar. Do not reduce support based on this "
+                        "comparison alone."
+                    )
+                candidate["decision_fingerprint"] = _fingerprint(candidate)
+                candidates.append(candidate)
     return candidates
 
 

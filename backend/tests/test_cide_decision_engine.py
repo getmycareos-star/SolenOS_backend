@@ -559,3 +559,96 @@ def test_functional_same_time_disagreement_creates_clarification_not_a_decline_d
     assert candidates[0]["urgency"] == "unknown"
     assert candidates[0]["evidence_ids"] == ["evidence-a", "evidence-b"]
     assert "which account is correct" in candidates[0]["recommended_action"].lower()
+
+
+
+def test_functional_independence_cide_scopes_help_needed_and_ability_separately():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    intelligence = {
+        "person_id": "person-1",
+        "truncated": False,
+        "profiles": [{
+            "activity": "bathing",
+            "observation_count": 4,
+            "distinct_source_count": 4,
+            "first_observed": "2026-10-01T09:00:00+00:00",
+            "last_observed": "2026-12-01T09:00:00+00:00",
+            "potential_support_gap": None,
+            "review_flags": [],
+            "measure_profiles": {
+                "assistance_required": {
+                    "measure_label": "Help needed",
+                    "change": "increased_assistance",
+                    "baseline": {"level": "independent", "label": "Does it without help", "observed_at": "2026-10-01T09:00:00+00:00", "evidence_ids": ["e1"]},
+                    "current": {"level": "verbal_prompting", "label": "Needs reminders or spoken guidance", "observed_at": "2026-12-01T09:00:00+00:00", "evidence_ids": ["e2", "e3"]},
+                    "observations_compared": 3,
+                    "evidence_ids": ["e1", "e2", "e3"],
+                    "same_time_disagreements": [],
+                },
+                "demonstrated_ability": {
+                    "measure_label": "Ability shown",
+                    "change": "reduced_assistance",
+                    "baseline": {"level": "fully_dependent", "label": "Needs another person to do all the steps", "observed_at": "2026-10-01T09:00:00+00:00", "evidence_ids": ["e4"]},
+                    "current": {"level": "independent_with_difficulty", "label": "Can do it alone, but with difficulty", "observed_at": "2026-12-01T09:00:00+00:00", "evidence_ids": ["e5", "e6"]},
+                    "observations_compared": 3,
+                    "evidence_ids": ["e4", "e5", "e6"],
+                    "same_time_disagreements": [],
+                },
+                "assistance_received": {
+                    "measure_label": "Help received",
+                    "change": "increased_assistance",
+                    "baseline": {"level": "independent", "evidence_ids": ["e7"]},
+                    "current": {"level": "supervision", "evidence_ids": ["e8"]},
+                    "evidence_ids": ["e7", "e8"],
+                },
+            },
+        }],
+    }
+    candidates = _functional_independence_candidates(intelligence, now)
+    assert len(candidates) == 2
+    assert {item["decision_scope_key"] for item in candidates} == {
+        "functional_independence:bathing:assistance_required",
+        "functional_independence:bathing:demonstrated_ability",
+    }
+    assert all("assistance_received" not in item["decision_scope_key"] for item in candidates)
+    assert {item["source_snapshot"]["measure"] for item in candidates} == {
+        "assistance_required", "demonstrated_ability"
+    }
+    ability = next(item for item in candidates if item["source_snapshot"]["measure"] == "demonstrated_ability")
+    assert ability["title"] == "Change reported in ability during bathing"
+
+
+def test_functional_independence_cide_does_not_raise_prompt_urgency_for_single_large_change():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    intelligence = {
+        "person_id": "person-1",
+        "truncated": False,
+        "profiles": [{
+            "activity": "mobility",
+            "change": "increased_assistance",
+            "baseline": {"level": "independent", "label": "Does it without help"},
+            "current": {"assistance_required": "fully_dependent", "assistance_required_label": "Needs another person to do all the steps"},
+            "potential_support_gap": None,
+            "observation_count": 2,
+            "distinct_source_count": 2,
+            "evidence_ids": ["e1", "e2"],
+            "review_flags": [],
+            "same_time_disagreements": [],
+            "measure_profiles": {
+                "assistance_required": {
+                    "measure_label": "Help needed",
+                    "change": "increased_assistance",
+                    "baseline": {"level": "independent", "label": "Does it without help", "observed_at": "2026-12-01", "evidence_ids": ["e1"]},
+                    "current": {"level": "fully_dependent", "label": "Needs another person to do all the steps", "observed_at": "2026-12-02", "evidence_ids": ["e2"]},
+                    "observations_compared": 2,
+                    "evidence_ids": ["e1", "e2"],
+                    "same_time_disagreements": [],
+                }
+            },
+        }],
+    }
+    candidates = _functional_independence_candidates(intelligence, now)
+    assert len(candidates) == 1
+    assert candidates[0]["urgency"] == "routine"
+    assert candidates[0]["classification"] == "clarification_required"
+    assert candidates[0]["escalation_reason"] is None
