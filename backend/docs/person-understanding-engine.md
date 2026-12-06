@@ -1,0 +1,105 @@
+# Person Understanding Engine
+
+**Status:** Implemented read-only projection on backend `main`; end-to-end verification and persistence work remain outstanding.
+
+## Architectural contract
+
+The Person Understanding Engine (PUE) is a deterministic, read-only composition over the Living Care Record (LCR). It is not a second source of truth. The LCR remains authoritative for accepted care information, source provenance, corrections, and uncertainty.
+
+Current flow:
+
+1. Person-scoped LCR retrieval loads bounded source records, including active and historical personal baselines.
+2. Historical Understanding preserves evidence, preferences, changes, patterns, conflicts, corrections, missing information, source relationships, and decision/outcome traceability.
+3. Personal baseline understanding separates caregiver-designated claims from model-extracted candidates and from coverage-qualified historical baselines.
+4. Behavioural Intelligence identifies reported behaviour patterns and suspected contextual associations.
+5. Subject-specific observation coverage qualifies behavioural comparison baselines.
+6. `build_person_understanding_projection` composes the retrieved material into seven monitoring dimensions and explicit personhood, functional-ability, health/treatment, behavioural, relationship, care-support, and quality views.
+
+The projection is rebuilt from the scoped LCR retrieval. It does not independently write or accept care facts.
+
+## Seven monitoring dimensions
+
+- `physical_condition`
+- `cognitive_memory`
+- `mood_behaviour`
+- `mobility`
+- `daily_function_independence`
+- `treatment_health`
+- `lived_experience`
+
+A record is assigned to a dimension only through the canonical personal-baseline taxonomy. Records that cannot be mapped remain in `unclassified_records`; the engine does not guess a domain from an LLM output.
+
+Each dimension reports its own status, evidence references, baselines, changes, patterns, conflicts, missing information, and reporting activity. No single health or confidence score is produced.
+
+## Baseline rules
+
+There are two distinct baseline sources:
+
+- **Caregiver-designated baseline claims:** Explicit, source-attributed statements about what is usual. A caregiver-authored or caregiver-reviewed assertion may be represented as established as a caregiver account, but this is not independent clinical verification. Unreviewed model-extracted observations remain pending review.
+- **Historical frequency baselines:** Derived from dated care events. A baseline is established only when the exact person/domain/subject observation-coverage window is complete, the source history is complete, the baseline is active and stable, and documentation-bias flags do not invalidate it.
+
+Domain-wide coverage (`subject_id = NULL`) cannot establish a subject-specific baseline. Coverage for one subject cannot establish a sibling subject's baseline. Missing observation coverage remains unknown; it is never interpreted as stability.
+
+Baseline algorithm version: `longitudinal-baseline-v5-subject-coverage`.
+
+## Behavioural baseline rules
+
+Behaviour categories use the canonical observation-coverage scope:
+
+- `subject_type = "mood_behaviour"`
+- `subject_id = <exact behavioural category>`
+
+Examples include `agitation`, `distress`, and `wandering`. A category-specific baseline requires complete coverage for that category and at least five eligible observations across at least fourteen dated days. A covered category cannot establish a baseline for another category. This is a descriptive comparison reference, not a diagnosis.
+
+## Personhood and care support
+
+The projection preserves explicit categories for:
+
+- Identity and individuality.
+- Daily routines.
+- Personal priorities.
+- Decision participation.
+- Preferences and reported personal context.
+
+It also preserves recorded decisions, linked reported outcomes, follow-up candidates, source relationships, conflicts, missing information, caregiver-impact context, and supervision requirements. A decision is not proof that an action occurred; a reported outcome is not proof of causation or clinical verification.
+
+## Safety and interpretation invariants
+
+- Person scope is inherited from authenticated LCR retrieval; explicit mismatched person IDs are rejected again during composition.
+- The projection does not mutate the LCR.
+- AI-extracted baseline candidates cannot establish accepted baselines without caregiver review.
+- Event time and recorded time remain separate.
+- Report frequency is not observation coverage.
+- Missing information is not evidence of absence or stability.
+- Associations are not causes.
+- Reported, observed, verified, inferred, conflicting, and uncertain states are not collapsed.
+- Unavailable or incomplete retrieval is reported as partial/unknown rather than silently treated as empty.
+
+## Current verification coverage
+
+Relevant implementation and tests:
+
+- `backend/app/services/person_understanding.py`
+- `backend/app/services/historical_understanding.py`
+- `backend/app/services/individual_care_understanding.py`
+- `backend/app/services/baseline.py`
+- `backend/app/services/observation_coverage.py`
+- `backend/app/services/behavioral_intelligence.py`
+- `backend/app/services/lcr_context.py`
+- `backend/tests/test_person_understanding.py`
+- `backend/tests/test_historical_understanding.py`
+- `backend/tests/test_behavioral_intelligence.py`
+- `backend/tests/test_change_detection.py`
+- `backend/tests/test_observation_coverage_service.py`
+- `backend/tests/test_observation_coverage_postgres.py`
+
+## Remaining work — do not mark complete yet
+
+1. Persist immutable PUE snapshots with source manifests and engine/policy versions. This requires an explicit privacy-erasure and retention design first; a person-scoped snapshot must not leak caregiver-private context to another caregiver.
+2. Complete source revision coverage so a historical PUE snapshot can be reconstructed for every relevant source type, not just fingerprinted.
+3. Integrate the projection into caregiver-facing UI with plain-language labels and no new mandatory reporting burden.
+4. Add end-to-end PostgreSQL tests for the complete LCR → PUE → Companion path, including correction, withdrawal, late-arriving evidence, and concurrent source changes.
+5. Validate domain classification recall and false assignment rates against a labelled messy-care corpus.
+6. Verify all backend tests, migration graph, PostgreSQL migrations, backup/restore, and frontend journeys on the exact final `main` SHA.
+
+Until these gates pass, the PUE is a meaningful implementation foundation, not a production-readiness claim.
