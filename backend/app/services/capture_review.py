@@ -577,7 +577,8 @@ def structured_daily_capture_validation_error(detail: dict[str, Any]) -> str | N
     allowed_medication_statuses = {
         "given", "administered", "refused", "missed", "not_given",
         "withheld", "uncertain", "scheduled", "running_low", "out_of_stock",
-        "refill_requested", "pharmacy_unavailable", "other",
+        "refill_requested", "pharmacy_unavailable", "possible_side_effect",
+        "treatment_changed", "other",
     }
     for item in medications:
         if not isinstance(item, dict):
