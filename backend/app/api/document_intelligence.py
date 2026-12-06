@@ -50,6 +50,7 @@ from app.core.uncertainty_enums import Priority
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.lcr_context import build_lcr_context
+from app.services.epistemic_contract import assertion_is_current_for_intelligence
 from app.models.collaboration import EvidenceUpload
 from app.services.qwen_gateway import extract_review_candidates, get_ollama_config
 from app.services.uncertainty import persist_source_clarification_questions
@@ -2194,7 +2195,9 @@ def review_document_candidate(
                             else []
                         )
                         assertion_retrieved = any(
-                            isinstance(item, dict) and str(item.get("id")) == str(accepted_assertion.id)
+                            isinstance(item, dict)
+                            and str(item.get("id")) == str(accepted_assertion.id)
+                            and assertion_is_current_for_intelligence(item)
                             for item in assertion_items
                         )
                         candidate["longitudinal_retrieval_status"] = (
@@ -2697,7 +2700,9 @@ def review_document_candidate(
                 else []
             )
             assertion_retrieved = any(
-                isinstance(item, dict) and str(item.get("id")) == str(assertion_id)
+                isinstance(item, dict)
+                and str(item.get("id")) == str(assertion_id)
+                and assertion_is_current_for_intelligence(item)
                 for item in assertion_items
             )
             longitudinal_retrieval_status = (
