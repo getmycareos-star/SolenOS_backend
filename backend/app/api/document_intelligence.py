@@ -1482,7 +1482,7 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
                 analysis_id=analysis.id,
                 upload=upload,
                 candidate=candidate,
-                active_medication=matching_medication,
+                medication_record=matching_medication,
             )
             if question_id:
                 candidate["professional_confirmation_question_id"] = question_id
