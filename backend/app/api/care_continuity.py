@@ -2452,7 +2452,7 @@ def medication_treatment_continuity_intelligence(
         for item in result.get(event_list_key, []):
             if isinstance(item, dict):
                 reporter_id = str(item.get("reported_by_caregiver_id") or "")
-                item["reported_by"] = reporter_names.get(reporter_id, "Caregiver report")
+                item["entered_by"] = reporter_names.get(reporter_id, "a caregiver")
     unresolved_questions = (
         db.query(OpenQuestion)
         .filter(
