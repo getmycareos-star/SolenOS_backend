@@ -57,14 +57,16 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         errors.append("evidence_policy must be an object")
     else:
         allowed_states = {"mapped_unverified", "partially_mapped", "verified"}
-        if set(policy.get("allowed_states", [])) != allowed_states:
+        configured_states = policy.get("allowed_states")
+        if not isinstance(configured_states, list) or set(configured_states) != allowed_states:
             errors.append("evidence_policy.allowed_states must define the three supported states")
         if policy.get("no_aggregate_accuracy_score") is not True:
             errors.append("quality policy must prohibit an unvalidated aggregate accuracy score")
         required_evidence = {
             "commit_sha", "workflow_run_url", "workflow_run_id", "conclusion", "test_nodeids"
         }
-        if set(policy.get("verified_requires", [])) != required_evidence:
+        configured_evidence = policy.get("verified_requires")
+        if not isinstance(configured_evidence, list) or set(configured_evidence) != required_evidence:
             errors.append("verified_requires must require exact SHA, workflow run and test node IDs")
 
     contracts = payload.get("contracts") if isinstance(payload, dict) else None
@@ -105,6 +107,9 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         test_files = contract.get("test_files")
         if not isinstance(test_files, list) or not test_files:
             errors.append(f"{prefix}.test_files must be a non-empty array")
+            test_files = []
+        elif any(not isinstance(item, str) for item in test_files):
+            errors.append(f"{prefix}.test_files entries must be strings")
             test_files = []
         elif len(test_files) != len(set(test_files)):
             errors.append(f"{prefix}.test_files contains duplicates")
