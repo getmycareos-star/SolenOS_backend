@@ -289,6 +289,52 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         ).one().event_data["source"] == "night_supervision"
 
 
+
+def test_profile_update_atomically_persists_structured_burden_report():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Atomic burden recipient", "caregiver_name": "Atomic burden caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+
+    saved = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={
+            "expected_version": 0,
+            "preferences": {"response_length": "short"},
+            "capacity_state": {"available_time": "limited", "self_reported": True},
+            "burden_report": {"source": "night_supervision", "intensity": "high"},
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    events = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
+    assert events.status_code == 200, events.text
+    assert [item["event_type"] for item in events.json()["items"]] == [
+        "burden_source_reported", "capacity_check_in"
+    ]
+    assert events.json()["items"][0]["event_data"] == {
+        "source": "night_supervision", "intensity": "high"
+    }
+
+    invalid = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={
+            "expected_version": 1,
+            "preferences": {"response_length": "expanded"},
+            "burden_report": {"source": "invented_category", "intensity": "high"},
+        },
+    )
+    assert invalid.status_code == 422
+    unchanged = client.get("/api/v1/caregiver/adaptation", headers=headers)
+    assert unchanged.json()["version"] == 1
+    unchanged_events = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
+    assert len(unchanged_events.json()["items"]) == 2
+
+
 def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
     client = TestClient(app)
     created = client.post(
