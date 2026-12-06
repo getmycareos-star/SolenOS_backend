@@ -6283,6 +6283,7 @@ def test_subject_scoped_observation_coverage_api_persists_and_reads_exact_scope(
         assert exact_after_correction.status_code == 200, exact_after_correction.text
         assert exact_after_correction.json()["coverage_status"] == "uncovered"
         assert [item["id"] for item in exact_after_correction.json()["records"]] == [corrected.json()["id"]]
+        assert [item["id"] for item in exact_after_correction.json()["history_records"]] == [created.json()["id"]]
 
         duplicate_correction = client.post(
             "/api/v1/change/coverage",
