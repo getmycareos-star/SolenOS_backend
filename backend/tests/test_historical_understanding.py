@@ -1111,3 +1111,91 @@ def test_relationship_presentation_limit_downgrades_completeness():
     assert result["relationships"]["history_truncated"] is True
     assert result["relationships"]["has_more"] is True
     assert len(result["relationships"]["history"]) == 80
+
+
+def test_decision_outcomes_are_attached_only_to_verified_same_person_decisions():
+    context = {
+        "sources": {
+            "decisions": {
+                "status": "available",
+                "returned_history_complete": True,
+                "items": [
+                    {
+                        "id": "decision-a",
+                        "title": "Trial evening support",
+                        "decision_text": "Family agreed to trial evening support.",
+                        "decision_status": "recorded",
+                        "decided_at": "2026-12-01T10:00:00+00:00",
+                        "created_at": "2026-12-01T10:05:00+00:00",
+                        "evidence_ids": ["evidence-a"],
+                        "evidence_reference_status": "verified_same_person",
+                    },
+                    {
+                        "id": "decision-b",
+                        "title": "Review transport",
+                        "decision_text": "Family will review transport arrangements.",
+                        "decision_status": "recorded",
+                        "created_at": "2026-12-02T10:00:00+00:00",
+                        "evidence_ids": [],
+                    },
+                ],
+            },
+            "decision_outcomes": {
+                "status": "available",
+                "returned_history_complete": True,
+                "items": [
+                    {
+                        "id": "outcome-a",
+                        "decision_id": "decision-a",
+                        "decision_link_status": "verified_same_person",
+                        "outcome_status": "observed",
+                        "description": "Caregiver reported that evening support began.",
+                        "observed_at": "2026-12-03T10:00:00+00:00",
+                        "created_at": "2026-12-03T10:05:00+00:00",
+                        "is_intended_outcome": False,
+                        "evidence_ids": [],
+                        "source_event_ids": ["event-a"],
+                        "source_event_reference_status": "verified_same_person",
+                    },
+                    {
+                        "id": "outcome-foreign",
+                        "decision_id": "decision-b",
+                        "decision_link_status": "not_found_in_same_person",
+                        "outcome_status": "observed",
+                        "description": "This outcome must not be attached.",
+                        "created_at": "2026-12-04T10:00:00+00:00",
+                    },
+                ],
+            },
+        },
+    }
+    result = build_historical_understanding(context)["decision_support"]
+    by_id = {row["decision_id"]: row for row in result["decisions"]}
+    assert result["status"] == "available"
+    assert by_id["decision-a"]["outcome_status"] == "outcome_recorded"
+    assert by_id["decision-a"]["outcome_ids"] == ["outcome-a"]
+    assert by_id["decision-b"]["outcome_status"] == "no_outcome_recorded_in_complete_retrieval"
+    assert result["unlinked_outcome_count"] == 1
+    assert all(row["decision_id"] != "decision-b" for row in result["outcomes"] if row["decision_link_status"] == "verified_same_person")
+    assert result["follow_up_candidate_count"] == 1
+
+
+def test_incomplete_outcome_history_does_not_create_a_missing_outcome_conclusion():
+    result = build_historical_understanding({
+        "sources": {
+            "decisions": {
+                "status": "available",
+                "returned_history_complete": True,
+                "items": [{"id": "decision-a", "decision_text": "Review support", "decision_status": "recorded"}],
+            },
+            "decision_outcomes": {
+                "status": "partial",
+                "returned_history_complete": False,
+                "has_more": True,
+                "items": [],
+            },
+        },
+    })["decision_support"]
+    assert result["history_complete"] is False
+    assert result["decisions"][0]["outcome_status"] == "outcome_not_returned_or_history_incomplete"
+    assert result["follow_up_candidate_count"] == 0
