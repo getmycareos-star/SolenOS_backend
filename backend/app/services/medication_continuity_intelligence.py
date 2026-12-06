@@ -302,7 +302,7 @@ def assess_medication_continuity(
                     scheduled_doses.append({**item, "classification": "scheduled_not_confirmed_as_given"})
                 note_norm = _normal(item.get("note")).replace("_", " ")
                 if status in {"running_low", "out_of_stock", "refill_requested", "pharmacy_unavailable"} or any(
-                    term in note_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage", "supply issue")
+                    term in note_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage", "supply issue", "no supply", "could not supply", "unable to supply", "could not obtain", "unable to obtain", "not available")
                 ):
                     availability.append({**item, "classification": "reported_availability_issue"})
                 if status == "possible_side_effect" or any(term in note_norm for term in ("side effect", "adverse effect", "reaction after")):
