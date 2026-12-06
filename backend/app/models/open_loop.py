@@ -29,6 +29,10 @@ class OpenLoopRecord(Base):
     title = Column(String(240), nullable=False)
     description = Column(Text, nullable=False)
     status = Column(String(40), nullable=False, default="open")
+    # True only when the dependency engine itself moved this record to blocked.
+    # This prevents dependency resolution from clearing an unrelated caregiver
+    # or source-review block.
+    dependency_blocked = Column(Boolean, nullable=False, default=False)
     outcome_status = Column(String(32), nullable=False, default="outcome_unknown")
     owner_role = Column(String(100), nullable=True)
     owner_label = Column(String(200), nullable=True)
