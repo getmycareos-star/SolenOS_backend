@@ -214,7 +214,7 @@ def read_document_binary(upload: Any, *, expected_person_id: str | None = None) 
     if backend == "s3":
         key = _validate_s3_storage_key(
             upload, getattr(upload, "storage_key", None),
-            expected_person_id=expected_person_id or getattr(upload, "person_id", None),
+            expected_person_id=_require_expected_person_id(upload, expected_person_id),
         )
         try:
             response = _s3_client().get_object(Bucket=_bucket_name(), Key=key)
