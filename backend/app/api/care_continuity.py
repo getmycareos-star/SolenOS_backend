@@ -4299,6 +4299,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
                 OpenLoopRecord.source_id.label("source_id"),
                 OpenLoopRecord.status.label("status"),
                 OpenLoopRecord.outcome_status.label("outcome_status"),
+                OpenLoopRecord.dependency_review_required.label("dependency_review_required"),
                 OpenLoopRecord.updated_at.label("updated_at"),
                 func.row_number().over(
                     partition_by=OpenLoopRecord.source_id,
@@ -4336,6 +4337,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
                     "linked_follow_up_id": str(linked_follow_up.id) if linked_follow_up else None,
                     "linked_follow_up_status": str(linked_follow_up.status) if linked_follow_up else "not_recorded",
                     "linked_follow_up_outcome_status": str(linked_follow_up.outcome_status) if linked_follow_up else "not_recorded",
+                    "linked_follow_up_dependency_review_required": bool(linked_follow_up.dependency_review_required) if linked_follow_up else False,
                 })
         for change in relevant_changes:
             baseline = baseline_by_id.get(str(change.baseline_id)) if change.baseline_id else None
@@ -4364,6 +4366,7 @@ def _build_situation_understanding_assessment(db: Session, person_id: str) -> di
                 "follow_up_candidate": bool(assessment.follow_up_candidate) if assessment else bool(change.follow_up_candidate),
                 "action_status": str(linked_follow_up.status) if linked_follow_up else "not_recorded",
                 "linked_follow_up_outcome_status": str(linked_follow_up.outcome_status) if linked_follow_up else "not_recorded",
+                "linked_follow_up_dependency_review_required": bool(linked_follow_up.dependency_review_required) if linked_follow_up else False,
                 "linked_follow_up_id": str(linked_follow_up.id) if linked_follow_up else None,
                 "confirmation_status": change.confirmation_status,
                 "previous_state": change.previous_state,
