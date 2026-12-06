@@ -363,9 +363,47 @@ def extract_explicit_person_voice_records(
                 item.get("occurred_at") or item.get("observed_at") or item.get("event_time")
             )
             output.append({"source_type": source_type, "source_id": record_id, "record": record})
-            if len(output) >= max(1, int(limit)):
-                return output
-    return output
+    maximum = max(1, int(limit))
+    if len(output) <= maximum:
+        return output
+
+    # The bounded Companion context must not lose a person's long-standing
+    # identity simply because several newer preferences were recorded. Reserve
+    # one slot for the latest eligible record in each Person's Voice category,
+    # then fill remaining slots by the original newest-first order.
+    category_priority = (
+        "identity_individuality",
+        "personal_priorities",
+        "expressed_wishes",
+        "communication",
+        "personal_preferences",
+        "decision_participation",
+        "daily_routines",
+        "comfort_distress",
+    )
+    selected: list[dict[str, Any]] = []
+    selected_ids: set[tuple[str, str]] = set()
+    for category in category_priority:
+        candidate = next(
+            (
+                item for item in output
+                if str(item.get("record", {}).get("person_voice_category") or "") == category
+            ),
+            None,
+        )
+        if candidate is not None:
+            selected.append(candidate)
+            selected_ids.add((str(candidate.get("source_type") or ""), str(candidate.get("source_id") or "")))
+            if len(selected) >= maximum:
+                return selected[:maximum]
+    for item in output:
+        key = (str(item.get("source_type") or ""), str(item.get("source_id") or ""))
+        if key in selected_ids:
+            continue
+        selected.append(item)
+        if len(selected) >= maximum:
+            break
+    return selected[:maximum]
 
 
 def _resolve_retrieved_source_status(
