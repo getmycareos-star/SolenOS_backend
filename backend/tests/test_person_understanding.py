@@ -884,3 +884,61 @@ def test_person_understanding_preserves_person_voice_attribution_and_decision_li
     assert correction["status"] == "superseded"
     assert correction["person_voice_attribution"]["source_kind"] == "caregiver_observation"
     assert correction["person_voice_attribution"]["person_expression"] is None
+
+
+
+def test_caregiver_decision_support_response_preserves_lifecycle_and_outcome_linkage():
+    from app.api.care_continuity import _caregiver_decision_support_projection
+
+    result = _caregiver_decision_support_projection({
+        "status": "partial",
+        "history_complete": False,
+        "decision_count": 8,
+        "outcome_count": 7,
+        "unlinked_outcome_count": 2,
+        "decisions": [
+            {
+                "decision_id": "decision-1",
+                "title": "Try a familiar evening routine",
+                "decision_text": "Use the familiar evening routine.",
+                "lifecycle_status": "recorded",
+                "outcome_status": "outcome_recorded",
+                "decided_at": "2026-12-01T09:00:00+00:00",
+                "recorded_at": "2026-12-01T09:10:00+00:00",
+                "recorded_by": "caregiver-1",
+            }
+            for _ in range(8)
+        ],
+        "outcomes": [{
+            "outcome_id": "outcome-1",
+            "decision_id": "decision-1",
+            "decision_link_status": "verified_same_person",
+            "description": "A calmer evening was reported.",
+            "observed_at": "2026-12-02T19:00:00+00:00",
+            "recorded_at": "2026-12-02T20:00:00+00:00",
+            "evidence_ids": ["evidence-1"],
+        }],
+        "follow_up_candidates": [{
+            "decision_id": "decision-2",
+            "title": "Review the new routine",
+            "reason": "No outcome was found in the complete retrieved outcome history.",
+            "caregiver_action": "Check whether an outcome needs to be recorded.",
+        }],
+        "source_coverage": {
+            "decisions": "available",
+            "decision_outcomes": "partial",
+            "outcome_history_complete": False,
+        },
+        "interpretation_limit": "Timing does not establish causation.",
+    })
+    assert result["status"] == "partial"
+    assert result["history_complete"] is False
+    assert result["decision_count"] == 8
+    assert len(result["decisions"]) == 5
+    assert result["decisions"][0]["record_id"] == "decision-1"
+    assert result["decisions"][0]["event_time"] == "2026-12-01T09:00:00+00:00"
+    assert result["outcomes"][0]["decision_link_status"] == "verified_same_person"
+    assert result["outcomes"][0]["content"] == "A calmer evening was reported."
+    assert result["follow_up_candidates"][0]["content"].startswith("No outcome was found")
+    assert result["follow_up_candidates"][0]["caregiver_action"] == "Check whether an outcome needs to be recorded."
+    assert result["source_coverage"]["outcome_history_complete"] is False
