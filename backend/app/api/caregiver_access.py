@@ -1,9 +1,10 @@
 import hashlib
+import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -590,6 +591,48 @@ class ResponsibilityTransferCreate(BaseModel):
     reason: str | None = Field(default=None, max_length=1000)
 
 
+class ResponsibilityTransferReject(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def nonblank_reason(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 3:
+            raise ValueError("A short reason is required")
+        return cleaned
+
+
+def _responsibility_transfer_source_snapshot(source: CaregiverResponsibility) -> dict:
+    def normalized(value):
+        if value is None:
+            return None
+        enum_value = getattr(value, "value", None)
+        if enum_value is not None:
+            return str(enum_value)
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return value
+
+    fields = (
+        "id", "person_id", "caregiver_id", "responsibility_type", "scope",
+        "effective_start", "effective_end", "status", "acceptance_status",
+        "assignment_source", "is_joint", "joint_with_caregiver_id",
+        "schedule_pattern", "provenance",
+    )
+    return {field: normalized(getattr(source, field, None)) for field in fields}
+
+
+def _responsibility_transfer_source_fingerprint(source: CaregiverResponsibility) -> str:
+    canonical = json.dumps(
+        _responsibility_transfer_source_snapshot(source),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def _current_profile(request: Request, db: Session) -> tuple[str, str, CaregiverProfile]:
     # Resolve the bearer session at the route boundary when request.state was
     # not propagated by the outer HTTP middleware.
@@ -663,6 +706,8 @@ def create_responsibility_transfer(
     if pending:
         raise HTTPException(status_code=409, detail="A transfer for this responsibility is already awaiting a response.")
 
+    source_snapshot = _responsibility_transfer_source_snapshot(source)
+    source_fingerprint = _responsibility_transfer_source_fingerprint(source)
     transfer = CaregiverResponsibilityTransfer(
         person_id=person_id,
         source_responsibility_id=source.id,
@@ -673,6 +718,8 @@ def create_responsibility_transfer(
         related_record_id=payload.related_record_id,
         reason=payload.reason,
         status="pending",
+        source_snapshot=source_snapshot,
+        source_fingerprint=source_fingerprint,
     )
     db.add(transfer)
     db.flush()
@@ -731,6 +778,11 @@ def list_responsibility_transfers(request: Request, db: Session = Depends(get_db
             "completed_at": item.completed_at.isoformat() if item.completed_at else None,
             "completed_by_caregiver_id": item.completed_by_caregiver_id,
             "completion_evidence": item.completion_evidence,
+            "rejection_reason": item.rejection_reason,
+            "rejected_at": item.rejected_at.isoformat() if item.rejected_at else None,
+            "rejected_by_caregiver_id": item.rejected_by_caregiver_id,
+            "stale_reason": item.stale_reason,
+            "stale_at": item.stale_at.isoformat() if item.stale_at else None,
         })
     return result
 
@@ -751,11 +803,33 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
         CaregiverResponsibility.id == transfer.source_responsibility_id,
         CaregiverResponsibility.person_id == person_id,
     ).with_for_update().first()
+    now = datetime.now(timezone.utc)
     if source is None or str(source.caregiver_id) != str(transfer.from_caregiver_profile_id) or getattr(source.status, "value", source.status) in {"historical", "gap"}:
         transfer.status = "stale"
+        transfer.stale_at = now
+        transfer.stale_reason = "The original responsibility is no longer active with the same caregiver."
+        db.add(_audit_event(
+            session_caregiver_id, person_id, "caregiver.responsibility_transfer.stale",
+            "caregiver_responsibility_transfer", transfer.id,
+            {"reason": transfer.stale_reason},
+        ))
         db.commit()
         raise HTTPException(status_code=409, detail="The original responsibility changed before this transfer was accepted.")
-    now = datetime.now(timezone.utc)
+    current_source_fingerprint = _responsibility_transfer_source_fingerprint(source)
+    if not transfer.source_fingerprint or current_source_fingerprint != transfer.source_fingerprint:
+        transfer.status = "stale"
+        transfer.stale_at = now
+        transfer.stale_reason = (
+            "The responsibility changed after this transfer was proposed. "
+            "Review the current responsibility and create a new transfer."
+        )
+        db.add(_audit_event(
+            session_caregiver_id, person_id, "caregiver.responsibility_transfer.stale",
+            "caregiver_responsibility_transfer", transfer.id,
+            {"reason": transfer.stale_reason, "source_fingerprint_mismatch": True},
+        ))
+        db.commit()
+        raise HTTPException(status_code=409, detail="The responsibility changed after this transfer was proposed. Review it and create a new transfer.")
     linked_open_loop = None
     if transfer.related_record_type == "open_loop":
         linked_open_loop = db.query(OpenLoopRecord).filter(
@@ -851,7 +925,12 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
 
 
 @router.post("/responsibility-transfers/{transfer_id}/reject")
-def reject_responsibility_transfer(transfer_id: str, request: Request, db: Session = Depends(get_db)):
+def reject_responsibility_transfer(
+    transfer_id: str,
+    payload: ResponsibilityTransferReject,
+    request: Request,
+    db: Session = Depends(get_db),
+):
     person_id, session_caregiver_id, profile = _current_profile(request, db)
     require_caregiver_permission(db, person_id, session_caregiver_id, "manage_responsibilities")
     transfer = db.query(CaregiverResponsibilityTransfer).filter(
@@ -862,10 +941,23 @@ def reject_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
     ).with_for_update().first()
     if transfer is None:
         raise HTTPException(status_code=404, detail="Pending responsibility transfer not found.")
+    now = datetime.now(timezone.utc)
     transfer.status = "rejected"
-    db.add(_audit_event(_session_caregiver_id, person_id, "caregiver.responsibility_transfer.rejected", "caregiver_responsibility_transfer", transfer.id))
+    transfer.rejection_reason = payload.reason
+    transfer.rejected_at = now
+    transfer.rejected_by_caregiver_id = session_caregiver_id
+    db.add(_audit_event(
+        session_caregiver_id, person_id, "caregiver.responsibility_transfer.rejected",
+        "caregiver_responsibility_transfer", transfer.id,
+        {"reason": payload.reason},
+    ))
     db.commit()
-    return {"rejected": True, "transfer_id": transfer.id}
+    return {
+        "rejected": True,
+        "transfer_id": transfer.id,
+        "rejection_reason": transfer.rejection_reason,
+        "rejected_at": transfer.rejected_at.isoformat() if transfer.rejected_at else None,
+    }
 
 
 class PrimaryTransferCreate(BaseModel):
