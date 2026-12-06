@@ -16,7 +16,7 @@ from sqlalchemy import func
 from app.models.care import Evidence, CareEvent, Correction
 from app.models.care_continuity import (
     CareAssertion, CareContinuityExecutionReceipt, CareStateRevision,
-    EvidenceClaimDependency, EvidenceFreshnessAssessment,
+    EvidenceClaimDependency, EvidenceFreshnessAssessment, EvidenceReviewRecord,
     EvidenceCompletenessAssessment, EvidenceObservation,
     EvidenceSourceRelationship, TRACKED_TABLES,
 )
@@ -288,6 +288,38 @@ def build_information_integrity_overview(
         if state not in {"independent", "dependent", "not_independent", "same_origin", "unknown"}
     ) + independence_statuses.get("unknown", 0)
 
+    evidence_reviews = (
+        db.query(EvidenceReviewRecord)
+        .filter(EvidenceReviewRecord.person_id == person_id)
+        .order_by(EvidenceReviewRecord.created_at.desc(), EvidenceReviewRecord.id.desc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    reviews_truncated = len(evidence_reviews) > bounded_limit
+    evidence_reviews = evidence_reviews[:bounded_limit]
+    latest_reviews: dict[tuple[str, str], Any] = {}
+    for row in evidence_reviews:
+        latest_reviews.setdefault((str(row.evidence_id), str(row.review_type)), row)
+    review_outcomes_by_type: dict[str, dict[str, int]] = {}
+    for row in latest_reviews.values():
+        review_outcomes_by_type.setdefault(str(row.review_type), {})
+        outcome = str(row.outcome or "unclassified").casefold()
+        review_outcomes_by_type[str(row.review_type)][outcome] = (
+            review_outcomes_by_type[str(row.review_type)].get(outcome, 0) + 1
+        )
+    reviewed_evidence_ids = {key[0] for key in latest_reviews}
+    evidence_without_any_review = max(0, len(evidence_inventory) - len(reviewed_evidence_ids))
+    attention_review_outcomes = {
+        "quality": {"insufficient", "undetermined", "unclassified"},
+        "reliability": {"contested", "unverified", "undetermined", "unclassified"},
+        "source_confidence": {"partially_verified", "unverified", "unknown", "unclassified"},
+    }
+    latest_reviews_needing_attention = sum(
+        1 for row in latest_reviews.values()
+        if str(row.outcome or "unclassified").casefold()
+        in attention_review_outcomes.get(str(row.review_type), set())
+    )
+
     freshness = (
         db.query(EvidenceFreshnessAssessment)
         .filter(EvidenceFreshnessAssessment.person_id == person_id)
@@ -424,6 +456,8 @@ def build_information_integrity_overview(
         warnings.append("Some active assertions lack a declared source anchor or contain an unresolved evidence reference.")
     if evidence_without_reporter:
         warnings.append("Some evidence has no explicit reporter/author attribution; uploader identity is not treated as reporter identity.")
+    if latest_reviews_needing_attention:
+        warnings.append("Latest evidence reviews contain contested, unverified, insufficient, or undetermined outcomes.")
     if observed_without_observer_or_method or observed_without_method:
         warnings.append("Some observations marked direct-observed lack an explicit observer or observation method.")
     if dependency_reassessment_ids:
@@ -446,7 +480,7 @@ def build_information_integrity_overview(
         warnings.append("Some active assertions have no matching care-state revision in the available revision history.")
     if corrections_needing_attention:
         warnings.append("Some corrections are queued, processing, failed, or have legacy-unverified application status.")
-    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated)):
+    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated, reviews_truncated)):
         warnings.append("One or more integrity collections reached the requested bound; counts are incomplete.")
 
     return {
@@ -459,7 +493,7 @@ def build_information_integrity_overview(
         "trust_score": None,
         "coverage": {
             "bounded_limit": bounded_limit,
-            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated)),
+            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated, reviews_truncated)),
             "revision_tables_declared_tracked": len(TRACKED_TABLES),
             "revision_rows_examined": len(revisions),
             "active_assertions_without_revision": len(assertions_without_revision),
@@ -469,6 +503,14 @@ def build_information_integrity_overview(
             "evidence_examined": len(evidence_inventory),
             "evidence_without_explicit_reporter_or_original_author": evidence_without_reporter,
             "interpretation_limit": "Uploader identity is not substituted for the person who reported, authored, observed, or collected the information.",
+        },
+        "evidence_reviews": {
+            "latest_reviews_by_evidence_and_type": len(latest_reviews),
+            "latest_outcomes_by_review_type": review_outcomes_by_type,
+            "latest_reviews_needing_attention": latest_reviews_needing_attention,
+            "evidence_without_any_review_in_bounded_inventory": evidence_without_any_review,
+            "reviews_truncated": reviews_truncated,
+            "interpretation_limit": "A review outcome is purpose-specific and does not automatically verify the underlying medical assertion.",
         },
         "assertions": {
             "examined": len(assertions),
