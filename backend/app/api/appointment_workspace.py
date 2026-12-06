@@ -55,6 +55,39 @@ from app.services.cide_decision_engine import load_current_cide_decision_context
 
 logger = logging.getLogger(__name__)
 
+
+def _appointment_assertion_integrity_projection(assertion: Any, canonical: dict | None) -> dict:
+    """Carry canonical LCR currentness into appointment-facing assertion context."""
+    canonical = canonical if isinstance(canonical, dict) else {}
+    information_status = str(canonical.get("information_status") or "").casefold()
+    dependency_status = str(canonical.get("dependency_currentness") or "unknown").casefold()
+    lifecycle_status = str(getattr(assertion, "assertion_status", "") or "").casefold()
+    terminal = {"rejected", "superseded", "retracted", "withdrawn", "historical"}
+    if lifecycle_status in terminal or information_status.startswith("historical"):
+        currentness = "historical"
+    elif dependency_status == "blocked" or "blocked" in information_status:
+        currentness = "blocked"
+    elif dependency_status == "unknown" or "unknown" in information_status:
+        currentness = "unknown"
+    elif dependency_status == "current":
+        currentness = "current"
+    else:
+        currentness = "unknown"
+    interpretation_limit = canonical.get("interpretation_limit")
+    if not interpretation_limit and currentness != "current":
+        interpretation_limit = {
+            "blocked": "This assertion depends on evidence that is blocked or no longer eligible; do not use it as current appointment support.",
+            "unknown": "The currentness of this assertion could not be established; do not present it as a confirmed current state.",
+            "historical": "This assertion is retained as history and must not be presented as current.",
+        }[currentness]
+    return {
+        "dependency_currentness": dependency_status,
+        "information_status": canonical.get("information_status") or "assertion_dependency_currentness_unknown",
+        "currentness_status": currentness,
+        "interpretation_limit": interpretation_limit,
+    }
+
+
 router = APIRouter(prefix="/appointment-workspaces", tags=["appointment-workspace"])
 
 _ALLOWED_STATUS_TRANSITIONS = {
@@ -1129,8 +1162,20 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "preparation_notes": item.preparation_notes,
         "evidence_ids": item.evidence_ids or [],
     } for item in appointments]
+    canonical_assertion_source = (
+        living_care_record_context.get("sources", {}).get("assertions", {})
+        if isinstance(living_care_record_context, dict) else {}
+    )
+    canonical_assertion_by_id = {
+        str(row.get("id")): row
+        for row in (canonical_assertion_source.get("items") or [])
+        if isinstance(row, dict) and row.get("id")
+    } if isinstance(canonical_assertion_source, dict) else {}
     assertion_items = []
     for item in (assertion_rows or []):
+        integrity_projection = _appointment_assertion_integrity_projection(
+            item, canonical_assertion_by_id.get(str(item.id))
+        )
         source_context = item.source_context if isinstance(item.source_context, dict) else {}
         is_person_voice = source_context.get("kind") == "persons_voice"
         person_voice_source_kind = str(source_context.get("source_kind") or "") if is_person_voice else ""
@@ -1213,7 +1258,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "source_conversation_id": item.source_conversation_id,
             "source_message_id": item.source_message_id,
             "evidence_ids": item.evidence_ids or [],
-            "interpretation_limit": interpretation_limit,
+            "dependency_currentness": integrity_projection["dependency_currentness"],
+            "information_status": integrity_projection["information_status"],
+            "currentness_status": integrity_projection["currentness_status"],
+            "interpretation_limit": integrity_projection["interpretation_limit"] or interpretation_limit,
         })
     try:
         question_rows = db.query(OpenQuestion).filter(
