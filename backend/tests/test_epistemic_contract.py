@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.epistemic_contract import assertion_information_status
+from app.services.epistemic_contract import assertion_information_status, assertion_is_current_for_intelligence
 
 
 @pytest.mark.parametrize(
@@ -41,3 +41,31 @@ def test_epistemic_state_is_independent_of_review_lifecycle(
         assert "verified" in interpretation_limit.lower()
     if epistemic_state == "reported" and assertion_status in {"accepted", "caregiver_reviewed"}:
         assert "does not establish" in interpretation_limit
+
+
+
+def test_assertion_currentness_requires_explicit_current_dependency_state():
+    assert assertion_is_current_for_intelligence({
+        "assertion_status": "accepted",
+        "dependency_currentness": "current",
+        "information_status": "caregiver_reviewed_report",
+    }) is True
+    assert assertion_is_current_for_intelligence({
+        "assertion_status": "accepted",
+        "dependency_currentness": "blocked",
+        "information_status": "assertion_dependency_blocked",
+    }) is False
+    assert assertion_is_current_for_intelligence({
+        "assertion_status": "accepted",
+        "dependency_currentness": "unknown",
+        "information_status": "assertion_dependency_currentness_unknown",
+    }) is False
+    assert assertion_is_current_for_intelligence({
+        "assertion_status": "withdrawn",
+        "dependency_currentness": "current",
+        "information_status": "historical_assertion",
+    }) is False
+    assert assertion_is_current_for_intelligence({
+        "assertion_status": "accepted",
+        "information_status": "caregiver_reviewed_report",
+    }) is False
