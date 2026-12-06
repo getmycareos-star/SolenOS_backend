@@ -62,6 +62,7 @@ class CoverageAssessment(BaseModel):
 
     person_id: str
     subject_type: str
+    subject_id: Optional[str] = None
     window_start: datetime
     window_end: datetime
     coverage_status: CoverageStatus
