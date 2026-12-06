@@ -530,3 +530,32 @@ def test_functional_cide_keeps_help_received_separate_in_decision_evidence():
     candidate = _functional_independence_candidates(intelligence, now)[0]
     assert candidate["source_snapshot"]["latest_help_received"]["evidence_id"] == "help-given-evidence"
     assert "Needs partial physical assistance" in candidate["known_information"]
+
+
+
+def test_functional_same_time_disagreement_creates_clarification_not_a_decline_decision():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    intelligence = {
+        "person_id": "person-1",
+        "truncated": False,
+        "profiles": [{
+            "activity": "bathing",
+            "change": "conflicting_reports",
+            "current": None,
+            "baseline": None,
+            "potential_support_gap": None,
+            "evidence_ids": ["evidence-a", "evidence-b"],
+            "same_time_disagreements": [{
+                "occurred_at": "2026-12-01T09:00:00+00:00",
+                "measure": "assistance_required",
+                "reported_levels": ["verbal_prompting", "substantial_assistance"],
+                "evidence_ids": ["evidence-a", "evidence-b"],
+            }],
+        }],
+    }
+    candidates = _functional_independence_candidates(intelligence, now)
+    assert len(candidates) == 1
+    assert candidates[0]["classification"] == "clarification_required"
+    assert candidates[0]["urgency"] == "unknown"
+    assert candidates[0]["evidence_ids"] == ["evidence-a", "evidence-b"]
+    assert "which account is correct" in candidates[0]["recommended_action"].lower()

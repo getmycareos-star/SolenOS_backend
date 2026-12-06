@@ -286,3 +286,43 @@ def test_corrected_reviewed_statements_without_original_source_span_remain_disti
     assert profile["observation_count"] == 2
     assert profile["current"] is None
     assert profile["latest_help_received"] is not None
+
+
+
+def test_same_time_conflicting_caregiver_reports_are_not_fabricated_into_a_trend():
+    occurred = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    rows = [
+        _row(
+            obs_id="caregiver-a", evidence_id="evidence-a",
+            occurred=occurred, value="verbal prompting",
+        ),
+        _row(
+            obs_id="caregiver-b", evidence_id="evidence-b",
+            occurred=occurred, value="substantial assistance",
+        ),
+    ]
+    rows[0]["observer_caregiver_id"] = "caregiver-a"
+    rows[1]["observer_caregiver_id"] = "caregiver-b"
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "conflicting_reports"
+    assert profile["baseline"] is None
+    assert profile["current"] is None
+    assert profile["has_unresolved_same_time_disagreement"] is True
+    assert profile["same_time_disagreements"][0]["evidence_ids"] == [
+        "evidence-a", "evidence-b"
+    ]
+    assert set(profile["evidence_ids"]) == {"evidence-a", "evidence-b"}
+
+
+def test_same_time_corroboration_is_one_occasion_not_a_longitudinal_no_change():
+    occurred = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="caregiver-a", evidence_id="evidence-a", occurred=occurred),
+        _row(obs_id="caregiver-b", evidence_id="evidence-b", occurred=occurred),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "insufficient_history"
+    assert profile["observations_compared"] == 1
+    assert profile["same_time_disagreements"] == []

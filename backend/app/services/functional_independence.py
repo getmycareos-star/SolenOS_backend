@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-VERSION = "functional-independence.v1"
+VERSION = "functional-independence.v2"
 MAX_OBSERVATIONS = 2000
 
 # Deliberately explicit aliases. Activity classification is based on the
@@ -161,6 +161,9 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
         "recorded_by_caregiver_id": row.get("created_by_caregiver_id"),
         "epistemic_status": row.get("epistemic_status"),
         "source_passage": row.get("source_passage"),
+        "occurred_at_precision": precision,
+        "source_span_start": row.get("source_span_start"),
+        "source_span_end": row.get("source_span_end"),
         "context": {
             key: str(context[key])[:240]
             for key in (
@@ -247,24 +250,88 @@ def build_functional_independence_intelligence(
         latest_received = received_rows[-1] if received_rows else None
         baseline_field = "assistance_required" if baseline and baseline["assistance_required"] else "demonstrated_ability"
         current_field = "assistance_required" if latest and latest["assistance_required"] else "demonstrated_ability"
+
+        # Two caregivers can describe the same dated occasion differently.
+        # Do not sort those reports into a fictional before/after trajectory.
+        # We only call this a same-time disagreement when separate source
+        # evidence records conflict; separate spans in one source remain
+        # separate observations, not presumed independent reports.
+        same_time_disagreements = []
+        if baseline and latest and baseline_field == current_field:
+            same_time_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            for item in explicit:
+                if item.get("occurred_at_precision") != "exact":
+                    continue
+                if item.get(baseline_field) in LEVELS:
+                    same_time_groups[str(item["occurred_at"])].append(item)
+            for observed_at, group in sorted(same_time_groups.items()):
+                levels = sorted(
+                    {item[baseline_field] for item in group},
+                    key=lambda value: LEVELS[value],
+                )
+                source_ids = sorted({str(item["evidence_id"]) for item in group})
+                if len(levels) > 1 and len(source_ids) > 1:
+                    same_time_disagreements.append({
+                        "measure": baseline_field,
+                        "occurred_at": observed_at,
+                        "reported_levels": levels,
+                        "evidence_ids": source_ids,
+                        "reports": [
+                            {
+                                "evidence_id": str(item["evidence_id"]),
+                                "level": item[baseline_field],
+                                "observer_label": item.get("observer_label"),
+                                "observer_caregiver_id": item.get("observer_caregiver_id"),
+                            }
+                            for item in group
+                        ],
+                        "interpretation": (
+                            "Separate source records describe different assistance levels "
+                            "for the same precisely dated occasion. Neither report is selected "
+                            "as correct."
+                        ),
+                    })
+            conflict_times = {item["occurred_at"] for item in same_time_disagreements}
+            if baseline and baseline["occurred_at"] in conflict_times:
+                baseline = None
+            if latest and latest["occurred_at"] in conflict_times:
+                latest = None
+
         change = "unknown"
         previous_level = baseline.get(baseline_field) if baseline else None
         current_level = latest.get(current_field) if latest else None
         observations_compared = 0
-        if baseline and latest and baseline["observation_id"] != latest["observation_id"]:
+        if same_time_disagreements:
+            change = "conflicting_reports"
+        elif baseline and latest and baseline["observation_id"] != latest["observation_id"]:
             if baseline_field != current_field:
                 # Assistance required, help received and demonstrated ability
                 # are distinct measures. Never compare one against another.
                 change = "not_comparable_measure_changed"
+            elif baseline["occurred_at"] == latest["occurred_at"]:
+                # Multiple reports for one occasion are not a longitudinal trend.
+                observations_compared = 1
+                change = "insufficient_history"
             else:
                 comparable_levels = [
                     LEVELS[item[baseline_field]]
                     for item in explicit
                     if item.get(baseline_field) in LEVELS
                 ]
-                observations_compared = len(comparable_levels)
+                distinct_times = {
+                    item["occurred_at"] for item in explicit
+                    if item.get(baseline_field) in LEVELS
+                }
+                observations_compared = len(distinct_times)
+                # Same-time corroboration counts as one occasion, not multiple
+                # repeated observations.
+                by_time: dict[str, int] = {}
+                for item in explicit:
+                    if item.get(baseline_field) in LEVELS:
+                        by_time.setdefault(item["occurred_at"], LEVELS[item[baseline_field]])
+                comparable_levels = [by_time[key] for key in sorted(by_time)]
                 if len(comparable_levels) < 2:
-                    change = "not_comparable_levels"
+                    change = "insufficient_history"
                 else:
                     deltas = [
                         right - left
@@ -280,7 +347,7 @@ def build_functional_independence_intelligence(
                         change = "reduced_assistance"
                     else:
                         change = "no_change_observed"
-        elif len(explicit) == 1:
+        elif len({item["occurred_at"] for item in explicit}) <= 1 and explicit:
             observations_compared = 1
             change = "insufficient_history"
         elif not explicit:
@@ -353,8 +420,12 @@ def build_functional_independence_intelligence(
                 "evidence_ids": [latest["evidence_id"]],
             } if latest else None,
             "change": change,
+            "same_time_disagreements": same_time_disagreements,
+            "has_unresolved_same_time_disagreement": bool(same_time_disagreements),
             "change_basis": (
-                "same_measure_observation_sequence"
+                "conflicting_same_time_reports"
+                if change == "conflicting_reports"
+                else "same_measure_observation_sequence"
                 if change in {"increased_assistance", "reduced_assistance", "no_change_observed", "variable_assistance"}
                 else "not_comparable"
                 if change in {"not_comparable_measure_changed", "not_comparable_levels"}

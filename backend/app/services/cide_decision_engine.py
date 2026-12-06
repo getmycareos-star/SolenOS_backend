@@ -1241,7 +1241,82 @@ def _functional_independence_candidates(
         baseline = profile.get("baseline") or {}
         change = str(profile.get("change") or "unknown")
         support_gap = profile.get("potential_support_gap")
-        if not activity or not current:
+        same_time_disagreements = profile.get("same_time_disagreements") or []
+        if not activity:
+            continue
+        if same_time_disagreements:
+            # Preserve both reports and ask for clarification. Never choose a
+            # caregiver as more credible from ordering, role, or model output.
+            conflict_evidence_ids = sorted({
+                str(evidence_id)
+                for disagreement in same_time_disagreements
+                if isinstance(disagreement, dict)
+                for evidence_id in (disagreement.get("evidence_ids") or [])
+                if evidence_id
+            })
+            if not conflict_evidence_ids:
+                continue
+            conflict_snapshot = {
+                "source_type": "functional_independence",
+                "activity": activity,
+                "change": "conflicting_reports",
+                "same_time_disagreements": same_time_disagreements,
+                "source_evidence_ids": conflict_evidence_ids,
+                "truncated": intelligence.get("truncated") is True,
+            }
+            candidates.append(_make_candidate(
+                person_id,
+                f"functional_independence:{activity}",
+                "clarification_required",
+                "unknown",
+                f"Reports differ about help with {activity.replace('_', ' ')}",
+                (
+                    f"Different source records describe different levels of help for "
+                    f"{activity.replace('_', ' ')} at the same recorded time. The record "
+                    "does not establish which account is correct."
+                ),
+                (
+                    "Review both original reports. Check whether they describe the same "
+                    "occasion and ask the people involved to clarify. Keep both accounts "
+                    "visible until the difference is understood."
+                ),
+                "functional_independence",
+                activity,
+                conflict_evidence_ids,
+                [],
+                conflict_snapshot,
+                severity="not_clinically_scored",
+                confidence=None,
+                baseline=None,
+                evidence_assessment={
+                    "supporting_evidence_count": len(conflict_evidence_ids),
+                    "distinct_source_count": len(conflict_evidence_ids),
+                    "source_scan_truncated": intelligence.get("truncated") is True,
+                    "limitations": [
+                        "Different reports are not proof that either reporter is wrong.",
+                        "The system has not established whether the reports describe the same occasion.",
+                        "No clinical urgency or cause has been assessed.",
+                    ],
+                },
+                temporal_assessment={
+                    "conflict_times": [
+                        item.get("occurred_at") for item in same_time_disagreements
+                        if isinstance(item, dict)
+                    ],
+                    "evaluated_at": now.isoformat(),
+                },
+                known_information=["More than one source report is present."],
+                missing_information=[
+                    "Whether both reports describe the same occasion.",
+                    "What each person directly observed.",
+                    "Whether a correction or additional source record resolves the difference.",
+                ],
+                conflicting_information=[
+                    "The recorded assistance levels differ for the same precisely dated occasion."
+                ],
+            ))
+            continue
+        if not current:
             continue
         # Never convert insufficient evidence, unobserved activities, or
         # incomparable measures into an actionable deterioration finding.

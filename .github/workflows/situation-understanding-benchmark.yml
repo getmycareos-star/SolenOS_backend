@@ -145,6 +145,12 @@ on:
       - "backend/app/services/uncertainty.py"
       - "backend/app/services/uncertainty_intelligence.py"
       - "backend/app/services/unified_lcr_retrieval.py"
+      - "backend/app/services/functional_independence.py"
+      - "backend/app/services/functional_independence_retrieval.py"
+      - "backend/app/services/cide_decision_engine.py"
+      - "backend/tests/test_functional_independence.py"
+      - "backend/tests/test_functional_independence_postgres.py"
+      - "backend/tests/test_cide_decision_engine.py"
   workflow_dispatch:
 
 permissions:
