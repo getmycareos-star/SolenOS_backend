@@ -343,6 +343,7 @@ def evaluate_wellbeing_patterns(
                 "id": f"wellbeing-recurrence:{subject}:{domain}",
                 "source": "wellbeing_intelligence",
                 "record_id": f"{subject}:{domain}",
+                "subject_label": refs[0].get("subject_label") or "care recipient",
                 "category": "important_to_address",
                 "title": f"Repeated {domain.replace('_', ' ')} observations",
                 "reason": (
@@ -384,10 +385,17 @@ def evaluate_wellbeing_patterns(
             if isinstance(row[3].get("normalized_value"), str)
             and row[3]["normalized_value"] in allowed_states[domain]
         ]
-        by_day = {}
-        for row in sorted(state_rows, key=lambda entry: entry[2]):
-            by_day[row[2].date()] = row
-        ordered = list(by_day.values())
+        by_day: dict[Any, list[tuple]] = defaultdict(list)
+        for row in state_rows:
+            by_day[row[2].date()].append(row)
+        # Multiple same-day descriptions may conflict or refer to different
+        # observation windows. Keep them visible as individual observations,
+        # but do not choose one arbitrarily to manufacture a state transition.
+        ordered = [
+            day_rows[0]
+            for _, day_rows in sorted(by_day.items())
+            if len(day_rows) == 1
+        ]
         if len(ordered) < 2:
             continue
         states = [row[3]["normalized_value"] for row in ordered]
