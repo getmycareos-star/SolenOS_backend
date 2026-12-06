@@ -2379,6 +2379,12 @@ def medication_treatment_continuity_intelligence(
             CareEvent.person_id == person_id,
             or_(
                 CareEvent.event_type.ilike("%medication%"),
+                CareEvent.event_type.ilike("%medicine%"),
+                CareEvent.event_type.ilike("%prescription%"),
+                CareEvent.event_type.ilike("%dose%"),
+                CareEvent.event_type.ilike("%refill%"),
+                CareEvent.event_type.ilike("%supply%"),
+                CareEvent.event_type.ilike("%withheld%"),
                 CareEvent.title.ilike("%medication%"),
                 CareEvent.description.ilike("%medication%"),
                 CareEvent.title.ilike("%medicine%"),
