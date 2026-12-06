@@ -138,3 +138,25 @@ def test_gate_rejects_non_exact_commit_sha(tmp_path: Path):
         assert "40-character" in str(exc)
     else:
         raise AssertionError("short commit SHA was accepted")
+
+
+def test_not_ready_accuracy_dataset_is_explicit_and_never_reported_as_a_score(tmp_path: Path):
+    sha = "f" * 40
+    registry_path, report_path = _quality_inputs(tmp_path, sha, 128)
+    report = MODULE.build_report(
+        commit_sha=sha,
+        run_id=128,
+        server_url="https://github.com",
+        repository="owner/repo",
+        workflow="Backend tests",
+        event_name="pull_request",
+        job_results=_jobs(qwen="skipped"),
+        registry_path=registry_path,
+        quality_test_report_path=report_path,
+        accuracy_policy_path=ROOT / "backend" / "quality" / "accuracy_evaluation_policy.json",
+        accuracy_dataset_path=ROOT / "backend" / "quality" / "accuracy_evaluation_dataset.json",
+    )
+    assert report["accuracy_evaluation_status"] == "not_ready"
+    assert report["accuracy_evaluation_evidence"]["case_count"] == 0
+    assert "accuracy_score" not in report
+    assert report["gate_result"] == "passed"
