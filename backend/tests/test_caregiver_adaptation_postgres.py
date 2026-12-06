@@ -1,7 +1,7 @@
 """PostgreSQL acceptance for durable, caregiver-isolated adaptation state."""
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,7 +71,36 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert family.status_code == 200, family.text
     assert family.json()["responsibilities"]["explicitly_accepted"] == 0
     assert family.json()["availability"]["unknown"] == family.json()["caregiver_count"]
-    assert "does not mean someone is available" in family.json()["interpretation"]
+    assert "time-bounded report" in family.json()["interpretation"]
+
+    availability = client.post(
+        "/api/v1/caregiver/adaptation/family-availability",
+        headers=headers,
+        json={
+            "availability_status": "limited",
+            "willingness_status": "willing",
+            "support_scope": "general",
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+        },
+    )
+    assert availability.status_code == 201, availability.text
+    assert availability.json()["availability_status"] == "limited"
+    assert availability.json()["willingness_status"] == "willing"
+    family_after_confirmation = client.get("/api/v1/caregiver/adaptation/family-capacity", headers=headers)
+    assert family_after_confirmation.status_code == 200, family_after_confirmation.text
+    assert family_after_confirmation.json()["availability"]["limited"] == 1
+    current_reports = client.get("/api/v1/caregiver/adaptation/family-availability", headers=headers)
+    assert current_reports.status_code == 200, current_reports.text
+    assert any(item["willingness_status"] == "willing" for item in current_reports.json()["items"])
+
+    withdrawn = client.post(
+        "/api/v1/caregiver/adaptation/family-availability/withdraw",
+        headers=headers,
+    )
+    assert withdrawn.status_code == 201, withdrawn.text
+    after_withdrawal = client.get("/api/v1/caregiver/adaptation/family-availability", headers=headers)
+    assert after_withdrawal.status_code == 200, after_withdrawal.text
+    assert any(item["report_status"] == "withdrawn" for item in after_withdrawal.json()["items"])
 
     initial = client.get("/api/v1/caregiver/adaptation", headers=headers)
     assert initial.status_code == 200, initial.text
