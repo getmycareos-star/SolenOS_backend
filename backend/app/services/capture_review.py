@@ -440,6 +440,40 @@ def normalize_source_grounded_wellbeing_detail(
         r"\b(?:no|not|never|denies?|denied|without|did not|didn't|does not|doesn't|has not|hasn't)\b",
         text,
     ))
+    # Categorical labels are emitted only for explicit everyday descriptions.
+    # They preserve reported wording and are not clinical severity grades.
+    if normalized_value is None and not negated:
+        state_rules = {
+            "nutrition": (
+                ("reduced_appetite_or_intake", r"\b(?:poor appetite|reduced appetite|eating less|ate less|ate very little|hardly ate|skipped (?:a )?meal|refused (?:food|a meal|meals))\b"),
+                ("usual_or_good_appetite", r"\b(?:good appetite|eating normally|ate (?:her|his|their) usual amount|usual appetite)\b"),
+            ),
+            "hydration": (
+                ("reduced_drinking", r"\b(?:drinking less|drank less|less fluid|less water|refused fluids|not drinking much)\b"),
+                ("usual_or_good_drinking", r"\b(?:drinking well|drank plenty|usual fluid intake)\b"),
+            ),
+            "sleep": (
+                ("disrupted_sleep", r"\b(?:waking repeatedly|kept waking|poor sleep|slept poorly|awake most of the night|sleep was disturbed)\b"),
+                ("reported_sleep_well", r"\b(?:slept well|good night's sleep|good night of sleep)\b"),
+            ),
+            "energy_fatigue": (
+                ("low_energy_or_tiredness", r"\b(?:very tired|more tired|low energy|exhausted|unusually sleepy)\b"),
+                ("usual_energy", r"\b(?:usual energy|energy is back|less tired)\b"),
+            ),
+            "bowel_discomfort": (
+                ("constipation_reported", r"\b(?:constipated|constipation|straining to pass stool)\b"),
+                ("bowel_movement_reported", r"\b(?:opened bowels|had a bowel movement|passed stool)\b"),
+            ),
+            "physical_discomfort": (
+                ("discomfort_reported", r"\b(?:in pain|painful|complained of pain|has discomfort|feels sore)\b"),
+                ("discomfort_not_reported", r"\b(?:comfortable|no pain|pain has stopped)\b"),
+            ),
+        }
+        normalized_value = next(
+            (label for label, pattern in state_rules.get(attribute, ())
+             if re.search(pattern, text)),
+            None,
+        )
     return {
         "attribute": attribute,
         "normalized_value": normalized_value,
