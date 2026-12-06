@@ -47,7 +47,7 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
-from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review
+from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review, hazard_resolution_block_reason
 import uuid
 import os
 import hmac
@@ -742,12 +742,10 @@ def update_safety_incident(
     try:
         if action == "change_status":
             event_payload = validate_status_change(incident["status"], payload)
-            if (
-                incident["category"] == "environmental_hazard"
-                and event_payload["status"] == "resolved"
-                and (incident.get("hazard_mitigation") or {}).get("status") != "verified_complete"
-            ):
-                raise ValueError("An environmental hazard needs evidence-backed verified mitigation before it can be marked resolved; use monitoring or dismissal with an explanation when appropriate")
+            if incident["category"] == "environmental_hazard" and event_payload["status"] == "resolved":
+                block_reason = hazard_resolution_block_reason(incident)
+                if block_reason:
+                    raise ValueError(block_reason + "; keep it in monitoring or provide a documented dismissal rationale when appropriate")
             event_type = (
                 SafetyEventType.ESCALATION_RESOLVED
                 if event_payload["status"] in {"resolved", "dismissed"}
