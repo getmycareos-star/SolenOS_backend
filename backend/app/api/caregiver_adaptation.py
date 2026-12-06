@@ -24,14 +24,14 @@ ALLOWED_PREFERENCE_KEYS = {
 ALLOWED_EVENT_TYPES = {
     "capacity_check_in", "burden_source_reported", "support_changed",
     "responsibility_changed", "adaptation_feedback", "workflow_abandoned",
-    "workflow_completed", "recovery_reported", "profile_corrected",
+    "recovery_reported", "profile_corrected",
 }
-ALLOWED_SOURCES = {"caregiver_report", "explicit_preference", "product_observation"}
+ALLOWED_SOURCES = {"caregiver_report", "explicit_preference"}
 
 
 class AdaptationProfileUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    expected_version: int = Field(ge=1)
+    expected_version: int = Field(ge=0)
     preferences: dict[str, Any] = Field(default_factory=dict, max_length=12)
     capacity_state: dict[str, Any] | None = None
 
@@ -65,6 +65,23 @@ def _validate_small_json(value: Any, *, depth: int = 0) -> None:
         raise HTTPException(status_code=422, detail="An update value is not supported.")
 
 
+def _validate_capacity_state(value: dict[str, Any]) -> None:
+    allowed = {
+        "available_time": {"very_limited", "limited", "some", "available", "unknown"},
+        "physical_capacity": {"strained", "manageable", "unknown"},
+        "sleep": {"severely_disrupted", "disrupted", "adequate", "unknown"},
+        "support_available": {"none", "limited", "reliable", "unknown"},
+        "work_conflict": {"yes", "no", "unknown"},
+        "self_reported": {True},
+    }
+    unknown = set(value) - set(allowed)
+    if unknown:
+        raise HTTPException(status_code=422, detail="One or more capacity details are not supported.")
+    for key, item in value.items():
+        if item not in allowed[key]:
+            raise HTTPException(status_code=422, detail="Please choose one of the supported capacity options.")
+
+
 def _profile_json(row: CaregiverAdaptationProfile) -> dict:
     return {
         "version": row.version,
@@ -95,6 +112,7 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
     _validate_small_json(payload.preferences)
     if payload.capacity_state is not None:
         _validate_small_json(payload.capacity_state)
+        _validate_capacity_state(payload.capacity_state)
     row = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id
     ).with_for_update().first()
