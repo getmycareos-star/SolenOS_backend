@@ -468,6 +468,12 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
                     "text": "Continue the usual routine",
                     "status": "reported",
                 },
+                {
+                    "id": "follow-up-needs-clarification",
+                    "text": "Arrange the next review",
+                    "status": "reported",
+                    "follow_up_required": True,
+                },
             ],
             "discharge_instructions": [
                 {"id": "routine-instruction", "text": "Keep the discharge paperwork available"},
@@ -482,18 +488,19 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             workspace_id=workspace_id, payload=payload,
         )
         db.commit()
-        assert first == {"created": 7, "updated": 0, "cancelled_not_completed": 0}
+        assert first == {"created": 8, "updated": 0, "cancelled_not_completed": 0}
 
         loops = db.query(OpenLoopRecord).filter(
             OpenLoopRecord.person_id == person_id,
             OpenLoopRecord.source_type == "appointment_workspace_follow_up",
             OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
         ).all()
-        assert len(loops) == 7
+        assert len(loops) == 8
         by_title = {loop.title: loop for loop in loops}
         assert "Completed physiotherapy referral" in by_title
         assert "Cancelled scan" in by_title
         assert "Continue the usual routine" not in by_title
+        assert "Clarify the next step for: Arrange the next review" in by_title
         assert all(loop.status == "open" for loop in loops)
         completed_referral = by_title["Review the reported referral outcome and check whether another step remains: Completed physiotherapy referral"]
         assert completed_referral.outcome_status == "outcome_reported"
@@ -518,7 +525,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             OpenLoopRecord.person_id == person_id,
             OpenLoopRecord.source_type == "appointment_workspace_follow_up",
             OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
-        ).count() == 7
+        ).count() == 8
 
         revised = {
             "healthcareInteraction": {
@@ -553,7 +560,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             workspace_id=workspace_id, payload={},
         )
         db.commit()
-        assert removed["cancelled_not_completed"] == 7
+        assert removed["cancelled_not_completed"] == 8
         lab = db.query(OpenLoopRecord).filter_by(id=lab_id).one()
         assert lab.status == "cancelled"
         assert lab.closure_result == "cancelled_not_resolved"
