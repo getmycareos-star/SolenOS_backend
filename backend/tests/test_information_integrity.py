@@ -307,7 +307,7 @@ def test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_pa
         db.add_all([
             CareStateRevision(
                 id="history-revision-1", person_id=first.id,
-                target_type="care_assertions", target_id="history-claim",
+                target_type="care_assertion", target_id="history-claim",
                 revision_number=2, change_kind="updated",
                 before_state='{"asserted_value":"original report"}',
                 after_state='{"asserted_value":"corrected report"}',
@@ -315,7 +315,7 @@ def test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_pa
             ),
             CareStateRevision(
                 id="history-revision-2", person_id=first.id,
-                target_type="care_assertions", target_id="history-claim",
+                target_type="care_assertion", target_id="history-claim",
                 revision_number=3, change_kind="updated",
                 before_state='{"asserted_value":"corrected report"}',
                 after_state='{"asserted_value":"later report"}',
@@ -347,6 +347,7 @@ def test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_pa
         assert result["status"] == "partial"
         assert result["complete_historical_lcr_snapshot"] is False
         assert targets[("care_assertions", "history-claim")]["state_at_as_of"]["asserted_value"] == "original report"
+        assert targets[("care_assertions", "history-claim")]["recorded_target_type"] == "care_assertion"
         assert targets[("care_events", "created-after-as-of")]["existence_at_as_of"] == "did_not_exist"
         assert "foreign-claim" not in str(result)
     finally:
