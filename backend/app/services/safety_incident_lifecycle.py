@@ -323,7 +323,16 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             continue
         evidence_ids = list(incident.get("evidence_ids") or [])
         source_review_state = incident.get("source_review_state", "unknown")
-        if incident.get("category") in SUPPORT_REVIEW_CATEGORIES:
+        supervision_reviews = list(incident.get("supervision_reviews") or [])
+        latest_supervision = supervision_reviews[-1] if supervision_reviews else None
+        supervision_gap = bool(
+            latest_supervision
+            and (
+                latest_supervision.get("coverage_status") == "gap"
+                or latest_supervision.get("left_alone_outcome") == "unsafe_situation_reported"
+            )
+        )
+        if incident.get("category") in SUPPORT_REVIEW_CATEGORIES or supervision_gap:
             support_reviews.append({
                 "incident_id": incident["id"],
                 "category": incident["category"],
@@ -331,6 +340,7 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
                 "reason": "A reported change may affect the level or type of support needed; a caregiver must review the underlying report.",
                 "evidence_ids": evidence_ids,
                 "source_review_state": source_review_state,
+                "latest_supervision_review": latest_supervision,
                 "review_required": True,
                 "support_requirement_changed": False,
                 "automatic_support_change_applied": False,
@@ -344,6 +354,10 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             "follow_up_review_required": True,
             "responsible_person_id": None,
             "next_step": "not_recorded",
+            "latest_supervision_review": latest_supervision,
+            "supervision_coverage_review_required": bool(
+                latest_supervision and latest_supervision.get("coverage_status") in {"gap", "unconfirmed", "unknown"}
+            ),
             "handoff_created": False,
         })
     return {
