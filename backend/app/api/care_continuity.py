@@ -800,13 +800,38 @@ def create_claim_assessment(
             )
 
     observations_by_evidence: dict[str, list[EvidenceObservation]] = {}
-    if any(item["relationship"] in {"supports", "partial_support", "scope_limited"} for item in links):
+    superseded_observation_ids: set[str] = set()
+    supporting_evidence_ids = sorted({
+        str(item["evidence_id"])
+        for item in links
+        if item["relationship"] in {"supports", "partial_support", "scope_limited"}
+    })
+    if supporting_evidence_ids:
         observation_rows = db.query(EvidenceObservation).filter(
             EvidenceObservation.person_id == person_id,
-            EvidenceObservation.evidence_id.in_(evidence_ids or ["__no_evidence__"]),
-        ).order_by(EvidenceObservation.recorded_at.asc(), EvidenceObservation.id.asc()).all()
+            EvidenceObservation.evidence_id.in_(supporting_evidence_ids),
+        ).order_by(EvidenceObservation.recorded_at.asc(), EvidenceObservation.id.asc()).limit(5001).all()
+        if len(observation_rows) > 5000:
+            raise HTTPException(
+                status_code=422,
+                detail="The linked evidence has too many structured observations to verify safely in one review.",
+            )
         for observation in observation_rows:
             observations_by_evidence.setdefault(str(observation.evidence_id), []).append(observation)
+        observation_ids = sorted({str(observation.id) for observation in observation_rows})
+        if observation_ids:
+            superseded_rows = db.query(EvidenceObservation.supersedes_observation_id).filter(
+                EvidenceObservation.person_id == person_id,
+                EvidenceObservation.supersedes_observation_id.in_(observation_ids),
+            ).distinct().limit(5001).all()
+            if len(superseded_rows) > 5000:
+                raise HTTPException(
+                    status_code=422,
+                    detail="The linked evidence correction history is too large to verify safely in one review.",
+                )
+            superseded_observation_ids = {
+                str(row[0]) for row in superseded_rows if row[0]
+            }
 
     for item in links:
         evidence = evidence_rows[item["evidence_id"]]
@@ -829,10 +854,6 @@ def create_claim_assessment(
         if item["relationship"] not in {"supports", "partial_support", "scope_limited"}:
             continue
         observations = observations_by_evidence.get(str(evidence.id), [])
-        superseded_observation_ids = {
-            str(observation.supersedes_observation_id)
-            for observation in observations if observation.supersedes_observation_id
-        }
         current_observations = [
             observation for observation in observations
             if str(observation.id) not in superseded_observation_ids
