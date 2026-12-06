@@ -411,3 +411,70 @@ def test_postgres_person_voice_accepts_identity_and_individuality_domain():
         assert persisted.source_context["category"] == "identity_individuality"
     finally:
         db.close()
+
+
+
+def test_postgres_person_voice_decision_participation_is_structured_and_never_infers_assent():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice decision participation")
+    response = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "Whether to change the morning routine",
+            "decision_context": "The person was offered time and picture choices.",
+            "source_kind": "direct_expression",
+            "contributor_label": "Family caregiver",
+            "participation": "shared_preference",
+            "person_expression": "I would rather get dressed after breakfast.",
+            "communication_method": "supported_communication",
+            "support_provided": "Picture choices and extra time.",
+            "outcome": "deferred",
+            "relationship_to_wishes": "not_assessed",
+            "rationale": "The family wanted to discuss the options further.",
+            "unresolved_questions": "Whether this preference remains consistent across the week.",
+            "event_time_text": "2026-12-06",
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assertion = body["assertion"]
+    context = assertion["source_context"]
+    assert assertion["field"] == "persons_voice.decision_participation"
+    assert assertion["assertion_status"] == "reported"
+    assert assertion["epistemic_state"] == "reported"
+    assert context["record_kind"] == "care_decision_participation"
+    assert context["participation"] == "shared_preference"
+    assert context["person_expression"] == "I would rather get dressed after breakfast."
+    assert context["communication_method"] == "supported_communication"
+    assert context["support_provided"] == "Picture choices and extra time."
+    assert context["outcome"] == "deferred"
+    assert context["assent_inferred"] is False
+    assert "does not prove consent" in body["interpretation_limit"]
+
+    db = SessionLocal()
+    try:
+        stored = db.query(CareAssertion).filter_by(id=assertion["id"]).one()
+        assert stored.person_id == session["person"]["id"]
+        assert stored.created_by_caregiver_id == session["caregiver"]["id"]
+        assert stored.source_context["decision_record_version"] == "person-voice-decision.v1"
+    finally:
+        db.close()
+
+
+def test_postgres_person_voice_decision_rejects_assent_inference_from_no_response():
+    client = TestClient(app)
+    _session, headers = _create_session(client, "Person Voice no response validation")
+    response = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "Whether to move the person's bedroom",
+            "source_kind": "caregiver_observation",
+            "participation": "no_response",
+            "person_expression": "Yes, that is fine.",
+            "outcome": "decided",
+            "relationship_to_wishes": "consistent",
+        },
+    )
+    assert response.status_code == 422, response.text
