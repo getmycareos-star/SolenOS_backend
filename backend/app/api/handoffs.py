@@ -1148,6 +1148,16 @@ def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
         _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.accept", "denied", reason_code="summary_missing")
         db.commit()
         raise HTTPException(status_code=409, detail="A caregiver-reviewed summary must be attached before accepting this handoff")
+    snapshot_for_verification = dict(handoff.summary_snapshot) if isinstance(handoff.summary_snapshot, dict) else {}
+    expected_summary_hash = snapshot_for_verification.pop("content_sha256", None)
+    canonical_summary = json.dumps(
+        snapshot_for_verification, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    actual_summary_hash = hashlib.sha256(canonical_summary.encode("utf-8")).hexdigest()
+    if not expected_summary_hash or actual_summary_hash != expected_summary_hash:
+        _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.accept", "denied", reason_code="summary_integrity_failed")
+        db.commit()
+        raise HTTPException(status_code=409, detail="This handoff summary could not be verified. Ask the sending caregiver to review and share it again.")
     source_freshness = _handoff_summary_source_freshness(
         db, person_id, handoff.summary_snapshot if isinstance(handoff.summary_snapshot, dict) else {},
     )
