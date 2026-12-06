@@ -121,7 +121,9 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "category": payload["category"], "summary": payload["summary"],
                 "event_occurred_at": payload.get("event_occurred_at"),
                 "event_time_precision": payload.get("event_time_precision", "unknown"),
-                "evidence_ids": payload.get("evidence_ids", []),
+                "base_evidence_ids": list(payload.get("evidence_ids", [])),
+                "manual_evidence_ids": [],
+                "evidence_ids": list(payload.get("evidence_ids", [])),
                 "status": "open", "resolution_note": None,
                 "hazard_mitigation": None, "assigned_to": None,
                 "assignment_note": None,
@@ -147,14 +149,13 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             elif action == "supervision_review_recorded":
                 review = payload["review"]
                 projection["supervision_reviews"].append(review)
-                projection["evidence_ids"] = sorted(
-                    set(projection["evidence_ids"]) | set(review.get("evidence_ids") or [])
-                )
             elif action == "assignment_changed":
                 projection["assigned_to"] = payload.get("assigned_to")
                 projection["assignment_note"] = payload.get("assignment_note")
             elif action == "evidence_linked":
-                projection["evidence_ids"] = sorted(set(projection["evidence_ids"]) | set(payload.get("evidence_ids", [])))
+                projection["manual_evidence_ids"] = sorted(
+                    set(projection["manual_evidence_ids"]) | set(payload.get("evidence_ids", []))
+                )
             projection["updated_at"] = event.timestamp.isoformat() if event.timestamp else None
         projection["history"].append({
             "action": action, "at": event.timestamp.isoformat() if event.timestamp else None,
@@ -162,6 +163,24 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             "details": {k: v for k, v in payload.items() if k != "action"},
         })
     result = list(projections.values())
+    for item in result:
+        reviews = list(item.get("supervision_reviews") or [])
+        superseded_review_ids = {
+            review.get("supersedes_review_id")
+            for review in reviews if review.get("supersedes_review_id")
+        }
+        current_reviews = [
+            review for review in reviews
+            if not review.get("review_id") or review.get("review_id") not in superseded_review_ids
+        ]
+        mitigation = item.get("hazard_mitigation") or {}
+        effective_evidence_ids = set(item.get("base_evidence_ids") or [])
+        effective_evidence_ids.update(item.get("manual_evidence_ids") or [])
+        effective_evidence_ids.update(mitigation.get("verification_evidence_ids") or [])
+        for review in current_reviews:
+            effective_evidence_ids.update(review.get("evidence_ids") or [])
+        item["evidence_ids"] = sorted(effective_evidence_ids)
+        item["current_supervision_reviews"] = current_reviews
     all_evidence_ids = sorted({
         evidence_id for item in result for evidence_id in item["evidence_ids"]
     })
