@@ -1791,6 +1791,7 @@ def _coverage_record_out(row) -> dict:
         "id": row.id,
         "person_id": row.person_id,
         "subject_type": row.subject_type,
+        "subject_id": row.subject_id,
         "window_start": utc(row.window_start),
         "window_end": utc(row.window_end),
         "coverage_status": row.coverage_status,
@@ -1820,6 +1821,7 @@ def record_observation_coverage(
     row = ObservationCoverage(
         person_id=payload.person_id,
         subject_type=payload.subject_type.strip(),
+        subject_id=payload.subject_id.strip() if payload.subject_id else None,
         # Normalize offset-bearing API timestamps before persistence. SQLite
         # drops timezone metadata for DateTime columns, so stored naive values
         # must already represent UTC to make round-trip serialization defensible.
@@ -1845,6 +1847,7 @@ def get_observation_coverage(
     person_id: str,
     request: Request,
     subject_type: str = Query(..., min_length=1, max_length=120),
+    subject_id: Optional[str] = Query(default=None, min_length=1, max_length=128),
     window_start: datetime = Query(...),
     window_end: datetime = Query(...),
     db: Session = Depends(get_db),
@@ -1860,7 +1863,7 @@ def get_observation_coverage(
         )
     if window_end <= window_start:
         raise HTTPException(status_code=422, detail="window_end must be later than window_start")
-    return assess_observation_coverage(db, person_id, subject_type.strip(), window_start, window_end)
+    return assess_observation_coverage(db, person_id, subject_type.strip(), window_start, window_end, subject_id.strip() if subject_id else None)
 
 
 @router.get("/behavioral-intelligence/{person_id}")
