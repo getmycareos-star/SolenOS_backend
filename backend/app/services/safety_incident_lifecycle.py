@@ -586,6 +586,7 @@ def build_incident_recurrence(incidents: list[dict[str, Any]]) -> list[dict[str,
         grouped.setdefault(category, []).append({
             "incident_id": incident["id"],
             "summary": incident.get("summary"),
+            "reported_by_caregiver_id": incident.get("created_by_caregiver_id"),
             "event_date": event_date,
             "event_time_precision": precision,
             "status": incident.get("status"),
