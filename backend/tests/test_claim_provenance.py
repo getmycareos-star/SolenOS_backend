@@ -1158,3 +1158,67 @@ def test_non_assertive_questions_and_guidance_with_material_terms_remain_exclude
     )
     assert unmatched_material_claims(provenance) == []
 
+
+
+def test_context_parser_preserves_structured_observation_qualifiers_and_source_span():
+    records = context_lines_to_source_records([
+        'LCR evidence observation [observation-1]: {"source_type":"evidence_observations","record":{"id":"observation-1","person_id":"person-a","source_passage":"Sarah reported that Mum may have fallen.","source_span_start":12,"source_span_end":58,"negated":false,"hedge_marker":"may","ambiguity_note":"The exact time is unclear.","observation_kind":"caregiver_report","subject_label":"Mum","attribute":"fall","value_text":"may have fallen","observer_label":"Sarah","source_observation_id":"source-observation-1"}}'
+    ])
+    assert len(records) == 1
+    record = records[0]
+    assert record["record_type"] == "care_evidence_observation"
+    assert record["source_passage"] == "Sarah reported that Mum may have fallen."
+    assert record["source_span_start"] == 12
+    assert record["source_span_end"] == 58
+    assert record["hedge_marker"] == "may"
+    assert record["ambiguity_note"] == "The exact time is unclear."
+    assert record["observation_kind"] == "caregiver_report"
+    assert record["subject_label"] == "Mum"
+    assert record["attribute"] == "fall"
+    assert record["observer_label"] == "Sarah"
+
+
+def test_structured_negation_blocks_a_positive_claim_even_when_wording_matches():
+    provenance = build_claim_provenance(
+        "Sarah reported that Mum fell.",
+        [{
+            "record_type": "care_evidence_observation",
+            "record_id": "negated-observation",
+            "source_text": "Sarah reported that Mum fell.",
+            "record_status": "recorded",
+            "epistemic_status": "reported",
+            "reported_by": "Sarah",
+            "negated": True,
+        }],
+    )
+    assert provenance["claims"][0]["support_status"] == "not_matched_to_saved_wording"
+    assert provenance["claims"][0]["source_references"] == []
+
+
+def test_structured_hedge_and_ambiguity_are_carried_into_the_source_reference():
+    provenance = build_claim_provenance(
+        "Sarah reported that Mum may have fallen.",
+        [{
+            "record_type": "care_evidence_observation",
+            "record_id": "hedged-observation",
+            "source_text": "Sarah reported that Mum may have fallen.",
+            "record_status": "recorded",
+            "epistemic_status": "reported",
+            "reported_by": "Sarah",
+            "hedge_marker": "may",
+            "ambiguity_note": "The exact time is unclear.",
+            "source_passage": "Sarah reported that Mum may have fallen.",
+            "source_span_start": 0,
+            "source_span_end": 40,
+            "observation_kind": "caregiver_report",
+            "attribute": "fall",
+            "value_text": "may have fallen",
+        }],
+    )
+    claim = provenance["claims"][0]
+    assert claim["support_status"] == "matched_saved_wording"
+    reference = claim["source_references"][0]
+    assert reference["hedge_marker"] == "may"
+    assert reference["ambiguity_note"] == "The exact time is unclear."
+    assert reference["source_passage"] == "Sarah reported that Mum may have fallen."
+    assert reference["observation_frame"]["attribute"] == "fall"
