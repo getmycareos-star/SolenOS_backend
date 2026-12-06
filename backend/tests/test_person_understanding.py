@@ -1269,6 +1269,10 @@ def test_person_understanding_carries_source_coverage_aware_wellbeing_patterns()
     assert projection["wellbeing_intelligence"]["status"] == "partial"
     assert physical["wellbeing_intelligence"]["history_complete"] is False
     assert physical["wellbeing_patterns"][0]["evidence_ids"] == ["evidence-1", "evidence-2"]
+    assert set(physical["evidence_record_ids"]) == {"evidence-1", "evidence-2"}
+    assert physical["status"] == "available"
+    assert projection["status"] == "partial"
+    assert projection["wellbeing_intelligence"]["retrieval_complete"] is False
     assert physical["wellbeing_intelligence"]["interpretation_limit"] == "Only retrieved observations were checked."
 
 
@@ -1308,3 +1312,37 @@ def test_companion_safe_projection_carries_only_bounded_wellbeing_evidence():
     assert pattern["records"][0]["record_id"] == "observation-1"
     assert pattern["records"][0]["value"] == "reduced appetite"
     assert safe["wellbeing_intelligence"]["interpretation_limit"] == "Only retrieved observations were checked."
+
+
+
+def test_complete_wellbeing_source_contributes_to_person_understanding_status():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {},
+        },
+        wellbeing_intelligence={
+            "status": "available",
+            "history_complete": True,
+            "records_considered": 2,
+            "patterns": [{
+                "pattern_type": "wellbeing_domain_recurrence",
+                "title": "Repeated eating or appetite observations",
+                "evidence_ids": ["evidence-a", "evidence-b"],
+                "record_count": 2,
+            }],
+            "interpretation_limit": "Complete bounded observation review.",
+        },
+    )
+    assert projection["status"] == "available"
+    assert projection["wellbeing_intelligence"]["retrieval_complete"] is True
+    assert projection["dimensions"]["physical_condition"]["status"] == "available"
+    assert set(projection["dimensions"]["physical_condition"]["evidence_record_ids"]) == {
+        "evidence-a", "evidence-b"
+    }
