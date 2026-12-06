@@ -55,6 +55,7 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             else SafetyEventType.HUMAN_REVIEW_REQUESTED
         ),
         "hazard_mitigation_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+        "residual_risk_review_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "supervision_review_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "assignment_changed": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "evidence_linked": SafetyEventType.HUMAN_REVIEW_REQUESTED,
@@ -116,6 +117,26 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             not verification_ids or not str(verification_note or "").strip()
         ):
             return None
+    elif action == "residual_risk_review_recorded":
+        review = value.get("review")
+        if not isinstance(review, dict) or review.get("outcome") not in {"risk_persists", "risk_reduced", "no_current_hazard_observed", "unable_to_assess"}:
+            return None
+        if not isinstance(review.get("review_note"), str) or not review["review_note"].strip() or len(review["review_note"]) > 2000:
+            return None
+        if not isinstance(review.get("reviewed_by_caregiver_id"), str) or not review["reviewed_by_caregiver_id"].strip():
+            return None
+        if review.get("risk_automatically_cleared") is not False:
+            return None
+        review_ids = review.get("evidence_ids")
+        if not isinstance(review_ids, list) or not review_ids or len(review_ids) > 100 or any(not isinstance(item, str) or not item for item in review_ids) or len(set(review_ids)) != len(review_ids):
+            return None
+        start_raw, end_raw = review.get("observation_window_start"), review.get("observation_window_end")
+        if bool(start_raw) != bool(end_raw):
+            return None
+        if start_raw:
+            start, end = _parse_aware_timestamp(start_raw), _parse_aware_timestamp(end_raw)
+            if start is None or end is None or end <= start or (end - start).total_seconds() > 31 * 86400:
+                return None
     elif action == "supervision_review_recorded":
         review = value.get("review")
         if not isinstance(review, dict):
@@ -276,7 +297,7 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "manual_evidence_ids": [],
                 "evidence_ids": list(payload.get("evidence_ids", [])),
                 "status": "open", "resolution_note": None,
-                "hazard_mitigation": None, "assigned_to": None,
+                "hazard_mitigation": None, "residual_risk_reviews": [], "assigned_to": None,
                 "assignment_note": None,
                 "supervision_reviews": [],
                 "follow_ups": [],
@@ -308,6 +329,8 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 projection["resolution_note"] = payload.get("resolution_note")
             elif action == "hazard_mitigation_recorded":
                 projection["hazard_mitigation"] = payload["mitigation"]
+            elif action == "residual_risk_review_recorded":
+                projection["residual_risk_reviews"].append(payload["review"])
             elif action == "supervision_review_recorded":
                 review = payload["review"]
                 projection["supervision_reviews"].append(review)
@@ -801,6 +824,39 @@ def incident_resolution_block_reason(incident: dict[str, Any]) -> str | None:
     if incident.get("category") == "environmental_hazard":
         return hazard_resolution_block_reason(incident)
     return None
+
+
+
+
+def validate_residual_risk_review(payload: dict[str, Any], caregiver_id: str) -> dict[str, Any]:
+    """Record a bounded human reassessment; mitigation completion never implies risk removal."""
+    outcome = payload.get("outcome")
+    allowed = {"risk_persists", "risk_reduced", "no_current_hazard_observed", "unable_to_assess"}
+    if outcome not in allowed:
+        raise ValueError("Choose a supported residual-risk review outcome")
+    note = payload.get("review_note")
+    note = note.strip() if isinstance(note, str) else ""
+    if not note or len(note) > 2000:
+        raise ValueError("A review note between 1 and 2000 characters is required")
+    evidence_ids = payload.get("evidence_ids") or []
+    if not isinstance(evidence_ids, list) or not evidence_ids or len(evidence_ids) > 100:
+        raise ValueError("Link 1 to 100 evidence records for a residual-risk review")
+    if any(not isinstance(item, str) or not item for item in evidence_ids) or len(set(evidence_ids)) != len(evidence_ids):
+        raise ValueError("Residual-risk evidence IDs must be unique non-empty strings")
+    start_raw, end_raw = payload.get("observation_window_start"), payload.get("observation_window_end")
+    if bool(start_raw) != bool(end_raw):
+        raise ValueError("Provide both observation-window boundaries or neither")
+    if start_raw:
+        start, end = _parse_aware_timestamp(start_raw), _parse_aware_timestamp(end_raw)
+        if start is None or end is None or end <= start or (end - start).total_seconds() > 31 * 86400:
+            raise ValueError("The observation window must be valid, ordered, and no longer than 31 days")
+    return {"action": "residual_risk_review_recorded", "review": {
+        "outcome": outcome, "review_note": note, "evidence_ids": evidence_ids,
+        "observation_window_start": start_raw, "observation_window_end": end_raw,
+        "reviewed_by_caregiver_id": caregiver_id,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "risk_automatically_cleared": False,
+    }}
 
 
 def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
