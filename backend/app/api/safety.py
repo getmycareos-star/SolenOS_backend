@@ -907,6 +907,11 @@ def update_safety_incident(
             evidence_ids = incident["evidence_ids"]
         elif action == "record_supervision_review":
             review_payload = validate_supervision_review(payload, caregiver_id)
+            reporter = db.query(Caregiver.name).filter(
+                Caregiver.id == caregiver_id,
+                Caregiver.person_id == authorized_person_id,
+            ).first()
+            review_payload["review"]["reported_by_label"] = reporter[0] if reporter else None
             supersedes_review_id = review_payload["review"].get("supersedes_review_id")
             if supersedes_review_id is not None:
                 existing_reviews = incident.get("supervision_reviews", [])
