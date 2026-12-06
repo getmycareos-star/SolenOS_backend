@@ -421,3 +421,33 @@ def test_reported_weight_change_is_included_without_becoming_a_numeric_weight_me
         item["pattern_type"] == "wellbeing_weight_measurement_sequence"
         for item in result
     )
+
+
+
+def test_shared_assessment_marks_complete_empty_source_as_available_without_claiming_normality():
+    result = build_wellbeing_assessment({
+        "status": "empty",
+        "items": [],
+        "candidate_scan_complete": True,
+        "returned_history_complete": True,
+        "has_more": False,
+        "candidate_count": 0,
+        "returned_count": 0,
+    }, NOW)
+    assert result["status"] == "available"
+    assert result["history_complete"] is True
+    assert result["patterns"] == []
+    assert "not a clinical screening result" in result["interpretation_limit"]
+
+
+def test_shared_assessment_marks_partial_source_as_partial_even_if_no_patterns_found():
+    result = build_wellbeing_assessment({
+        "status": "partial",
+        "items": [],
+        "candidate_scan_complete": True,
+        "returned_history_complete": True,
+        "has_more": False,
+    }, NOW)
+    assert result["status"] == "partial"
+    assert result["history_complete"] is False
+    assert "no pattern found here does not establish" in result["interpretation_limit"]
