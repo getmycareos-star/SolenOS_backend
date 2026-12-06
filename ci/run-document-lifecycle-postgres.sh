@@ -18,6 +18,9 @@ python -m pytest \
   backend/tests/test_daily_care_review_postgres.py \
   backend/tests/test_handoff_postgres_integration.py \
   backend/tests/test_appointment_workspace_postgres.py \
+  backend/tests/test_appointment_medication_reconciliation_postgres.py \
+  backend/tests/test_medication_continuity_postgres.py \
+  backend/tests/test_medication_change_review_postgres.py \
   backend/tests/test_companion_care_update_postgres.py \
   -q -s
 
