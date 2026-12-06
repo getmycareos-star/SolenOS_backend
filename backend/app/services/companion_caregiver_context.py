@@ -106,14 +106,15 @@ def _open_loop_context(row) -> dict:
 
 
 def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | None:
-    """Resolve the latest explicit capacity state while preserving burden history.
+    """Resolve current capacity separately from an unresolved burden signal.
 
-    The event history must be pre-bounded by the caller. Event time determines
-    current state; recorded time is a deterministic tie-breaker for equal event
-    timestamps. An unknown check-in is not recovery, but it is also not evidence
-    that an older burden report remains current.
+    This mirrors the frontend policy: only a recovery report or explicit
+    normal-capacity check-in clears an earlier burden report. An unknown
+    check-in updates current capacity to unknown but neither creates nor clears
+    the burden signal.
     """
     prior_burden = None
+    burden_signal_active = False
     if isinstance(event, (list, tuple)):
         instant = now or datetime.now(timezone.utc)
         if instant.tzinfo is None:
@@ -149,26 +150,48 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
         if not eligible:
             return None
         eligible.sort(key=lambda item: (item[0], item[1], str(getattr(item[2], "id", ""))))
-        latest = eligible[-1][2]
-        prior_burdens = [
-            item for item in eligible[:-1]
+        capacity_events = [
+            item for item in eligible
+            if _enum_value(getattr(item[2], "event_type", None)) in {"capacity_check_in", "recovery_reported"}
+        ]
+        burden_events = [
+            item for item in eligible
             if _enum_value(getattr(item[2], "event_type", None)) == "burden_source_reported"
         ]
-        if prior_burdens:
-            burden = prior_burdens[-1][2]
-            latest_type = _enum_value(getattr(latest, "event_type", None))
-            latest_capacity = getattr(latest, "event_data", {}).get("capacity")
+        clearing_events = [
+            item for item in eligible
+            if _enum_value(getattr(item[2], "event_type", None)) == "recovery_reported"
+            or (
+                _enum_value(getattr(item[2], "event_type", None)) == "capacity_check_in"
+                and isinstance(getattr(item[2], "event_data", None), dict)
+                and item[2].event_data.get("capacity") == "normal"
+            )
+        ]
+        latest_burden = burden_events[-1] if burden_events else None
+        latest_clearer = clearing_events[-1] if clearing_events else None
+        burden_signal_active = bool(
+            latest_burden and (
+                latest_clearer is None or latest_burden[:2] > latest_clearer[:2]
+            )
+        )
+        if latest_burden is not None:
+            burden = latest_burden[2]
             prior_burden = {
                 "intensity": burden.event_data.get("intensity"),
                 "burden_source": burden.event_data.get("source"),
                 "reported_at": _iso_value(burden.occurred_at),
                 "status": (
-                    "recovery_reported" if latest_capacity == "normal"
-                    else "not_currently_confirmed" if latest_capacity == "unknown"
+                    "active" if burden_signal_active
+                    else "recovery_reported" if latest_clearer is not None
                     else "historical"
                 ),
             }
-        event = latest
+        if capacity_events:
+            event = capacity_events[-1][2]
+        elif latest_burden is not None:
+            event = latest_burden[2]
+        else:
+            return None
     if event is None or _enum_value(getattr(event, "source", None)) != "caregiver_report":
         return None
     data = getattr(event, "event_data", None)
@@ -187,11 +210,14 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
             "burden_source": burden_source,
             "reported_at": occurred_at,
             "source": "caregiver_report",
+            "burden_signal_active": True,
         }
     capacity = data.get("capacity")
     available_time = data.get("available_time")
     if capacity not in {"very_limited", "limited", "normal", "unknown"}:
         return None
+    if event_type == "recovery_reported" and capacity == "unknown":
+        capacity = "normal"
     if available_time is not None and available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
         return None
     result = {
@@ -200,6 +226,7 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
         "available_time": available_time,
         "reported_at": occurred_at,
         "source": "caregiver_report",
+        "burden_signal_active": burden_signal_active,
     }
     if prior_burden is not None:
         result["prior_burden"] = prior_burden
