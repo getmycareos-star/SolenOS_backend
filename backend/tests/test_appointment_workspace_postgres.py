@@ -1084,9 +1084,43 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
                     created_by_caregiver_id=caregiver_id,
                     recorded_at=now - timedelta(days=181),
                 )
-                db.add_all([first, second])
+                decision = CareAssertion(
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field="persons_voice.decision_participation",
+                    assertion_kind="event",
+                    asserted_value="Decision considered: whether to change the morning routine.",
+                    source_label="Person's Voice — decision participation",
+                    source_text="The person was offered picture choices and preferred the current routine.",
+                    source_context={
+                        "kind": "persons_voice",
+                        "category": "decision_participation",
+                        "record_kind": "care_decision_participation",
+                        "source_kind": "direct_expression",
+                        "contributor_label": "Daughter",
+                        "communication_method": "supported_communication",
+                        "support_used": "Picture choices and extra time.",
+                        "decision_under_consideration": "Whether to change the morning routine",
+                        "decision_context": "The person was offered two options.",
+                        "participation": "shared_preference",
+                        "person_expression": "I prefer the current routine.",
+                        "support_provided": "Picture choices and extra time.",
+                        "outcome": "deferred",
+                        "relationship_to_wishes": "not_assessed",
+                        "rationale": "The family agreed to revisit the question.",
+                        "unresolved_questions": "Whether the preference is consistent.",
+                        "assent_inferred": False,
+                        "decision_record_version": "person-voice-decision.v1",
+                    },
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    created_by_caregiver_id=caregiver_id,
+                    recorded_at=now - timedelta(days=2),
+                )
+                db.add_all([first, second, decision])
                 db.commit()
-                first_id, second_id = str(first.id), str(second.id)
+                first_id, second_id, decision_id = str(first.id), str(second.id), str(decision.id)
             finally:
                 db.close()
 
@@ -1104,8 +1138,9 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
             returned_ids = {item["source_id"] for item in person_voice_entries}
             assert first_id in returned_ids
             assert second_id in returned_ids
+            assert decision_id in returned_ids
             assert body["source_completeness"]["person_voice"]["status"] == "available"
-            assert body["source_completeness"]["person_voice"]["returned_count"] == 2
+            assert body["source_completeness"]["person_voice"]["returned_count"] == 3
             assert body["source_completeness"]["person_voice"]["has_more"] is False
 
             first_entry = next(item for item in person_voice_entries if item["source_id"] == first_id)
@@ -1113,6 +1148,14 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
             assert first_entry["person_voice_context"]["communication_method"] == "supported_communication"
             assert first_entry["person_voice_context"]["support_used"] == "One question at a time and extra response time."
             assert "current wish or preference is not established" in first_entry["interpretation_limit"]
+            decision_entry = next(item for item in person_voice_entries if item["source_id"] == decision_id)
+            decision_context = decision_entry["person_voice_context"]
+            assert decision_context["record_kind"] == "care_decision_participation"
+            assert decision_context["decision_under_consideration"] == "Whether to change the morning routine"
+            assert decision_context["participation"] == "shared_preference"
+            assert decision_context["person_expression"] == "I prefer the current routine."
+            assert decision_context["outcome"] == "deferred"
+            assert decision_context["assent_inferred"] is False
 
             other_brief = client.get(
                 "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
