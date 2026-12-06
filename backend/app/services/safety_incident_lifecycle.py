@@ -43,7 +43,38 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         value = json.loads(event.description[len(JOURNAL_PREFIX):])
     except (TypeError, ValueError):
         return None
-    return value if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        return None
+    action = value.get("action")
+    expected_event_type = {
+        "created": SafetyEventType.ESCALATION_CREATED,
+        "status_changed": (
+            SafetyEventType.ESCALATION_RESOLVED
+            if value.get("status") in {"resolved", "dismissed"}
+            else SafetyEventType.HUMAN_REVIEW_REQUESTED
+        ),
+        "hazard_mitigation_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+        "assignment_changed": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+        "evidence_linked": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+    }.get(action)
+    if expected_event_type is None or event.event_type != expected_event_type:
+        return None
+    if action == "created":
+        if value.get("category") not in VALID_CATEGORIES or not str(value.get("summary") or "").strip():
+            return None
+    elif action == "status_changed":
+        if value.get("status") not in VALID_STATUSES:
+            return None
+    elif action == "hazard_mitigation_recorded":
+        mitigation = value.get("mitigation")
+        if not isinstance(mitigation, dict) or mitigation.get("status") not in {
+            "planned", "in_progress", "reported_complete", "verified_complete", "not_effective"
+        }:
+            return None
+    elif action == "evidence_linked":
+        if not isinstance(value.get("evidence_ids"), list):
+            return None
+    return value
 
 
 def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) -> list[dict[str, Any]]:
