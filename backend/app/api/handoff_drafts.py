@@ -206,8 +206,8 @@ SOURCES = {
         "kind": "care_decision",
         "fields": (
             "id", "title", "decision_text", "decision_status", "decided_at",
-            "created_at", "updated_at", "context", "classification", "urgency",
-            "baseline_comparison", "temporal_assessment", "known_information",
+            "created_at", "updated_at", "context", "decision_engine_version",
+            "classification", "urgency", "baseline_comparison", "temporal_assessment", "known_information",
             "missing_information", "conflicting_information", "recommended_action",
             "escalation_reason", "evidence_ids",
         ),
@@ -222,7 +222,7 @@ SOURCES = {
         "event_time_fields": ("decided_at",),
         "recorded_time_fields": ("created_at", "updated_at"),
         "detail_fields": (
-            "decision_status", "classification", "urgency",
+            "decision_status", "decision_engine_version", "classification", "urgency",
             "baseline_comparison", "temporal_assessment", "evidence_ids",
         ),
         "include_unresolved_outside_window": True,
@@ -2705,6 +2705,7 @@ def _generate_grounded_handoff(
             "correction_lineage_status": item.get("correction_lineage_status"),
             "interpretation_limit": item.get("interpretation_limit"),
             "source_attribution": _handoff_source_attribution(item),
+            "details": item.get("details") if isinstance(item.get("details"), dict) else {},
             "corrections": [
                 {
                     key: correction.get(key)
@@ -2771,6 +2772,22 @@ def _generate_grounded_handoff(
     ]
     considered = []
     required_source_refs: set[str] = set()
+    # Immediate CIDE findings are not allowed to disappear behind a recent-note
+    # sort. Keep them in the bounded handoff context before ordinary records.
+    cide_urgent_decisions = [
+        item for item in eligible
+        if item.get("source_type") == "care_decision"
+        and str((item.get("details") or {}).get("decision_engine_version") or "").startswith("cide.")
+        and (item.get("details") or {}).get("urgency") == "immediate"
+    ]
+    for decision in cide_urgent_decisions:
+        if len(considered) >= MAX_QWEN_HANDOFF_SOURCES:
+            return _source_only_handoff_fallback(
+                records, "immediate_cide_decision_exceeds_safe_qwen_source_budget",
+            )
+        considered.append(decision)
+        required_source_refs.add(decision["source_ref"])
+    considered_refs = {item["source_ref"] for item in considered}
     # Preserve every unresolved conflict bundle atomically. Each bundle is
     # the conflict record plus its two explicitly linked caregiver accounts.
     # If any side is missing, or all bundles cannot fit, use exact-source
@@ -2795,6 +2812,22 @@ def _generate_grounded_handoff(
         required_source_refs.add(conflict["source_ref"])
         required_source_refs.update(item["source_ref"] for item in linked_assertions)
     considered_refs = {item["source_ref"] for item in considered}
+    # Prompt professional-review decisions are also more important than
+    # ordinary recency, but remain behind immediate safety and unresolved
+    # conflict bundles.
+    cide_prompt_decisions = [
+        item for item in eligible
+        if item.get("source_type") == "care_decision"
+        and str((item.get("details") or {}).get("decision_engine_version") or "").startswith("cide.")
+        and (item.get("details") or {}).get("urgency") == "prompt"
+        and item["source_ref"] not in considered_refs
+    ]
+    for decision in cide_prompt_decisions:
+        if len(considered) >= MAX_QWEN_HANDOFF_SOURCES:
+            break
+        considered.append(decision)
+        considered_refs.add(decision["source_ref"])
+        required_source_refs.add(decision["source_ref"])
     selected_person_voice_count = 0
     for item in eligible:
         attribution = item.get("source_attribution") if isinstance(item.get("source_attribution"), dict) else {}
@@ -2874,6 +2907,11 @@ def _generate_grounded_handoff(
                 "Never infer consent, agreement, assent, decision-making capacity, or that an outcome reflects the person's wishes from silence, no response, a gesture, or caregiver interpretation. A recorded relationship-to-wishes label is an attributed report, not proof. "
                 "Never attribute a caregiver observation or interpretation to the person. If speaker attribution is absent, do not invent one. "
                 "Do not convert observed behaviour into an expressed preference or wish. "
+                "When a care_decision record has a decision_engine_version beginning with cide., treat it as an advisory SolenOS care assessment, not a diagnosis or clinician instruction. "
+                "Clearly attribute its classification, urgency, findings, and recommended_action to SolenOS; never present them as a healthcare professional's decision. "
+                "Preserve an immediate safety concern prominently and do not soften its stated safety action. "
+                "A positive_change decision is not proof of recovery. A later recorded outcome is not proof that the recommendation caused it. "
+                "Preserve the supporting evidence, missing information, and unresolved conflicts. Never expose internal engine versions or decision-scope identifiers in the handoff. "
                 "Each summary must cautiously paraphrase only its own source. Copy supporting_quote exactly "
                 "from that source's source_text. Never combine sources, diagnose, recommend treatment, infer "
                 "causation or medication status, or upgrade reported/uncertain information. Preserve attribution, "

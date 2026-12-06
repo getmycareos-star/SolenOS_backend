@@ -1135,7 +1135,7 @@ def load_current_cide_decision_context(
             ~decisions.c.id.in_(superseded_ids),
         ).order_by(
             urgency_order, decisions.c.created_at.desc(), decisions.c.id.desc(),
-        ).limit(max(1, min(int(limit), 12)))).mappings().all()
+        ).limit(max(1, min(int(limit), 6)))).mappings().all()
 
         scope_keys = list(dict.fromkeys(
             str(row["decision_scope_key"]) for row in rows if row["decision_scope_key"]
@@ -1183,18 +1183,18 @@ def load_current_cide_decision_context(
                 "classification": row["classification"],
                 "urgency": row["urgency"],
                 "title": str(row["title"] or "")[:180],
-                "finding": str(row["decision_text"] or "")[:1000],
-                "recommended_action": str(row["recommended_action"] or "")[:800],
-                "escalation_reason": str(row["escalation_reason"] or "")[:500],
-                "known_information": list(row["known_information"] or [])[:5],
-                "missing_information": list(row["missing_information"] or [])[:5],
-                "conflicting_information": list(row["conflicting_information"] or [])[:5],
+                "finding": str(row["decision_text"] or "")[:500],
+                "recommended_action": str(row["recommended_action"] or "")[:500],
+                "escalation_reason": str(row["escalation_reason"] or "")[:300],
+                "known_information": [str(value)[:240] for value in (row["known_information"] or [])[:3]],
+                "missing_information": [str(value)[:240] for value in (row["missing_information"] or [])[:3]],
+                "conflicting_information": [str(value)[:240] for value in (row["conflicting_information"] or [])[:3]],
                 "baseline_comparison": row["baseline_comparison"] or {},
                 "temporal_assessment": row["temporal_assessment"] or {},
                 "supporting_source_count": len(row["evidence_ids"] or []),
                 "source_scan_truncated": snapshot.get("source_scan_truncated") is True,
                 "created_at": _iso(row["created_at"]),
-                "outcomes": grouped_outcomes.get(scope, [])[:3],
+                "outcomes": grouped_outcomes.get(scope, [])[:2],
             })
         return {
             "status": "available" if summaries else "no_current_decisions",
@@ -1203,7 +1203,7 @@ def load_current_cide_decision_context(
             "interpretation_limit": (
                 "These are advisory care decisions, not diagnoses or accepted LCR facts. "
                 "Do not infer that an action caused a later outcome. Positive change is not proof of recovery. "
-                "Do not treat missing evidence as reassurance."
+                "No current decision record does not establish that no concern exists. Do not treat missing evidence as reassurance."
             ),
         }
     except Exception:

@@ -529,7 +529,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "retrieval_error": "shared_lcr_retrieval_failed",
         }
 
-    care_intelligence_decisions = load_current_cide_decision_context(db, person_id, limit=8)
+    care_intelligence_decisions = load_current_cide_decision_context(db, person_id, limit=6)
     living_care_record_context["care_intelligence_decisions"] = care_intelligence_decisions
 
     lcr_sources = (

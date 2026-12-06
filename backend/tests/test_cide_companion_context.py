@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from pathlib import Path
 
 from sqlalchemy import (
     JSON, Column, DateTime, MetaData, String, Table, Text, create_engine, insert,
@@ -147,3 +148,17 @@ def test_companion_prompt_receives_cide_guardrails_and_decision_summary():
     assert "care_intelligence_decisions" in prompt
     assert "immediate_safety_concern" in prompt
     assert "call local emergency services" in prompt
+
+
+def test_handoff_prompt_attributes_cide_as_advisory_and_preserves_safety_boundaries():
+    handoff_source = (
+        Path(__file__).resolve().parents[1] / "app" / "api" / "handoff_drafts.py"
+    ).read_text(encoding="utf-8")
+    assert "advisory SolenOS care assessment" in handoff_source
+    assert "never present them as a healthcare professional's decision" in handoff_source
+    assert "A positive_change decision is not proof of recovery" in handoff_source
+    assert "A later recorded outcome is not proof that the recommendation caused it" in handoff_source
+    assert "Never expose internal engine versions or decision-scope identifiers" in handoff_source
+    assert "cide_urgent_decisions =" in handoff_source
+    assert "cide_prompt_decisions =" in handoff_source
+    assert '"details": item.get("details")' in handoff_source

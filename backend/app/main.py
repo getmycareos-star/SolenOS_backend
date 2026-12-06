@@ -1763,7 +1763,7 @@ async def generate_lcr_orientation(
     # CIDE decisions are advisory context only. The LCR remains the source of
     # care facts; the Companion may explain a decision but cannot alter it.
     lcr_context["care_intelligence_decisions"] = load_current_cide_decision_context(
-        db, person_id, limit=8,
+        db, person_id, limit=6,
     )
     authorized_context = format_lcr_context_for_prompt(lcr_context)
     sources = lcr_context.get("sources", {}) if isinstance(lcr_context, dict) else {}
@@ -1876,7 +1876,7 @@ async def generate_lcr_orientation(
         "For clarification findings, ask at most one necessary, plain-English question. "
         "For positive change, describe the observed improvement but never call it recovery. "
         "A later outcome is a reported sequence, not proof that an earlier action caused it. "
-        "If CIDE context is unavailable or its source scan is partial, do not imply that no concern exists or that every care record was reviewed. "
+        "If CIDE context is unavailable or its source scan is partial, do not imply that no concern exists or that every care record was reviewed. A no_current_decisions status means no current CIDE decision is recorded, not that the person is well. "
         "This response is read-only and must not write to the care record or conversation history.\n\n"
         + f"Caregiver orientation stage (derived from returned care-domain rows): {caregiver_stage}.\n"
         + (f"Care recipient name from the authenticated record: {recipient_name}\n" if recipient_name else "")
