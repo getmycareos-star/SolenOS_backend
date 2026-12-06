@@ -256,6 +256,12 @@ def build_person_understanding_projection(
         for evidence_id in (pattern.get("evidence_ids") or [])
         if evidence_id
     })
+    if wellbeing.get("status") != "available" or wellbeing.get("history_complete") is not True:
+        physical_projection["status"] = "partial"
+        physical_projection["interpretation_limit"] = (
+            "The physical-condition view includes only the wellbeing observations retrieved. "
+            "Some observation history is incomplete or unavailable; missing reports do not establish stability."
+        )
 
     history_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
     retrieval_complete = (
