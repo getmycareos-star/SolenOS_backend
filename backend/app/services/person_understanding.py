@@ -136,7 +136,8 @@ def build_person_understanding_projection(
     """
     historical = historical_understanding if isinstance(historical_understanding, dict) else {}
     behavioural = behavioral_intelligence if isinstance(behavioral_intelligence, dict) else {}
-    functional = functional_independence if isinstance(functional_independence, dict) else {}
+    functional_input_provided = isinstance(functional_independence, dict)
+    functional = functional_independence if functional_input_provided else {}
     if str(functional.get("person_id") or "") != str(person_id):
         functional = {}
     functional_profiles = _rows(functional.get("profiles"))
@@ -302,9 +303,16 @@ def build_person_understanding_projection(
     source_snapshot = historical.get("reproducibility")
     if not isinstance(source_snapshot, dict):
         source_snapshot = {}
+    functional_retrieval_complete = (
+        not functional_input_provided
+        or (
+            functional.get("retrieval_status") in {"available", "empty"}
+            and functional.get("history_complete") is True
+        )
+    )
     global_status = (
-        "available" if retrieval_complete and any_dimension_data
-        else "unknown" if retrieval_complete
+        "available" if retrieval_complete and functional_retrieval_complete and any_dimension_data
+        else "unknown" if retrieval_complete and functional_retrieval_complete
         else "partial"
     )
     return {
