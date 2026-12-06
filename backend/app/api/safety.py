@@ -62,7 +62,7 @@ from app.services.safety_incident_lifecycle import (
     incident_follow_up_resolution_block_reason,
     incident_resolution_block_reason,
     validate_follow_up_creation,
-    validate_follow_up_status_change,
+    validate_follow_up_status_change, follow_up_source_block_reason,
     validate_follow_up_reassignment,
 )
 import uuid
@@ -1032,6 +1032,11 @@ def update_safety_incident(
             )
             if follow_up is None:
                 raise HTTPException(status_code=404, detail="Safety follow-up not found in this incident")
+            requested_follow_up_status = str(payload.get("status") or "")
+            if requested_follow_up_status in {"accepted", "in_progress", "completed"}:
+                source_block_reason = follow_up_source_block_reason(follow_up)
+                if source_block_reason:
+                    raise ValueError(source_block_reason + "; refresh the source or cancel this follow-up")
             event_payload = validate_follow_up_status_change(follow_up, payload, caregiver_id)
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(follow_up.get("evidence_ids") or []))
