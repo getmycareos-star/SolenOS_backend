@@ -4528,3 +4528,125 @@ def test_unmatched_medication_report_cannot_link_to_a_different_name():
             db.close()
     finally:
         teardown_db()
+
+
+def test_multiple_open_medication_questions_rebase_and_remain_independently_reviewable():
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+        reviewed = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/review",
+            headers=headers,
+            json={},
+        )
+        assert reviewed.status_code == 200, reviewed.text
+
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "multiple-medication-questions-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "medication_id": medication_id,
+                    "status": "dose_changed",
+                    "note": "A caregiver reports that the prescriber changed the dose.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        db = TestingSessionLocal()
+        try:
+            first = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                status="open",
+            ).one()
+            assert first.claim_id
+            sibling = OpenQuestion(
+                person_id=first.person_id,
+                question="A second source reports another medication instruction that needs confirmation.",
+                subject_type="medication",
+                subject_id=medication_id,
+                claim_id=first.claim_id,
+                intended_answerer_role="professional",
+                intended_answerer_label="Prescribing professional or pharmacist",
+                necessity=first.necessity,
+                necessity_rationale=first.necessity_rationale,
+                status="open",
+                priority=first.priority,
+                evidence_ids=list(first.evidence_ids or []),
+                context=[{
+                    "reported_change_kind": "discontinued",
+                    "source_kind": "separate_caregiver_report",
+                }],
+                created_by_caregiver_id="caregiver-daily-test",
+            )
+            db.add(sibling)
+            db.commit()
+            sibling_id = str(sibling.id)
+            original_claim_id = str(first.claim_id)
+        finally:
+            db.close()
+
+        first_review = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{first.id}/review",
+            headers=headers,
+            json={
+                "confirmed_status": "held",
+                "confirmation_source": "prescriber",
+                "confirmation_details": "The prescriber confirmed that the medicine should be held for now.",
+            },
+        )
+        assert first_review.status_code == 200, first_review.text
+        assert sibling_id in first_review.json()["rebased_open_question_ids"]
+        assert first_review.json()["assertion_id"] != original_claim_id
+
+        db = TestingSessionLocal()
+        try:
+            rebased = db.query(OpenQuestion).filter_by(id=sibling_id).one()
+            assert rebased.status == "open"
+            assert rebased.claim_id == first_review.json()["assertion_id"]
+            assert any(
+                item.get("source_kind") == "related_medication_review_rebase"
+                for item in rebased.context
+            )
+        finally:
+            db.close()
+
+        second_review = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{sibling_id}/review",
+            headers=headers,
+            json={
+                "confirmed_status": "paused",
+                "confirmation_source": "pharmacist",
+                "confirmation_details": "The pharmacist confirmed that the medicine remains paused.",
+            },
+        )
+        assert second_review.status_code == 200, second_review.text
+        assert second_review.json()["clinical_verification"] == "not_independently_verified"
+        db = TestingSessionLocal()
+        try:
+            assert db.query(OpenQuestion).filter_by(id=sibling_id).one().status == "answered"
+            assert db.query(OpenQuestion).filter_by(id=first.id).one().status == "answered"
+        finally:
+            db.close()
+    finally:
+        teardown_db()
