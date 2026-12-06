@@ -1129,3 +1129,106 @@ def test_person_understanding_preserves_functional_follow_up_as_conversation_onl
     assert functional["caregiver_follow_up_candidates"][0]["question"] == "Were these reports about the same occasion?"
     assert functional["caregiver_follow_up_candidates"][0]["persisted_question"] is False
     assert functional["follow_up_policy"]["maximum_questions_per_turn"] == 1
+
+
+
+def test_companion_context_preserves_qualified_activity_baseline_and_measure_scope():
+    from app.services.lcr_context import _prompt_safe_person_understanding
+
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "evidence": [],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        functional_independence={
+            "person_id": "person-1",
+            "retrieval_status": "available",
+            "history_complete": True,
+            "truncated": False,
+            "profiles": [{
+                "activity": "bathing",
+                "activity_label": "Bathing",
+                "baseline": {
+                    "level": "independent",
+                    "label": "Does it without help",
+                    "provisional": False,
+                    "qualification": "coverage_qualified_personal_historical_baseline",
+                    "baseline_id": "baseline-bathing-help",
+                },
+                "current": {
+                    "assistance_required": "verbal_prompting",
+                    "assistance_required_label": "Needs reminders or spoken guidance",
+                },
+                "change": "increased_assistance",
+                "evidence_ids": ["current-evidence"],
+                "measure_profiles": {
+                    "assistance_required": {
+                        "measure_label": "Help needed",
+                        "change": "increased_assistance",
+                        "baseline_qualification": "coverage_qualified_personal_historical_baseline",
+                        "baseline": {
+                            "level": "independent",
+                            "label": "Does it without help",
+                            "observed_at": "2026-10-01T00:00:00+00:00",
+                            "baseline_id": "baseline-bathing-help",
+                            "evidence_ids": ["baseline-evidence"],
+                        },
+                        "current": {
+                            "level": "verbal_prompting",
+                            "label": "Needs reminders or spoken guidance",
+                            "observed_at": "2026-12-01T09:00:00+00:00",
+                            "evidence_ids": ["current-evidence"],
+                        },
+                        "observations_compared": 3,
+                        "same_time_disagreements": [],
+                        "coverage": {"recorded_observation_days": 3, "span_days": 60},
+                    },
+                    "demonstrated_ability": {
+                        "measure_label": "Ability shown",
+                        "change": "insufficient_history",
+                        "baseline_qualification": "provisional_first_recorded_observation",
+                        "baseline": {"level": "independent", "label": "Does it without help"},
+                        "current": {"level": "independent", "label": "Does it without help"},
+                        "observations_compared": 1,
+                        "same_time_disagreements": [],
+                        "coverage": {"recorded_observation_days": 1, "span_days": 0},
+                    },
+                },
+            }],
+            "caregiver_follow_up_candidates": [{
+                "activity": "bathing",
+                "question": "Did the person start needing more help suddenly, or did it happen gradually?",
+                "reason": "The recorded help-needed level is higher than the earliest available report.",
+                "priority": "routine",
+                "evidence_ids": ["current-evidence"],
+                "conversation_only": True,
+                "persisted_question": False,
+                "creates_task": False,
+            }],
+            "overall_interpretation": {
+                "status": "evidence_available",
+                "statement": "The record contains explicit activity observations.",
+                "unobserved_activities_are_unknown": True,
+                "causation_assessed": False,
+            },
+        },
+    )
+    safe = _prompt_safe_person_understanding(projection)
+    functional = safe["functional_ability_intelligence"]
+    required = functional["profiles"][0]["measure_profiles"]["assistance_required"]
+    ability = functional["profiles"][0]["measure_profiles"]["demonstrated_ability"]
+    assert required["baseline"]["provisional"] is False
+    assert required["baseline"]["qualification"] == "coverage_qualified_personal_historical_baseline"
+    assert ability["baseline"]["provisional"] is True
+    assert functional["caregiver_follow_up_candidates"][0]["persisted_question"] is False
