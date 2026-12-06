@@ -210,3 +210,35 @@ and dependent-claim reassessment after an upstream withdrawal.
 **Verification state:** implementation committed to `main`; exact-main
 backend/PostgreSQL workflow execution remains pending. This slice must not be
 represented as completion of the full information-integrity workstream.
+
+
+### Follow-on implementation notes
+
+The overview's dependency diagnostic now reuses the canonical LCR dependency semantics:
+`derived_from` and `requires` are required lineage, `supports` edges are
+alternative support, and `qualifies`/`supersedes` preserve context without
+automatically invalidating the replacement. A later upstream revision is only
+flagged for reassessment on required lineage edges.
+
+Temporal diagnostics distinguish non-exact/approximate/date-only/unknown
+precision from exact precision and count late recording separately for evidence,
+care events, structured observations, and assertions. The comparison uses the
+best available report/record timestamp; it does not infer when a caregiver first
+became aware of an event.
+
+The shared LCR context projection's dependency-currentness overlay was also
+restored to fail closed: blocked, unknown, and current claims receive explicit
+currentness and interpretation limits; missing dependency schema or SQL
+assessment failures mark the source partial and downgrade affected claims to
+unknown. Behavioural intelligence is again built from bounded, source-checked
+observations and accepted caregiver assertions, excluding retired, blocked, or
+unresolvable sources.
+
+A static AST regression now rejects new production `CareAssertion` constructor,
+Core DML, or raw SQL DML bypasses outside the canonical service, and parses all
+production application Python files as part of that guard.
+
+**Verification remains pending:** GitHub Actions runs for the exact main commits
+were queued at the last inspection. The new service and the restored LCR
+projection must not be called verified until the backend tests and PostgreSQL
+integration checks complete successfully.
