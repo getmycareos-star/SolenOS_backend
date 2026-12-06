@@ -1284,6 +1284,13 @@ def test_document_medication_matching_requires_one_exact_name_and_never_picks_be
     assert count == 0
     assert near_match is None
 
+    punctuation_difference, count = intelligence_module._match_exact_medication_record(
+        "Aspirin,",
+        [{"medication_id": "med-4", "name": "Aspirin", "status": "active"}],
+    )
+    assert count == 0
+    assert punctuation_difference is None
+
 
 def test_document_medication_comparison_detects_explicit_frequency_and_route_changes():
     frequency_conflicts = intelligence_module._medication_document_instruction_conflicts(
