@@ -196,6 +196,54 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                                         "status": "out_of_stock",
                                         "note": "Synthetic pharmacy supply shortage",
                                     },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "missed",
+                                        "note": "Caregiver reports the scheduled dose was not taken.",
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "withheld",
+                                        "note": "Caregiver reports the dose was withheld pending professional advice.",
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "refused",
+                                        "note": "Person declined the dose.",
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "uncertain",
+                                        "note": "Caregiver is unsure whether the dose was taken.",
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "scheduled",
+                                        "scheduled_for": now.isoformat(),
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "running_low",
+                                        "note": "Only two doses remain in the supply.",
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "refill_requested",
+                                        "note": "Refill request submitted to pharmacy.",
+                                    },
+                                    {
+                                        "medication_id": medication_id,
+                                        "medication_name": medication_name,
+                                        "status": "pharmacy_unavailable",
+                                        "note": "Pharmacy reports the medicine is unavailable.",
+                                    },
                                 ]
                             }
                         }),
@@ -216,8 +264,23 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
             discharge_source = next(source for source in medication["assertion_sources"] if source["source_label"] == "Caregiver-reviewed discharge document")
             assert discharge_source["source_evidence_ids"] == [discharge_evidence_id]
             assert body["counts"]["reported_given_doses"] == 1
-            assert body["counts"]["reported_availability_issues"] == 1
+            assert body["counts"]["reported_missed_or_not_taken_doses"] == 1
+            assert body["counts"]["reported_withheld_doses"] == 1
+            assert body["counts"]["reported_refusals"] == 1
+            assert body["counts"]["reported_uncertain_administration"] == 1
+            assert body["counts"]["scheduled_doses_not_confirmed_as_given"] == 1
+            assert body["counts"]["reported_availability_issues"] == 4
+            assert body["counts"]["reported_administration_events"] == 5
             assert body["reported_given_doses"][0]["reported_dose"] == "5 mg"
+            assert body["reported_missed_or_not_taken_doses"][0]["reported_status"] == "missed"
+            assert body["reported_withheld_doses"][0]["reported_status"] == "withheld"
+            assert body["reported_refusals"][0]["reported_status"] == "refused"
+            assert body["reported_uncertain_administration"][0]["reported_status"] == "uncertain"
+            assert body["scheduled_doses_not_confirmed_as_given"][0]["reported_status"] == "scheduled"
+            assert all(item["reported_status"] != "scheduled" for item in body["reported_given_doses"])
+            assert {item["reported_status"] for item in body["reported_availability_issues"]} == {
+                "out_of_stock", "running_low", "refill_requested", "pharmacy_unavailable"
+            }
             assert body["reported_given_doses"][0]["entered_by"] != "a caregiver"
             assert body["source_coverage"]["scope"] == "authenticated_person_only"
             assert body["safety_boundaries"]["prescription_changes_made"] is False
