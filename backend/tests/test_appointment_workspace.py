@@ -3972,6 +3972,7 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
         "change_reason": "Reject cross-person healthcare evidence",
         "payload": {"healthcareInteraction": {
             "type": "consultation",
+            "source_document_id": foreign_id,
             "investigations": [{
                 "id": "foreign-lab-result",
                 "name": "Blood test",
@@ -3994,6 +3995,7 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
         "change_reason": "Save person-scoped healthcare evidence",
         "payload": {"healthcareInteraction": {
             "type": "consultation",
+            "source_document_id": own_id,
             "investigations": [{
                 "id": "own-lab-result",
                 "name": "Blood test",
