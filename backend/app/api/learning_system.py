@@ -96,10 +96,6 @@ def _has_learning_consent(consent: Optional[ConsentRecord]) -> bool:
     )
 
 
-def _has_learning_consent(consent: Optional[ConsentRecord]) -> bool:
-    return bool(consent and consent.revoked_at is None and consent.data_improvement_consent is True and consent.medical_disclaimer_acknowledged is True and consent.privacy_model_acknowledged is True and consent.multi_caregiver_acknowledged is True and consent.no_advertising_acknowledged is True)
-
-
 def _scope(request: Request, db: Session):
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
