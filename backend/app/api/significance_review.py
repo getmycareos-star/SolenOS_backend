@@ -119,6 +119,12 @@ def create_significance_assessment_review(
     )
     person_id = str(person_id)
     caregiver_id = str(caregiver_id)
+    normalized_reason = payload.reason.strip()
+    if len(normalized_reason) < 8:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide a meaningful review reason of at least 8 characters.",
+        )
     if payload.action == "correct" and not (payload.corrected_interpretation or "").strip():
         raise HTTPException(
             status_code=422,
@@ -170,7 +176,7 @@ def create_significance_assessment_review(
         "person_id": person_id,
         "caregiver_id": caregiver_id,
         "action": payload.action,
-        "reason": payload.reason.strip(),
+        "reason": normalized_reason,
         "corrected_interpretation": (payload.corrected_interpretation or "").strip() or None,
         "evidence_ids": normalized_evidence_ids,
         "expected_previous_review_id": payload.expected_previous_review_id,
@@ -199,7 +205,7 @@ def create_significance_assessment_review(
         person_id=person_id,
         actor_caregiver_id=caregiver_id,
         action=payload.action,
-        reason=payload.reason.strip(),
+        reason=normalized_reason,
         corrected_interpretation=(payload.corrected_interpretation or "").strip() or None,
         evidence_ids=normalized_evidence_ids,
         expected_previous_review_id=latest_id,
