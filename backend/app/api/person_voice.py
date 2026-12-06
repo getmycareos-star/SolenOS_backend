@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/care-continuity/person-voice", tags=["person-voice"])
 
 VoiceCategory = Literal[
+    "identity_individuality",
     "personal_preferences",
     "expressed_wishes",
     "communication",
