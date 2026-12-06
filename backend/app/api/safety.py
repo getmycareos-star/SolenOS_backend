@@ -56,6 +56,7 @@ from app.services.safety_incident_lifecycle import (
     validate_supervision_review,
     hazard_resolution_block_reason,
     incident_follow_up_resolution_block_reason,
+    incident_resolution_block_reason,
     validate_follow_up_creation,
     validate_follow_up_status_change,
     validate_follow_up_reassignment,
@@ -812,17 +813,14 @@ def update_safety_incident(
     try:
         if action == "change_status":
             event_payload = validate_status_change(incident["status"], payload)
-            if event_payload["status"] in {"resolved", "dismissed"}:
+            if event_payload["status"] == "resolved":
+                block_reason = incident_resolution_block_reason(incident)
+                if block_reason:
+                    raise ValueError(block_reason)
+            elif event_payload["status"] == "dismissed":
                 follow_up_block_reason = incident_follow_up_resolution_block_reason(incident)
                 if follow_up_block_reason:
                     raise ValueError(follow_up_block_reason)
-            if incident["category"] == "environmental_hazard" and event_payload["status"] == "resolved":
-                block_reason = hazard_resolution_block_reason(incident)
-                if block_reason:
-                    raise ValueError(
-                        block_reason
-                        + "; keep it in monitoring or provide a documented dismissal rationale when appropriate"
-                    )
             event_type = (
                 SafetyEventType.ESCALATION_RESOLVED
                 if event_payload["status"] in {"resolved", "dismissed"}
@@ -942,6 +940,27 @@ def update_safety_incident(
             )
             follow_up_payload = validate_follow_up_creation(payload, caregiver_id)
             follow_up = follow_up_payload["follow_up"]
+            current_supervision_reviews = list(
+                incident.get("current_supervision_reviews")
+                or incident.get("supervision_reviews") or []
+            )
+            current_gap_review_ids = {
+                item.get("review_id") for item in current_supervision_reviews
+                if item.get("review_id") and (
+                    item.get("coverage_status") == "gap"
+                    or item.get("left_alone_outcome") == "unsafe_situation_reported"
+                )
+            }
+            related_review_id = follow_up.get("related_supervision_review_id")
+            if related_review_id and related_review_id not in {
+                item.get("review_id") for item in current_supervision_reviews
+            }:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The supervision report linked to this follow-up is no longer current",
+                )
+            if current_gap_review_ids and related_review_id not in current_gap_review_ids:
+                raise ValueError("Link this follow-up to the supervision report whose coverage gap it addresses")
             if follow_up["assigned_to"]:
                 owner = db.query(CaregiverAccessGrant).filter(
                     CaregiverAccessGrant.caregiver_id == follow_up["assigned_to"],
