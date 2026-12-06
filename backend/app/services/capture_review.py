@@ -485,6 +485,12 @@ def normalize_source_grounded_wellbeing_detail(
     # They preserve reported wording and are not clinical severity grades.
     if normalized_value is None and not negated:
         state_rules = {
+            "eating_difficulty": (
+                ("chewing_difficulty_reported", r"\b(?:difficulty chewing|struggled to chew|chewing was difficult)\b"),
+                ("swallowing_difficulty_reported", r"\b(?:difficulty swallowing|struggled to swallow|swallowing was difficult|dysphagia)\b"),
+                ("choking_reported", r"\b(?:choked|choking|coughing while eating)\b"),
+                ("eating_assistance_reported", r"\b(?:feeding assistance|needed help (?:with )?eating|help required to eat|assistance to eat)\b"),
+            ),
             "nutrition": (
                 ("reduced_appetite_or_intake", r"\b(?:poor appetite|reduced appetite|eating less|ate less|ate very little|hardly ate|not eating|skipped (?:a )?meal|refused (?:food|a meal|meals))\b"),
                 ("usual_or_good_appetite", r"\b(?:good appetite|eating normally|ate (?:her|his|their) usual amount|usual appetite)\b"),
