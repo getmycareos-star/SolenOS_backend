@@ -434,3 +434,45 @@ def test_supervision_coverage_window_requires_two_aware_ordered_timestamps():
             "coverage_window_start": "2026-12-01T11:00:00+00:00",
             "coverage_window_end": "2026-12-01T10:00:00+00:00",
         }, "caregiver-1")
+
+
+def test_corrected_supervision_report_remains_in_history_but_no_longer_drives_current_signal():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "corrected-supervision",
+        "category": "supervision_or_left_alone",
+        "status": "under_review",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {
+                "review_id": "review-old",
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "event_time_precision": "unknown",
+            },
+            {
+                "review_id": "review-correction",
+                "supersedes_review_id": "review-old",
+                "supervision_need": "periodic_check_ins",
+                "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "event_time_precision": "unknown",
+            },
+        ],
+    }])
+    candidate = signals["adaptation_review_candidates"][0]
+    assert candidate["latest_supervision_review"]["review_id"] == "review-correction"
+    assert candidate["latest_supervision_review"]["coverage_status"] == "confirmed"
+    assert candidate["latest_supervision_review"].get("supersedes_review_id") == "review-old"
+
+
+def test_supervision_review_correction_requires_a_nonempty_prior_review_id():
+    with pytest.raises(ValueError):
+        validate_supervision_review({
+            "supersedes_review_id": "   ",
+            "coverage_status": "confirmed",
+        }, "caregiver-a")
