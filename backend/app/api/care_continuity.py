@@ -2546,6 +2546,14 @@ def medication_treatment_continuity_intelligence(
         {
             "question_id": str(question.id),
             "subject_id": str(question.subject_id),
+            "required_fields": list(dict.fromkeys(
+                str(field).strip().lower()
+                for context_item in (question.context or [])
+                if isinstance(context_item, dict)
+                for key in ("instruction_conflict_fields", "reported_change_fields")
+                for field in (context_item.get(key) or [])
+                if isinstance(field, str) and field.strip()
+            )),
             "question": str(question.question),
             "intended_answerer_label": question.intended_answerer_label,
             "priority": str(getattr(question.priority, "value", question.priority)),
@@ -2949,6 +2957,49 @@ def review_medication_change_question(
     if review_days is not None and (review_days < 1 or review_days > 3650):
         raise HTTPException(status_code=422, detail="Review interval must be between 1 and 3,650 days")
 
+    instruction_aliases = {
+        "dose": ("dose", "medication_dose", "prescribed_dose"),
+        "strength": ("strength", "medication_strength"),
+        "formulation": ("formulation", "medication_formulation"),
+        "route": ("route", "medication_route"),
+        "frequency": ("frequency", "medication_frequency"),
+        "schedule": ("schedule", "medication_schedule", "administration_time"),
+        "prescriber": ("prescriber", "medication_prescriber", "prescribing_professional"),
+        "effective_from": ("effective_from", "start_date"),
+        "effective_to": ("effective_to", "end_date"),
+        "pharmacy": ("pharmacy", "medication_pharmacy"),
+    }
+    raw_instructions = payload.get("confirmed_instructions")
+    if raw_instructions is not None and not isinstance(raw_instructions, dict):
+        raise HTTPException(status_code=422, detail="Confirmed medication instructions must be a field-to-value object")
+    confirmed_instructions: dict[str, str] = {}
+    for raw_field, raw_value in (raw_instructions or {}).items():
+        field = str(raw_field).strip().lower()
+        if field not in instruction_aliases:
+            raise HTTPException(status_code=422, detail=f"Unsupported medication instruction field: {field}")
+        value = str(raw_value or "").strip()
+        if not value or len(value) > 240:
+            raise HTTPException(status_code=422, detail=f"Add a confirmed value of 1 to 240 characters for {field}")
+        confirmed_instructions[field] = value
+    required_fields = {
+        str(field).strip().lower()
+        for context_item in (question.context or [])
+        if isinstance(context_item, dict)
+        for key in ("instruction_conflict_fields", "reported_change_fields")
+        for field in (context_item.get(key) or [])
+        if isinstance(field, str) and field.strip()
+    }
+    required_fields = {field for field in required_fields if field in instruction_aliases}
+    missing_required_fields = sorted(required_fields - set(confirmed_instructions))
+    if missing_required_fields:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Enter the exact instruction the prescriber or pharmacist confirmed before closing this question.",
+                "required_fields": missing_required_fields,
+            },
+        )
+
     evidence_ids = list(dict.fromkeys(str(value) for value in (question.evidence_ids or []) if value))
     if not evidence_ids:
         raise HTTPException(status_code=409, detail="This medication change has no linked source evidence")
@@ -2960,15 +3011,17 @@ def review_medication_change_question(
     if {str(row.id) for row in evidence_rows} != set(evidence_ids):
         raise HTTPException(status_code=409, detail="Some source evidence is no longer available in this care record")
 
+    fields_to_supersede = {"medication_status", "status"}
+    for field in confirmed_instructions:
+        fields_to_supersede.update(instruction_aliases[field])
     live_status_claims = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
         CareAssertion.subject_type.in_(("medication", "medications")),
         CareAssertion.subject_id == subject_id,
-        CareAssertion.field.in_(("medication_status", "status")),
+        CareAssertion.field.in_(tuple(fields_to_supersede)),
         CareAssertion.assertion_kind == "current_state",
-        # Only previously reviewed status claims may be superseded by this
-        # explicit review. Unreviewed reports from other sources must remain
-        # live so their disagreement is still visible after the confirmation.
+        # Only previously reviewed assertions may be superseded by this explicit
+        # confirmation. Unreviewed reports remain live so disagreement stays visible.
         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
     ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).with_for_update().all()
     if not any(str(row.id) == str(source_claim.id) for row in live_status_claims):
@@ -3007,6 +3060,7 @@ def review_medication_change_question(
                 "confirmed_status": confirmed_status,
                 "confirmation_source": confirmation_source,
                 "confirmation_details": confirmation_details,
+                "confirmed_instructions": confirmed_instructions,
                 "clarification_question_id": question_id,
                 "source_evidence_ids": evidence_ids,
                 "clinical_verification": "not_independently_verified",
@@ -3051,6 +3105,42 @@ def review_medication_change_question(
             assertion_status="accepted",
         )
         db.flush()
+        new_assertions = [new_assertion]
+        for field, value in confirmed_instructions.items():
+            instruction_assertion = create_assertion(
+                db,
+                CareAssertionCreate(
+                    person_id=person_id,
+                    subject_type="medication",
+                    subject_id=subject_id,
+                    field=field,
+                    assertion_kind="current_state",
+                    asserted_value=value,
+                    source_label="Caregiver-reported professional confirmation",
+                    source_text=(
+                        f"Caregiver reports confirmation with the {confirmation_source}: "
+                        f"{confirmation_details} Confirmed {field}: {value}"
+                    ),
+                    source_event_id=audit_event.id,
+                    evidence_ids=evidence_ids,
+                    review_after_days=review_days,
+                    epistemic_state="reported",
+                    created_by_caregiver_id=caregiver_id,
+                    updated_by_caregiver_id=caregiver_id,
+                ),
+                commit=False,
+                source_context={
+                    "kind": "caregiver_reported_professional_confirmation",
+                    "confirmation_source": confirmation_source,
+                    "professional_confirmation_reported": True,
+                    "clinical_verification": "not_independently_verified",
+                    "clarification_question_id": question_id,
+                    "confirmed_field": field,
+                },
+                assertion_status="accepted",
+            )
+            db.flush()
+            new_assertions.append(instruction_assertion)
 
         latest_answer_version = db.query(func.max(OpenQuestionAnswerEvent.answer_version)).filter(
             OpenQuestionAnswerEvent.question_id == question_id,
@@ -3061,11 +3151,16 @@ def review_medication_change_question(
             f"Caregiver reports confirmation with the {confirmation_source}. "
             "This is a caregiver-reported account, not independent clinical verification."
         )
+        answer_text = f"Medication status: {confirmed_status}."
+        if confirmed_instructions:
+            answer_text += " Confirmed instructions: " + "; ".join(
+                f"{field}: {value}" for field, value in confirmed_instructions.items()
+            )
         answer_event = OpenQuestionAnswerEvent(
             id=str(uuid.uuid4()),
             question_id=question_id,
             person_id=person_id,
-            answer=confirmed_status,
+            answer=answer_text,
             answer_provenance=answer_provenance + " " + confirmation_details,
             evidence_ids=evidence_ids,
             answer_version=answer_version,
@@ -3073,7 +3168,7 @@ def review_medication_change_question(
         )
         db.add(answer_event)
         question.status = "answered"
-        question.answer = confirmed_status
+        question.answer = answer_text
         question.answer_provenance = answer_provenance
         question.answered_at = now
         question.answered_by_caregiver_id = caregiver_id
@@ -3113,7 +3208,9 @@ def review_medication_change_question(
             "medication_id": subject_id,
             "question_id": question_id,
             "assertion_id": str(new_assertion.id),
+            "assertion_ids": [str(row.id) for row in new_assertions],
             "confirmed_status": confirmed_status,
+            "confirmed_instructions": confirmed_instructions,
             "superseded_assertion_ids": [str(row.id) for row in live_status_claims],
             "answer_event_id": str(answer_event.id),
             "review_event_id": str(review_event.id),
