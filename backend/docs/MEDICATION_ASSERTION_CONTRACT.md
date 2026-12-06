@@ -16,6 +16,8 @@ Supported fields:
 - `dose` (or legacy `medication_dose` / `prescribed_dose`): optional reported administration amount and units.
 - `strength` (or `medication_strength`): product strength, kept separate from the prescribed dose. For example, tablet strength is not automatically the amount prescribed per administration.
 
+The current-medication projection also exposes separately reviewed formulation, route, frequency, schedule, prescriber, effective dates and pharmacy details when present. These values are never inferred from product strength or from a different medication field.
+
 Each assertion must be `assertion_kind = "current_state"`, retain source text,
 a source event, or same-person evidence, and have a positive
 `review_after_days` value.
