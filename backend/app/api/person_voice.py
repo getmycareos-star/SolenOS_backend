@@ -41,6 +41,7 @@ VoiceSource = Literal[
     "caregiver_observation",
     "caregiver_interpretation",
     "third_party_report",
+    "professional_documented_assessment",
 ]
 VoiceCommunicationMethod = Literal[
     "spoken",
