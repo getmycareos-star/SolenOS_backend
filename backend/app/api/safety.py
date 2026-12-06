@@ -54,7 +54,6 @@ from app.services.safety_incident_lifecycle import (
     build_incident_downstream_signals,
     build_incident_recurrence,
     validate_supervision_review,
-    hazard_resolution_block_reason,
     incident_follow_up_resolution_block_reason,
     incident_resolution_block_reason,
     validate_follow_up_creation,
