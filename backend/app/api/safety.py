@@ -649,6 +649,7 @@ from fastapi import Body
 from app.services.safety_incident_lifecycle import (
     append_incident_event,
     list_incidents,
+    lock_incident_journal,
     validate_hazard_mitigation,
     validate_incident_creation,
     validate_status_change,
@@ -724,6 +725,8 @@ def update_safety_incident(
 ):
     _require_safety_permission(request, db, "correct_records")
     authorized_person_id, caregiver_id = _scoped_identity(request, db)
+    if not lock_incident_journal(db, authorized_person_id, incident_id):
+        raise HTTPException(status_code=404, detail="Safety incident not found in this care record")
     incident = next(
         (item for item in list_incidents(db, authorized_person_id) if item["id"] == incident_id),
         None,
