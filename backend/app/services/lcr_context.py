@@ -4098,11 +4098,29 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         compact_personhood[key] = []
                         continue
                     first = rows[0]
-                    compact_personhood[key] = [{
+                    compact_item = {
                         "record_id": first.get("record_id"),
                         "content": str(first.get("content") or "")[:80],
                         "epistemic_status": first.get("epistemic_status"),
-                    }]
+                    }
+                    attribution = first.get("person_voice_attribution")
+                    if key == "voice_and_choice" and isinstance(attribution, dict):
+                        compact_item["person_voice_attribution"] = {
+                            nested_key: (
+                                str(attribution.get(nested_key) or "")[:80]
+                                if nested_key in {
+                                    "category", "communication_method", "support_used",
+                                    "person_expression", "participation",
+                                }
+                                else attribution.get(nested_key)
+                            )
+                            for nested_key in (
+                                "category", "communication_method", "support_used",
+                                "person_expression", "participation", "assent_inferred",
+                            )
+                            if nested_key in attribution
+                        }
+                    compact_personhood[key] = [compact_item]
                 person_payload["personhood"] = compact_personhood
             relationships_payload = person_payload.get("relationships")
             person_payload["relationships"] = {
