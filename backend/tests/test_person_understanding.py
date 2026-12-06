@@ -1236,3 +1236,37 @@ def test_companion_context_preserves_qualified_activity_baseline_and_measure_sco
     assert required["baseline"]["coverage_limitations"]
     assert ability["baseline"]["provisional"] is True
     assert functional["caregiver_follow_up_candidates"][0]["persisted_question"] is False
+
+
+
+def test_person_understanding_carries_source_coverage_aware_wellbeing_patterns():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {},
+        },
+        wellbeing_intelligence={
+            "status": "partial",
+            "history_complete": False,
+            "records_considered": 3,
+            "patterns": [{
+                "pattern_type": "wellbeing_domain_recurrence",
+                "title": "Repeated eating or appetite observations",
+                "reason": "More than one report was recorded on different days.",
+                "evidence_ids": ["evidence-1", "evidence-2"],
+                "record_count": 2,
+            }],
+            "interpretation_limit": "Only retrieved observations were checked.",
+        },
+    )
+    physical = projection["dimensions"]["physical_condition"]
+    assert projection["wellbeing_intelligence"]["status"] == "partial"
+    assert physical["wellbeing_intelligence"]["history_complete"] is False
+    assert physical["wellbeing_patterns"][0]["evidence_ids"] == ["evidence-1", "evidence-2"]
+    assert physical["wellbeing_intelligence"]["interpretation_limit"] == "Only retrieved observations were checked."
