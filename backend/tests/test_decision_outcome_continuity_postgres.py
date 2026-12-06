@@ -13,6 +13,7 @@ from app.main import app
 import app.main as main_module
 from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareStateRevision
+from app.services.lcr_context import build_lcr_context
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(
@@ -409,6 +410,28 @@ def test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation(
                 row["id"] == outcome.json()["id"] and row["source_event_ids"] == [source_event_id]
                 for row in fresh_outcomes.json()
             )
+            with Session(engine) as db:
+                context = build_lcr_context(
+                    db,
+                    person_id,
+                    caregiver_id=caregiver_id,
+                    limit_per_source=50,
+                    include_all_history=True,
+                    only_sources={"decisions", "decision_outcomes", "events", "evidence"},
+                )
+                decision_support = context["historical_understanding"]["decision_support"]
+                saved_decision = next(
+                    row for row in decision_support["decisions"]
+                    if row["decision_id"] == decision_id
+                )
+                saved_outcome = next(
+                    row for row in decision_support["outcomes"]
+                    if row["outcome_id"] == outcome.json()["id"]
+                )
+                assert saved_decision["outcome_status"] == "outcome_recorded"
+                assert saved_outcome["decision_link_status"] == "verified_same_person"
+                assert saved_outcome["source_event_reference_status"] == "verified_same_person"
+                assert decision_support["history_complete"] is True
             fresh_followups = refreshed_client.get(
                 "/api/v1/care-continuity/follow-up-links",
                 headers=refreshed_headers,
