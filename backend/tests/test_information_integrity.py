@@ -265,3 +265,30 @@ def test_integrity_dependency_monitor_respects_supersession_and_alternative_supp
         assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 0
     finally:
         db.close()
+
+
+def test_integrity_overview_accepts_a_self_contained_attributed_caregiver_report_as_its_source():
+    db = _session()
+    try:
+        person = Person(id="integrity-self-report-person", name="Test person")
+        caregiver = Caregiver(
+            id="integrity-self-report-caregiver", name="Reporter",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        db.add(CareAssertion(
+            id="integrity-self-report-claim", person_id=person.id,
+            subject_type="person", subject_id=person.id, field="sleep",
+            asserted_value="slept poorly overnight", source_label="Caregiver report",
+            source_text="I observed that she slept poorly overnight.",
+            assertion_status="accepted", epistemic_state="reported",
+            evidence_ids=[], created_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        assert result["assertions"]["active_without_source_anchor"] == 0
+        assert result["assertions"]["active_unverified_or_nonfactual_states"] == 1
+    finally:
+        db.close()
