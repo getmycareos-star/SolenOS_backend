@@ -8,6 +8,7 @@ def assertion(field, value, *, status="accepted", subject="med-1", kind="current
     return SimpleNamespace(
         id=f"{subject}-{field}-{value}", subject_type="medication", subject_id=subject,
         assertion_kind=kind, assertion_status=status, field=field, asserted_value=value,
+        review_after_days=30, recorded_at=datetime.now(timezone.utc),
     )
 
 
@@ -85,3 +86,78 @@ def test_causal_and_prescription_safety_boundaries_are_explicit():
         "recency_used_to_resolve_conflicts": False,
         "clinical_verification_implied": False,
     }
+
+
+def test_strength_is_not_treated_as_prescribed_dose():
+    result = assess_medication_continuity([
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+        assertion("strength", "250 mg per tablet"),
+    ])
+    medication = result["medications"][0]
+    assert medication["reported_instructions"]["strength"] == "250 mg per tablet"
+    assert "dose" not in medication["reported_instructions"]
+    assert any(item["field"] == "dose" for item in result["information_gaps"])
+
+
+def test_legacy_medication_dose_field_is_normalized_without_losing_value():
+    result = assess_medication_continuity([
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+        assertion("medication_dose", "5 mg"),
+    ])
+    assert result["medications"][0]["reported_instructions"]["dose"] == "5 mg"
+
+
+def test_expired_caregiver_review_is_not_described_as_current():
+    old_review = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    claims = [
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+        assertion("dose", "5 mg"),
+    ]
+    reviewed = {str(claim.id): old_review for claim in claims}
+    result = assess_medication_continuity(
+        claims,
+        now=now,
+        reviewed_at_by_assertion=reviewed,
+    )
+    medication = result["medications"][0]
+    assert medication["review_state"] == "caregiver_review_expired_needs_confirmation"
+    assert medication["field_review_states"]["dose"] == "caregiver_review_expired_needs_confirmation"
+
+
+def test_medication_started_event_is_a_treatment_change_not_an_administration():
+    event = SimpleNamespace(
+        id="event-started",
+        event_type="medication_started",
+        title="Medication started",
+        description="Caregiver reports that a new medicine was started after discharge.",
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="unknown",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["reported_treatment_changes"] == 1
+    assert result["counts"]["administration_events"] == 0
+    assert result["reported_treatment_changes"][0]["requires_confirmation"] is True
+
+
+def test_withheld_dose_is_not_mislabeled_as_missed():
+    event = SimpleNamespace(
+        id="event-withheld",
+        event_type="medication_dose_withheld",
+        title="Dose withheld",
+        description="A caregiver reports the dose was withheld pending advice.",
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="unknown",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["reported_withheld_doses"] == 1
+    assert result["counts"]["reported_missed_or_not_taken_doses"] == 0
