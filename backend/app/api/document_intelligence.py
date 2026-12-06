@@ -712,6 +712,7 @@ def _persist_unmatched_document_medication_question(
             isinstance(item, dict)
             and item.get("source_sha256") == upload.sha256
             and str(item.get("candidate_subject") or "").casefold() == subject.casefold()
+            and item.get("source_quote") == quote
             for item in context_items
         )
         if not same_candidate:
@@ -1649,6 +1650,7 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
                 isinstance(item, dict)
                 and item.get("source_sha256") == upload.sha256
                 and str(item.get("candidate_subject") or "").casefold() == str(candidate.get("subject") or "").casefold()
+                and item.get("source_quote") == candidate.get("source_quote")
                 for item in context_items
             ):
                 existing_source_question = question
@@ -1657,6 +1659,7 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
                     if isinstance(item, dict)
                     and item.get("source_sha256") == upload.sha256
                     and str(item.get("candidate_subject") or "").casefold() == str(candidate.get("subject") or "").casefold()
+                    and item.get("source_quote") == candidate.get("source_quote")
                 )
                 if question.subject_type == "medication":
                     candidate["matched_lcr_medication_id"] = str(question.subject_id)
