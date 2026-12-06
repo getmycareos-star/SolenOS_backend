@@ -78,7 +78,7 @@ def _validate_capacity_state(value: dict[str, Any]) -> None:
     if unknown:
         raise HTTPException(status_code=422, detail="One or more capacity details are not supported.")
     for key, item in value.items():
-        if item not in allowed[key]:
+        if isinstance(item, (dict, list)) or item not in allowed[key]:
             raise HTTPException(status_code=422, detail="Please choose one of the supported capacity options.")
 
 
