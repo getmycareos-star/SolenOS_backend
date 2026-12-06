@@ -1,0 +1,64 @@
+# Caregiver Adaptation Engine
+
+## Purpose
+
+The Adaptation Engine changes how SolenOS supports an authenticated caregiver. It does not change the Living Care Record, clinical facts, evidence status, care urgency, or another caregiver's private preferences.
+
+## Data ownership
+
+All adaptation state is scoped by both `person_id` and `caregiver_id`.
+
+- `caregiver_adaptation_profiles`: current caregiver-selected presentation preferences and current self-reported capacity selection.
+- `caregiver_adaptation_events`: append-only, structured reports with separate event and recorded timestamps.
+- `caregiver_adaptation_revisions`: append-only snapshots of preference changes and restores.
+
+The three tables use PostgreSQL row-level security with both `app.current_person_id` and `app.current_caregiver_id`. API routes also resolve the authenticated grant and require `view_lcr`. RLS is defense in depth, not a replacement for authorization. Runtime-role bypass/RLS posture still requires the separate database-role verification.
+
+## API
+
+- `GET /api/v1/caregiver/adaptation`: current private profile.
+- `PUT /api/v1/caregiver/adaptation`: optimistic-version update; validates every preference and capacity value; writes a new immutable revision in the same transaction.
+- `POST /api/v1/caregiver/adaptation/events`: append a bounded, allow-listed caregiver report. Raw conversation text is not accepted.
+- `GET /api/v1/caregiver/adaptation/events`: bounded event history for the authenticated caregiver.
+- `GET /api/v1/caregiver/adaptation/revisions`: bounded preference revision history.
+- `POST /api/v1/caregiver/adaptation/revisions/{version}/restore`: restore an earlier presentation preference snapshot as a new version. It deliberately preserves the current capacity report so an old snapshot cannot resurrect stale burden.
+- `GET /api/v1/caregiver/adaptation/family-capacity`: aggregate care-team availability and responsibility counts. Only explicitly accepted responsibilities count as accepted; inferred/unconfirmed assignments remain pending.
+- `GET /api/v1/caregiver/adaptation/outcomes`: 30-day caregiver-reported usefulness signals. This endpoint explicitly does not claim causal burden reduction.
+
+All writes use caregiver/person scope from the authenticated request. The client cannot supply a target caregiver or person ID.
+
+## Event contract
+
+Supported event types are capacity check-in, burden source reported, support changed, responsibility changed, adaptation feedback, recovery reported, and profile corrected. Event payload keys and values are allow-listed. Future-dated reports are rejected. Database constraints restrict event type/source. PostgreSQL triggers prevent mutation of event and revision rows; privacy deletion remains possible through parent-record cascade.
+
+## Adaptation policy
+
+The frontend policy uses:
+- Explicit preference values.
+- Recent caregiver-reported capacity and burden events.
+- A 21-day freshness window.
+- A later explicit capacity/recovery report to supersede an earlier burden report.
+
+The policy has standard, simplified, and minimal levels. It limits optional choices and can request shorter Companion responses. It never suppresses urgent or safety-critical information. Missing profile/history or a failed fetch fails open to the standard experience; it does not invent a high-burden state.
+
+## Current integrations
+
+- Workspace Settings: optional support preferences, caregiver capacity check-in, burden source report, family capacity summary, usefulness feedback, and revision restore.
+- Daily Care: reduces optional capture choices and hides optional structured-entry prompts when the caregiver has reported limited capacity.
+- Companion: receives allow-listed caregiver-selected preferences and a recent explicit capacity report. Prompt constraints request shorter, lower-demand responses while preserving safety, uncertainty, and source attribution.
+
+## Evidence and limitations
+
+- Capacity and burden inputs are caregiver reports, not clinical measurements or burnout diagnoses.
+- Product usage or silence is not treated as evidence of caregiver capacity.
+- Family membership is not treated as availability or willingness.
+- Usefulness feedback is subjective and cannot establish causal burden reduction.
+- The frontend policy currently has its own 21-day expiry rule; the backend Companion context applies the same 21-day lookback to explicit capacity reports.
+- Broader adaptation across Documents, Appointments, Handoffs, and notification dispatch remains incomplete. Their current workflows must not be described as fully adaptive.
+- No production migration or deployment is authorized by this implementation work. PostgreSQL migration and test workflows must pass before a production rollout is considered.
+
+## Verification added
+
+- PostgreSQL integration coverage for persistence across sessions, same-person caregiver isolation, cross-person isolation, optimistic concurrency, event and revision immutability, revision restoration, future timestamp rejection, family capacity semantics, and feedback aggregation.
+- Companion context unit coverage for allow-listed preference/capacity propagation and omission from greeting-only identity context.
+- Frontend deterministic policy verification via `npm run verify:adaptation-engine`.
