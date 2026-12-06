@@ -4059,6 +4059,27 @@ def test_explicit_medication_treatment_change_creates_a_source_linked_profession
             },
         )
         assert saved.status_code == 200, saved.text
+        replay = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "medication-treatment-change-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "medication_id": medication_id,
+                    "status": "treatment_changed",
+                    "note": "Caregiver reports that the prescriber changed the dose after the appointment. Exact new instructions are not yet confirmed.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["idempotent_replay"] is True
 
         db = TestingSessionLocal()
         try:
