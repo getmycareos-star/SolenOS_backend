@@ -1,14 +1,16 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+import pytest
+from datetime import timezone
 
 from app.core.database import Base
 from app.main import app  # register the complete ORM metadata before create_all
 from app.models.care import Person, Caregiver, Evidence
-from app.models.care_continuity import CareAssertion, EvidenceClaimDependency
+from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency
 from app.models.uncertainty import Contradiction, InformationGap
 from app.core.uncertainty_enums import EpistemicState, GapReason, Priority, GapLifecycleStatus
-from app.services.information_integrity import build_information_integrity_overview
+from app.services.information_integrity import build_information_integrity_overview, reconstruct_revision_backed_history_as_of
 
 
 def _session():
@@ -290,5 +292,76 @@ def test_integrity_overview_accepts_a_self_contained_attributed_caregiver_report
         result = build_information_integrity_overview(db, person.id)
         assert result["assertions"]["active_without_source_anchor"] == 0
         assert result["assertions"]["active_unverified_or_nonfactual_states"] == 1
+    finally:
+        db.close()
+
+
+def test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_partial():
+    db = _session()
+    try:
+        first = Person(id="history-person", name="History owner")
+        second = Person(id="history-other-person", name="Other owner")
+        db.add_all([first, second])
+        db.flush()
+        as_of = __import__("datetime").datetime(2026, 12, 1, tzinfo=timezone.utc)
+        db.add_all([
+            CareStateRevision(
+                id="history-revision-1", person_id=first.id,
+                target_type="care_assertions", target_id="history-claim",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"original report"}',
+                after_state='{"asserted_value":"corrected report"}',
+                changed_at=__import__("datetime").datetime(2026, 12, 2, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                id="history-revision-2", person_id=first.id,
+                target_type="care_assertions", target_id="history-claim",
+                revision_number=3, change_kind="updated",
+                before_state='{"asserted_value":"corrected report"}',
+                after_state='{"asserted_value":"later report"}',
+                changed_at=__import__("datetime").datetime(2026, 12, 3, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                id="history-revision-created", person_id=first.id,
+                target_type="care_events", target_id="created-after-as-of",
+                revision_number=1, change_kind="created",
+                before_state=None, after_state='{"title":"new event"}',
+                changed_at=__import__("datetime").datetime(2026, 12, 2, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                id="history-revision-foreign", person_id=second.id,
+                target_type="care_assertions", target_id="foreign-claim",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"foreign private data"}',
+                after_state='{"asserted_value":"changed"}',
+                changed_at=__import__("datetime").datetime(2026, 12, 2, tzinfo=timezone.utc),
+            ),
+        ])
+        db.commit()
+
+        result = reconstruct_revision_backed_history_as_of(db, first.id, as_of)
+        targets = {
+            (row["target_type"], row["target_id"]): row
+            for row in result["reconstructed_targets"]
+        }
+        assert result["status"] == "partial"
+        assert result["complete_historical_lcr_snapshot"] is False
+        assert targets[("care_assertions", "history-claim")]["state_at_as_of"]["asserted_value"] == "original report"
+        assert targets[("care_events", "created-after-as-of")]["existence_at_as_of"] == "did_not_exist"
+        assert "foreign-claim" not in str(result)
+    finally:
+        db.close()
+
+
+def test_revision_backed_history_rejects_naive_as_of_time():
+    db = _session()
+    try:
+        person = Person(id="history-naive-person", name="Test person")
+        db.add(person)
+        db.commit()
+        with pytest.raises(ValueError, match="timezone offset"):
+            reconstruct_revision_backed_history_as_of(
+                db, person.id, __import__("datetime").datetime(2026, 12, 1)
+            )
     finally:
         db.close()
