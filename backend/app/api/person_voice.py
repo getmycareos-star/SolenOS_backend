@@ -134,6 +134,10 @@ class PersonVoiceCorrection(BaseModel):
                 raise ValueError("A person's own expression must be attributed as a direct expression.")
             if self.participation in {"no_response", "not_involved", "unable_to_determine"} and self.person_expression:
                 raise ValueError("Do not record attributed words when no expression was established.")
+            if self.source_kind == "direct_expression" and not self.person_expression and self.participation in {
+                "expressed_choice", "asked_questions", "shared_preference", "declined",
+            }:
+                raise ValueError("Record what the person communicated, or choose an observation/report source.")
             if self.participation == "no_response" and self.outcome == "decided" and self.relationship_to_wishes == "consistent":
                 raise ValueError("A decision cannot be described as reflecting the person's wishes when no response was recorded.")
         elif any(value is not None for value in decision_fields):
