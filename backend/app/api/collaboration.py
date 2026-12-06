@@ -9953,7 +9953,7 @@ async def companion_message(
     recent_capacity_report = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == person_id,
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
-        CaregiverAdaptationEvent.event_type.in_(("capacity_check_in", "recovery_reported")),
+        CaregiverAdaptationEvent.event_type.in_(("capacity_check_in", "recovery_reported", "burden_source_reported")),
         CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
     ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).first()
     active_roles = []
