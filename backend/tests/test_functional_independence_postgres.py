@@ -558,3 +558,101 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them():
             db.rollback()
     finally:
         engine.dispose()
+
+
+
+def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_session():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"functional-conflict-person-{suffix}"
+    caregiver_a_id = f"functional-conflict-caregiver-a-{suffix}"
+    caregiver_b_id = f"functional-conflict-caregiver-b-{suffix}"
+    occurred = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+    try:
+        with SessionLocal() as db:
+            person = Person(id=person_id, name="Synthetic functional conflict recipient")
+            caregivers = [
+                Caregiver(
+                    id=caregiver_a_id, name="Synthetic caregiver A",
+                    relationship="family", person_id=person_id,
+                ),
+                Caregiver(
+                    id=caregiver_b_id, name="Synthetic caregiver B",
+                    relationship="family", person_id=person_id,
+                ),
+            ]
+            db.add_all([person, *caregivers])
+            db.flush()
+            evidence_rows = [
+                Evidence(
+                    id=f"functional-conflict-evidence-a-{suffix}",
+                    person_id=person_id, type="caregiver_report",
+                    source_text="Caregiver A reports verbal prompting for bathing.",
+                    uploaded_by_caregiver_id=caregiver_a_id,
+                    reported_by_caregiver_id=caregiver_a_id,
+                    reported_by_label="Caregiver A", evidence_status="active",
+                ),
+                Evidence(
+                    id=f"functional-conflict-evidence-b-{suffix}",
+                    person_id=person_id, type="caregiver_report",
+                    source_text="Caregiver B reports substantial assistance for bathing.",
+                    uploaded_by_caregiver_id=caregiver_b_id,
+                    reported_by_caregiver_id=caregiver_b_id,
+                    reported_by_label="Caregiver B", evidence_status="active",
+                ),
+            ]
+            db.add_all(evidence_rows)
+            db.flush()
+            observations = [
+                EvidenceObservation(
+                    id=f"functional-conflict-observation-a-{suffix}",
+                    person_id=person_id, evidence_id=evidence_rows[0].id,
+                    observation_kind="caregiver_report", epistemic_status="reported",
+                    subject_label="Person", attribute="bathing.assistance_level",
+                    normalized_value="verbal prompting", context={},
+                    occurred_at=occurred, occurred_at_precision="exact",
+                    observer_label="Caregiver A", observer_caregiver_id=caregiver_a_id,
+                    source_passage="Caregiver A reports verbal prompting for bathing.",
+                    source_span_start=0, source_span_end=48,
+                    extraction_method="structured_daily_capture",
+                    extraction_version="functional-conflict-test-v1",
+                    created_by_caregiver_id=caregiver_a_id,
+                ),
+                EvidenceObservation(
+                    id=f"functional-conflict-observation-b-{suffix}",
+                    person_id=person_id, evidence_id=evidence_rows[1].id,
+                    observation_kind="caregiver_report", epistemic_status="reported",
+                    subject_label="Person", attribute="bathing.assistance_level",
+                    normalized_value="substantial assistance", context={},
+                    occurred_at=occurred, occurred_at_precision="exact",
+                    observer_label="Caregiver B", observer_caregiver_id=caregiver_b_id,
+                    source_passage="Caregiver B reports substantial assistance for bathing.",
+                    source_span_start=0, source_span_end=56,
+                    extraction_method="structured_daily_capture",
+                    extraction_version="functional-conflict-test-v1",
+                    created_by_caregiver_id=caregiver_b_id,
+                ),
+            ]
+            db.add_all(observations)
+            db.commit()
+
+        # A fresh session proves the conflict is reconstructed from PostgreSQL,
+        # not retained in request memory or a test-local projection.
+        with SessionLocal() as db:
+            rows, truncated = load_functional_independence_observations(db, person_id)
+            assert truncated is False
+            projection = build_functional_independence_intelligence(
+                rows, person_id=person_id, as_of=occurred + timedelta(days=1),
+            )
+            profile = next(item for item in projection["profiles"] if item["activity"] == "bathing")
+            assert profile["change"] == "conflicting_reports"
+            assert profile["current"] is None
+            assert profile["baseline"] is None
+            assert set(profile["same_time_disagreements"][0]["evidence_ids"]) == {
+                f"functional-conflict-evidence-a-{suffix}",
+                f"functional-conflict-evidence-b-{suffix}",
+            }
+            assert set(profile["reporters"]) == {"Caregiver A", "Caregiver B"}
+    finally:
+        engine.dispose()
