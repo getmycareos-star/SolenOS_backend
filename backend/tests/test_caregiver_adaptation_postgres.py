@@ -39,6 +39,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     family = client.get("/api/v1/caregiver/adaptation/family-capacity", headers=headers)
     assert family.status_code == 200, family.text
     assert family.json()["responsibilities"]["explicitly_accepted"] == 0
+    assert family.json()["availability"]["unknown"] == family.json()["caregiver_count"]
     assert "does not mean someone is available" in family.json()["interpretation"]
 
     initial = client.get("/api/v1/caregiver/adaptation", headers=headers)
