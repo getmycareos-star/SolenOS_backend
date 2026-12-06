@@ -290,10 +290,11 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     responsibilities_truncated = len(responsibilities) > 500
     responsibilities = responsibilities[:500]
 
-    availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": 0}
-    for profile in profiles:
-        status = getattr(profile.availability_status, "value", profile.availability_status)
-        availability[status if status in availability else "unknown"] += 1
+    # caregiver_profiles.availability_status has no reliable per-value
+    # reporter/provenance field. Do not treat it as explicit willingness or
+    # capacity. Until a caregiver-authored availability event exists, count it
+    # as unknown rather than converting a default or inferred value into fact.
+    availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": len(profiles)}
 
     accepted = 0
     pending = 0
@@ -325,7 +326,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
             "identified_gaps": gaps,
             "by_type": distribution,
         },
-        "interpretation": "Only explicitly stated availability and accepted responsibilities are counted. Being listed as a caregiver does not mean someone is available to help.",
+        "interpretation": "Availability has not yet been captured with caregiver-confirmed provenance, so it remains unknown. Only explicitly accepted responsibilities are counted; being listed as a caregiver does not mean someone is available to help.",
     }
 
 
