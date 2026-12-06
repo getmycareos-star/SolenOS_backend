@@ -52,7 +52,7 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 - Workspace Settings: optional support preferences, caregiver capacity check-in, burden source report, family capacity summary, usefulness feedback, and revision restore.
 - Daily Care: reduces optional capture choices and hides optional structured-entry prompts when the caregiver has reported limited capacity.
 - Needs attention: when capacity is limited, the first one or two non-urgent important matters are shown first; all additional important matters remain expandable. Every item marked for attention now and every unclear/conflicting matter remains visible. Monitored items can be expanded rather than discarded.
-- Companion: receives allow-listed caregiver-selected preferences and a recent explicit capacity report. Prompt constraints request shorter, lower-demand responses while preserving safety, uncertainty, and source attribution.
+- Companion: the production request loads a bounded, person- and caregiver-scoped history of capacity, recovery and burden events, then reconciles it through the same backend context builder used by the regression tests. Prompt constraints receive current capacity separately from whether an earlier burden signal remains active, and request shorter, lower-demand responses while preserving safety, uncertainty, and source attribution.
 
 ## Evidence and limitations
 
