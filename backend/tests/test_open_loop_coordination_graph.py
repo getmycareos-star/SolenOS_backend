@@ -655,7 +655,12 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
     caregiver_id = body["caregiver"]["id"]
     db = TestSessionLocal()
     try:
-        payload = {"healthcareInteraction": {"questions": [
+        payload = {"healthcareInteraction": {
+            "type": "consultation",
+            "provider": "Prescribing clinician",
+            "facility": "Northside clinic",
+            "occurred_at": "2026-12-06T09:00:00+00:00",
+            "questions": [
             {
                 "id": "question-open",
                 "question": "Should the evening dose timing change?",
@@ -716,6 +721,10 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
             item.get("reported_owner") == "Family caregiver"
             and item.get("intended_answerer_label") == "Clinic"
             and item.get("intended_answerer_role") == "clinic"
+            and item.get("healthcare_interaction_type") == "consultation"
+            and item.get("healthcare_provider") == "Prescribing clinician"
+            and item.get("healthcare_facility") == "Northside clinic"
+            and item.get("healthcare_interaction_occurred_at") == "2026-12-06T09:00:00+00:00"
             for item in awaiting.evidence
         ), "the follow-up owner and intended answerer must remain distinct in the audit evidence"
 
