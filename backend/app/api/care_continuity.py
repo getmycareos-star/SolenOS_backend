@@ -224,6 +224,61 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
     }
 
 
+def _caregiver_decision_support_projection(value: Any) -> dict[str, Any]:
+    """Serialize complete-or-explicitly-partial decision/outcome history."""
+    if not isinstance(value, dict):
+        value = {}
+    def compact(rows: Any, limit: int = 5) -> list[dict[str, Any]]:
+        if not isinstance(rows, list):
+            return []
+        output = []
+        for row in rows[:limit]:
+            if not isinstance(row, dict):
+                continue
+            content = (
+                row.get("content") or row.get("decision_text")
+                or row.get("description") or row.get("reason") or ""
+            )
+            output.append({
+                "record_id": str(row.get("decision_id") or row.get("outcome_id") or row.get("id") or ""),
+                "decision_id": row.get("decision_id"),
+                "outcome_id": row.get("outcome_id"),
+                "title": row.get("title"),
+                "content": str(content)[:320],
+                "caregiver_action": str(row.get("caregiver_action") or "")[:240],
+                "lifecycle_status": row.get("lifecycle_status"),
+                "outcome_status": row.get("outcome_status"),
+                "decision_link_status": row.get("decision_link_status"),
+                "is_intended_outcome": row.get("is_intended_outcome"),
+                "reported_by": row.get("recorded_by") or row.get("reported_by"),
+                "event_time": row.get("decided_at") or row.get("observed_at"),
+                "recorded_at": row.get("recorded_at"),
+                "evidence_ids": [
+                    str(item) for item in row.get("evidence_ids", [])[:4]
+                ] if isinstance(row.get("evidence_ids"), list) else [],
+                "interpretation_limit": str(row.get("interpretation_limit") or "")[:320],
+            })
+        return output
+    source_coverage = value.get("source_coverage")
+    source_coverage = source_coverage if isinstance(source_coverage, dict) else {}
+    return {
+        "status": value.get("status", "unknown"),
+        "history_complete": value.get("history_complete", False),
+        "decision_count": value.get("decision_count", 0),
+        "outcome_count": value.get("outcome_count", 0),
+        "unlinked_outcome_count": value.get("unlinked_outcome_count", 0),
+        "decisions": compact(value.get("decisions"), 5),
+        "outcomes": compact(value.get("outcomes"), 5),
+        "follow_up_candidates": compact(value.get("follow_up_candidates"), 5),
+        "source_coverage": {
+            "decisions": source_coverage.get("decisions", "unknown"),
+            "decision_outcomes": source_coverage.get("decision_outcomes", "unknown"),
+            "outcome_history_complete": source_coverage.get("outcome_history_complete", False),
+        },
+        "interpretation_limit": str(value.get("interpretation_limit") or "")[:500],
+    }
+
+
 def _current_care_projection_sort_key(item: dict[str, Any]) -> tuple[int, float, float, str]:
     """Order same-priority care entries by when care happened, not when it was entered.
 
@@ -3076,15 +3131,10 @@ def current_care_projection(
                 and item.get("decision_link_status") != "verified_same_person"
             )
         ][:50],
-        "decision_support": {
-            "status": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("status", "unknown"),
-            "history_complete": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("history_complete", False),
-            "decision_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("decision_count", 0),
-            "outcome_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("outcome_count", 0),
-            "unlinked_outcome_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("unlinked_outcome_count", 0),
-            "follow_up_candidates": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("follow_up_candidates", [])[:3],
-            "interpretation_limit": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("interpretation_limit"),
-        },
+        "decision_support": _caregiver_decision_support_projection(
+            context.get("decision_support_projection")
+            or ((context.get("historical_understanding") or {}).get("decision_support") or {})
+        ),
         "person_understanding": _caregiver_person_understanding_projection(
             context.get("person_understanding")
         ),
