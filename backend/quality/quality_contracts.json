@@ -776,7 +776,11 @@
         "revision_mutation",
         "unsafe_restore",
         "unproven_capacity_inference",
-        "false_causal_outcome_claim"
+        "false_causal_outcome_claim",
+        "safety_critical_visibility_across_all_workflows",
+        "full_workflow_adaptation_coverage",
+        "runtime_database_role_bypass_verification",
+        "objective_burden_reduction_measurement"
       ],
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py",
