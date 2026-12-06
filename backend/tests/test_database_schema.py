@@ -383,3 +383,10 @@ def test_notification_delivery_attempt_references_opaque_notification_id_width()
     assert notification_id.type.length == 255
     assert next(iter(notification_id.foreign_keys)).target_fullname == "care_notifications.id"
     assert CareNotification.__table__.c.id.primary_key is True
+
+
+def test_postgres_engine_recycles_idle_connections():
+    from app.core.database import engine as application_engine
+
+    if application_engine.dialect.name == "postgresql":
+        assert application_engine.pool._recycle >= 60
