@@ -403,8 +403,39 @@ def normalize_source_grounded_wellbeing_detail(
     normalized_value = None
     units = None
 
+    # Meal completion is retained only when the source states an explicit
+    # percentage or simple fraction for a named meal. General phrases such as
+    # "ate well" or "ate most" are not converted into quantities.
+    meal_percent = re.search(
+        r"\b(?:ate|eaten|finished|completed|consumed)\s+(\d+(?:[.,]\d+)?)\s*%\s+(?:of\s+)?(?:the\s+)?(?:meal|breakfast|lunch|dinner)\b",
+        text,
+    )
+    if meal_percent:
+        try:
+            percentage = float(meal_percent.group(1).replace(",", "."))
+        except ValueError:
+            percentage = -1
+        if 0 <= percentage <= 100:
+            attribute = "meal_completion"
+            normalized_value = str(percentage).rstrip("0").rstrip(".") if "." in str(percentage) else str(int(percentage))
+            units = "percent"
+    if attribute is None:
+        meal_fraction = re.search(
+            r"\b(?:ate|eaten|finished|completed|consumed)\s+(one half|half|one quarter|a quarter|quarter|three quarters|three-quarter|three fourths|one third|a third|third)\s+(?:of\s+)?(?:the\s+)?(?:meal|breakfast|lunch|dinner)\b",
+            text,
+        )
+        fractions = {
+            "one half": "50", "half": "50",
+            "one quarter": "25", "a quarter": "25", "quarter": "25",
+            "three quarters": "75", "three-quarter": "75", "three fourths": "75",
+            "one third": "33.33", "a third": "33.33", "third": "33.33",
+        }
+        if meal_fraction:
+            attribute = "meal_completion"
+            normalized_value = fractions[meal_fraction.group(1)]
+            units = "percent"
     quantity = re.search(r"\b(\d+(?:[.,]\d+)?)\s*(kg|kgs|kilograms?|lb|lbs|pounds?|ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|fl\s?oz|fluid ounces?|hours?|hrs?|h|minutes?|mins?)\b", text)
-    if quantity:
+    if quantity and attribute is None:
         raw = quantity.group(1).replace(",", ".")
         unit = quantity.group(2).replace(" ", "")
         unit_key = unit.casefold()
@@ -423,9 +454,9 @@ def normalize_source_grounded_wellbeing_detail(
 
     if attribute is None:
         patterns = (
-            ("eating_difficulty", r"\b(?:chew(?:ing)?|swallow(?:ing)?|chok(?:e|ing)|difficulty eating|feeding assistance)\b"),
+            ("eating_difficulty", r"\b(?:chew(?:ing)?|swallow(?:ing)?|chok(?:e|ing)|difficulty eating|feeding assistance|needed help (?:with )?eating|help required to eat|assistance to eat)\b"),
             ("nutrition", r"\b(?:appetite|ate|eating|eat|meal|food|hungry|refused food|refused a meal|not eating)\b"),
-            ("hydration", r"\b(?:drinking|drink|thirst|water|fluids|fluid intake|refused fluids)\b"),
+            ("hydration", r"\b(?:drinking|drink|thirst|water|fluids|fluid intake|refused fluids|help drinking|assistance with drinking)\b"),
             ("sleep", r"\b(?:sleep|slept|sleeping|night waking|woke up|awake overnight|insomnia)\b"),
             ("energy_fatigue", r"\b(?:tired|fatigue|low energy|exhausted|lethargic|energy)\b"),
             ("bowel_discomfort", r"\b(?:constipat(?:ed|ion)|bowel movement|stool|bowels)\b"),
