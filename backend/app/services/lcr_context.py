@@ -1841,6 +1841,20 @@ def _accepted_companion_behavioral_row(
     }
 
 
+
+def _behavioural_sort_datetime(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
 def build_lcr_context(
     db: Session,
     person_id: str,
@@ -3087,13 +3101,10 @@ def build_lcr_context(
     assertion_table = metadata.tables.get("care_assertions")
     dependency_table = metadata.tables.get("evidence_claim_dependencies")
     proposal_table = metadata.tables.get("ai_output_lcr_proposals")
-    has_claim_items = bool(
-        (assertion_source and assertion_source.get("items"))
-        or (assessment_source and assessment_source.get("items"))
-    )
+    assertion_items = assertion_source.get("items", []) if assertion_source else []
+    assessment_items = assessment_source.get("items", []) if assessment_source else []
+    has_claim_items = bool(assertion_items or assessment_items)
     if has_claim_items:
-        assertion_items = assertion_source.get("items", []) if assertion_source else []
-        assessment_items = assessment_source.get("items", []) if assessment_source else []
         dependency_schema_ready = (
             dependency_table is not None
             and {"person_id", "claim_id", "depends_on_claim_id", "dependency_type"}.issubset(dependency_table.c.keys())
@@ -3373,26 +3384,101 @@ def build_lcr_context(
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "claim_assessments", item
                     )
-            projected = _accepted_companion_behavioral_row(
-                item, person_id=str(person_id), evidence_status=evidence_status,
+    # Behavioural intelligence consumes only source-attributed, non-retired
+    # observations. It is descriptive and never promotes a care assertion.
+    observation_source = sources.get("evidence_observations")
+    observation_items = (
+        observation_source.get("items") or []
+        if isinstance(observation_source, dict) else []
+    )
+    evidence_source = sources.get("evidence")
+    evidence_items = (
+        evidence_source.get("items") or []
+        if isinstance(evidence_source, dict) else []
+    )
+    evidence_status: dict[str, str] = {}
+    for evidence_item in evidence_items:
+        if not isinstance(evidence_item, dict) or not evidence_item.get("id"):
+            continue
+        evidence_status[str(evidence_item["id"])] = str(
+            evidence_item.get("evidence_status") or evidence_item.get("status") or "source_status_unknown"
+        ).casefold()
+    for observation in observation_items:
+        if not isinstance(observation, dict):
+            continue
+        evidence_id = str(observation.get("evidence_id") or "")
+        if evidence_id:
+            evidence_status.setdefault(
+                evidence_id,
+                str(observation.get("evidence_status") or observation.get("source_status") or "source_status_unknown").casefold(),
             )
-            if projected is not None:
-                behavioural_rows.append(projected)
 
+    behavioural_rows: list[dict[str, Any]] = []
+    blocked_observation_statuses = {
+        "observation_source_review_blocked",
+        "historical_observation_source_retired",
+        "observation_source_currentness_unknown",
+        "historical_observation",
+    }
+    for observation in observation_items:
+        if not isinstance(observation, dict):
+            continue
+        evidence_id = str(observation.get("evidence_id") or "")
+        source_status = str(observation.get("source_status") or "").casefold()
+        information_status = str(observation.get("information_status") or "").casefold()
+        if information_status in blocked_observation_statuses:
+            continue
+        if source_status in RETIRED_EVIDENCE_STATUSES or (
+            evidence_id and evidence_status.get(evidence_id) in RETIRED_EVIDENCE_STATUSES
+        ):
+            continue
+        if evidence_id and evidence_status.get(evidence_id) in {"missing_source", "source_status_unknown"}:
+            continue
+        row = dict(observation)
+        row["person_id"] = str(person_id)
+        row["source_record_id"] = str(row.get("id") or "")
+        row["source_record_type"] = "evidence_observation"
+        row["source_id"] = str(row.get("id") or row.get("evidence_id") or "")
+        behavioural_rows.append(row)
 
-        def _behavioural_sort_datetime(value):
-            if isinstance(value, datetime):
-                parsed = value
-            elif isinstance(value, str) and value.strip():
-                try:
-                    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-                except ValueError:
-                    return None
-            else:
-                return None
-            return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    for assertion_item in assertion_items:
+        if not isinstance(assertion_item, dict):
+            continue
+        projected = _accepted_companion_behavioral_row(
+            assertion_item,
+            person_id=str(person_id),
+            evidence_status=evidence_status,
+        )
+        if projected is not None:
+            behavioural_rows.append(projected)
 
-        def _behavioural_row_order(item):
+    observations_requested = only_sources is None or "evidence_observations" in only_sources
+    assertions_requested = only_sources is None or "assertions" in only_sources
+    observation_available = (
+        observations_requested
+        and isinstance(observation_source, dict)
+        and observation_source.get("status") in {"available", "empty", "partial"}
+    )
+    assertion_available = (
+        assertions_requested
+        and isinstance(assertion_source, dict)
+        and assertion_source.get("status") in {"available", "empty", "partial"}
+    )
+    evidence_validation_incomplete = any(
+        str(item.get("evidence_id") or "")
+        and (
+            str(item.get("source_status") or "").casefold() in {"missing_source", "source_status_unknown"}
+            or str(item.get("evidence_id")) not in evidence_status
+        )
+        for item in observation_items if isinstance(item, dict)
+    ) or any(
+        str(item.get("evidence_ids") or "")
+        and any(str(value) not in evidence_status for value in (item.get("evidence_ids") or []))
+        for item in assertion_items if isinstance(item, dict)
+    )
+
+    if observation_available or assertion_available:
+        def _behavioural_row_order(item: dict[str, Any]):
             occurred_at = _behavioural_sort_datetime(item.get("occurred_at"))
             recorded_at = _behavioural_sort_datetime(item.get("recorded_at"))
             return (
@@ -3407,16 +3493,13 @@ def build_lcr_context(
             behavioural_rows,
             person_id=str(person_id),
             truncated=(
-                observation_source.get("has_more", False)
-                or observation_source.get("candidate_scan_complete") is not True
-                or assertion_source.get("has_more", False)
-                or assertion_source.get("candidate_scan_complete") is not True
-                or not assertion_available
+                bool(observation_source and observation_source.get("has_more"))
+                or bool(observation_source and observation_source.get("candidate_scan_complete") is not True)
+                or bool(assertion_source and assertion_source.get("has_more"))
+                or bool(assertion_source and assertion_source.get("candidate_scan_complete") is not True)
+                or (observations_requested and not observation_available)
+                or (assertions_requested and not assertion_available)
                 or evidence_validation_incomplete
-                or any(
-                    str(item.get("evidence_id") or "") not in evidence_status
-                    for item in observation_items
-                )
             ),
         )
     else:
@@ -3435,6 +3518,7 @@ def build_lcr_context(
                 "causal_claims_permitted": False,
             },
         }
+
     behavioural_projection = result.get("behavioral_intelligence") or {}
     if behavioural_projection.get("status") != "unavailable":
         from app.services.behavioral_intelligence import (
