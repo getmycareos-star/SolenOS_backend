@@ -325,6 +325,7 @@ def build_companion_prompt_identity_context(
         "date_format": context.get("date_format"),
         "measurement_system": context.get("measurement_system"),
         "communication_style": context.get("communication_style"),
+        "adaptation_preferences": context.get("adaptation_preferences", {}),
     }
     if greeting_only:
         result["identity_context_status"] = "authenticated_caregiver_only"
