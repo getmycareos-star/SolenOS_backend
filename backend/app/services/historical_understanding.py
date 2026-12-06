@@ -567,9 +567,16 @@ def _build_decision_outcome_understanding(sources: dict[str, Any]) -> dict[str, 
         if linked and decision_id in decisions_by_id:
             decisions_by_id[decision_id]["outcome_ids"].append(outcome_id)
 
+    decision_history_complete = (
+        str(decision_source.get("status") or "") in {"available", "empty"}
+        and decision_source.get("returned_history_complete") is True
+    )
     outcome_history_complete = (
         str(outcome_source.get("status") or "") in {"available", "empty"}
         and outcome_source.get("returned_history_complete") is True
+    )
+    decision_and_outcome_history_complete = (
+        decision_history_complete and outcome_history_complete
     )
     linked_outcomes_by_decision: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for outcome in outcomes:
@@ -582,7 +589,7 @@ def _build_decision_outcome_understanding(sources: dict[str, Any]) -> dict[str, 
         linked = linked_outcomes_by_decision.get(decision_id, [])
         if linked:
             decision["outcome_status"] = "outcome_recorded"
-        elif outcome_history_complete:
+        elif decision_and_outcome_history_complete:
             decision["outcome_status"] = "no_outcome_recorded_in_complete_retrieval"
             if decision["lifecycle_status"] == "recorded":
                 follow_up_candidates.append({
