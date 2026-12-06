@@ -1563,3 +1563,50 @@ def test_appointment_medication_match_keeps_distinct_duplicate_records_ambiguous
     assert status == "ambiguous_existing_medication_record_match"
     assert match is None
     assert {item["medication_id"] for item in matches} == {"med-1", "med-2"}
+
+
+def test_discharge_medication_match_normalizes_punctuation_without_dropping_strength():
+    records = [
+        {"medication_id": "med-1", "name": "Metformin 500 mg"},
+    ]
+    match, count = intelligence_module._match_exact_medication_record(
+        "METFORMIN 500-mg", records
+    )
+    assert count == 1
+    assert match["medication_id"] == "med-1"
+
+
+def test_discharge_medication_match_does_not_merge_different_strengths_or_duplicate_records():
+    records = [
+        {"medication_id": "med-1", "name": "Metformin 500 mg"},
+        {"medication_id": "med-2", "name": "Metformin 1000 mg"},
+    ]
+    match, count = intelligence_module._match_exact_medication_record(
+        "Metformin 500 mg", records
+    )
+    assert count == 1
+    assert match["medication_id"] == "med-1"
+
+    duplicate_records = [
+        {"medication_id": "med-1", "name": "Metformin 500 mg"},
+        {"medication_id": "med-2", "name": "Metformin 500-mg"},
+    ]
+    match, count = intelligence_module._match_exact_medication_record(
+        "Metformin 500 mg", duplicate_records
+    )
+    assert count == 2
+    assert match is None
+
+
+@pytest.mark.parametrize(
+    ("source_text", "expected"),
+    [
+        ("Metformin was discontinued.", "discontinuation_reported"),
+        ("Do not stop Metformin.", None),
+        ("Metformin was not discontinued.", None),
+        ("No discontinuation of Metformin.", None),
+        ("Metformin was not discontinued, but the dose changed.", "medication_instruction_change_reported"),
+    ],
+)
+def test_discharge_change_question_classifier_does_not_turn_negation_into_a_change(source_text, expected):
+    assert intelligence_module._reported_medication_change_kind(source_text) == expected
