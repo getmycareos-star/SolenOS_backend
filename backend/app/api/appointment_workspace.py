@@ -6,6 +6,7 @@ canonical LCR facts. It never promotes a note to a verified clinical fact.
 import hashlib
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional
@@ -17,6 +18,7 @@ from sqlalchemy import text, inspect, case, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.database import get_db
+from app.core.uncertainty_enums import Priority
 from app.api.document_intelligence import (
     _is_paginated_pdf,
     _persisted_unprocessed_pages,
@@ -1999,6 +2001,54 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
         })
         index += 1
 
+    # Medication reconciliation notes are compared only with the person's
+    # current, caregiver-reviewed medication projection. A unique exact name
+    # match can create a professional clarification after caregiver acceptance;
+    # it never changes the medication assertion itself.
+    medication_change_pattern = re.compile(
+        r"\\b(discontinued|discontinue|stopped|stop|held|hold|suspend|"
+        r"dose changed|new dose|dose increased|dose decreased|dose reduced|"
+        r"dose lowered|dose raised|dose adjusted|strength changed|new strength|"
+        r"route changed|frequency changed|schedule changed|new prescription|"
+        r"new medication|medication changed|medicine changed)\\b",
+        re.I,
+    )
+    active_medication_matches = []
+    if any(candidate.get("field") == "medication_information" for candidate in candidates):
+        try:
+            from app.api.care_continuity import current_medication_records
+            active_medication_matches = current_medication_records(request, db).get("medications", [])
+        except Exception:
+            logger.exception("Current medication projection unavailable during appointment reconciliation")
+            active_medication_matches = []
+    for candidate in candidates:
+        if candidate.get("field") != "medication_information":
+            continue
+        quote = str(candidate.get("source_quote") or "")
+        candidate["change_language_detected"] = bool(medication_change_pattern.search(quote))
+        if not candidate["change_language_detected"]:
+            candidate["medication_match_status"] = "no_change_language"
+            continue
+        matches = [
+            item for item in active_medication_matches
+            if isinstance(item, dict)
+            and isinstance(item.get("name"), str)
+            and re.search(r"(?<![A-Za-z0-9])" + re.escape(item["name"].strip()) + r"(?![A-Za-z0-9])", quote, re.I)
+        ]
+        if len(matches) == 1:
+            match = matches[0]
+            candidate["medication_match_status"] = "unique_current_medication_match"
+            candidate["matched_lcr_medication_id"] = str(match.get("medication_id") or "")
+            candidate["matched_lcr_medication_name"] = str(match.get("name") or "")
+            candidate["matched_lcr_medication_status_assertion_id"] = (
+                (match.get("assertion_refs") or {}).get("status")
+                if isinstance(match.get("assertion_refs"), dict) else None
+            )
+        elif len(matches) > 1:
+            candidate["medication_match_status"] = "ambiguous_current_medication_match"
+        else:
+            candidate["medication_match_status"] = "no_exact_current_medication_match"
+
     created = []
     for candidate in candidates:
         proposal_id = _appointment_proposal_id(row.id, row.version_number, candidate["candidate_index"], 1)
@@ -2023,6 +2073,11 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
                     "event_time_text": payload.get("actualVisitDate") if isinstance(payload.get("actualVisitDate"), str) else payload.get("actual_visit_date") if isinstance(payload.get("actual_visit_date"), str) else None,
                     "epistemic_status": "caregiver_reported",
                     "independently_verified": False,
+                    "medication_match_status": candidate.get("medication_match_status"),
+                    "matched_lcr_medication_id": candidate.get("matched_lcr_medication_id"),
+                    "matched_lcr_medication_name": candidate.get("matched_lcr_medication_name"),
+                    "matched_lcr_medication_status_assertion_id": candidate.get("matched_lcr_medication_status_assertion_id"),
+                    "change_language_detected": candidate.get("change_language_detected", False),
                 },
                 source_event_ids_json=[],
                 source_evidence_ids_json=[],
@@ -2295,6 +2350,94 @@ def review_appointment_outcome_proposal(
         # Keep it as a reported observation; proposal lineage does not make the
         # accepted report an AI inference or an independently verified fact.
         assertion.epistemic_state = "reported"
+
+        # A caregiver-approved appointment report can raise a linked
+        # professional clarification, but it never changes medication status.
+        if (
+            original.get("field") == "medication_information"
+            and original.get("change_language_detected") is True
+            and original.get("medication_match_status") == "unique_current_medication_match"
+            and original.get("matched_lcr_medication_id")
+        ):
+            medication_id = str(original["matched_lcr_medication_id"])
+            status_assertion_id = str(original.get("matched_lcr_medication_status_assertion_id") or "")
+            status_claim = db.query(CareAssertion).filter(
+                CareAssertion.id == status_assertion_id,
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type.in_(("medication", "medications")),
+                CareAssertion.subject_id == medication_id,
+                CareAssertion.field.in_(("status", "medication_status")),
+                CareAssertion.assertion_kind == "current_state",
+                CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.asserted_value.ilike("active"),
+            ).with_for_update().first() if status_assertion_id else None
+            source_evidence = db.query(Evidence).filter(
+                Evidence.person_id == person_id,
+                Evidence.ingestion_key == f"appointment-outcome:{proposal.id}"[:128],
+            ).first()
+            if status_claim is not None and source_evidence is not None:
+                question_context = [{
+                    "source_kind": "appointment_workspace",
+                    "source_record_id": record_id,
+                    "source_record_version": revision_number,
+                    "source_proposal_id": proposal.id,
+                    "source_evidence_id": source_evidence.id,
+                    "medication_name": original.get("matched_lcr_medication_name"),
+                    "source_quote": source_quote,
+                    "interpretation": "caregiver_reported_appointment_change_requires_professional_confirmation",
+                }]
+                question_evidence_ids = list(dict.fromkeys([
+                    str(source_evidence.id),
+                    *(str(value) for value in (status_claim.evidence_ids or [])),
+                ]))
+                existing_question = db.query(OpenQuestion).filter(
+                    OpenQuestion.person_id == person_id,
+                    OpenQuestion.subject_type == "medication",
+                    OpenQuestion.subject_id == medication_id,
+                    OpenQuestion.intended_answerer_role == "professional",
+                    OpenQuestion.status == "open",
+                ).with_for_update().first()
+                if existing_question is None:
+                    existing_question = OpenQuestion(
+                        person_id=person_id,
+                        question=(
+                            f"The appointment notes report a change to {original.get('matched_lcr_medication_name')}. "
+                            "Please confirm the current instructions with the prescribing professional or pharmacist "
+                            "before changing or administering this medicine. SolenOS has not changed the medication record."
+                        ),
+                        subject_type="medication",
+                        subject_id=medication_id,
+                        claim_id=status_claim.id,
+                        intended_answerer_role="professional",
+                        intended_answerer_label="Prescribing professional or pharmacist",
+                        necessity="necessary",
+                        necessity_rationale=(
+                            "A caregiver-approved appointment report describes a medication change. "
+                            "The current instruction needs professional confirmation before anyone acts on it."
+                        ),
+                        status="open",
+                        priority=Priority.HIGH,
+                        evidence_ids=question_evidence_ids,
+                        context=question_context,
+                        created_by_caregiver_id=caregiver_id,
+                    )
+                    db.add(existing_question)
+                else:
+                    existing_question.evidence_ids = list(dict.fromkeys([
+                        *(str(value) for value in (existing_question.evidence_ids or [])),
+                        *question_evidence_ids,
+                    ]))
+                    existing_context = list(existing_question.context or [])
+                    if not any(
+                        isinstance(item, dict) and item.get("source_proposal_id") == proposal.id
+                        for item in existing_context
+                    ):
+                        existing_context.extend(question_context)
+                        existing_question.context = existing_context
+                db.flush()
+                original["professional_confirmation_question_id"] = str(existing_question.id)
+                proposal.proposed_change_json = original
+
         assertion_id = assertion.id
         proposal.status = "accepted"
         db.add(AIOutputLCRDecision(
