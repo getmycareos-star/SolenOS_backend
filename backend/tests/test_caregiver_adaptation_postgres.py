@@ -151,7 +151,12 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         json={"expected_version": 1, "care_profile_state": care_state},
     )
     assert care_saved.status_code == 200, care_saved.text
-    assert care_saved.json()["version"] == 2
+    assert care_saved.json()["version"] == 1
+    assert care_saved.json()["care_profile_version"] == 1
+    assert care_saved.json()["revision_version"] == 2
+    combined_history = client.get("/api/v1/caregiver/adaptation/revisions", headers=new_headers)
+    assert [item["version"] for item in combined_history.json()["items"]] == [2, 1]
+    assert combined_history.json()["items"][0]["change_source"] == "care_profile_update"
     assert care_saved.json()["care_profile_state"]["userId"] == "__caregiver_scoped__"
 
     # A second caregiver on the same person receives independent adaptation
