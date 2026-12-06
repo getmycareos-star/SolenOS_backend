@@ -1,0 +1,66 @@
+"""Create durable, caregiver-scoped adaptation state and event history.
+
+Revision ID: 20261206_05_caregiver_adaptation
+Revises: 20261206_04_coverage_corr
+
+Adaptation state is separate from care facts. This migration adds no LCR writes.
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "20261206_05_caregiver_adaptation"
+down_revision = "20261206_04_coverage_corr"
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    bind = op.get_bind()
+    if bind.dialect.name != "postgresql":
+        raise RuntimeError("Caregiver adaptation persistence requires PostgreSQL.")
+    inspector = sa.inspect(bind)
+    required = {"persons", "caregivers"}
+    missing = required - set(inspector.get_table_names())
+    if missing:
+        raise RuntimeError("Caregiver adaptation requires existing identity tables: " + ", ".join(sorted(missing)))
+    if not inspector.has_table("caregiver_adaptation_profiles"):
+        op.create_table(
+            "caregiver_adaptation_profiles",
+            sa.Column("id", sa.String(36), primary_key=True, nullable=False),
+            sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
+            sa.Column("preferences", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
+            sa.Column("capacity_state", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
+            sa.Column("adaptation_state", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("person_id", "caregiver_id", name="uq_caregiver_adaptation_actor"),
+        )
+    if not inspector.has_table("caregiver_adaptation_events"):
+        op.create_table(
+            "caregiver_adaptation_events",
+            sa.Column("id", sa.String(36), primary_key=True, nullable=False),
+            sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("event_type", sa.String(48), nullable=False),
+            sa.Column("source", sa.String(32), nullable=False),
+            sa.Column("event_data", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
+            sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        )
+    inspector = sa.inspect(bind)
+    for name, table, columns in [
+        ("ix_caregiver_adaptation_person_updated", "caregiver_adaptation_profiles", ["person_id", "updated_at"]),
+        ("ix_caregiver_adaptation_events_scope_time", "caregiver_adaptation_events", ["person_id", "caregiver_id", "occurred_at"]),
+        ("ix_caregiver_adaptation_events_type_time", "caregiver_adaptation_events", ["person_id", "event_type", "occurred_at"]),
+    ]:
+        indexes = {item["name"] for item in inspector.get_indexes(table)}
+        if name not in indexes:
+            op.create_index(name, table, columns)
+
+
+def downgrade():
+    # Retain caregiver adaptation history on downgrade; removing it would erase
+    # potentially useful continuity information. Rollback is intentionally additive.
+    pass
