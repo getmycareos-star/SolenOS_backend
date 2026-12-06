@@ -114,6 +114,44 @@ def _event_instant(value: str | None, timezone_name: Any = None) -> datetime | N
         return None
 
 
+def _person_voice_attribution_from_row(row: dict[str, Any]) -> dict[str, Any] | None:
+    source_context = row.get("source_context") if isinstance(row.get("source_context"), dict) else {}
+    field_name = str(row.get("field") or row.get("attribute") or row.get("observation_type") or "")
+    category = str(
+        source_context.get("category")
+        or (field_name.split(".", 1)[1] if field_name.startswith("persons_voice.") else "")
+    ).strip()
+    source_kind = str(source_context.get("source_kind") or "").strip()
+    if source_context.get("kind") != "persons_voice" and not field_name.startswith("persons_voice."):
+        return None
+    return {
+        "category": category or None,
+        "source_kind": source_kind or "unknown",
+        "contributor_label": str(source_context.get("contributor_label") or "")[:160] or None,
+        "communication_method": source_context.get("communication_method"),
+        "support_used": source_context.get("support_used") or source_context.get("support_provided"),
+        "record_kind": source_context.get("record_kind"),
+        "decision_under_consideration": source_context.get("decision_under_consideration"),
+        "decision_context": source_context.get("decision_context"),
+        "participation": source_context.get("participation"),
+        "person_expression": (
+            source_context.get("person_expression")
+            if source_kind == "direct_expression" else None
+        ),
+        "outcome": source_context.get("outcome"),
+        "relationship_to_wishes": source_context.get("relationship_to_wishes"),
+        "rationale": source_context.get("rationale"),
+        "unresolved_questions": source_context.get("unresolved_questions"),
+        "assent_inferred": source_context.get("assent_inferred") is True,
+        "currentness": "not_established",
+        "wording_status": "not_verified_verbatim",
+        "interpretation_limit": (
+            "This is source-attributed Person's Voice information. It is not proof of current wishes, "
+            "decision-making capacity, consent, or agreement."
+        ),
+    }
+
+
 def _content(source: str, row: dict[str, Any]) -> str | None:
     fields = {
         "events": ("title", "description"), "evidence_observations": ("source_passage", "value_text", "context"),
@@ -640,7 +678,17 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 continue
             if not _active(name, row):
                 if info in RETIRED or row.get("superseded_by_observation_ids") or row.get("superseded_by_corrections") or row.get("pending_corrections"):
-                    corrections.append({"source_type": name, "record_id": str(row.get("id") or ""), "status": info or "superseded", "correction_refs": row.get("superseded_by_observation_ids", []) or row.get("superseded_by_corrections", []) or row.get("pending_corrections", []), "recorded_at": _iso(row.get("recorded_at") or row.get("created_at")), "interpretation_limit": str(row.get("interpretation_limit") or "This earlier version is retained for audit history and must not be presented as current accepted truth.")[:1000]})
+                    person_voice_attribution = _person_voice_attribution_from_row(row)
+                    corrections.append({
+                        "source_type": name,
+                        "record_id": str(row.get("id") or ""),
+                        "status": info or "superseded",
+                        "correction_refs": row.get("superseded_by_observation_ids", []) or row.get("superseded_by_corrections", []) or row.get("pending_corrections", []),
+                        "recorded_at": _iso(row.get("recorded_at") or row.get("created_at")),
+                        "person_voice_category": person_voice_attribution.get("category") if person_voice_attribution else None,
+                        "person_voice_attribution": person_voice_attribution,
+                        "interpretation_limit": str(row.get("interpretation_limit") or "This earlier version is retained for audit history and must not be presented as current accepted truth.")[:1000],
+                    })
                 continue
             body = _content(name, row)
             if name == "document_extractions":
@@ -676,41 +724,11 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 event_time, precision = None, precision or "legacy_unverified"
             event_timezone = row.get("occurred_at_timezone") or row.get("timezone") or row.get("timezone_name")
             event_day = _event_day(event_time, event_timezone)
-            source_context = row.get("source_context") if isinstance(row.get("source_context"), dict) else {}
-            field_name = str(row.get("field") or row.get("attribute") or row.get("observation_type") or "")
-            person_voice_category = str(
-                source_context.get("category")
-                or (field_name.split(".", 1)[1] if field_name.startswith("persons_voice.") else "")
-            ).strip()
-            person_voice_source_kind = str(source_context.get("source_kind") or "").strip()
-            person_voice_attribution = None
-            if source_context.get("kind") == "persons_voice" or field_name.startswith("persons_voice."):
-                person_voice_attribution = {
-                    "category": person_voice_category or None,
-                    "source_kind": person_voice_source_kind or "unknown",
-                    "contributor_label": str(source_context.get("contributor_label") or "")[:160] or None,
-                    "communication_method": source_context.get("communication_method"),
-                    "support_used": source_context.get("support_used") or source_context.get("support_provided"),
-                    "record_kind": source_context.get("record_kind"),
-                    "decision_under_consideration": source_context.get("decision_under_consideration"),
-                    "decision_context": source_context.get("decision_context"),
-                    "participation": source_context.get("participation"),
-                    "person_expression": (
-                        source_context.get("person_expression")
-                        if person_voice_source_kind == "direct_expression" else None
-                    ),
-                    "outcome": source_context.get("outcome"),
-                    "relationship_to_wishes": source_context.get("relationship_to_wishes"),
-                    "rationale": source_context.get("rationale"),
-                    "unresolved_questions": source_context.get("unresolved_questions"),
-                    "assent_inferred": source_context.get("assent_inferred") is True,
-                    "currentness": "not_established",
-                    "wording_status": "not_verified_verbatim",
-                    "interpretation_limit": (
-                        "This is source-attributed Person's Voice information. It is not proof of current wishes, "
-                        "decision-making capacity, consent, or agreement."
-                    ),
-                }
+            person_voice_attribution = _person_voice_attribution_from_row(row)
+            person_voice_category = (
+                person_voice_attribution.get("category")
+                if person_voice_attribution else None
+            )
             record = {
                 "record_id": str(row.get("id") or ""), "source_type": name,
                 "person_voice_category": person_voice_category or None,
