@@ -1616,6 +1616,31 @@ def _load_source_schema(bind: Any) -> tuple[frozenset[str], MetaData]:
     # without mutating or deleting the caregiver's original report.
     if "care_record_relationships" in available_tables:
         present.append("care_record_relationships")
+    # Generic care-record relationship endpoints are validated against their
+    # canonical same-person tables before a relationship is exposed as active.
+    relationship_endpoint_tables = {
+        "care_event": "care_events",
+        "event": "care_events",
+        "care_assertion": "care_assertions",
+        "assertion": "care_assertions",
+        "evidence": "evidence",
+        "evidence_observation": "evidence_observations",
+        "observation": "evidence_observations",
+        "situation": "situations",
+        "correction": "corrections",
+        "action": "actions",
+        "care_action_outcome": "care_action_outcomes",
+        "decision": "care_decisions",
+        "care_decision": "care_decisions",
+        "appointment": "appointments",
+        "appointment_workspace": "appointment_workspace_records",
+        "handoff_draft": "handoff_drafts",
+        "care_fact": "care_facts",
+    }
+    present.extend(
+        table_name for table_name in relationship_endpoint_tables.values()
+        if table_name in available_tables
+    )
     # Resolve the authenticated session caregiver to the caregiver_profiles.id
     # used by private observations, perspectives, and context records.
     if "caregiver_profiles" in available_tables:
@@ -2601,6 +2626,157 @@ def build_lcr_context(
                 "recent_records_page"
             ),
         }
+
+    # Project explicit typed care-record relationships as a separate,
+    # person-scoped source. A relationship row is not enough: both endpoints
+    # must resolve to canonical records owned by this same care recipient.
+    if only_sources is None or "relationships" in only_sources:
+        relationship_table = metadata.tables.get("care_record_relationships")
+        relationship_columns = set(relationship_table.c.keys()) if relationship_table is not None else set()
+        relationship_required = {
+            "id", "person_id", "source_type", "source_id", "relationship_type",
+            "relationship_version", "target_type", "target_id", "provenance", "created_at",
+        }
+        if relationship_table is None or not relationship_required.issubset(relationship_columns):
+            sources["relationships"] = {
+                "status": "unavailable_schema",
+                "table": "care_record_relationships",
+                "items": [],
+                "returned_count": 0,
+                "candidate_count": None,
+                "candidate_scan_complete": False,
+                "returned_history_complete": False,
+                "has_more": False,
+                "limit": 0,
+                "offset": 0,
+                "error_code": "relationship_schema_unavailable",
+                "interpretation_limit": (
+                    "Care-record relationships could not be checked. Do not infer that "
+                    "two care records are connected or unrelated."
+                ),
+            }
+        else:
+            relationship_offset = max(0, int(source_offsets.get("relationships", 0) or 0))
+            relationship_limit = max(1, min(int(limit_per_source) * 10, 500))
+            try:
+                relationship_count = int(db.execute(
+                    select(func.count()).select_from(relationship_table).where(
+                        relationship_table.c.person_id == str(person_id)
+                    )
+                ).scalar_one())
+                relationship_rows = [
+                    dict(row) for row in db.execute(
+                        select(
+                            relationship_table.c.id,
+                            relationship_table.c.source_type,
+                            relationship_table.c.source_id,
+                            relationship_table.c.relationship_type,
+                            relationship_table.c.relationship_version,
+                            relationship_table.c.target_type,
+                            relationship_table.c.target_id,
+                            relationship_table.c.provenance,
+                            relationship_table.c.created_by_caregiver_id,
+                            relationship_table.c.created_at,
+                        ).where(
+                            relationship_table.c.person_id == str(person_id)
+                        ).order_by(
+                            relationship_table.c.created_at.asc(),
+                            relationship_table.c.relationship_version.asc(),
+                            relationship_table.c.id.asc(),
+                        ).offset(relationship_offset).limit(relationship_limit)
+                    ).mappings().all()
+                ]
+                endpoint_table_by_type = {
+                    "care_event": "care_events", "event": "care_events",
+                    "care_assertion": "care_assertions", "assertion": "care_assertions",
+                    "evidence": "evidence",
+                    "evidence_observation": "evidence_observations", "observation": "evidence_observations",
+                    "situation": "situations", "correction": "corrections",
+                    "action": "actions", "care_action_outcome": "care_action_outcomes",
+                    "decision": "care_decisions", "care_decision": "care_decisions",
+                    "appointment": "appointments", "appointment_workspace": "appointment_workspace_records",
+                    "handoff_draft": "handoff_drafts", "care_fact": "care_facts",
+                }
+                endpoint_ids_by_table: dict[str, set[str]] = {}
+                for relationship in relationship_rows:
+                    for side in ("source", "target"):
+                        endpoint_type = str(relationship.get(f"{side}_type") or "").casefold()
+                        endpoint_id = str(relationship.get(f"{side}_id") or "")
+                        endpoint_table = endpoint_table_by_type.get(endpoint_type)
+                        if endpoint_table and endpoint_id and endpoint_table in metadata.tables:
+                            endpoint_ids_by_table.setdefault(endpoint_table, set()).add(endpoint_id)
+                verified_endpoint_ids: dict[str, set[str]] = {}
+                endpoint_table_checked: set[str] = set()
+                for endpoint_table_name, endpoint_ids in endpoint_ids_by_table.items():
+                    endpoint_table = metadata.tables[endpoint_table_name]
+                    if not {"id", "person_id"}.issubset(endpoint_table.c.keys()):
+                        continue
+                    endpoint_table_checked.add(endpoint_table_name)
+                    verified_endpoint_ids[endpoint_table_name] = {
+                        str(row[0]) for row in db.execute(
+                            select(endpoint_table.c.id).where(
+                                endpoint_table.c.person_id == str(person_id),
+                                endpoint_table.c.id.in_(sorted(endpoint_ids)),
+                            )
+                        ).all()
+                    }
+                for relationship in relationship_rows:
+                    for side in ("source", "target"):
+                        endpoint_type = str(relationship.get(f"{side}_type") or "").casefold()
+                        endpoint_id = str(relationship.get(f"{side}_id") or "")
+                        endpoint_table_name = endpoint_table_by_type.get(endpoint_type)
+                        if not endpoint_table_name:
+                            state = "unsupported_endpoint_type"
+                        elif endpoint_table_name not in endpoint_table_checked:
+                            state = "endpoint_validation_unavailable"
+                        elif endpoint_id in verified_endpoint_ids.get(endpoint_table_name, set()):
+                            state = "verified_same_person"
+                        else:
+                            state = "not_found_in_same_person"
+                        relationship[f"{side}_endpoint_status"] = state
+                relationship_has_more = relationship_count > relationship_offset + len(relationship_rows)
+                sources["relationships"] = {
+                    "status": (
+                        "partial" if relationship_has_more else
+                        "available" if relationship_rows else
+                        "empty"
+                    ),
+                    "table": "care_record_relationships",
+                    "items": relationship_rows,
+                    "returned_count": len(relationship_rows),
+                    "candidate_count": relationship_count,
+                    "candidate_scan_complete": not relationship_has_more,
+                    "returned_history_complete": relationship_offset == 0 and not relationship_has_more,
+                    "has_more": relationship_has_more,
+                    "limit": relationship_limit,
+                    "offset": relationship_offset,
+                    "next_offset": relationship_offset + len(relationship_rows) if relationship_has_more else None,
+                    "selection": "person_scoped_versioned_relationship_history",
+                    "interpretation_limit": (
+                        "Only relationships whose two endpoints resolve to records in this same "
+                        "care record can be treated as active links. A relationship describes an "
+                        "association, not causation."
+                    ),
+                }
+            except Exception:
+                logger.exception("Care-record relationship projection failed for person %s", person_id)
+                sources["relationships"] = {
+                    "status": "partial",
+                    "table": "care_record_relationships",
+                    "items": [],
+                    "returned_count": 0,
+                    "candidate_count": None,
+                    "candidate_scan_complete": False,
+                    "returned_history_complete": False,
+                    "has_more": False,
+                    "limit": relationship_limit,
+                    "offset": relationship_offset,
+                    "error_code": "relationship_projection_failed",
+                    "interpretation_limit": (
+                        "Care-record relationships could not be fully checked. Do not infer "
+                        "that two care records are connected or unrelated."
+                    ),
+                }
 
     # Resolve transitive claim dependencies against the complete same-person
     # assertion graph, not merely the bounded page returned to the caller.
