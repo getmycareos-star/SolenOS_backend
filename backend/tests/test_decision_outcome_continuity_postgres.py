@@ -13,6 +13,7 @@ from app.main import app
 import app.main as main_module
 from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareStateRevision
+from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.lcr_context import build_lcr_context
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
@@ -446,6 +447,140 @@ def test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation(
                 headers=refreshed_headers,
             )
             assert any(row["id"] == follow_up_id and row["status"] == "completed" for row in fresh_followups.json())
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
+
+
+
+def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(monkeypatch):
+    """A supported claim cannot erase negation, hedging or ambiguity in its source."""
+    database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def override_db():
+        db = test_session_local()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_db
+    monkeypatch.setattr(main_module, "SessionLocal", test_session_local)
+    suffix = uuid.uuid4().hex
+    try:
+        with TestClient(app) as client:
+            owner = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": "Claim qualifier PostgreSQL owner"},
+            )
+            assert owner.status_code == 201, owner.text
+            headers = {"Authorization": "Bearer " + owner.json()["access_token"]}
+            person_id = owner.json()["person"]["id"]
+            caregiver_id = owner.json()["caregiver"]["id"]
+
+            hedge_evidence_id = str(uuid.uuid4())
+            hedge_claim_id = str(uuid.uuid4())
+            hedge_passage = "Sarah reported that Mum may have fallen."
+            negation_evidence_id = str(uuid.uuid4())
+            negation_claim_id = str(uuid.uuid4())
+            negation_passage = "Sarah reported that Mum did not fall."
+            with Session(engine) as db:
+                db.add_all([
+                    Evidence(
+                        id=hedge_evidence_id, person_id=person_id, type="note",
+                        evidence_kind="caregiver_report", epistemic_status="reported",
+                        source_text=hedge_passage, uploaded_by_caregiver_id=caregiver_id,
+                        reported_by_caregiver_id=caregiver_id, collected_by_caregiver_id=caregiver_id,
+                        reported_by_label="Sarah", source_type="caregiver_report",
+                    ),
+                    Evidence(
+                        id=negation_evidence_id, person_id=person_id, type="note",
+                        evidence_kind="caregiver_report", epistemic_status="reported",
+                        source_text=negation_passage, uploaded_by_caregiver_id=caregiver_id,
+                        reported_by_caregiver_id=caregiver_id, collected_by_caregiver_id=caregiver_id,
+                        reported_by_label="Sarah", source_type="caregiver_report",
+                    ),
+                ])
+                db.flush()
+                db.add_all([
+                    CareAssertion(
+                        id=hedge_claim_id, person_id=person_id, subject_type="person",
+                        subject_id=person_id, field="fall", assertion_kind="reported_observation",
+                        asserted_value="Mum fell.", source_label="Sarah",
+                        source_text=hedge_passage, evidence_ids=[hedge_evidence_id],
+                        assertion_status="reported", epistemic_state="reported",
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                    CareAssertion(
+                        id=negation_claim_id, person_id=person_id, subject_type="person",
+                        subject_id=person_id, field="fall", assertion_kind="reported_observation",
+                        asserted_value="Mum fell.", source_label="Sarah",
+                        source_text=negation_passage, evidence_ids=[negation_evidence_id],
+                        assertion_status="reported", epistemic_state="reported",
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                    EvidenceObservation(
+                        id=str(uuid.uuid4()), person_id=person_id, evidence_id=hedge_evidence_id,
+                        observation_kind="caregiver_report", epistemic_status="reported",
+                        subject_label="Mum", attribute="fall", value_text="may have fallen",
+                        source_passage=hedge_passage, source_span_start=0, source_span_end=len(hedge_passage),
+                        negated=False, hedge_marker="may", ambiguity_note="Exact event time was not stated.",
+                        extraction_method="postgresql_regression", extraction_version="test-v1",
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                    EvidenceObservation(
+                        id=str(uuid.uuid4()), person_id=person_id, evidence_id=negation_evidence_id,
+                        observation_kind="caregiver_report", epistemic_status="reported",
+                        subject_label="Mum", attribute="fall", value_text="did not fall",
+                        source_passage=negation_passage, source_span_start=0, source_span_end=len(negation_passage),
+                        negated=True, extraction_method="postgresql_regression", extraction_version="test-v1",
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                ])
+                db.commit()
+
+            def assessment_payload(evidence_id, passage):
+                return {
+                    "status": "supported",
+                    "rationale": "The linked passage was reviewed against the saved claim.",
+                    "policy_version": "claim-assessment-v1",
+                    "evidence_links": [{
+                        "evidence_id": evidence_id,
+                        "relationship": "supports",
+                        "source_passage": passage,
+                        "source_span_start": 0,
+                        "source_span_end": len(passage),
+                    }],
+                }
+
+            dropped_hedge = client.post(
+                f"/api/v1/care-continuity/claims/{hedge_claim_id}/assessments",
+                headers=headers,
+                json=assessment_payload(hedge_evidence_id, hedge_passage),
+            )
+            assert dropped_hedge.status_code == 422, dropped_hedge.text
+            dropped_negation = client.post(
+                f"/api/v1/care-continuity/claims/{negation_claim_id}/assessments",
+                headers=headers,
+                json=assessment_payload(negation_evidence_id, negation_passage),
+            )
+            assert dropped_negation.status_code == 422, dropped_negation.text
+
+            with Session(engine) as db:
+                hedge_claim = db.query(CareAssertion).filter(CareAssertion.id == hedge_claim_id).one()
+                hedge_claim.asserted_value = "Mum may have fallen."
+                db.commit()
+            preserved_qualifiers = client.post(
+                f"/api/v1/care-continuity/claims/{hedge_claim_id}/assessments",
+                headers=headers,
+                json=assessment_payload(hedge_evidence_id, hedge_passage),
+            )
+            assert preserved_qualifiers.status_code == 201, preserved_qualifiers.text
+            saved_link = preserved_qualifiers.json()["evidence_links"][0]
+            assert saved_link["source_span_start"] == 0
+            assert saved_link["source_span_end"] == len(hedge_passage)
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
