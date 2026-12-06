@@ -186,6 +186,19 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
                    "changed_by_caregiver_id", "changed_at"],
         "order": ["changed_at"],
     },
+    "baselines": {
+        "table": "baselines",
+        "required": False,
+        "fields": [
+            "id", "subject_type", "subject_id", "baseline_type",
+            "window_start", "window_end", "event_count", "frequency_per_period",
+            "state_value", "confidence", "is_stable", "observation_density",
+            "coverage_status", "history_completeness", "analysis_version",
+            "documentation_bias_flag", "evidence_ids", "superseded_by_baseline_id",
+            "is_active", "created_at", "updated_at",
+        ],
+        "order": ["created_at"],
+    },
     "change_analyses": {
         "table": "care_delta_runs",
         "required": False,
@@ -2865,6 +2878,59 @@ def build_lcr_context(
     return result
 
 
+def _prompt_safe_personal_baseline_understanding(value: Any) -> dict[str, Any]:
+    """Keep baseline context useful to Companion without forwarding full history."""
+    if not isinstance(value, dict):
+        return {"status": "unavailable", "caregiver_designated": {"established": [], "pending_review": []}, "historical_baselines": [], "limitations": []}
+
+    def compact(rows, allowed):
+        if not isinstance(rows, list):
+            return []
+        output = []
+        for row in rows[:4]:
+            if not isinstance(row, dict):
+                continue
+            item = {}
+            for key in allowed:
+                if key not in row:
+                    continue
+                field = row[key]
+                if key in {"content", "interpretation_limit"} and isinstance(field, str):
+                    field = field[:500 if key == "content" else 300]
+                elif key in {"source_record_ids", "evidence_ids"} and isinstance(field, list):
+                    field = field[:5]
+                item[key] = field
+            output.append(item)
+        return output
+
+    designated = value.get("caregiver_designated") if isinstance(value.get("caregiver_designated"), dict) else {}
+    return {
+        "algorithm_version": value.get("algorithm_version"),
+        "status": value.get("status", "unknown"),
+        "caregiver_designated": {
+            "established": compact(designated.get("established"), (
+                "record_id", "source_type", "subject_type", "subject_id", "field",
+                "content", "epistemic_state", "recorded_by", "event_time",
+                "recorded_at", "evidence_ids", "interpretation_limit",
+            )),
+            "pending_review": compact(designated.get("pending_review"), (
+                "record_id", "source_type", "subject_type", "subject_id", "field",
+                "content", "epistemic_state", "recorded_by", "event_time",
+                "recorded_at", "evidence_ids", "interpretation_limit",
+            )),
+        },
+        "historical_baselines": compact(value.get("historical_baselines"), (
+            "baseline_id", "subject_type", "subject_id", "baseline_state",
+            "window_start", "window_end", "event_count", "frequency_per_period",
+            "confidence", "coverage_status", "history_completeness",
+            "observation_density", "analysis_version", "is_active",
+            "source_record_ids", "interpretation_limit",
+        )),
+        "limitations": [str(item)[:300] for item in value.get("limitations", [])[:4]],
+        "interpretation_boundary": value.get("interpretation_boundary"),
+    }
+
+
 def _prompt_safe_lcr_record(value: Any) -> Any:
     """Remove unreviewed model candidate payloads from Companion prompt records.
 
@@ -3249,6 +3315,9 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 } for item in (context.get("historical_understanding") or {}).get("document_sources", [])[:3]],
                 "patterns": (context.get("historical_understanding") or {}).get("patterns", [])[:3],
                 "preferences": (context.get("historical_understanding") or {}).get("preferences", [])[:3],
+                "personal_baseline_understanding": _prompt_safe_personal_baseline_understanding(
+                    (context.get("historical_understanding") or {}).get("personal_baseline_understanding")
+                ),
                 "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
@@ -3281,6 +3350,14 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
         ]
         for key in ("patterns", "preferences", "changes", "conflicts", "corrections"):
             historical_payload[key] = historical_payload.get(key, [])[:1]
+        baseline_payload = historical_payload.get("personal_baseline_understanding")
+        if isinstance(baseline_payload, dict):
+            baseline_payload["caregiver_designated"] = {
+                group: (baseline_payload.get("caregiver_designated") or {}).get(group, [])[:2]
+                for group in ("established", "pending_review")
+            }
+            baseline_payload["historical_baselines"] = baseline_payload.get("historical_baselines", [])[:3]
+            baseline_payload["limitations"] = baseline_payload.get("limitations", [])[:3]
         historical_payload["missing_information"] = historical_payload.get("missing_information", [])[:2]
         historical_payload["limitations"] = historical_payload.get("limitations", [])[:3]
         coverage_payload = historical_payload.get("coverage")
