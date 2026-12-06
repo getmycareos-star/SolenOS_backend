@@ -382,6 +382,34 @@ def test_companion_safe_person_understanding_preserves_domain_limits_and_is_boun
             "missing_information": [],
         },
         behavioral_intelligence={"status": "unavailable"},
+        functional_independence={
+            "person_id": "person-1",
+            "version": "functional-independence.v1",
+            "retrieval_status": "available",
+            "history_complete": True,
+            "profiles": [{
+                "activity": "dressing",
+                "activity_label": "Dressing",
+                "baseline": {"label": "Independent", "provisional": True},
+                "current": {
+                    "assistance_required_label": "Needs verbal prompting",
+                    "demonstrated_ability_label": None,
+                    "assistance_received_label": "Needs verbal prompting",
+                    "observed_at": "2026-12-01T09:00:00+00:00",
+                    "recorded_at": "2026-12-01T09:15:00+00:00",
+                    "observer_label": "Daughter",
+                },
+                "change": "increased_assistance",
+                "preserved_ability_observed": False,
+                "potential_support_gap": None,
+                "evidence_ids": ["evidence-1"],
+            }],
+            "overall_interpretation": {
+                "status": "evidence_available",
+                "statement": "Only explicitly recorded activities are described.",
+                "unobserved_activities_are_unknown": True,
+            },
+        },
     )
     safe = _prompt_safe_person_understanding(projection)
     assert safe["status"] == "unknown"
@@ -392,6 +420,12 @@ def test_companion_safe_person_understanding_preserves_domain_limits_and_is_boun
     assert safe["dimensions"]["mobility"]["status"] == "unknown"
     assert safe["dimensions"]["mobility"]["reporting_activity"]["is_observation_coverage"] is False
     assert safe["relationships"]["causation_established"] is False
+    functional = safe["functional_ability_intelligence"]
+    assert functional["status"] == "evidence_available"
+    assert functional["profiles"][0]["activity"] == "dressing"
+    assert functional["profiles"][0]["baseline"]["provisional"] is True
+    assert functional["profiles"][0]["current"]["observer_label"] == "Daughter"
+    assert functional["unobserved_activities_are_unknown"] is True
 
 
 
