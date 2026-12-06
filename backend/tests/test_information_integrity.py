@@ -2,10 +2,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 import pytest
+import inspect
 from datetime import timezone
 
 from app.core.database import Base
 from app.main import app  # register the complete ORM metadata before create_all
+from app.api.care_continuity import get_information_integrity_overview, get_information_integrity_history_as_of
 from app.models.care import Person, Caregiver, Evidence, Correction
 from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency, EvidenceReviewRecord
 from app.models.uncertainty import Contradiction, InformationGap
@@ -463,3 +465,12 @@ def test_integrity_overview_does_not_expose_foreign_claim_ids_from_dependency_ed
         assert "dependency-foreign-claim" not in str(result)
     finally:
         db.close()
+
+
+
+def test_integrity_routes_derive_person_scope_from_authenticated_session():
+    routes = {route.path for route in app.routes}
+    assert "/api/v1/care-continuity/information-integrity/overview" in routes
+    assert "/api/v1/care-continuity/information-integrity/history" in routes
+    assert "person_id" not in inspect.signature(get_information_integrity_overview).parameters
+    assert "person_id" not in inspect.signature(get_information_integrity_history_as_of).parameters
