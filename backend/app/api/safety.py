@@ -48,7 +48,7 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
-from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review, hazard_resolution_block_reason, validate_follow_up_creation, validate_follow_up_status_change
+from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review, hazard_resolution_block_reason, validate_follow_up_creation, validate_follow_up_status_change, validate_follow_up_reassignment
 import uuid
 import os
 import hmac
@@ -903,6 +903,32 @@ def update_safety_incident(
             if follow_up is None:
                 raise HTTPException(status_code=404, detail="Safety follow-up not found in this incident")
             event_payload = validate_follow_up_status_change(follow_up, payload, caregiver_id)
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+            evidence_ids = sorted(set(incident["evidence_ids"]) | set(follow_up.get("evidence_ids") or []))
+        elif action == "reassign_follow_up":
+            require_caregiver_permission(
+                db, authorized_person_id, caregiver_id, "manage_handoffs",
+                request_id=getattr(request.state, "request_id", None),
+            )
+            follow_up_id = str(payload.get("follow_up_id") or "")
+            follow_up = next(
+                (item for item in incident.get("follow_ups", []) if item.get("follow_up_id") == follow_up_id),
+                None,
+            )
+            if follow_up is None:
+                raise HTTPException(status_code=404, detail="Safety follow-up not found in this incident")
+            event_payload = validate_follow_up_reassignment(follow_up, payload, caregiver_id)
+            new_owner = db.query(CaregiverAccessGrant).filter(
+                CaregiverAccessGrant.caregiver_id == event_payload["assigned_to"],
+                CaregiverAccessGrant.person_id == authorized_person_id,
+                CaregiverAccessGrant.status == "active",
+                CaregiverAccessGrant.revoked_at.is_(None),
+                CaregiverAccessGrant.access_scope == "full_record",
+            ).first()
+            if new_owner is None:
+                raise HTTPException(status_code=404, detail="The new caregiver does not have active access to this care record")
+            if "manage_handoffs" not in (new_owner.permissions or []):
+                raise HTTPException(status_code=403, detail="The new caregiver cannot accept or update safety follow-ups")
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(follow_up.get("evidence_ids") or []))
         elif action == "link_evidence":
