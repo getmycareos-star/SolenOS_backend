@@ -55,7 +55,7 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 - Usefulness feedback is subjective and cannot establish causal burden reduction.
 - The frontend policy currently has its own 21-day expiry rule; the backend Companion context applies the same 21-day lookback to explicit capacity reports.
 - Broader adaptation across Documents, Appointments, Handoffs, and notification dispatch remains incomplete. Their current workflows must not be described as fully adaptive.
-- No production migration or deployment is authorized by this implementation work. PostgreSQL migration and test workflows must pass before a production rollout is considered.
+- No explicit deployment action was invoked. Because these changes were committed directly to `main`, repository-configured automatic deployment may still run; verify Railway's deployment state before assuming the runtime is unchanged. No production migration should be intentionally applied until PostgreSQL migration and test workflows pass and deployment is explicitly approved.
 
 ## Verification added
 
