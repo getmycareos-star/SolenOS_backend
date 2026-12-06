@@ -656,6 +656,9 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             "original_source_reference": source_by_ref[item["source_ref"]].get("details", {}).get("original_source_reference"),
             "page_references": source_by_ref[item["source_ref"]].get("details", {}).get("page_references"),
         } for item in generated_sections if item.get("source_ref") in included_source_refs]
+        source_fingerprints = _capture_handoff_source_fingerprints(
+            db, person_id, validated_source_records,
+        )
         snapshot = {
             "purpose": approved_draft.purpose,
             "audience": approved_draft.audience,
@@ -668,6 +671,8 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             "source_references": source_references,
             "source_record_ids": source_record_ids,
             "source_record_tables": validated_source_records,
+            "source_record_fingerprints": source_fingerprints,
+            "source_freshness_captured_at": datetime.now(timezone.utc).isoformat(),
             "prepared_at": approved_draft.created_at.isoformat() if approved_draft.created_at else None,
             "stored_at": datetime.now(timezone.utc).isoformat(),
             "caregiver_reviewed": True,
