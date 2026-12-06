@@ -1168,3 +1168,36 @@ def test_date_only_supervision_reports_compare_only_on_the_same_explicit_date():
         "status": "open", "evidence_ids": [], "supervision_reviews": reviews,
     }])
     assert signals["supervision_report_variances"] == []
+
+
+def test_unreconciled_same_caregiver_supervision_reports_can_also_conflict():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "same-reporter-conflict",
+        "category": "supervision_or_left_alone",
+        "status": "under_review",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {
+                "review_id": "same-a",
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "coverage_window_start": "2026-12-01T20:00:00+00:00",
+                "coverage_window_end": "2026-12-02T06:00:00+00:00",
+            },
+            {
+                "review_id": "same-b",
+                "supervision_need": "periodic_check_ins",
+                "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "coverage_window_start": "2026-12-01T21:00:00+00:00",
+                "coverage_window_end": "2026-12-02T05:00:00+00:00",
+            },
+        ],
+    }])
+    assert len(signals["supervision_report_variances"]) == 1
+    assert signals["supervision_report_variances"][0]["automatic_winner_selected"] is False
