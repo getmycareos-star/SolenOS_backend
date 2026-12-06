@@ -2778,6 +2778,119 @@ def build_lcr_context(
                     ),
                 }
 
+    # Decision outcomes are only meaningful when their parent decision and
+    # every cited source resolve inside the same care record. This protects
+    # downstream outcome understanding from legacy/direct-SQL misbinding.
+    if only_sources is None or "decision_outcomes" in only_sources:
+        outcome_source = sources.get("decision_outcomes")
+        if isinstance(outcome_source, dict) and outcome_source.get("items"):
+            decision_table = metadata.tables.get("care_decisions")
+            evidence_table = metadata.tables.get("evidence")
+            event_table = metadata.tables.get("care_events")
+            outcome_items = outcome_source.get("items") or []
+
+            def _reference_ids(value: Any) -> list[str]:
+                if isinstance(value, str):
+                    try:
+                        value = json.loads(value)
+                    except (TypeError, ValueError):
+                        return []
+                if not isinstance(value, (list, tuple, set)):
+                    return []
+                return list(dict.fromkeys(
+                    str(item).strip() for item in value
+                    if isinstance(item, (str, int)) and str(item).strip()
+                ))
+
+            decision_ids = {
+                str(item.get("decision_id") or "").strip()
+                for item in outcome_items if isinstance(item, dict) and item.get("decision_id")
+            }
+            decision_ids.discard("")
+            verified_decision_ids: set[str] = set()
+            if (
+                decision_table is not None
+                and {"id", "person_id"}.issubset(decision_table.c.keys())
+                and decision_ids
+            ):
+                verified_decision_ids = {
+                    str(row[0]) for row in db.execute(
+                        select(decision_table.c.id).where(
+                            decision_table.c.person_id == str(person_id),
+                            decision_table.c.id.in_(sorted(decision_ids)),
+                        )
+                    ).all()
+                }
+
+            all_evidence_ids = {
+                evidence_id
+                for item in outcome_items if isinstance(item, dict)
+                for evidence_id in _reference_ids(item.get("evidence_ids"))
+            }
+            all_event_ids = {
+                event_id
+                for item in outcome_items if isinstance(item, dict)
+                for event_id in _reference_ids(item.get("source_event_ids"))
+            }
+            verified_evidence_ids: set[str] = set()
+            evidence_validation_available = (
+                evidence_table is not None
+                and {"id", "person_id"}.issubset(evidence_table.c.keys())
+            )
+            if all_evidence_ids and evidence_validation_available:
+                conditions = [
+                    evidence_table.c.person_id == str(person_id),
+                    evidence_table.c.id.in_(sorted(all_evidence_ids)),
+                ]
+                if "evidence_status" in evidence_table.c:
+                    conditions.append(or_(
+                        evidence_table.c.evidence_status.is_(None),
+                        func.lower(evidence_table.c.evidence_status) != "deleted_by_caregiver",
+                    ))
+                verified_evidence_ids = {
+                    str(row[0]) for row in db.execute(
+                        select(evidence_table.c.id).where(*conditions)
+                    ).all()
+                }
+            verified_event_ids: set[str] = set()
+            event_validation_available = (
+                event_table is not None
+                and {"id", "person_id"}.issubset(event_table.c.keys())
+            )
+            if all_event_ids and event_validation_available:
+                verified_event_ids = {
+                    str(row[0]) for row in db.execute(
+                        select(event_table.c.id).where(
+                            event_table.c.person_id == str(person_id),
+                            event_table.c.id.in_(sorted(all_event_ids)),
+                        )
+                    ).all()
+                }
+
+            for item in outcome_items:
+                if not isinstance(item, dict):
+                    continue
+                decision_id = str(item.get("decision_id") or "").strip()
+                item["decision_link_status"] = (
+                    "verified_same_person" if decision_id in verified_decision_ids
+                    else "not_found_in_same_person" if decision_table is not None
+                    else "decision_validation_unavailable"
+                )
+                evidence_ids = _reference_ids(item.get("evidence_ids"))
+                item["evidence_reference_status"] = (
+                    "not_provided" if not evidence_ids else
+                    "verified_same_person" if evidence_validation_available and set(evidence_ids).issubset(verified_evidence_ids) else
+                    "not_found_or_unavailable"
+                )
+                item["unresolved_evidence_ids"] = sorted(set(evidence_ids) - verified_evidence_ids)
+                event_ids = _reference_ids(item.get("source_event_ids"))
+                item["source_event_reference_status"] = (
+                    "not_provided" if not event_ids else
+                    "verified_same_person" if event_validation_available and set(event_ids).issubset(verified_event_ids) else
+                    "not_found_or_unavailable"
+                )
+                item["unresolved_source_event_ids"] = sorted(set(event_ids) - verified_event_ids)
+
     # Resolve transitive claim dependencies against the complete same-person
     # assertion graph, not merely the bounded page returned to the caller.
     # This is a read-time currentness overlay: it never edits caregiver claims
