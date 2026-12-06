@@ -56,7 +56,7 @@ _INTENT_PATTERNS = (
     )),
     ("person_wishes", re.compile(
         r"\b(wish(?:es)?|want(?:s|ed)?|would like|would rather|values?|"
-        r"what matters|personal goals?|hopes?)\b", re.I,
+        r"what matters|important to (?:him|her|them)|personal goals?|hopes?)\b", re.I,
     )),
     ("caregiver_clarification", re.compile(
         r"\b(clarif(?:y|ication)|ask another caregiver|ask the family|"
