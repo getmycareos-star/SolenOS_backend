@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+from validate_quality_contracts import validate_registry
+
 ROOT = Path(__file__).resolve().parents[2]
 GOVERNANCE = ROOT / "docs" / "governance"
 MASTER = ROOT / "docs" / "SOLENOS_MASTER_VALUES.md"
@@ -104,11 +106,16 @@ def main() -> None:
     if "NOT CERTIFIED" not in release:
         fail("initial release report must explicitly state NOT CERTIFIED")
 
+    quality_errors = validate_registry(ROOT)
+    if quality_errors:
+        for error in quality_errors:
+            fail(f"quality contract register: {error}")
+
     print(
         "PASS: constitutional governance documents are structurally complete "
         "(40 canonical values; working rules 01–100 covered once; enforcement "
-        "matrix and test coverage sections present). This is not a behavioral "
-        "compliance certification."
+        "matrix, test coverage and executable quality contract mappings present). "
+        "This is not a behavioral compliance certification."
     )
 
 
