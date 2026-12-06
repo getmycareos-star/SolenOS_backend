@@ -1525,3 +1525,12 @@ def test_significance_snapshot_preserves_resolved_conflict_remainder_and_resolut
         db.close()
     finally:
         teardown_db()
+
+
+def test_missing_or_malformed_baseline_confidence_fails_closed():
+    from app.core.change_enums import BaselineConfidence
+    from app.services.significance import _baseline_confidence
+
+    assert _baseline_confidence(None) == BaselineConfidence.INSUFFICIENT
+    assert _baseline_confidence("not-a-confidence-level") == BaselineConfidence.INSUFFICIENT
+    assert _baseline_confidence("low") == BaselineConfidence.LOW
