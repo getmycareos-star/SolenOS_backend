@@ -880,6 +880,22 @@ def test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time
             ))
             db.commit()
 
+        # Verify the exact persisted grant before invoking the background worker.
+        # This separates a bad fixture/migration from a worker authorization bug.
+        from app.services.scal_authorization import evaluate_caregiver_grant
+        with Session() as db:
+            persisted_grant = db.query(CaregiverAccessGrant).filter(
+                CaregiverAccessGrant.person_id == person_id,
+                CaregiverAccessGrant.caregiver_id == caregiver_id,
+            ).one()
+            policy = evaluate_caregiver_grant(persisted_grant, "add_evidence")
+            assert policy.allowed, {
+                "reason_code": policy.reason_code,
+                "status": persisted_grant.status,
+                "access_scope": persisted_grant.access_scope,
+                "permissions": persisted_grant.permissions,
+            }
+
         result = worker._reconcile_daily_capture_delta(
             person_id=person_id,
             caregiver_id=caregiver_id,
