@@ -595,11 +595,14 @@ def build_incident_recurrence(incidents: list[dict[str, Any]]) -> list[dict[str,
 
     patterns = []
     for category, records in sorted(grouped.items()):
-        records.sort(key=lambda item: (
-            item["event_date"] is None,
-            item["event_date"] or "",
-            item["incident_id"],
-        ))
+        records.sort(
+            key=lambda item: (
+                item["event_date"] is not None,
+                item["event_date"] or "",
+                item["incident_id"],
+            ),
+            reverse=True,
+        )
         event_days = sorted({item["event_date"] for item in records if item["event_date"]})
         active_count = sum(item["status"] not in {"resolved", "dismissed"} for item in records)
         patterns.append({
@@ -624,7 +627,7 @@ def build_incident_recurrence(incidents: list[dict[str, Any]]) -> list[dict[str,
                 or item["journal_integrity_status"] != "current"
                 for item in records
             ),
-            "records": records[-100:],
+            "records": records[:100],
             "records_truncated": len(records) > 100,
             "recorded_time_used_as_event_time": False,
         })
