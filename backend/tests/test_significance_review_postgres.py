@@ -146,6 +146,16 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
         assert stored.actor_caregiver_id == owner["caregiver"]["id"]
         assert stored.evidence_ids == [source_id]
         assert db.query(SignificanceAssessmentReviewEvent).filter_by(assessment_id=assessment_id).count() == 1
+        truncate_trigger = db.execute(text("""
+            SELECT tgtype, tgenabled
+            FROM pg_trigger
+            WHERE tgrelid = 'significance_assessment_review_events'::regclass
+              AND tgname = 'trg_significance_assessment_review_no_truncate'
+              AND NOT tgisinternal
+        """)).one()
+        # BEFORE (2) + statement-level (no ROW bit) + TRUNCATE (32) = 34.
+        assert truncate_trigger.tgtype == 34
+        assert truncate_trigger.tgenabled == "O"
         assessment = db.query(SignificanceAssessment).filter_by(id=assessment_id).one()
         assert assessment.explanation == "The available history is insufficient to establish a reliable change."
         assert assessment.is_active is True
