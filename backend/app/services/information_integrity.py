@@ -201,25 +201,6 @@ def build_information_integrity_overview(
         or dependency_owner.get(str(edge.depends_on_claim_id)) != person_id
     ]
 
-    dependency_reassessment_ids = []
-    for edge in dependencies:
-        dependent_id = str(edge.claim_id)
-        upstream_id = str(edge.depends_on_claim_id)
-        dependent = dependency_claim_by_id.get(dependent_id)
-        upstream = dependency_claim_by_id.get(upstream_id)
-        if dependent is None or upstream is None:
-            continue
-        upstream_lifecycle = str(upstream.assertion_status or "").casefold()
-        upstream_revision = latest_revision_by_target.get(upstream_id)
-        dependent_revision = latest_revision_by_target.get(dependent_id)
-        upstream_changed = _utc(upstream_revision.changed_at if upstream_revision else upstream.recorded_at)
-        dependent_changed = _utc(dependent_revision.changed_at if dependent_revision else dependent.recorded_at)
-        if (
-            upstream_lifecycle in _TERMINAL_ASSERTION_STATES
-            or (upstream_changed is not None and dependent_changed is not None and upstream_changed > dependent_changed)
-        ):
-            dependency_reassessment_ids.append(dependent_id)
-
     source_relationships = (
         db.query(EvidenceSourceRelationship)
         .filter(EvidenceSourceRelationship.person_id == person_id)
@@ -244,7 +225,7 @@ def build_information_integrity_overview(
         .limit(bounded_limit)
         .all()
     )
-    latest_freshness: dict[str, Any] = {}
+    latest_freshness: dict[tuple[str, str], Any] = {}
     for row in freshness:
         latest_freshness.setdefault((str(row.evidence_id), str(row.policy_id)), row)
     freshness_counts = Counter(str(row.freshness_status or "unclassified") for row in latest_freshness.values())
@@ -268,6 +249,26 @@ def build_information_integrity_overview(
     }
     active_assertion_ids = {str(row.id) for row in active_assertions}
     assertions_without_revision = sorted(active_assertion_ids - assertion_revision_ids)
+
+    dependency_reassessment_ids = []
+    for edge in dependencies:
+        dependent_id = str(edge.claim_id)
+        upstream_id = str(edge.depends_on_claim_id)
+        dependent = dependency_claim_by_id.get(dependent_id)
+        upstream = dependency_claim_by_id.get(upstream_id)
+        if dependent is None or upstream is None:
+            continue
+        upstream_lifecycle = str(upstream.assertion_status or "").casefold()
+        upstream_revision = latest_revision_by_target.get(upstream_id)
+        dependent_revision = latest_revision_by_target.get(dependent_id)
+        upstream_changed = _utc(upstream_revision.changed_at if upstream_revision else upstream.recorded_at)
+        dependent_changed = _utc(dependent_revision.changed_at if dependent_revision else dependent.recorded_at)
+        if (
+            upstream_lifecycle in _TERMINAL_ASSERTION_STATES
+            or (upstream_changed is not None and dependent_changed is not None and upstream_changed > dependent_changed)
+        ):
+            dependency_reassessment_ids.append(dependent_id)
+
 
     evidence_time_unknown = _count(
         db.query(func.count(Evidence.id)).filter(
