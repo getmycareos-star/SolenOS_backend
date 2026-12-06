@@ -679,6 +679,31 @@ def get_safety_incidents(
     }
 
 
+@router.get("/caregivers/{person_id}")
+def list_safety_follow_up_caregivers(
+    person_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    _require_safety_permission(request, db, "manage_handoffs")
+    authorized_person_id, _ = _scoped_identity(request, db)
+    if person_id != authorized_person_id:
+        raise HTTPException(status_code=403, detail="Caregiver choices are scoped to the authenticated care record")
+    rows = (
+        db.query(Caregiver.id, Caregiver.name, Caregiver.relationship)
+        .filter(Caregiver.person_id == authorized_person_id)
+        .order_by(Caregiver.name.asc(), Caregiver.id.asc())
+        .all()
+    )
+    return {
+        "person_id": authorized_person_id,
+        "caregivers": [
+            {"id": str(row.id), "name": row.name, "relationship": row.relationship}
+            for row in rows
+        ],
+    }
+
+
 @router.post("/incidents/{person_id}", status_code=201)
 def create_safety_incident(
     person_id: str,
