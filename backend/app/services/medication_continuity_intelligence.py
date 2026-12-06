@@ -278,8 +278,29 @@ def assess_medication_continuity(
                     uncertain_administration.append({**item, "classification": "administration_status_uncertain"})
                 if status == "scheduled":
                     scheduled_doses.append({**item, "classification": "scheduled_not_confirmed_as_given"})
-                if status in {"running_low", "out_of_stock", "refill_requested", "pharmacy_unavailable"}:
+                note_norm = _normal(item.get("note")).replace("_", " ")
+                if status in {"running_low", "out_of_stock", "refill_requested", "pharmacy_unavailable"} or any(
+                    term in note_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage", "supply issue")
+                ):
                     availability.append({**item, "classification": "reported_availability_issue"})
+                if any(term in note_norm for term in ("side effect", "adverse effect", "reaction after")):
+                    side_effects.append({
+                        **item,
+                        "classification": "reported_possible_side_effect",
+                        "causation_established": False,
+                    })
+                if any(term in note_norm for term in (
+                    "medication started", "medicine started", "prescription started",
+                    "medication stopped", "medicine stopped", "discontinued",
+                    "dose changed", "dose increased", "dose decreased", "dose reduced",
+                    "dose lowered", "dose raised", "dose adjusted", "strength changed",
+                    "frequency changed", "new prescription", "treatment changed",
+                )):
+                    treatment_changes.append({
+                        **item,
+                        "classification": "reported_treatment_change",
+                        "requires_confirmation": True,
+                    })
                 if status == "other":
                     other_medication_reports.append({**item, "classification": "other_caregiver_medication_report"})
             continue
