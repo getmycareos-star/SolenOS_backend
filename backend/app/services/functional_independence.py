@@ -279,6 +279,8 @@ def build_functional_independence_intelligence(
                 "assistance_received": latest["assistance_received"],
                 "assistance_received_label": LEVEL_LABELS.get(latest["assistance_received"]) if latest["assistance_received"] else None,
                 "observed_at": latest["occurred_at"],
+                "recorded_at": latest["recorded_at"],
+                "observer_label": latest["observer_label"],
                 "evidence_ids": [latest["evidence_id"]],
             } if latest else None,
             "change": change,
