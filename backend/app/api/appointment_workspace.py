@@ -2028,12 +2028,12 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
         candidate["change_language_detected"] = bool(medication_change_pattern.search(quote))
         candidate["reported_change_fields"] = [
             field for field, pattern in (
-                ("dose", r"\\b(?:dose|dosage)\\b"),
-                ("strength", r"\\bstrength\\b"),
-                ("route", r"\\broute\\b"),
-                ("frequency", r"\\bfrequency\\b"),
-                ("schedule", r"\\bschedule\\b"),
-                ("formulation", r"\\bformulation\\b"),
+                ("dose", r"\b(?:dose|dosage)\b"),
+                ("strength", r"\bstrength\b"),
+                ("route", r"\broute\b"),
+                ("frequency", r"\bfrequency\b"),
+                ("schedule", r"\bschedule\b"),
+                ("formulation", r"\bformulation\b"),
             )
             if re.search(pattern, quote, re.I)
         ]
