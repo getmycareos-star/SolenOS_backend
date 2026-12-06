@@ -582,7 +582,9 @@
         "qwen_failure_on_main",
         "missing_test_artifact",
         "branch_protection_not_enforced",
-        "artifact_tampering_after_upload"
+        "artifact_tampering_after_upload",
+        "duplicate_contract_result_id",
+        "non_object_contract_result"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
@@ -599,7 +601,9 @@
         "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_changed_workflow_run_id",
         "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_postgres_job_is_missing",
         "backend/tests/test_quality_run_evidence.py::test_push_gate_requires_backend_postgres_qwen_and_exact_test_evidence",
-        "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_exact_quality_test_report_is_missing"
+        "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_exact_quality_test_report_is_missing",
+        "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_duplicate_contract_result_ids",
+        "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_non_object_contract_result"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -631,6 +635,12 @@
         ],
         "missing_test_artifact": [
           "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_exact_quality_test_report_is_missing"
+        ],
+        "duplicate_contract_result_id": [
+          "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_duplicate_contract_result_ids"
+        ],
+        "non_object_contract_result": [
+          "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_non_object_contract_result"
         ]
       },
       "uncovered_failure_modes": [
