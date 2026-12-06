@@ -924,7 +924,7 @@ def get_caregiver_adaptation_outcomes(
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
         CaregiverAdaptationEvent.event_type == "adaptation_feedback",
         CaregiverAdaptationEvent.recorded_at >= effort_since,
-    ).order_by(CaregiverAdaptationEvent.recorded_at.desc()).limit(101).all()
+    ).order_by(CaregiverAdaptationEvent.recorded_at.desc(), CaregiverAdaptationEvent.id.desc()).limit(101).all()
     effort_truncated = len(effort_rows) > 100
     effort_rows = effort_rows[:100]
     effort_distribution: dict[str, int] = {}
