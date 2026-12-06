@@ -376,6 +376,8 @@ def create_safety_event(
     authorized_person_id, caregiver_id = _scoped_identity(request, db)
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Safety events are scoped to the authenticated care record")
+    if subject_type == "safety_incident":
+        raise HTTPException(status_code=422, detail="Safety incident journal events must use the incident lifecycle endpoint")
     if evidence_ids:
         found = db.query(Evidence.id).filter(Evidence.person_id == authorized_person_id, Evidence.id.in_(evidence_ids)).count()
         if found != len(set(evidence_ids)) or len(evidence_ids) != len(set(evidence_ids)):
