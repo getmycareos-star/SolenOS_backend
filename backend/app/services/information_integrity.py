@@ -408,6 +408,8 @@ def build_information_integrity_overview(
         warnings.append("One or more purpose-specific evidence completeness assessments are partial, missing, or undetermined.")
     if invalid_dependency_edges:
         warnings.append("One or more claim dependency edges do not resolve inside this person's record.")
+    if unassessed_independence:
+        warnings.append("Some recorded source relationships have unknown or unclassified independence; they must not be counted as independent corroboration.")
     if pending_receipts:
         warnings.append("One or more care-continuity executions have pending or failed stages.")
     if assertions_without_revision:
