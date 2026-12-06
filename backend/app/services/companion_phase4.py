@@ -49,6 +49,8 @@ _INTENT_PATTERNS = (
     ("person_identity", re.compile(
         r"\b(who is (?:this )?person|who (?:is|was) (?:he|she|they)|tell me about (?:him|her|them|this person)|"
         r"life story|personal background|personal history|interests and roles|"
+        r"what (?:are|were) (?:his|her|their) (?:hobbies|interests|roles|relationships|background|personality)|"
+        r"(?:hobbies|interests|background|life history) of (?:him|her|them)|"
         r"what makes (?:him|her|them) who (?:he|she|they) (?:is|are))\b", re.I,
     )),
     ("person_wishes", re.compile(
