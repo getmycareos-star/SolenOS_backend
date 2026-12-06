@@ -692,6 +692,73 @@
         "No clinical expert review or prospective clinical validation is established."
       ],
       "verification_state": "partially_mapped"
+    },
+    {
+      "id": "QG-PRODUCT-TELEMETRY-001",
+      "domain": "privacy_preserving_product_quality_telemetry",
+      "severity": "critical",
+      "invariant": "Product quality telemetry is consent-gated, caregiver-scoped, bounded to allowlisted non-care-content metadata, non-clinical, withdrawable, and must never write to or alter the LCR.",
+      "authoritative_boundary": "Backend continuous-learning event/feedback API, consent and acknowledgement checks, caregiver scoping, aggregate threshold, withdrawal erasure and reviewer audit.",
+      "required_failure_modes": [
+        "event_without_opt_in",
+        "cross_caregiver_learning_read",
+        "feedback_without_acknowledgements",
+        "consent_withdrawal_leaves_product_data",
+        "telemetry_mutates_lcr",
+        "aggregate_below_k_threshold",
+        "reviewer_identity_disclosure",
+        "raw_care_content_in_event_payload",
+        "raw_event_retention_unbounded",
+        "telemetry_failure_blocks_care_operation"
+      ],
+      "test_files": [
+        "backend/tests/test_continuous_learning_postgres.py"
+      ],
+      "test_nodeids": [
+        "backend/tests/test_continuous_learning_postgres.py::test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals",
+        "backend/tests/test_continuous_learning_postgres.py::test_feedback_is_caregiver_scoped_and_withdrawable",
+        "backend/tests/test_continuous_learning_postgres.py::test_learning_summary_cannot_cross_care_record_boundary",
+        "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement",
+        "backend/tests/test_continuous_learning_postgres.py::test_revoking_improvement_consent_erases_product_learning_not_the_care_record",
+        "backend/tests/test_continuous_learning_postgres.py::test_usage_collection_is_not_persisted_without_explicit_opt_in",
+        "backend/tests/test_continuous_learning_postgres.py::test_recurrence_signal_has_audited_human_review_without_identity_disclosure",
+        "backend/tests/test_continuous_learning_postgres.py::test_usage_requires_all_privacy_acknowledgements_even_after_improvement_toggle"
+      ],
+      "failure_mode_coverage": {
+        "event_without_opt_in": [
+          "backend/tests/test_continuous_learning_postgres.py::test_usage_collection_is_not_persisted_without_explicit_opt_in"
+        ],
+        "cross_caregiver_learning_read": [
+          "backend/tests/test_continuous_learning_postgres.py::test_learning_summary_cannot_cross_care_record_boundary"
+        ],
+        "feedback_without_acknowledgements": [
+          "backend/tests/test_continuous_learning_postgres.py::test_usage_requires_all_privacy_acknowledgements_even_after_improvement_toggle"
+        ],
+        "consent_withdrawal_leaves_product_data": [
+          "backend/tests/test_continuous_learning_postgres.py::test_revoking_improvement_consent_erases_product_learning_not_the_care_record"
+        ],
+        "aggregate_below_k_threshold": [
+          "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement"
+        ],
+        "reviewer_identity_disclosure": [
+          "backend/tests/test_continuous_learning_postgres.py::test_recurrence_signal_has_audited_human_review_without_identity_disclosure"
+        ],
+        "raw_care_content_in_event_payload": [
+          "backend/tests/test_continuous_learning_postgres.py::test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals",
+          "backend/tests/test_continuous_learning_postgres.py::test_feedback_is_caregiver_scoped_and_withdrawable"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "telemetry_mutates_lcr",
+        "raw_event_retention_unbounded",
+        "telemetry_failure_blocks_care_operation"
+      ],
+      "known_gaps": [
+        "Raw product events have no independent time-based purge job; consent withdrawal is not a substitute for a retention schedule.",
+        "Browser telemetry failure must remain best-effort, but the full set of UI care-operation non-blocking paths is not certified by backend PostgreSQL tests.",
+        "No production telemetry dashboard or scheduled aggregate/reviewer workflow is included in the current continuous-learning implementation."
+      ],
+      "verification_state": "partially_mapped"
     }
   ]
 }
