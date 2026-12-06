@@ -496,7 +496,8 @@
         "assistance_required_compared_with_demonstrated_ability",
         "functional_history_truncation_hidden",
         "decision_outcome_causation_inferred_from_timing",
-        "retired_evidence_supports_functional_profile"
+        "retired_evidence_supports_functional_profile",
+        "functional_cap_discards_earliest_or_latest_observation"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
