@@ -46,7 +46,7 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
-from app.services.safety_incident_lifecycle import list_incidents
+from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals
 import uuid
 import os
 import hmac
@@ -92,6 +92,7 @@ def get_safety_vulnerability_intelligence(
             "reported_hazard_mitigation_is_not_verified": True,
             "incident_state_is_caregiver_workflow_not_clinical_confirmation": True,
         }
+        result["downstream_review_signals"] = build_incident_downstream_signals(incidents)
         return result
     except Exception:
         # Fail closed: do not turn a retrieval failure into an empty/clear screen.
