@@ -676,6 +676,21 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
             "decision_participation", "preferences",
         )
     }
+    personhood["voice_and_choice"] = [
+        {
+            "record_id": f"voice-{index}",
+            "content": "The person communicated a choice." * 20,
+            "person_voice_attribution": {
+                "category": "choice_and_expression",
+                "communication_method": "pointing",
+                "support_used": "familiar photographs",
+                "person_expression": "Pointed to the photograph of their sister.",
+                "participation": "selected one of two options",
+                "assent_inferred": False,
+            },
+        }
+        for index in range(2)
+    ]
     dimensions = {
         name: {
             "status": "available",
@@ -729,6 +744,8 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
         for rows in compacted["personhood"].values()
         for row in rows
     )
+    assert compacted["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["communication_method"] == "pointing"
+    assert compacted["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["assent_inferred"] is False
 
 
 
