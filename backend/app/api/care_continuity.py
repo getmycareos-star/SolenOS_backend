@@ -2578,6 +2578,10 @@ def medication_treatment_continuity_intelligence(
         str(item.get("reported_by_caregiver_id"))
         for item in result.get("reported_medication_events", [])
         if isinstance(item, dict) and item.get("reported_by_caregiver_id")
+    } | {
+        str(item.get("reported_by_caregiver_id"))
+        for item in appointment_context.get("records", [])
+        if isinstance(item, dict) and item.get("reported_by_caregiver_id")
     }
     reporter_names = {
         str(row.id): str(row.preferred_name or row.name or "Caregiver")
@@ -2586,6 +2590,10 @@ def medication_treatment_continuity_intelligence(
             Caregiver.id.in_(reporter_ids),
         ).all()
     } if reporter_ids else {}
+    for appointment_record in appointment_context.get("records", []):
+        if isinstance(appointment_record, dict):
+            reporter_id = str(appointment_record.get("reported_by_caregiver_id") or "")
+            appointment_record["entered_by"] = reporter_names.get(reporter_id, "a caregiver")
     for event_list_key in (
         "reported_medication_events", "reported_administration_events", "reported_given_doses",
         "reported_missed_or_not_taken_doses", "reported_withheld_doses",
