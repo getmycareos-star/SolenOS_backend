@@ -158,3 +158,78 @@ def test_reassessment_does_not_clear_a_non_dependency_block():
     refreshed = client.get(f"/api/v1/open-loops/{loop['id']}", headers=headers)
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["loop"]["status"] == "blocked"
+
+def test_appointment_followup_refresh_cannot_clear_a_mandatory_dependency_block():
+    from app.services.appointment_followup_sync import sync_appointment_followups
+
+    client = TestClient(app)
+    session_response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Appointment coordination test", "caregiver_name": "Family caregiver"},
+    )
+    assert session_response.status_code == 201, session_response.text
+    session_body = session_response.json()
+    headers = {"Authorization": f"Bearer {session_body['access_token']}"}
+    person_id = session_body["person"]["id"]
+    caregiver_id = session_body["caregiver"]["id"]
+    workspace_id = "coordination-workspace-test"
+
+    payload = {
+        "followUps": [{
+            "id": "stable-follow-up-id",
+            "action": "Call the clinic to confirm the next appointment",
+            "status": "open",
+        }]
+    }
+    db = TestSessionLocal()
+    try:
+        sync_appointment_followups(
+            db,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            workspace_id=workspace_id,
+            payload=payload,
+        )
+        db.commit()
+        follow_up = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
+        ).one()
+        follow_up_id = follow_up.id
+    finally:
+        db.close()
+
+    prerequisite = _loop(client, headers, "Clinic response must be recorded first")
+    linked = _add_dependency(client, headers, follow_up_id, prerequisite["id"])
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["blocked"] is True
+
+    db = TestSessionLocal()
+    try:
+        sync_appointment_followups(
+            db,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            workspace_id=workspace_id,
+            payload=payload,
+        )
+        db.commit()
+        refreshed = db.query(OpenLoopRecord).filter_by(id=follow_up_id).one()
+        assert refreshed.status == "blocked"
+        assert refreshed.dependency_blocked is True
+    finally:
+        db.close()
+
+    current = client.get(f"/api/v1/open-loops/{follow_up_id}", headers=headers)
+    assert current.status_code == 200, current.text
+    attempted_open = client.patch(
+        f"/api/v1/open-loops/{follow_up_id}",
+        headers=headers,
+        json={
+            "status": "open",
+            "expected_version": current.json()["loop"]["version"],
+        },
+    )
+    assert attempted_open.status_code == 409, attempted_open.text
+
