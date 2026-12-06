@@ -3095,7 +3095,7 @@ def review_medication_change_question(
         CareAssertion.subject_id == subject_id,
         CareAssertion.field.in_(("medication_status", "status")),
         CareAssertion.assertion_kind == "current_state",
-        CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+        CareAssertion.assertion_status.in_(("reported", "review_required", "accepted", "caregiver_reviewed")),
     ).with_for_update().first()
     if source_claim is None:
         raise HTTPException(status_code=409, detail="The medication record linked to this question is no longer current")
@@ -3197,7 +3197,10 @@ def review_medication_change_question(
         # confirmation. Unreviewed reports remain live so disagreement stays visible.
         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
     ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).with_for_update().all()
-    if not any(str(row.id) == str(source_claim.id) for row in live_status_claims):
+    if (
+        source_claim.assertion_status in {"accepted", "caregiver_reviewed"}
+        and not any(str(row.id) == str(source_claim.id) for row in live_status_claims)
+    ):
         raise HTTPException(status_code=409, detail="The current medication status changed before this review")
 
     now = datetime.now(timezone.utc)
