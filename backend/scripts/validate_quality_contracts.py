@@ -104,6 +104,9 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         ):
             errors.append(f"{prefix}.required_failure_modes must be a non-empty string array")
 
+        if isinstance(failure_modes, list) and len(failure_modes) != len(set(failure_modes)):
+            errors.append(f"{prefix}.required_failure_modes contains duplicates")
+
         test_files = contract.get("test_files")
         if not isinstance(test_files, list) or not test_files:
             errors.append(f"{prefix}.test_files must be a non-empty array")
@@ -175,6 +178,12 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         ):
             errors.append(f"{prefix}.uncovered_failure_modes must be a string array")
             uncovered = []
+        if isinstance(uncovered, list) and len(uncovered) != len(set(uncovered)):
+            errors.append(f"{prefix}.uncovered_failure_modes contains duplicates")
+        if isinstance(coverage, dict) and any(
+            not isinstance(mode, str) or not mode.strip() for mode in coverage
+        ):
+            errors.append(f"{prefix}.failure_mode_coverage contains an invalid failure-mode key")
         covered_modes = set(coverage)
         uncovered_modes = set(uncovered)
         required_mode_set = set(required_modes) if isinstance(required_modes, list) and all(
