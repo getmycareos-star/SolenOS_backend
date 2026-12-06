@@ -74,7 +74,7 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
     elif action == "supervision_review_recorded":
         review = value.get("review")
-        if not isinstance(review, dict) or review.get("supervision_need") not in {
+        if not isinstance(review, dict) or not isinstance(review.get("review_id"), str) or review.get("supervision_need") not in {
             "independent", "periodic_check_ins", "continuous_presence", "unknown"
         } or review.get("coverage_status") not in {
             "confirmed", "unconfirmed", "gap", "unknown"
@@ -513,6 +513,8 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
     return {
         "action": "supervision_review_recorded",
         "review": {
+            "review_id": str(uuid.uuid4()),
+            "supersedes_review_id": payload.get("supersedes_review_id"),
             "supervision_need": need,
             "coverage_status": coverage,
             "left_alone_outcome": outcome,
