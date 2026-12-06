@@ -264,3 +264,13 @@ assessments, unresolved open questions, and correction-processing states. It
 distinguishes completed corrections from queued, processing, retry-scheduled,
 failed, and legacy-unverified correction records without exposing correction
 text in the aggregate overview.
+
+
+The overview now validates evidence references across assertions, conflicts,
+information gaps, open questions, observations, freshness assessments,
+completeness assessments, evidence reviews, and revision history against the
+authenticated person's evidence set. Cross-person or missing references are
+reported by source family without disclosing foreign identifiers. Evidence
+review outcomes are retained per evidence/review-type pair; a verified
+source-confidence review is not treated as a verified medical assertion.
+Correction-processing and execution-receipt states are also monitored.
