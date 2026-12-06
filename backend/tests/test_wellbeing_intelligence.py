@@ -401,3 +401,23 @@ def test_unknown_source_review_status_blocks_even_when_document_is_active():
                     evidence_status="active"),
     ]
     assert evaluate_wellbeing_patterns(rows, NOW) == []
+
+
+
+def test_reported_weight_change_is_included_without_becoming_a_numeric_weight_measurement():
+    rows = [
+        observation("weight-change-1", "reported_weight_change", 5,
+                    value="possible weight loss", evidence=["source-1"]),
+        observation("weight-change-2", "reported_weight_change", 2,
+                    value="possible weight loss", evidence=["source-2"]),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    recurrence = next(
+        item for item in result
+        if item["pattern_type"] == "wellbeing_domain_recurrence"
+    )
+    assert recurrence["wellbeing_domain"] == "weight"
+    assert not any(
+        item["pattern_type"] == "wellbeing_weight_measurement_sequence"
+        for item in result
+    )
