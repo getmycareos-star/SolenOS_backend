@@ -75,7 +75,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             return []
         allowed = {
             "record_id", "source_type", "subject_type", "subject_id", "field",
-            "claim_type", "content", "epistemic_status", "information_status",
+            "claim_type", "title", "content", "epistemic_status", "information_status",
             "information_visibility", "is_promoted_to_shared",
             "reported_by", "event_time", "recorded_at", "baseline_state",
             "state_value", "coverage_status", "history_completeness",
@@ -205,6 +205,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             "recorded_decisions": compact(support.get("recorded_decisions"), 3),
             "reported_outcomes": compact(support.get("reported_outcomes"), 3),
             "follow_up_candidates": compact(support.get("follow_up_candidates"), 3),
+            "interpretation_limit": str(support.get("decision_outcome_interpretation_limit") or "")[:400],
         },
         "quality": {
             "retrieval_complete": quality.get("retrieval_complete", False),
