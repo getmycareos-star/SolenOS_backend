@@ -48,7 +48,15 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
-from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review, hazard_resolution_block_reason, validate_follow_up_creation, validate_follow_up_status_change, validate_follow_up_reassignment
+from app.services.safety_incident_lifecycle import (
+    list_incidents,
+    build_incident_downstream_signals,
+    validate_supervision_review,
+    hazard_resolution_block_reason,
+    validate_follow_up_creation,
+    validate_follow_up_status_change,
+    validate_follow_up_reassignment,
+)
 import uuid
 import os
 import hmac
