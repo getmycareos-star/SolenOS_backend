@@ -73,7 +73,7 @@ def load_functional_independence_baselines(
             continue
         if not row.window_start or not row.window_end or row.window_end <= row.window_start:
             continue
-        if row.window_end >= reference:
+        if _baseline_utc(row.window_end) >= _baseline_utc(reference):
             continue
         if int(row.event_count or 0) < 1:
             continue
