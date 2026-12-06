@@ -332,8 +332,8 @@ def test_consent_withdrawal_invalidates_proposals_when_k_threshold_still_holds(m
         created = _session(client, "Withdrawal aggregate " + str(index) + "-" + uuid.uuid4().hex[:6])
         headers = {"Authorization": f"Bearer {created['access_token']}"}
         _enable_improvement_consent(client, created, headers)
-        event = {"idempotency_key": uuid.uuid4().hex, "event_name": "api_write_failed",
-            "workflow": "documents", "outcome": "failure",
+        event = {"idempotency_key": uuid.uuid4().hex, "event_name": "handoff_shared",
+            "workflow": "handoffs", "outcome": "failure",
             "occurred_at": datetime.now(timezone.utc).isoformat(),
             "properties": {"surface": "browser_api", "failure_code": "http_5xx"}}
         response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
@@ -343,7 +343,7 @@ def test_consent_withdrawal_invalidates_proposals_when_k_threshold_still_holds(m
     computed = client.post("/api/v1/learning/reviewer/aggregate", headers=reviewer_headers)
     assert computed.status_code == 200, computed.text
     with SessionLocal() as db:
-        aggregate = db.query(LearningAggregate).filter_by(workflow="documents", event_name="api_write_failed").one()
+        aggregate = db.query(LearningAggregate).filter_by(workflow="handoffs", event_name="handoff_shared").one()
         aggregate_id = aggregate.id
         assert aggregate.distinct_people == 6
     proposal = client.post("/api/v1/learning/reviewer/improvements", headers=reviewer_headers, json={
