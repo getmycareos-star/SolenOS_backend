@@ -444,6 +444,10 @@ def correct_person_voice_entry(
                 "decision_context": (payload.decision_context or "").strip() or None,
                 "participation": payload.participation,
                 "person_expression": (payload.person_expression or "").strip() or None,
+                "support_provided": (
+                    (payload.support_used or "").strip() or None
+                    if payload.source_kind == "direct_expression" else None
+                ),
                 "outcome": payload.outcome,
                 "relationship_to_wishes": payload.relationship_to_wishes or "not_assessed",
                 "rationale": (payload.rationale or "").strip() or None,
