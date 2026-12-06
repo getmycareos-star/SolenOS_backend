@@ -19,6 +19,7 @@ import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.care import CareEvent
 from app.models.care_continuity import CareAssertion
+from app.models.appointment_workspace import AppointmentWorkspaceRecord
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(
@@ -119,6 +120,18 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                         recorded_at=now,
                         created_by_caregiver_id=other_session.caregiver_id,
                     ),
+                    AppointmentWorkspaceRecord(
+                        person_id=owner_person_id,
+                        created_by_caregiver_id=owner_session.caregiver_id,
+                        appointment_id=None,
+                        status="saved",
+                        version_number=1,
+                        payload={
+                            "medicationReconciliation": "Caregiver reports discharge paperwork lists a changed medicine dose.",
+                            "medicationQuestions": "Confirm whether the previous dose was discontinued.",
+                        },
+                        idempotency_key="medication-context-" + suffix,
+                    ),
                     CareEvent(
                         person_id=owner_person_id,
                         event_type="daily_care_entry",
@@ -164,6 +177,11 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
             assert body["reported_given_doses"][0]["entered_by"] != "a caregiver"
             assert body["source_coverage"]["scope"] == "authenticated_person_only"
             assert body["safety_boundaries"]["prescription_changes_made"] is False
+            appointment_context = body["appointment_medication_context"]["records"]
+            assert len(appointment_context) == 1
+            assert appointment_context[0]["source_type"] == "caregiver_authored_appointment_workspace"
+            assert appointment_context[0]["current_instruction_authority"] is False
+            assert "discharge paperwork" in appointment_context[0]["fields"][0]["reported_text"]
 
             isolated = client.get(endpoint, headers=other_headers)
             assert isolated.status_code == 200, isolated.text
