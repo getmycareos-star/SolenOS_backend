@@ -159,6 +159,9 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
                 {"id": review_id},
             )
         db.rollback()
+        with pytest.raises(Exception):
+            db.execute(text("TRUNCATE TABLE significance_assessment_review_events"))
+        db.rollback()
     finally:
         db.close()
 
