@@ -118,6 +118,41 @@ def test_change_and_pattern_analysis_use_exact_subject_coverage_only():
         Base.metadata.drop_all(bind=engine)
 
 
+def test_personal_baseline_uses_subject_specific_coverage_not_domain_fallback():
+    from app.services.baseline import _assess_baseline_coverage
+
+    db, person, caregiver = _db()
+    try:
+        end = datetime(2026, 10, 29, tzinfo=timezone.utc)
+        start = end - timedelta(days=30)
+        db.add(ObservationCoverage(
+            id="broad-daily-coverage", person_id=person.id, subject_type="daily_activity",
+            subject_id=None, window_start=start, window_end=end,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="Daily activities broadly observed.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        result = _assess_baseline_coverage(db, person.id, "daily_activity", "dressing", start, end)
+        assert result["coverage_status"] == "unknown"
+        assert result["records"] == []
+
+        db.add(ObservationCoverage(
+            id="dressing-coverage", person_id=person.id, subject_type="daily_activity",
+            subject_id="dressing", window_start=start, window_end=end,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="Dressing observed throughout the baseline period.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        result = _assess_baseline_coverage(db, person.id, "daily_activity", "dressing", start, end)
+        assert result["coverage_status"] == "covered"
+        assert result["records"][0].subject_id == "dressing"
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
 def test_missing_coverage_is_unknown_not_no_events():
     db, person, _ = _db()
     try:
