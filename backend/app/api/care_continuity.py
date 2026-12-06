@@ -339,7 +339,10 @@ def _caregiver_shared_perspective_projection(value: Any) -> dict[str, Any]:
         "history_complete": complete,
         "different_perspective_count": value.get("different_perspective_count", len(differences)),
         "differences": differences,
-        "has_more": bool(value.get("has_more") or len(differences) >= 3),
+        "has_more": bool(
+            value.get("has_more")
+            or int(value.get("different_perspective_count") or len(differences)) > len(differences)
+        ),
         "interpretation_limit": str(value.get("interpretation_limit") or "")[:400],
     }
 
