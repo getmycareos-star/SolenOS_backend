@@ -397,3 +397,52 @@ def test_postgres_approved_privacy_erasure_removes_significance_review_history(m
         ).count() == 0
     finally:
         verification_db.close()
+
+def test_postgres_significance_review_database_rejects_invalid_direct_writes():
+    client = TestClient(app)
+    owner, _headers = _session(client, "Significance review database constraint owner")
+    assessment_id, _source_id = _assessment(owner["person"]["id"])
+    db = SessionLocal()
+    try:
+        common = {
+            "id": str(uuid.uuid4()),
+            "assessment_id": assessment_id,
+            "person_id": owner["person"]["id"],
+            "actor_caregiver_id": owner["caregiver"]["id"],
+            "action": "acknowledge",
+            "reason": "A sufficiently detailed review reason.",
+            "corrected_interpretation": None,
+            "evidence_ids": "[]",
+            "expected_previous_review_id": None,
+            "request_fingerprint": "b" * 64,
+        }
+        insert_sql = text("""
+            INSERT INTO significance_assessment_review_events
+                (id, assessment_id, person_id, actor_caregiver_id, action, reason,
+                 corrected_interpretation, evidence_ids, expected_previous_review_id,
+                 request_fingerprint)
+            VALUES
+                (:id, :assessment_id, :person_id, :actor_caregiver_id, :action, :reason,
+                 :corrected_interpretation, :evidence_ids, :expected_previous_review_id,
+                 :request_fingerprint)
+        """)
+
+        invalid_cases = [
+            ("unknown-action", {"action": "silently_accept"}),
+            ("blank-reason", {"reason": "        "}),
+            ("wrong-correction-shape", {"action": "correct", "corrected_interpretation": None}),
+            ("non-array-evidence", {"evidence_ids": "{\"unexpected\":\"object\"}"}),
+            ("malformed-fingerprint", {"request_fingerprint": "not-a-sha256"}),
+        ]
+        for label, override in invalid_cases:
+            values = {**common, **override, "id": f"{label}-{uuid.uuid4().hex}"}
+            with pytest.raises(DBAPIError) as error:
+                db.execute(insert_sql, values)
+                db.flush()
+            assert getattr(error.value.orig, "pgcode", None) == "23514", (
+                label,
+                getattr(error.value.orig, "pgcode", None),
+            )
+            db.rollback()
+    finally:
+        db.close()
