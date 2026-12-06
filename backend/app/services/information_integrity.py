@@ -355,7 +355,7 @@ def build_information_integrity_overview(
             "active_unverified_or_nonfactual_states": active_unverified_reports,
             "active_without_source_anchor": assertions_without_source_anchor,
             "missing_or_cross_person_evidence_references": len(missing_evidence_references),
-            "unresolvable_evidence_ids": missing_evidence_references[:100],
+            "unresolvable_evidence_reference_count": len(missing_evidence_references),
         },
         "conflicts": {
             "examined": len(conflicts),
