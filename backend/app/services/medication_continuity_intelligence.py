@@ -100,6 +100,7 @@ def assess_medication_continuity(
         conflicts = []
         resolved_fields: dict[str, Any] = {}
         field_review_states: dict[str, str] = {}
+        field_review_timestamp_sources: dict[str, str] = {}
         for field, claims in by_field.items():
             live = [r for r in claims if _normal(_value(r, "assertion_status")) in LIVE_ASSERTION_STATES]
             distinct: dict[str, Any] = {}
@@ -137,10 +138,15 @@ def assess_medication_continuity(
                             or ""
                         ),
                     )
-                    review_reference = (
-                        reviewed_at_by_assertion.get(str(_value(review_claim, "id")))
-                        or _value(review_claim, "observed_at")
-                        or _value(review_claim, "recorded_at")
+                    explicit_review_at = reviewed_at_by_assertion.get(str(_value(review_claim, "id")))
+                    observed_at = _value(review_claim, "observed_at")
+                    recorded_at = _value(review_claim, "recorded_at")
+                    review_reference = explicit_review_at or observed_at or recorded_at
+                    field_review_timestamp_sources[field] = (
+                        "explicit_caregiver_review_revision" if explicit_review_at
+                        else "observed_at_fallback" if observed_at
+                        else "recorded_at_fallback" if recorded_at
+                        else "unavailable"
                     )
                     review_days = _value(review_claim, "review_after_days")
                     normalized_reference = _iso(review_reference)
@@ -190,6 +196,7 @@ def assess_medication_continuity(
             },
             "review_state": review_state,
             "field_review_states": field_review_states,
+            "field_review_timestamp_sources": field_review_timestamp_sources,
             "conflict_count": len(conflicts),
             "assertion_ids": [str(_value(r, "id")) for r in rows],
             "interpretation_limit": "A caregiver-reviewed report is not independent clinical verification or proof that a medicine was administered.",
