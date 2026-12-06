@@ -564,3 +564,28 @@ def test_superseded_supervision_report_evidence_is_not_in_current_effective_evid
     incident = list_incidents(_DB(rows), "person-1")[0]
     assert incident["evidence_ids"] == ["corrected-report"]
     assert incident["current_supervision_reviews"][0]["review_id"] == "review-new"
+
+
+def test_later_confirmed_supervision_window_does_not_erase_earlier_unresolved_gap():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "multiple-periods",
+        "category": "other_unsafe_situation",
+        "status": "monitoring",
+        "evidence_ids": [],
+        "current_supervision_reviews": [
+            {"review_id": "night", "supervision_need": "continuous_presence",
+             "coverage_status": "gap", "left_alone_outcome": "unsafe_situation_reported",
+             "coverage_window_start": "2026-12-01T20:00:00+00:00",
+             "coverage_window_end": "2026-12-02T06:00:00+00:00"},
+            {"review_id": "day", "supervision_need": "periodic_check_ins",
+             "coverage_status": "confirmed", "left_alone_outcome": "no_concern_reported",
+             "coverage_window_start": "2026-12-02T08:00:00+00:00",
+             "coverage_window_end": "2026-12-02T18:00:00+00:00"},
+        ],
+    }])
+    candidate = signals["adaptation_review_candidates"][0]
+    assert len(candidate["reported_supervision_gaps"]) == 1
+    assert candidate["reported_supervision_gaps"][0]["review_id"] == "night"
+    assert signals["coordination_follow_up_candidates"][0]["supervision_coverage_review_required"] is True
