@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-VERSION = "functional-independence.v2"
+VERSION = "functional-independence.v3"
 MAX_OBSERVATIONS = 2000
 
 # Deliberately explicit aliases. Activity classification is based on the
@@ -242,145 +242,311 @@ def build_functional_independence_intelligence(
 
     profiles = []
     for activity, rows in sorted(groups.items()):
-        rows.sort(key=lambda item: (item["occurred_at"], item["observation_id"]))
-        explicit = [item for item in rows if item["assistance_required"] or item["demonstrated_ability"]]
-        received_rows = [item for item in rows if item["assistance_received"]]
-        baseline = explicit[0] if explicit else None
-        latest = explicit[-1] if explicit else None
-        latest_received = received_rows[-1] if received_rows else None
-        baseline_field = "assistance_required" if baseline and baseline["assistance_required"] else "demonstrated_ability"
-        current_field = "assistance_required" if latest and latest["assistance_required"] else "demonstrated_ability"
+        rows.sort(key=lambda item: (item["occurred_at"], item["recorded_at"] or "", item["observation_id"]))
 
-        # Two caregivers can describe the same dated occasion differently.
-        # Do not sort those reports into a fictional before/after trajectory.
-        # We only call this a same-time disagreement when separate source
-        # evidence records conflict; separate spans in one source remain
-        # separate observations, not presumed independent reports.
-        same_time_disagreements = []
-        if baseline and latest and baseline_field == current_field:
-            same_time_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-            for item in explicit:
-                if item.get("occurred_at_precision") != "exact":
-                    continue
-                if item.get(baseline_field) in LEVELS:
-                    same_time_groups[str(item["occurred_at"])].append(item)
-            for observed_at, group in sorted(same_time_groups.items()):
-                levels = sorted(
-                    {item[baseline_field] for item in group},
-                    key=lambda value: LEVELS[value],
+        # Build three independent timelines. A person's demonstrated ability,
+        # the help they need, and the help they receive answer different
+        # questions and must never be collapsed into one ordinal sequence.
+        measure_specs = (
+            ("assistance_required", "Help needed"),
+            ("demonstrated_ability", "Ability shown"),
+            ("assistance_received", "Help received"),
+        )
+        measure_profiles: dict[str, dict[str, Any]] = {}
+        for measure, measure_label in measure_specs:
+            measured_rows = [
+                item for item in rows
+                if item.get(measure) in LEVELS
+            ]
+            if not measured_rows:
+                continue
+
+            # Exact timestamps can be ordered. Date-only records cannot be
+            # ordered within the same day. If a date-only record exists for a
+            # day, combine that day's records into one unordered occasion.
+            by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            for item in measured_rows:
+                day = str(item["occurred_at"])[:10]
+                by_day[day].append(item)
+
+            occasions: list[dict[str, Any]] = []
+            for day, day_rows in sorted(by_day.items()):
+                has_date_only = any(
+                    item.get("occurred_at_precision") != "exact"
+                    for item in day_rows
                 )
-                source_ids = sorted({str(item["evidence_id"]) for item in group})
-                if len(levels) > 1 and len(source_ids) > 1:
-                    same_time_disagreements.append({
-                        "measure": baseline_field,
-                        "occurred_at": observed_at,
-                        "reported_levels": levels,
-                        "evidence_ids": source_ids,
-                        "reports": [
-                            {
-                                "evidence_id": str(item["evidence_id"]),
-                                "level": item[baseline_field],
-                                "observer_label": item.get("observer_label"),
-                                "observer_caregiver_id": item.get("observer_caregiver_id"),
-                            }
-                            for item in group
-                        ],
-                        "interpretation": (
-                            "Separate source records describe different assistance levels "
-                            "for the same precisely dated occasion. Neither report is selected "
-                            "as correct."
-                        ),
-                    })
-            conflict_times = {item["occurred_at"] for item in same_time_disagreements}
-            if baseline and baseline["occurred_at"] in conflict_times:
-                baseline = None
-            if latest and latest["occurred_at"] in conflict_times:
-                latest = None
-
-        change = "unknown"
-        previous_level = baseline.get(baseline_field) if baseline else None
-        current_level = latest.get(current_field) if latest else None
-        observations_compared = 0
-        if same_time_disagreements:
-            change = "conflicting_reports"
-        elif baseline and latest and baseline["observation_id"] != latest["observation_id"]:
-            if baseline_field != current_field:
-                # Assistance required, help received and demonstrated ability
-                # are distinct measures. Never compare one against another.
-                change = "not_comparable_measure_changed"
-            elif baseline["occurred_at"] == latest["occurred_at"]:
-                # Multiple reports for one occasion are not a longitudinal trend.
-                observations_compared = 1
-                change = "insufficient_history"
-            else:
-                comparable_levels = [
-                    LEVELS[item[baseline_field]]
-                    for item in explicit
-                    if item.get(baseline_field) in LEVELS
-                ]
-                distinct_times = {
-                    item["occurred_at"] for item in explicit
-                    if item.get(baseline_field) in LEVELS
-                }
-                observations_compared = len(distinct_times)
-                # Same-time corroboration counts as one occasion, not multiple
-                # repeated observations.
-                by_time: dict[str, int] = {}
-                for item in explicit:
-                    if item.get(baseline_field) in LEVELS:
-                        by_time.setdefault(item["occurred_at"], LEVELS[item[baseline_field]])
-                comparable_levels = [by_time[key] for key in sorted(by_time)]
-                if len(comparable_levels) < 2:
-                    change = "insufficient_history"
+                if has_date_only:
+                    buckets = [(f"date:{day}", day_rows, "date_or_mixed")]
                 else:
-                    deltas = [
-                        right - left
-                        for left, right in zip(comparable_levels, comparable_levels[1:])
+                    exact_buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+                    for item in day_rows:
+                        exact_buckets[str(item["occurred_at"])].append(item)
+                    buckets = [
+                        (f"exact:{instant}", exact_rows, "exact")
+                        for instant, exact_rows in sorted(exact_buckets.items())
                     ]
-                    has_increase = any(delta > 0 for delta in deltas)
-                    has_reduction = any(delta < 0 for delta in deltas)
-                    if has_increase and has_reduction:
-                        change = "variable_assistance"
-                    elif has_increase:
-                        change = "increased_assistance"
-                    elif has_reduction:
-                        change = "reduced_assistance"
-                    else:
-                        change = "no_change_observed"
-        elif len({item["occurred_at"] for item in explicit}) <= 1 and explicit:
-            observations_compared = 1
-            change = "insufficient_history"
-        elif not explicit:
-            change = "insufficient_structured_assistance_evidence"
 
-        # This is a first-observed reference, not proof of the person's premorbid
-        # or usual ability. It remains provisional until richer history exists.
-        support_gap = None
-        if latest and latest["assistance_required"] and latest["assistance_received"]:
-            if (
-                latest["assistance_required"] in LEVELS
-                and latest["assistance_received"] in LEVELS
-            ):
-                support_gap = (
-                    "potential_support_gap"
-                    if LEVELS[latest["assistance_received"]] < LEVELS[latest["assistance_required"]]
-                    else "no_gap_identified_from_recorded_levels"
-                )
+                for occasion_key, occasion_rows, temporal_precision in buckets:
+                    levels = sorted(
+                        {item[measure] for item in occasion_rows},
+                        key=lambda value: LEVELS[value],
+                    )
+                    evidence_ids = sorted({
+                        str(item["evidence_id"]) for item in occasion_rows
+                        if item.get("evidence_id")
+                    })
+                    reporters = list(dict.fromkeys(
+                        item.get("observer_label") or item.get("observer_caregiver_id")
+                        for item in occasion_rows
+                        if item.get("observer_label") or item.get("observer_caregiver_id")
+                    ))
+                    conflict = len(levels) > 1
+                    occasions.append({
+                        "occasion_key": occasion_key,
+                        "occurred_at": day if temporal_precision == "date_or_mixed" else occasion_rows[0]["occurred_at"],
+                        "occurred_at_precision": temporal_precision,
+                        "levels": levels,
+                        "level": levels[0] if len(levels) == 1 else None,
+                        "conflicting": conflict,
+                        "evidence_ids": evidence_ids,
+                        "reporters": reporters,
+                        "observation_ids": [item["observation_id"] for item in occasion_rows],
+                        "source_count": len(evidence_ids),
+                        "report_count": len(occasion_rows),
+                    })
+
+            occasions.sort(key=lambda item: (str(item["occurred_at"]), item["occasion_key"]))
+            conflicts = [
+                {
+                    "measure": measure,
+                    "occurred_at": item["occurred_at"],
+                    "temporal_precision": item["occurred_at_precision"],
+                    "reported_levels": item["levels"],
+                    "evidence_ids": item["evidence_ids"],
+                    "reporters": item["reporters"],
+                    "report_count": item["report_count"],
+                    "conflict_type": (
+                        "same_date_reports_differ"
+                        if item["occurred_at_precision"] == "date_or_mixed"
+                        else "same_time_reports_differ"
+                    ),
+                    "interpretation": (
+                        "The records do not establish which level best describes this occasion. "
+                        "No report has been selected as correct."
+                    ),
+                }
+                for item in occasions if item["conflicting"]
+            ]
+            usable_occasions = [item for item in occasions if not item["conflicting"]]
+            baseline_event = usable_occasions[0] if usable_occasions else None
+            current_event = usable_occasions[-1] if usable_occasions else None
+            levels_by_occasion = [LEVELS[item["level"]] for item in usable_occasions]
+            deltas = [
+                right - left
+                for left, right in zip(levels_by_occasion, levels_by_occasion[1:])
+            ]
+            if conflicts:
+                change = "conflicting_reports"
+            elif len(usable_occasions) < 2:
+                change = "insufficient_history"
+            elif any(delta > 0 for delta in deltas) and any(delta < 0 for delta in deltas):
+                change = "variable_assistance"
+            elif any(delta > 0 for delta in deltas):
+                change = "increased_assistance"
+            elif any(delta < 0 for delta in deltas):
+                change = "reduced_assistance"
             else:
-                support_gap = "not_assessable_from_recorded_levels"
-        preserved_ability = (
-            latest["demonstrated_ability"] == "independent"
-            or latest["assistance_required"] in {"independent", "independent_with_difficulty"}
-        ) if latest else False
+                change = "no_change_observed"
+
+            event_days = sorted({
+                str(item["occurred_at"])[:10] for item in occasions
+            })
+            first_day = event_days[0] if event_days else None
+            last_day = event_days[-1] if event_days else None
+            span_days = (
+                (datetime.fromisoformat(last_day) - datetime.fromisoformat(first_day)).days
+                if first_day and last_day else 0
+            )
+            repeated_increase_days = 0
+            if baseline_event:
+                baseline_rank = LEVELS[baseline_event["level"]]
+                repeated_increase_days = len({
+                    str(item["occurred_at"])[:10]
+                    for item in usable_occasions[1:]
+                    if LEVELS[item["level"]] > baseline_rank
+                })
+
+            def _event_view(item: dict[str, Any] | None) -> dict[str, Any] | None:
+                if item is None:
+                    return None
+                level = item["level"]
+                return {
+                    "level": level,
+                    "label": LEVEL_LABELS.get(level),
+                    "observed_at": item["occurred_at"],
+                    "occurred_at_precision": item["occurred_at_precision"],
+                    "evidence_ids": item["evidence_ids"],
+                    "reporters": item["reporters"],
+                    "report_count": item["report_count"],
+                }
+
+            measure_profiles[measure] = {
+                "measure": measure,
+                "measure_label": measure_label,
+                "baseline": _event_view(baseline_event),
+                "current": _event_view(current_event),
+                "change": change,
+                "change_basis": (
+                    "unresolved_same_occasion_disagreement" if conflicts
+                    else "ordered_same_measure_observations"
+                    if len(usable_occasions) >= 2
+                    else "insufficient_distinct_occasions"
+                ),
+                "observations_compared": len(usable_occasions),
+                "observation_count": len(measured_rows),
+                "distinct_occasion_count": len(occasions),
+                "distinct_observation_days": len(event_days),
+                "observation_span_days": span_days,
+                "repeated_increase_days": repeated_increase_days,
+                "same_time_disagreements": conflicts,
+                "evidence_ids": list(dict.fromkeys(
+                    str(item["evidence_id"]) for item in measured_rows if item.get("evidence_id")
+                )),
+                "reporters": list(dict.fromkeys(
+                    item["observer_label"] or item["observer_caregiver_id"]
+                    for item in measured_rows
+                    if item["observer_label"] or item["observer_caregiver_id"]
+                )),
+                "baseline_qualification": (
+                    "provisional_first_recorded_observation"
+                    if baseline_event and not truncated
+                    else "provisional_incomplete_history"
+                    if baseline_event and truncated
+                    else "not_established"
+                ),
+                "coverage": {
+                    "recorded_observation_days": len(event_days),
+                    "first_recorded_day": first_day,
+                    "last_recorded_day": last_day,
+                    "span_days": span_days,
+                    "observation_frequency_known": False,
+                    "coverage_fraction": None,
+                    "interpretation": (
+                        "These are days with recorded evidence, not proof that the person was observed on other days."
+                    ),
+                },
+                "trend_assessment": {
+                    "direction": (
+                        "increasing_assistance" if change == "increased_assistance"
+                        else "decreasing_assistance" if change == "reduced_assistance"
+                        else "variable" if change == "variable_assistance"
+                        else "conflicted" if change == "conflicting_reports"
+                        else "not_established" if change == "insufficient_history"
+                        else "no_change_in_recorded_levels" if change == "no_change_observed"
+                        else "unknown"
+                    ),
+                    "net_level_change": (
+                        levels_by_occasion[-1] - levels_by_occasion[0]
+                        if len(levels_by_occasion) >= 2 and not conflicts else None
+                    ),
+                    "repeated_increase_days": repeated_increase_days,
+                    "persistence_established": False,
+                    "clinical_significance_assessed": False,
+                },
+                "occasions": occasions,
+            }
+
+        # Backwards-compatible primary view: prefer help needed, otherwise
+        # demonstrated ability. Help received remains a separate timeline.
+        primary_measure = (
+            "assistance_required" if "assistance_required" in measure_profiles
+            else "demonstrated_ability" if "demonstrated_ability" in measure_profiles
+            else None
+        )
+        primary = measure_profiles.get(primary_measure) if primary_measure else None
+        required_rows = [item for item in rows if item.get("assistance_required") in LEVELS]
+        ability_rows = [item for item in rows if item.get("demonstrated_ability") in LEVELS]
+        received_rows = [item for item in rows if item.get("assistance_received") in LEVELS]
+        latest_received = received_rows[-1] if received_rows else None
+        latest_primary = None
+        if primary and primary.get("current"):
+            current_ids = set(primary["current"].get("evidence_ids") or [])
+            current_at = primary["current"].get("observed_at")
+            candidates = [
+                item for item in (required_rows if primary_measure == "assistance_required" else ability_rows)
+                if item["evidence_id"] in current_ids and (
+                    item["occurred_at"][:10] == str(current_at)[:10]
+                )
+            ]
+            if candidates:
+                latest_primary = candidates[-1]
+
+        baseline = primary.get("baseline") if primary else None
+        current = None
+        if primary and primary.get("current"):
+            if primary_measure == "assistance_required":
+                current = {
+                    "assistance_required": primary["current"]["level"],
+                    "assistance_required_label": primary["current"]["label"],
+                    "demonstrated_ability": None,
+                    "demonstrated_ability_label": None,
+                    "assistance_received": None,
+                    "assistance_received_label": None,
+                    "measure": primary_measure,
+                    "observed_at": primary["current"]["observed_at"],
+                    "recorded_at": latest_primary.get("recorded_at") if latest_primary else None,
+                    "observer_label": ", ".join(primary["current"]["reporters"]) or None,
+                    "evidence_ids": primary["current"]["evidence_ids"],
+                }
+            else:
+                current = {
+                    "assistance_required": None,
+                    "assistance_required_label": None,
+                    "demonstrated_ability": primary["current"]["level"],
+                    "demonstrated_ability_label": primary["current"]["label"],
+                    "assistance_received": None,
+                    "assistance_received_label": None,
+                    "measure": primary_measure,
+                    "observed_at": primary["current"]["observed_at"],
+                    "recorded_at": latest_primary.get("recorded_at") if latest_primary else None,
+                    "observer_label": ", ".join(primary["current"]["reporters"]) or None,
+                    "evidence_ids": primary["current"]["evidence_ids"],
+                }
+
+        # Support gap is only assessable when required and received help were
+        # documented in the same source observation. Never compare different
+        # days or reporters as though they described one care episode.
+        support_gap = None
+        if latest_primary and latest_primary.get("assistance_required") in LEVELS and latest_primary.get("assistance_received") in LEVELS:
+            support_gap = (
+                "potential_support_gap"
+                if LEVELS[latest_primary["assistance_received"]] < LEVELS[latest_primary["assistance_required"]]
+                else "no_gap_identified_from_same_observation"
+            )
+        preserved_ability = bool(
+            (primary_measure == "demonstrated_ability" and primary and primary.get("current", {}).get("level") == "independent")
+            or any(item.get("demonstrated_ability") == "independent" for item in rows)
+            or any(item.get("assistance_required") in {"independent", "independent_with_difficulty"} for item in rows)
+        )
         review_flags = []
-        if change == "increased_assistance" and previous_level and current_level:
-            if LEVELS[current_level] - LEVELS[previous_level] >= 2:
+        if primary and primary.get("change") == "increased_assistance":
+            if primary.get("repeated_increase_days", 0) >= 2:
                 review_flags.append({
-                    "type": "material_functional_change",
-                    "message": "A substantial increase in assistance is recorded. Review the source observations and consider whether professional assessment is needed.",
+                    "type": "repeated_functional_change_review",
+                    "message": "More help is recorded on more than one later day. Review the original reports and the person's current support.",
                     "clinical_urgency": "not_assessed",
                 })
 
+        all_conflicts = [
+            disagreement
+            for item in measure_profiles.values()
+            for disagreement in item.get("same_time_disagreements", [])
+        ]
+        evidence_ids = list(dict.fromkeys(item["evidence_id"] for item in rows))
+        reporters = list(dict.fromkeys(
+            item["observer_label"] or item["observer_caregiver_id"]
+            for item in rows if item["observer_label"] or item["observer_caregiver_id"]
+        ))
         profiles.append({
             "activity": activity,
             "activity_label": activity.replace("_", " ").title(),
@@ -389,12 +555,14 @@ def build_functional_independence_intelligence(
             "first_observed": rows[0]["occurred_at"],
             "last_observed": rows[-1]["occurred_at"],
             "baseline": {
-                "level": previous_level,
-                "label": LEVEL_LABELS.get(previous_level) if previous_level else None,
+                "level": baseline["level"],
+                "label": baseline["label"],
                 "basis": "earliest_explicit_observation",
-                "measure": baseline_field,
+                "measure": primary_measure,
                 "provisional": True,
-                "evidence_ids": [baseline["evidence_id"]] if baseline else [],
+                "qualification": primary.get("baseline_qualification"),
+                "evidence_ids": baseline["evidence_ids"],
+                "observed_at": baseline["observed_at"],
             } if baseline else None,
             "latest_help_received": {
                 "level": latest_received["assistance_received"],
@@ -402,41 +570,16 @@ def build_functional_independence_intelligence(
                 "observed_at": latest_received["occurred_at"],
                 "evidence_id": latest_received["evidence_id"],
                 "observer_label": latest_received["observer_label"],
-                "same_observation_as_current_ability": bool(
-                    latest and latest["observation_id"] == latest_received["observation_id"]
-                ),
             } if latest_received else None,
-            "current": {
-                "assistance_required": latest["assistance_required"],
-                "assistance_required_label": LEVEL_LABELS.get(latest["assistance_required"]) if latest["assistance_required"] else None,
-                "demonstrated_ability": latest["demonstrated_ability"],
-                "demonstrated_ability_label": LEVEL_LABELS.get(latest["demonstrated_ability"]) if latest["demonstrated_ability"] else None,
-                "assistance_received": latest["assistance_received"],
-                "assistance_received_label": LEVEL_LABELS.get(latest["assistance_received"]) if latest["assistance_received"] else None,
-                "measure": current_field,
-                "observed_at": latest["occurred_at"],
-                "recorded_at": latest["recorded_at"],
-                "observer_label": latest["observer_label"],
-                "evidence_ids": [latest["evidence_id"]],
-            } if latest else None,
-            "change": change,
-            "same_time_disagreements": same_time_disagreements,
-            "has_unresolved_same_time_disagreement": bool(same_time_disagreements),
-            "change_basis": (
-                "conflicting_same_time_reports"
-                if change == "conflicting_reports"
-                else "same_measure_observation_sequence"
-                if change in {"increased_assistance", "reduced_assistance", "no_change_observed", "variable_assistance"}
-                else "not_comparable"
-                if change in {"not_comparable_measure_changed", "not_comparable_levels"}
-                else "insufficient_evidence"
-            ),
-            "observations_compared": observations_compared,
-            "evidence_ids": list(dict.fromkeys(item["evidence_id"] for item in rows)),
-            "reporters": list(dict.fromkeys(
-                item["observer_label"] or item["observer_caregiver_id"]
-                for item in rows if item["observer_label"] or item["observer_caregiver_id"]
-            )),
+            "current": current,
+            "change": primary.get("change") if primary else "insufficient_structured_assistance_evidence",
+            "same_time_disagreements": all_conflicts,
+            "has_unresolved_same_time_disagreement": bool(all_conflicts),
+            "change_basis": primary.get("change_basis") if primary else "insufficient_evidence",
+            "observations_compared": primary.get("observations_compared", 0) if primary else 0,
+            "measure_profiles": measure_profiles,
+            "evidence_ids": evidence_ids,
+            "reporters": reporters,
             "recorded_by_caregiver_ids": list(dict.fromkeys(
                 item["recorded_by_caregiver_id"] for item in rows if item["recorded_by_caregiver_id"]
             )),
@@ -447,11 +590,22 @@ def build_functional_independence_intelligence(
                 {"evidence_id": item["evidence_id"], "occurred_at": item["occurred_at"], **item["context"]}
                 for item in rows if item["context"]
             ],
+            "coverage": {
+                "measures": {
+                    name: item["coverage"] for name, item in measure_profiles.items()
+                },
+                "history_truncated": bool(truncated),
+                "interpretation": (
+                    "Recorded days describe the evidence available to SolenOS. They do not show how often an activity was attempted or observed."
+                ),
+            },
             "limitations": [
-                "The baseline is the earliest available structured observation, not a verified historical normal.",
-                "Help recorded as received is kept separate from help recorded as needed and from demonstrated ability.",
-                "The amount of help received does not by itself establish the person's underlying ability.",
+                "The first available observation is a provisional reference, not proof of the person's usual or premorbid ability.",
+                "Help received, help needed and demonstrated ability are separate timelines.",
+                "Reports without a reliable event date cannot establish a longitudinal comparison.",
+                "Records from the same date without a known order are not treated as a before-and-after change.",
                 "No observation during a period does not establish that the ability was absent or unchanged.",
+                "A repeated recorded change is not a diagnosis or a measure of clinical urgency.",
             ],
         })
 

@@ -326,3 +326,99 @@ def test_same_time_corroboration_is_one_occasion_not_a_longitudinal_no_change():
     assert profile["change"] == "insufficient_history"
     assert profile["observations_compared"] == 1
     assert profile["same_time_disagreements"] == []
+
+
+
+def test_ability_and_assistance_required_have_independent_longitudinal_timelines():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="need-1", evidence_id="e1", attribute="bathing.assistance_level",
+             value="independent", occurred=start),
+        _row(obs_id="ability-2", evidence_id="e2", attribute="bathing.ability_level",
+             value="fully dependent", occurred=start + timedelta(days=30)),
+        _row(obs_id="need-3", evidence_id="e3", attribute="bathing.assistance_level",
+             value="verbal prompting", occurred=start + timedelta(days=60)),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "increased_assistance"
+    assert profile["measure_profiles"]["assistance_required"]["change"] == "increased_assistance"
+    assert profile["measure_profiles"]["demonstrated_ability"]["change"] == "insufficient_history"
+    assert profile["measure_profiles"]["assistance_required"]["observations_compared"] == 2
+
+
+def test_same_exact_time_different_levels_are_conflicts_not_an_ordered_same_day_trend():
+    start = datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="morning-a", evidence_id="source-a", occurred=start,
+             value="independent", source_span_start=0, source_span_end=30),
+        _row(obs_id="morning-b", evidence_id="source-b", occurred=start,
+             value="partial physical assistance", source_span_start=0, source_span_end=40),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "conflicting_reports"
+    assert profile["current"] is None
+    assert profile["same_time_disagreements"][0]["conflict_type"] == "same_time_reports_differ"
+
+
+def test_date_only_same_day_reports_are_not_sorted_into_a_false_trend():
+    day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="date-a", evidence_id="source-a", occurred=day, value="independent"),
+        _row(obs_id="date-b", evidence_id="source-b", occurred=day, value="substantial assistance"),
+    ]
+    for row in rows:
+        row["occurred_at_precision"] = "date"
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "conflicting_reports"
+    assert profile["current"] is None
+    assert profile["same_time_disagreements"][0]["conflict_type"] == "same_date_reports_differ"
+
+
+def test_date_only_observations_on_different_days_can_be_compared_without_intraday_order():
+    first = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    second = datetime(2026, 2, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="date-first", evidence_id="source-a", occurred=first, value="independent"),
+        _row(obs_id="date-second", evidence_id="source-b", occurred=second, value="verbal prompting"),
+    ]
+    for row in rows:
+        row["occurred_at_precision"] = "date"
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "increased_assistance"
+    assert profile["measure_profiles"]["assistance_required"]["coverage"]["recorded_observation_days"] == 2
+    assert profile["measure_profiles"]["assistance_required"]["coverage"]["coverage_fraction"] is None
+
+
+def test_single_large_increase_does_not_create_prompt_urgency_or_claim_persistence():
+    first = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="base", evidence_id="e1", occurred=first, value="independent"),
+        _row(obs_id="latest", evidence_id="e2", occurred=first + timedelta(days=1),
+             value="fully dependent"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "increased_assistance"
+    assert profile["review_flags"] == []
+    trend = profile["measure_profiles"]["assistance_required"]["trend_assessment"]
+    assert trend["persistence_established"] is False
+    assert trend["repeated_increase_days"] == 1
+
+
+def test_recorded_coverage_is_not_misrepresented_as_observation_coverage():
+    first = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="one", evidence_id="e1", occurred=first, value="independent"),
+        _row(obs_id="two", evidence_id="e2", occurred=first + timedelta(days=60),
+             value="independent"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    coverage = result["profiles"][0]["coverage"]["measures"]["assistance_required"]
+    assert coverage["recorded_observation_days"] == 2
+    assert coverage["span_days"] == 60
+    assert coverage["observation_frequency_known"] is False
+    assert coverage["coverage_fraction"] is None
