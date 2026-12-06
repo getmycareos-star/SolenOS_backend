@@ -57,6 +57,29 @@ def _aware_datetime(value: Any, field: str) -> None:
         raise HTTPException(status_code=422, detail=f"{field} must include a timezone")
 
 
+def _validate_timestamp_order(items: Any, field: str, ordered_keys: tuple[str, ...]) -> None:
+    """Reject impossible event ordering while allowing omitted intermediate events."""
+    if not isinstance(items, list):
+        return
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        previous_key = None
+        previous_value = None
+        for key in ordered_keys:
+            raw = item.get(key)
+            if raw is None:
+                continue
+            parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+            if previous_value is not None and parsed < previous_value:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"{field}[{index}].{key} cannot occur before {previous_key}",
+                )
+            previous_key = key
+            previous_value = parsed
+
+
 def _validate_items(items: Any, field: str, *, required_text: str, statuses: set[str] | None = None) -> None:
     if items is None:
         return
@@ -131,9 +154,17 @@ def validate_healthcare_interaction_payload(payload: dict[str, Any]) -> dict[str
         interaction.get("investigations"), "healthcareInteraction.investigations",
         required_text="name", statuses=_INVESTIGATION_STATUSES,
     )
+    _validate_timestamp_order(
+        interaction.get("investigations"), "healthcareInteraction.investigations",
+        ("ordered_at", "collected_at", "result_received_at", "reviewed_at"),
+    )
     _validate_items(
         interaction.get("referrals"), "healthcareInteraction.referrals",
         required_text="specialty_or_provider", statuses=_REFERRAL_STATUSES,
+    )
+    _validate_timestamp_order(
+        interaction.get("referrals"), "healthcareInteraction.referrals",
+        ("issued_at", "sent_at", "completed_at"),
     )
     _validate_items(
         interaction.get("discharge_instructions"), "healthcareInteraction.discharge_instructions",
