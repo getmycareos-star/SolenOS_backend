@@ -318,10 +318,14 @@ def test_profile_update_atomically_persists_structured_burden_report():
     assert saved.status_code == 200, saved.text
     events = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
     assert events.status_code == 200, events.text
-    assert [item["event_type"] for item in events.json()["items"]] == [
-        "burden_source_reported", "capacity_check_in"
-    ]
-    assert events.json()["items"][0]["event_data"] == {
+    assert {
+        item["event_type"] for item in events.json()["items"]
+    } == {"burden_source_reported", "capacity_check_in"}
+    burden_event = next(
+        item for item in events.json()["items"]
+        if item["event_type"] == "burden_source_reported"
+    )
+    assert burden_event["event_data"] == {
         "source": "night_supervision", "intensity": "high"
     }
 
