@@ -30,7 +30,7 @@ class CaregiverAdaptationEvent(Base):
         Index("ix_caregiver_adaptation_events_scope_time", "person_id", "caregiver_id", "occurred_at"),
         Index("ix_caregiver_adaptation_events_type_time", "person_id", "event_type", "occurred_at"),
         CheckConstraint("event_type IN ('capacity_check_in', 'burden_source_reported', 'support_changed', 'responsibility_changed', 'adaptation_feedback', 'recovery_reported', 'profile_corrected')", name="ck_caregiver_adaptation_event_type"),
-        CheckConstraint("source IN ('caregiver_report', 'explicit_preference')", name="ck_caregiver_adaptation_event_source"),
+        CheckConstraint("source = 'caregiver_report'", name="ck_caregiver_adaptation_event_source"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
