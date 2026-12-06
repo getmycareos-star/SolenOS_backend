@@ -20,6 +20,7 @@ from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.care_continuity import CareAssertion, CareRecordRelationship, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceSourceRelationship
 from app.models.collaboration import ConversationMessage, ConversationSession
+from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile
 from app.models.ai_output_governance import AISafetyCheck
 from app.models.uncertainty import OpenQuestion
 from app.core.uncertainty_enums import Priority
@@ -4636,6 +4637,64 @@ def test_authenticated_caregiver_preferences_are_persisted_scoped_and_used_by_co
             assert stored.preferred_name == "Mary"
             assert stored.timezone == "America/New_York"
             assert stored.timezone_configured is True
+    finally:
+        teardown()
+
+
+def test_live_companion_uses_recovery_then_unknown_capacity_as_current_state(monkeypatch):
+    client = setup_client(monkeypatch)
+    try:
+        token, person_id, caregiver_id = create_session(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        now = datetime.now(timezone.utc)
+        with TestingSessionLocal() as db:
+            db.add(CaregiverAdaptationProfile(
+                id="recovery-history-profile", person_id=person_id, caregiver_id=caregiver_id,
+                version=1, care_profile_version=0, revision_version=0,
+                preferences={"response_length": "short"},
+                capacity_state={}, adaptation_state={},
+            ))
+            db.add_all([
+                CaregiverAdaptationEvent(
+                    id="older-high-burden", person_id=person_id, caregiver_id=caregiver_id,
+                    event_type="burden_source_reported", source="caregiver_report",
+                    event_data={"source": "night_supervision", "intensity": "high"},
+                    occurred_at=now - timedelta(days=5),
+                ),
+                CaregiverAdaptationEvent(
+                    id="later-recovery", person_id=person_id, caregiver_id=caregiver_id,
+                    event_type="recovery_reported", source="caregiver_report",
+                    event_data={"capacity": "normal"},
+                    occurred_at=now - timedelta(days=3),
+                ),
+                CaregiverAdaptationEvent(
+                    id="latest-unknown", person_id=person_id, caregiver_id=caregiver_id,
+                    event_type="capacity_check_in", source="caregiver_report",
+                    event_data={"capacity": "unknown"},
+                    occurred_at=now - timedelta(days=1),
+                ),
+            ])
+            db.commit()
+
+        captured = {}
+        def fake_qwen(base, model, messages, options=None, audit_context=None):
+            captured["messages"] = messages
+            return "I can help you take this one step at a time."
+
+        monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://ollama.test", "qwen-test"))
+        monkeypatch.setattr(collaboration, "_ollama_chat", fake_qwen)
+        response = client.post(
+            "/api/v1/conversation/message",
+            headers=headers,
+            json={"person_id": person_id, "text": "Can you help me think through today?"},
+        )
+        assert response.status_code == 200, response.text
+        prompt = captured["messages"][0]["content"]
+        assert '"capacity":"unknown"' in prompt
+        assert '"kind":"capacity_report"' in prompt
+        assert '"prior_burden"' in prompt
+        assert '"status":"recovery_reported"' in prompt
+        assert '"kind":"burden_report"' not in prompt
     finally:
         teardown()
 
