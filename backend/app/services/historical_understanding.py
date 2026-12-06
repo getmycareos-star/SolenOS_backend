@@ -6,6 +6,10 @@ import hashlib
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
+from app.services.individual_care_understanding import (
+    classify_baseline_candidate,
+    reviewed_baseline_observation_ids,
+)
 
 RETIRED = {"historical_event", "historical_observation", "historical_evidence", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
@@ -151,18 +155,186 @@ def _active(source: str, row: dict[str, Any]) -> bool:
     return not (source == "events" and status in {"invalidated", "superseded", "retracted", "withdrawn", "deleted", "unparsed_raw"})
 
 
+def _build_personal_baseline_understanding(sources: dict[str, Any]) -> dict[str, Any]:
+    """Join caregiver-designated baseline claims with coverage-qualified history.
+
+    Model-extracted observations are review candidates, never established
+    baselines. Algorithmic historical baselines are established only when the
+    exact subject window is covered and the source history is complete.
+    """
+    assertion_source = sources.get("assertions") if isinstance(sources.get("assertions"), dict) else {}
+    assertion_rows = [
+        row for row in (assertion_source.get("items") or []) if isinstance(row, dict)
+    ]
+    reviewed_observation_ids = reviewed_baseline_observation_ids(assertion_rows)
+
+    established: list[dict[str, Any]] = []
+    pending_review: list[dict[str, Any]] = []
+    candidate_sources = (
+        "assertions", "evidence_observations", "facts", "events",
+        "caregiver_observations", "caregiver_contexts", "caregiver_perspectives",
+    )
+    source_statuses: dict[str, str] = {}
+    for source_name in candidate_sources:
+        source = sources.get(source_name) if isinstance(sources.get(source_name), dict) else {}
+        source_statuses[source_name] = str(source.get("status") or "unavailable")
+        rows = source.get("items") if isinstance(source.get("items"), list) else []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            status = (
+                row.get("assertion_status")
+                or row.get("information_status")
+                or row.get("status")
+                or ""
+            )
+            classification = classify_baseline_candidate(
+                source_name, row, str(status), reviewed_observation_ids
+            )
+            if classification is None:
+                continue
+            record = {
+                "record_id": str(row.get("id") or ""),
+                "source_type": source_name,
+                "candidate_status": classification,
+                "subject_type": row.get("subject_type"),
+                "subject_id": row.get("subject_id"),
+                "field": row.get("field") or row.get("attribute") or row.get("observation_type"),
+                "content": _content(source_name, row),
+                "epistemic_state": row.get("epistemic_state") or row.get("epistemic_status"),
+                "recorded_by": (
+                    row.get("updated_by_caregiver_id")
+                    or row.get("reviewed_by_caregiver_id")
+                    or row.get("created_by_caregiver_id")
+                    or row.get("reported_by_caregiver_id")
+                    or row.get("caregiver_id")
+                ),
+                "event_time": _iso(
+                    row.get("occurred_at") or row.get("event_time")
+                    or row.get("observed_at") or row.get("timestamp")
+                ),
+                "recorded_at": _iso(
+                    row.get("recorded_at") or row.get("created_at")
+                    or row.get("report_time") or row.get("timestamp")
+                ),
+                "evidence_ids": list(row.get("evidence_ids") or []),
+                "source_observation_id": (
+                    row.get("source_observation_id")
+                    or (row.get("source_context") or {}).get("source_observation_id")
+                    if isinstance(row.get("source_context"), dict)
+                    else row.get("source_observation_id")
+                ),
+                "interpretation_limit": (
+                    "Caregiver-approved baseline candidate. This records the caregiver's account; it is not independent clinical verification."
+                    if classification == "established"
+                    else "Baseline candidate requires caregiver review. Model-extracted or unreviewed information cannot establish what is usual."
+                ),
+            }
+            (established if classification == "established" else pending_review).append(record)
+
+    baseline_source = sources.get("baselines") if isinstance(sources.get("baselines"), dict) else {}
+    baseline_rows = baseline_source.get("items") if isinstance(baseline_source.get("items"), list) else []
+    historical_baselines: list[dict[str, Any]] = []
+    limitations: list[str] = []
+    for row in baseline_rows:
+        if not isinstance(row, dict):
+            continue
+        coverage_status = str(row.get("coverage_status") or "unknown").casefold()
+        history_completeness = str(row.get("history_completeness") or "unknown").casefold()
+        active = row.get("is_active") is True
+        stable = bool(
+            active
+            and row.get("is_stable") is True
+            and coverage_status == "covered"
+            and history_completeness == "complete"
+            and row.get("documentation_bias_flag") is not True
+        )
+        baseline_state = "established" if stable else "provisional" if active else "historical"
+        reason = None
+        if active and coverage_status != "covered":
+            reason = "The baseline does not have complete observation coverage for this exact subject and comparison window."
+        elif active and history_completeness != "complete":
+            reason = "The available source history is incomplete; this baseline cannot establish a complete personal pattern."
+        elif active and row.get("documentation_bias_flag") is True:
+            reason = "The source history may be affected by reporting or documentation gaps."
+        historical_baselines.append({
+            "baseline_id": str(row.get("id") or ""),
+            "subject_type": row.get("subject_type"),
+            "subject_id": row.get("subject_id"),
+            "baseline_state": baseline_state,
+            "window_start": _iso(row.get("window_start")),
+            "window_end": _iso(row.get("window_end")),
+            "event_count": row.get("event_count"),
+            "frequency_per_period": row.get("frequency_per_period") if stable else None,
+            "confidence": row.get("confidence"),
+            "coverage_status": coverage_status,
+            "history_completeness": history_completeness,
+            "observation_density": row.get("observation_density"),
+            "analysis_version": row.get("analysis_version"),
+            "is_active": active,
+            "source_record_ids": list(row.get("evidence_ids") or []),
+            "superseded_by_baseline_id": row.get("superseded_by_baseline_id"),
+            "interpretation_limit": reason or (
+                "This is a coverage-qualified, subject-specific historical baseline."
+                if stable else
+                "This is retained history and is not the active comparison baseline."
+                if not active else
+                "This active baseline is provisional and must not be presented as established normal."
+            ),
+        })
+
+    active_baselines = [row for row in historical_baselines if row["is_active"]]
+    if pending_review:
+        limitations.append("Some baseline candidates require caregiver review before they can describe what is usual.")
+    if any(row["baseline_state"] == "provisional" for row in active_baselines):
+        limitations.append("One or more active historical baselines are provisional because coverage or source-history requirements are incomplete.")
+    if baseline_source.get("status") not in {"available", "complete"}:
+        limitations.append("Historical baseline records were not fully available in this retrieval.")
+
+    has_records = bool(established or pending_review or historical_baselines)
+    partial = (
+        baseline_source.get("status") in {"partial", "unavailable", "failed"}
+        or any(status in {"partial", "unavailable", "failed"} for status in source_statuses.values())
+    )
+    return {
+        "algorithm_version": "personal-baseline-understanding.v1",
+        "status": "partial" if partial else "available" if has_records else "unknown",
+        "caregiver_designated": {
+            "established": established[:40],
+            "pending_review": pending_review[:40],
+            "established_count": len(established),
+            "pending_review_count": len(pending_review),
+        },
+        "historical_baselines": historical_baselines[:40],
+        "active_baseline_count": len(active_baselines),
+        "established_historical_baseline_count": sum(1 for row in active_baselines if row["baseline_state"] == "established"),
+        "provisional_historical_baseline_count": sum(1 for row in active_baselines if row["baseline_state"] == "provisional"),
+        "source_coverage": {
+            "baseline_records": str(baseline_source.get("status") or "unavailable"),
+            "candidate_sources": source_statuses,
+            "reviewed_observation_ids": len(reviewed_observation_ids),
+        },
+        "limitations": limitations,
+        "interpretation_boundary": "A caregiver-designated baseline is a source-attributed account, not independent clinical verification. A historical frequency baseline is established only when its own subject-specific observation coverage is complete and its source history is complete. Missing reports are not evidence of stability.",
+    }
+
+
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
     document_sources: list[dict[str, Any]] = []
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     attribute_records: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    source_names = ("events", "evidence_observations", "assertions", "facts", "evidence", "caregiver_observations", "caregiver_perspectives", "caregiver_contexts", "document_extractions", "decisions", "change_analyses", "care_state_revisions", "timeline", "corrections")
+    source_names = ("events", "evidence_observations", "assertions", "facts", "evidence", "caregiver_observations", "caregiver_perspectives", "caregiver_contexts", "document_extractions", "decisions", "baselines", "change_analyses", "care_state_revisions", "timeline", "corrections")
     for name in source_names:
         source = sources.get(name) or {}
         for row in source.get("items", []) if isinstance(source.get("items"), list) else []:
             if not isinstance(row, dict): continue
             info = str(row.get("information_status") or "").casefold()
+            # Baselines are projected in their own governed lane below; they
+            # are not ordinary evidence events or factual assertions.
+            if name == "baselines":
+                continue
             if name == "corrections":
                 processing_status = str(row.get("processing_status") or "legacy_unverified").casefold()
                 correction_limit = (
@@ -684,6 +856,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "document_sources": document_sources[:projection_limits["document_sources"]],
         "patterns": patterns[:projection_limits["patterns"]],
         "preferences": preferences[:projection_limits["preferences"]],
+        "personal_baseline_understanding": _build_personal_baseline_understanding(sources),
         "changes": changes[:projection_limits["changes"]],
         "conflicts": conflicts[:projection_limits["conflicts"]],
         "corrections": corrections[:projection_limits["corrections"]],
