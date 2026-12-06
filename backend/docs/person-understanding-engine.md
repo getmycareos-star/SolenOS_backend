@@ -43,6 +43,34 @@ Domain-wide coverage (`subject_id = NULL`) cannot establish a subject-specific b
 
 Baseline algorithm version: `longitudinal-baseline-v6-subject-scope-temporal-confidence`.
 
+## Functional activity baseline rules
+
+Functional activity baselines use an exact activity-and-measure scope:
+
+- `subject_type = "functional_activity"`
+- `subject_id = "<activity>:<measure>"`
+- Measures are `assistance_required` or `demonstrated_ability`; help received is never used as a baseline for either.
+
+A baseline is used by functional-independence comparison only when it is a personal-historical baseline, active, stable, high-confidence, coverage-qualified, history-complete, free of a documentation-bias flag, not superseded, dated before the comparison, and backed entirely by active evidence belonging to the same person. The baseline's source evidence is carried into CIDE decision provenance.
+
+A broad `daily_function_independence` baseline is not reused for bathing, dressing, mobility, or another activity. A baseline for help needed is not reused for demonstrated ability. If no exact qualified baseline exists, the earliest eligible observation remains provisional. A qualified baseline is a comparison reference, not a diagnosis or proof of premorbid ability.
+
+The baseline loader is read-only. It does not create, promote, or repair baseline rows. No baseline is considered qualified merely because a number of observations or elapsed days happens to cross an arbitrary threshold; the existing baseline record must already assert complete coverage and high confidence.
+
+## Functional activity baseline rules
+
+Functional activity baselines use an exact activity-and-measure scope:
+
+- `subject_type = "functional_activity"`
+- `subject_id = "<activity>:<measure>"`
+- Measures are `assistance_required` or `demonstrated_ability`; help received is never used as a baseline for either.
+
+A baseline is used by functional-independence comparison only when it is a personal-historical baseline, active, stable, high-confidence, coverage-qualified, history-complete, free of a documentation-bias flag, not superseded, dated before the comparison, and backed entirely by active evidence belonging to the same person. The baseline's source evidence is carried into CIDE decision provenance.
+
+A broad `daily_function_independence` baseline is not reused for bathing, dressing, mobility, or another activity. A baseline for help needed is not reused for demonstrated ability. If no exact qualified baseline exists, the earliest eligible observation remains provisional. A qualified baseline is a comparison reference, not a diagnosis or proof of premorbid ability.
+
+The baseline loader is read-only. It does not create, promote, or repair baseline rows. No baseline is considered qualified merely because a number of observations or elapsed days happens to cross an arbitrary threshold; the existing baseline record must already assert complete coverage and high confidence.
+
 ## Behavioural baseline rules
 
 Behaviour categories use the canonical observation-coverage scope:
