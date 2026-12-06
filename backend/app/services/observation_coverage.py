@@ -99,7 +99,9 @@ def assess_observation_coverage(
     )
     if fraction == 1.0:
         status = "covered"
-        limitations: List[str] = []
+        limitations: List[str] = [
+            "Coverage is a caregiver-recorded statement about what was observed; it does not prove continuous monitoring or that every event was noticed."
+        ]
     elif covered_seconds > 0 or any(r.coverage_status == "partial" for r in rows):
         status = "partial"
         limitations = [
