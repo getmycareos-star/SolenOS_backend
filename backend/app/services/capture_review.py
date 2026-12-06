@@ -585,6 +585,11 @@ def structured_daily_capture_validation_error(detail: dict[str, Any]) -> str | N
         name = item.get("medication_name") or item.get("name")
         if not isinstance(name, str) or not name.strip():
             return "Enter the medicine name before saving."
+        medication_id = item.get("medication_id")
+        if medication_id not in (None, "") and (
+            not isinstance(medication_id, str) or len(medication_id.strip()) > 128
+        ):
+            return "The selected medicine record could not be recognized. Choose it again."
         status = item.get("status")
         if not isinstance(status, str) or status.strip().lower() not in allowed_medication_statuses:
             return "Choose what happened with this medicine before saving."
