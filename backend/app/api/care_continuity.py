@@ -43,6 +43,7 @@ from app.models.uncertainty import OpenQuestion, OpenQuestionAnswerEvent, OpenQu
 from app.models.open_loop import OpenLoopRecord
 from app.models.observation_coverage import ObservationCoverage
 from app.schemas.observation_coverage import ObservationCoverageCreate
+from app.schemas.care_continuity import CareAssertionCreate
 from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
@@ -2992,6 +2993,7 @@ def review_medication_change_question(
             "This is a caregiver-reported account, not independent clinical verification."
         )
         answer_event = OpenQuestionAnswerEvent(
+            id=str(uuid.uuid4()),
             question_id=question_id,
             person_id=person_id,
             answer=confirmed_status,
