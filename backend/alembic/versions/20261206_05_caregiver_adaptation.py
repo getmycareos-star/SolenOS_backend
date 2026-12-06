@@ -54,7 +54,7 @@ def upgrade():
             sa.CheckConstraint("source = 'caregiver_report'", name="ck_caregiver_adaptation_event_source"),
         )
     if inspector.has_table("caregiver_adaptation_profiles"):
-        profile_columns = {item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")}
+        profile_columns = {item["name"] for item in sa.inspect(bind).get_columns("caregiver_adaptation_profiles")}
         if "care_profile_state" not in profile_columns:
             op.add_column("caregiver_adaptation_profiles", sa.Column("care_profile_state", sa.JSON(), nullable=True))
     if not inspector.has_table("caregiver_adaptation_revisions"):
