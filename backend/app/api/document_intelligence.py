@@ -625,7 +625,7 @@ def _persist_medication_document_conflict_question(
     normalize = lambda value: re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
     if normalize(subject) != normalize(medication_record.get("name")):
         return None
-    instruction_conflicts = _medication_document_instruction_conflicts(candidate, active_medication)
+    instruction_conflicts = _medication_document_instruction_conflicts(candidate, medication_record)
     if not change_language and not instruction_conflicts:
         return None
     medication_id = str(medication_record.get("medication_id") or "")
@@ -702,7 +702,7 @@ def _persist_medication_document_conflict_question(
         *(str(value) for value in (current_status_claim.evidence_ids or [])),
     ]))
     necessity_rationale = (
-        "A source-grounded hospital document candidate conflicts with a current, caregiver-reviewed medication record. "
+        "A source-grounded hospital document candidate differs from a caregiver-reviewed medication record. "
         "The current instruction requires professional confirmation before any medication decision."
     )
     context = [{
