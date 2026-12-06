@@ -10,6 +10,7 @@ from app.services.safety_incident_lifecycle import (
     _decode,
     list_incidents,
     validate_hazard_mitigation,
+    validate_supervision_review,
     validate_incident_creation,
     validate_status_change,
 )
@@ -186,3 +187,59 @@ def test_incident_event_time_must_be_valid_iso8601_and_never_falls_back_to_recor
         "event_time_precision": "date_only",
     })
     assert value["event_occurred_at"] == "2026-12-02"
+
+
+
+def test_supervision_review_preserves_unknowns_and_reporter_provenance():
+    review = validate_supervision_review({
+        "supervision_need": "unknown",
+        "coverage_status": "unknown",
+        "left_alone_outcome": "unknown",
+    }, "caregiver-7")["review"]
+    assert review["supervision_need"] == "unknown"
+    assert review["coverage_status"] == "unknown"
+    assert review["left_alone_outcome"] == "unknown"
+    assert review["reported_by_caregiver_id"] == "caregiver-7"
+    assert review["review_status"] == "caregiver_report_not_independently_verified"
+    assert review["event_occurred_at"] is None
+
+
+def test_supervision_review_rejects_unbounded_duration_and_inconsistent_event_time():
+    with pytest.raises(ValueError):
+        validate_supervision_review({
+            "supervision_need": "continuous_presence",
+            "coverage_status": "gap",
+            "left_alone_outcome": "unsafe_situation_reported",
+            "exposure_duration_minutes": 20000,
+        }, "caregiver-7")
+    with pytest.raises(ValueError):
+        validate_supervision_review({
+            "supervision_need": "periodic_check_ins",
+            "coverage_status": "confirmed",
+            "left_alone_outcome": "concern_reported",
+            "event_occurred_at": "2026-12-02",
+            "event_time_precision": "unknown",
+        }, "caregiver-7")
+
+
+def test_supervision_gap_emits_review_candidates_not_automatic_care_changes():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "supervision-incident",
+        "category": "other_unsafe_situation",
+        "status": "under_review",
+        "evidence_ids": ["evidence-9"],
+        "source_review_state": "linked_sources_current",
+        "supervision_reviews": [{
+            "supervision_need": "continuous_presence",
+            "coverage_status": "gap",
+            "left_alone_outcome": "unsafe_situation_reported",
+            "review_status": "caregiver_report_not_independently_verified",
+        }],
+    }])
+    assert len(signals["adaptation_review_candidates"]) == 1
+    assert signals["adaptation_review_candidates"][0]["latest_supervision_review"]["coverage_status"] == "gap"
+    assert signals["coordination_follow_up_candidates"][0]["supervision_coverage_review_required"] is True
+    assert signals["automatic_adaptation_changes"] == 0
+    assert signals["automatic_handoffs_created"] == 0
