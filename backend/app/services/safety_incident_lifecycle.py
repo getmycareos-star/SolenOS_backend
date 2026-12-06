@@ -524,6 +524,31 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             else "linked_sources_current" if linked
             else "no_linked_source"
         )
+        for follow_up in item.get("follow_ups") or []:
+            follow_up_sources = []
+            follow_up_requires_review = False
+            for evidence_id in follow_up.get("evidence_ids") or []:
+                evidence = evidence_by_id.get(str(evidence_id))
+                if evidence is None:
+                    state = "missing_or_not_accessible"
+                    follow_up_requires_review = True
+                else:
+                    status = str(evidence.evidence_status or "active").casefold()
+                    if status in RETIRED_EVIDENCE_STATUSES:
+                        state = "retired_or_withdrawn"
+                        follow_up_requires_review = True
+                    elif str(evidence_id) in blocked_sources:
+                        state = "blocked_by_source_review"
+                        follow_up_requires_review = True
+                    else:
+                        state = status
+                follow_up_sources.append({"evidence_id": str(evidence_id), "state": state})
+            follow_up["linked_evidence"] = follow_up_sources
+            follow_up["source_review_state"] = (
+                "review_required" if follow_up_requires_review
+                else "linked_sources_current" if follow_up_sources
+                else "no_linked_source"
+            )
         # Historical incident workflow is retained. Source withdrawal/correction
         # invalidates reliance, not the historical fact that the report was made.
     if not include_closed:
@@ -709,6 +734,12 @@ def incident_follow_up_resolution_block_reason(incident: dict[str, Any]) -> str 
             f"{len(open_follow_ups)} safety follow-up(s) are still open. "
             "Complete or cancel each follow-up before resolving or dismissing the incident."
         )
+    return None
+
+
+def follow_up_source_block_reason(follow_up: dict[str, Any]) -> str | None:
+    if follow_up.get("source_review_state") == "review_required":
+        return "The evidence supporting this follow-up needs review before it can be accepted, started, or completed"
     return None
 
 
