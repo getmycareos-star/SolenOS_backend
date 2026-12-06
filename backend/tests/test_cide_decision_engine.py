@@ -702,3 +702,35 @@ def test_functional_independence_cide_persists_bounded_measure_snapshot():
     assert "occasions" not in summary
     assert summary["occasions_truncated"] is True
     assert candidate["evidence_assessment"]["source_scan_truncated"] is True
+
+
+
+def test_functional_ability_conflict_cide_does_not_describe_it_as_help_needed():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    intelligence = {
+        "person_id": "person-1",
+        "profiles": [{
+            "activity": "dressing",
+            "measure_profiles": {
+                "demonstrated_ability": {
+                    "measure_label": "Ability shown",
+                    "change": "conflicting_reports",
+                    "baseline": None,
+                    "current": None,
+                    "observations_compared": 0,
+                    "evidence_ids": ["e1", "e2"],
+                    "same_time_disagreements": [{
+                        "measure": "demonstrated_ability",
+                        "occurred_at": "2026-12-01T09:00:00+00:00",
+                        "conflict_type": "same_time_reports_differ",
+                        "reported_levels": ["independent", "fully_dependent"],
+                        "evidence_ids": ["e1", "e2"],
+                    }],
+                }
+            },
+        }],
+    }
+    candidates = _functional_independence_candidates(intelligence, now)
+    assert len(candidates) == 1
+    assert "what the person could do" in candidates[0]["title"].lower()
+    assert "help needed" not in candidates[0]["decision_text"].lower()

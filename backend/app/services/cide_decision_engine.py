@@ -1241,6 +1241,7 @@ def _functional_independence_candidates_legacy(
         baseline = profile.get("baseline") or {}
         change = str(profile.get("change") or "unknown")
         support_gap = profile.get("potential_support_gap")
+        decision_measure = str(profile.get("decision_measure") or "assistance_required")
         same_time_disagreements = profile.get("same_time_disagreements") or []
         if not activity:
             continue
@@ -1269,7 +1270,13 @@ def _functional_independence_candidates_legacy(
                 f"functional_independence:{activity}",
                 "clarification_required",
                 "unknown",
-                f"Reports differ about help with {activity.replace('_', ' ')}",
+                (
+                    f"Reports differ about what the person could do during {activity.replace('_', ' ')}"
+                    if decision_measure == "demonstrated_ability"
+                    else f"Reports differ about help received during {activity.replace('_', ' ')}"
+                    if decision_measure == "assistance_received"
+                    else f"Reports differ about help needed for {activity.replace('_', ' ')}"
+                ),
                 (
                     f"Different source records describe different levels of help for "
                     f"{activity.replace('_', ' ')} at the same recorded time. The record "
@@ -1312,7 +1319,7 @@ def _functional_independence_candidates_legacy(
                     "Whether a correction or additional source record resolves the difference.",
                 ],
                 conflicting_information=[
-                    "The recorded levels differ within the same date/time group; the exact occasion or ordering may be unknown."
+                    f"The recorded {decision_measure.replace('_', ' ')} levels differ within the same date/time group; the exact occasion or ordering may be unknown."
                 ],
             ))
             continue

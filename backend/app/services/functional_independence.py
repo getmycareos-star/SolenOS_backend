@@ -201,9 +201,19 @@ def _functional_follow_up_candidates(profiles: list[dict[str, Any]]) -> list[dic
                     "The reports about " + activity + " differ for the same date. "
                     "Were they describing the same occasion or different occasions?"
                 )
+            elif conflict.get("measure") == "demonstrated_ability":
+                question = (
+                    "The reports about what the person could do during " + activity
+                    + " differ for the same time. What did you personally observe?"
+                )
+            elif conflict.get("measure") == "assistance_received":
+                question = (
+                    "The reports about help given during " + activity
+                    + " differ for the same time. What help was actually provided?"
+                )
             else:
                 question = (
-                    "The reports about help with " + activity + " differ for the same time. "
+                    "The reports about help needed for " + activity + " differ for the same time. "
                     "What did you personally see, and were the reports about the same occasion?"
                 )
             reason = "Different source reports cannot be reconciled from the record alone."
