@@ -332,20 +332,37 @@ def test_profile_update_atomically_persists_structured_burden_report():
         "source": "night_supervision", "intensity": "high"
     }
 
-    invalid = client.put(
+    recovery = client.put(
         "/api/v1/caregiver/adaptation",
         headers=headers,
         json={
             "expected_version": 1,
+            "preferences": {"response_length": "short"},
+            "capacity_state": {"available_time": "some", "self_reported": True},
+        },
+    )
+    assert recovery.status_code == 200, recovery.text
+    recovered_events = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
+    recovery_event = next(
+        item for item in recovered_events.json()["items"]
+        if item["event_type"] == "recovery_reported"
+    )
+    assert recovery_event["event_data"] == {"capacity": "normal"}
+
+    invalid = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={
+            "expected_version": 2,
             "preferences": {"response_length": "expanded"},
             "burden_report": {"source": "invented_category", "intensity": "high"},
         },
     )
     assert invalid.status_code == 422
     unchanged = client.get("/api/v1/caregiver/adaptation", headers=headers)
-    assert unchanged.json()["version"] == 1
+    assert unchanged.json()["version"] == 2
     unchanged_events = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
-    assert len(unchanged_events.json()["items"]) == 2
+    assert len(unchanged_events.json()["items"]) == 3
 
 
 def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
