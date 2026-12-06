@@ -2462,6 +2462,19 @@ def review_document_candidate(
         if assertion_row.assertion_status != expected_assertion_status:
             raise HTTPException(status_code=503, detail="The caregiver review was not applied to the Living Care Record")
         try:
+            wellbeing_observation_id = persist_document_wellbeing_observation(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                evidence_id=evidence_id,
+                source_text=analysis.source_text or "",
+                candidate=candidate,
+                reported_at=datetime.now(timezone.utc),
+                occurred_at=document_observed_at,
+                duplicate_source=bool(_duplicate_of(evidence)),
+            )
+            if wellbeing_observation_id:
+                candidate["accepted_wellbeing_observation_id"] = wellbeing_observation_id
             follow_up_id = _persist_document_follow_up(
                 db,
                 person_id=person_id,
