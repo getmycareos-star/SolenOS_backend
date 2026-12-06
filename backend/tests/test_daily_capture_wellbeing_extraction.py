@@ -84,3 +84,20 @@ def test_daily_capture_extracts_qualitative_states_without_inventing_measurement
     assert reduced["normalized_value"] == "reduced_appetite_or_intake"
     assert better["normalized_value"] == "usual_or_good_appetite"
     assert reduced["units"] is None
+
+
+
+def test_negated_difficulty_and_reduced_intake_are_not_confused():
+    reduced_intake = normalize_source_grounded_wellbeing_detail(
+        source_text="She is not eating much this week.",
+        observation_text="She is not eating much this week",
+    )
+    no_pain = normalize_source_grounded_wellbeing_detail(
+        source_text="He has no pain today.",
+        observation_text="He has no pain today",
+    )
+    assert reduced_intake["attribute"] == "nutrition"
+    assert reduced_intake["negated"] is False
+    assert reduced_intake["normalized_value"] == "reduced_appetite_or_intake"
+    assert no_pain["attribute"] == "physical_discomfort"
+    assert no_pain["negated"] is True
