@@ -45,6 +45,23 @@
         "Complete route × operation × resource authorization matrix remains outstanding.",
         "PostgreSQL revocation serialization and concurrency parity remain outstanding.",
         "No-partial-mutation assertions are not yet mapped for every denied write operation."
+      ],
+      "failure_mode_coverage": {
+        "unauthenticated": [
+          "backend/tests/test_api_authentication_perimeter.py::test_every_protected_v1_route_rejects_requests_without_a_bearer_session"
+        ],
+        "foreign_person_id": [
+          "backend/tests/test_caregiver_access_transitions.py::test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidence"
+        ],
+        "foreign_resource_id": [
+          "backend/tests/test_caregiver_access_transitions.py::test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidence"
+        ],
+        "revoked_grant_with_live_session": [
+          "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "no_partial_mutation"
       ]
     },
     {
@@ -73,6 +90,21 @@
         "Every direct ORM/Core/service/background writer is not yet certified against direct AI promotion.",
         "Transaction interruption and rollback atomicity are not mapped across every promotion path.",
         "All enabled ingestion adapters are not yet represented by end-to-end review tests."
+      ],
+      "failure_mode_coverage": {
+        "ai_direct_promotion": [
+          "backend/tests/test_historical_understanding.py::test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence"
+        ],
+        "rejected_candidate": [
+          "backend/tests/test_historical_understanding.py::test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence"
+        ],
+        "foreign_source": [
+          "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "missing_source",
+        "transaction_failure"
       ]
     },
     {
@@ -101,7 +133,26 @@
         "Every direct ORM/Core assertion writer is not yet covered.",
         "Concurrent source deletion and review races remain outstanding.",
         "Source-lineage validation across every enabled adapter remains outstanding."
-      ]
+      ],
+      "failure_mode_coverage": {
+        "missing_source_lineage": [
+          "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        ],
+        "foreign_source": [
+          "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage",
+          "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_relationship_projection_rejects_foreign_or_unresolved_endpoints"
+        ],
+        "deleted_source": [
+          "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        ],
+        "misbound_actor": [
+          "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        ],
+        "event_evidence_mismatch": [
+          "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        ]
+      },
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-CORRECTION-001",
@@ -130,7 +181,25 @@
         "Correction-triggered invalidation across every downstream projection is not yet proven.",
         "Concurrent correction and idempotent retry coverage remains incomplete.",
         "As-of reconstruction across every source family remains incomplete."
-      ]
+      ],
+      "failure_mode_coverage": {
+        "correction_lineage": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_corrected_care_event_remains_historical_and_links_original_wording"
+        ],
+        "withdrawn_source": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_withdrawn_or_superseded_evidence_never_reads_as_current"
+        ],
+        "late_arriving_event": [
+          "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+        ],
+        "stale_projection": [
+          "backend/tests/test_unified_care_spine_capture.py::test_postgres_historical_context_excludes_corrected_event_as_current_but_keeps_lineage"
+        ],
+        "historical_as_of_reconstruction": [
+          "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+        ]
+      },
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-DOCUMENT-001",
@@ -158,6 +227,23 @@
         "Original binary/object-provider restoration after provider outage is not fully verified.",
         "Concurrent source deletion and review races remain outstanding.",
         "Original-binary-unavailable behavior across every extraction consumer remains incomplete."
+      ],
+      "failure_mode_coverage": {
+        "missing_page": [
+          "backend/tests/test_document_lifecycle.py::test_scanned_pdf_processes_more_than_25_pages_and_reports_partial_results"
+        ],
+        "ocr_failure": [
+          "backend/tests/test_document_lifecycle.py::test_image_ocr_resource_limit_is_blocked_not_marked_unreadable"
+        ],
+        "foreign_document": [
+          "backend/tests/test_document_lifecycle.py::test_extract_and_analysis_retrieval_deny_cross_person_document_access"
+        ],
+        "source_deleted": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "rejected_extraction"
       ]
     },
     {
@@ -188,6 +274,26 @@
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
         "Full live-Qwen scenario acceptance must be inspected on the exact candidate SHA.",
         "Prompt-injection coverage across every document and user-text ingestion route remains incomplete."
+      ],
+      "failure_mode_coverage": {
+        "unsupported_claim": [
+          "backend/tests/test_companion_response_contract.py::test_companion_rejects_fabricated_long_source_quotations"
+        ],
+        "stale_source": [
+          "backend/tests/test_companion_response_contract.py::test_direct_care_history_recall_preserves_correction_lineage_and_never_answers_from_old_wording"
+        ],
+        "contradictory_sources": [
+          "backend/tests/test_companion_response_contract.py::test_lcr_context_ranking_balances_conflicts_gaps_questions_and_outcomes"
+        ],
+        "partial_retrieval": [
+          "backend/tests/test_companion_response_contract.py::test_history_page_failure_cannot_be_reported_as_a_complete_projection"
+        ],
+        "model_unavailable": [
+          "backend/tests/test_companion_response_contract.py::test_companion_uses_source_grounded_history_when_qwen_returns_http_unavailable"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "wrong_attribution"
       ]
     },
     {
@@ -216,6 +322,21 @@
         "Source correction after approval and before sharing requires broader coverage.",
         "Recipient revocation at the exact share boundary requires additional PostgreSQL coverage.",
         "Provider delivery failure, retry and recipient acknowledgement are not fully certified end to end."
+      ],
+      "failure_mode_coverage": {
+        "foreign_source": [
+          "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke"
+        ],
+        "changed_source_after_approval": [
+          "backend/tests/test_handoff_postgres_integration.py::test_handoff_source_freshness_detects_changed_and_missing_records"
+        ],
+        "revoked_recipient": [
+          "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "delivery_retry",
+        "false_completion"
       ]
     },
     {
@@ -247,6 +368,18 @@
         "All direct SQL/Core mutation paths are not yet covered by negative integrity probes.",
         "Commit-timeout and concurrent retry fault injection remain incomplete across workflows.",
         "Production-like backup restore and schema parity are separate acceptance requirements."
+      ],
+      "failure_mode_coverage": {
+        "fresh_session_readback": [
+          "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "commit_failure",
+        "timeout_after_commit",
+        "duplicate_retry",
+        "concurrent_write",
+        "migration_head_mismatch"
       ]
     },
     {
@@ -276,6 +409,17 @@
         "Complete deletion across database, object storage, derived artifacts and backup retention remains outstanding.",
         "Audit read/export permission matrix is not fully mapped.",
         "All export/correction/deletion route negative paths are not certified."
+      ],
+      "failure_mode_coverage": {
+        "foreign_delivery_read": [
+          "backend/tests/test_privacy_delivery.py::test_notification_read_isolated_between_caregiver_sessions"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "unauthorized_export",
+        "partial_deletion",
+        "audit_mutation",
+        "incomplete_fulfilment"
       ]
     },
     {
@@ -306,6 +450,21 @@
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
         "Sparse or missing baseline behavior requires broader longitudinal evaluation.",
         "All source families and consumer projections are not yet covered by as-of reconstruction tests."
+      ],
+      "failure_mode_coverage": {
+        "late_arriving_evidence": [
+          "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+        ],
+        "incomplete_history": [
+          "backend/tests/test_historical_understanding.py::test_historical_projection_limit_is_disclosed_and_not_reported_complete"
+        ],
+        "contradictory_reports": [
+          "backend/tests/test_historical_understanding.py::test_same_day_disagreement_is_not_reused_as_a_historical_change_signal"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "duplicate_sources",
+        "unknown_time"
       ]
     },
     {
@@ -347,6 +506,33 @@
         "Historical PUE snapshots are not persisted; immutable source revision reconstruction remains incomplete.",
         "Caregiver usability and accessibility of the new progressive-disclosure summary require observed testing.",
         "Concurrent corrections, withdrawals, and late-arriving evidence need end-to-end regression coverage."
+      ],
+      "failure_mode_coverage": {
+        "foreign_person_record": [
+          "backend/tests/test_appointment_workspace.py::test_current_care_projection_is_read_only_and_person_scoped"
+        ],
+        "other_caregiver_private_perspective": [
+          "backend/tests/test_person_understanding.py::test_personhood_preserves_private_vs_shared_caregiver_perspective_visibility"
+        ],
+        "partial_or_failed_retrieval": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_marks_partial_retrieval_instead_of_assuming_empty_domains_are_clear"
+        ],
+        "unknown_subject_classification": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_composes_seven_dimensions_without_guessing_unknown_subjects"
+        ],
+        "report_count_misrepresented_as_observation_coverage": [
+          "backend/tests/test_person_understanding.py::test_dimension_reporting_activity_is_not_misrepresented_as_observation_coverage"
+        ],
+        "association_misrepresented_as_causation": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_includes_source_evidence_and_non_causal_relationships",
+          "backend/tests/test_person_understanding.py::test_person_understanding_preserves_decisions_and_outcomes_without_claiming_causation"
+        ],
+        "unbounded_projection_payload": [
+          "backend/tests/test_person_understanding.py::test_caregiver_person_understanding_response_is_bounded_and_preserves_unknowns"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "pending_baseline_promoted_without_review"
       ]
     }
   ]
