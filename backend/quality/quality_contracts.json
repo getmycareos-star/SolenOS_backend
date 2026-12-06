@@ -631,6 +631,67 @@
         "Browser E2E and frontend release-certification results remain outside the seven-workflow backend certification; production runtime telemetry and clinical validity are also not certified."
       ],
       "verification_state": "partially_mapped"
+    },
+    {
+      "id": "QG-ACCURACY-DATASET-001",
+      "domain": "accuracy_evaluation_governance",
+      "severity": "high",
+      "invariant": "Accuracy claims may use only versioned held-out synthetic or reviewed de-identified cases with source-integrity checks and independently adjudicated human ground truth; empty or draft-only datasets are not accuracy scores.",
+      "authoritative_boundary": "Accuracy evaluation policy, held-out dataset manifest, fixture hash validation and human annotation/adjudication gate.",
+      "required_failure_modes": [
+        "empty_dataset_reported_as_zero_accuracy",
+        "single_annotator_gold_label",
+        "model_self_graded_ground_truth",
+        "fixture_tampering",
+        "deidentified_case_without_privacy_review",
+        "duplicate_case_id",
+        "non_held_out_case_scored",
+        "unadjudicated_case_scored"
+      ],
+      "test_files": [
+        "backend/tests/test_accuracy_evaluation_dataset.py"
+      ],
+      "test_nodeids": [
+        "backend/tests/test_accuracy_evaluation_dataset.py::test_empty_held_out_dataset_is_not_ready_not_zero_accuracy",
+        "backend/tests/test_accuracy_evaluation_dataset.py::test_single_annotator_is_rejected_for_gold_evaluation",
+        "backend/tests/test_accuracy_evaluation_dataset.py::test_fixture_hash_mismatch_is_rejected",
+        "backend/tests/test_accuracy_evaluation_dataset.py::test_llm_generated_ground_truth_is_rejected",
+        "backend/tests/test_accuracy_evaluation_dataset.py::test_deidentified_fixture_requires_explicit_privacy_review",
+        "backend/tests/test_accuracy_evaluation_dataset.py::test_duplicate_case_ids_are_rejected",
+        "backend/tests/test_accuracy_evaluation_dataset.py::test_non_held_out_case_cannot_enter_accuracy_scoring"
+      ],
+      "failure_mode_coverage": {
+        "empty_dataset_reported_as_zero_accuracy": [
+          "backend/tests/test_accuracy_evaluation_dataset.py::test_empty_held_out_dataset_is_not_ready_not_zero_accuracy"
+        ],
+        "single_annotator_gold_label": [
+          "backend/tests/test_accuracy_evaluation_dataset.py::test_single_annotator_is_rejected_for_gold_evaluation"
+        ],
+        "model_self_graded_ground_truth": [
+          "backend/tests/test_accuracy_evaluation_dataset.py::test_llm_generated_ground_truth_is_rejected"
+        ],
+        "fixture_tampering": [
+          "backend/tests/test_accuracy_evaluation_dataset.py::test_fixture_hash_mismatch_is_rejected"
+        ],
+        "deidentified_case_without_privacy_review": [
+          "backend/tests/test_accuracy_evaluation_dataset.py::test_deidentified_fixture_requires_explicit_privacy_review"
+        ],
+        "duplicate_case_id": [
+          "backend/tests/test_accuracy_evaluation_dataset.py::test_duplicate_case_ids_are_rejected"
+        ],
+        "non_held_out_case_scored": [
+          "backend/tests/test_accuracy_evaluation_dataset.py::test_non_held_out_case_cannot_enter_accuracy_scoring"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "unadjudicated_case_scored"
+      ],
+      "known_gaps": [
+        "No independently adjudicated held-out cases currently exist; the dataset manifest is intentionally empty and NOT_READY.",
+        "No task evaluator has yet been calibrated against independent human adjudication.",
+        "No clinical expert review or prospective clinical validation is established."
+      ],
+      "verification_state": "partially_mapped"
     }
   ]
 }
