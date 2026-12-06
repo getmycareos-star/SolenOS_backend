@@ -5725,12 +5725,23 @@ def list_person_contradictions(person_id: str, request: Request, limit: int = 10
 
 
 @router.get("/freshness/{person_id}")
-def list_person_assertion_freshness(person_id: str, request: Request, limit: int = 100, db: Session = Depends(get_db)):
+def list_person_assertion_freshness(
+    person_id: str,
+    request: Request,
+    limit: int = 100,
+    before_recorded_at: datetime | None = None,
+    before_id: str | None = None,
+    db: Session = Depends(get_db),
+):
     scoped_person_id, caregiver_id = _scoped_identity(request, db)
     if str(person_id) != str(scoped_person_id):
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
-    rows = _person_scoped_rows("assertions", person_id, request, db, limit)
+    rows = _person_scoped_rows(
+        "assertions", person_id, request, db, limit,
+        before_recorded_at=before_recorded_at,
+        before_id=before_id,
+    )
     reviewed_at_by_assertion = {}
     if rows and inspect(db.connection()).has_table("care_assertion_revisions"):
         revision_table = _table(db, "care_assertion_revisions")
