@@ -309,6 +309,20 @@ def extract_explicit_person_voice_records(
             record["person_voice_contributor_label"] = source_context.get("contributor_label")
             record["person_voice_communication_method"] = source_context.get("communication_method")
             record["person_voice_support_used"] = source_context.get("support_used")
+            for key in (
+                "record_kind", "decision_under_consideration", "decision_context",
+                "participation", "outcome", "relationship_to_wishes", "rationale",
+                "unresolved_questions", "decision_record_version",
+            ):
+                record["person_voice_" + key] = source_context.get(key)
+            record["person_voice_expression"] = (
+                source_context.get("person_expression")
+                if source_context.get("source_kind") == "direct_expression" else None
+            )
+            record["person_voice_support_provided"] = (
+                source_context.get("support_provided") or source_context.get("support_used")
+            )
+            record["person_voice_assent_inferred"] = False
             record["person_voice_expression"] = expression.strip()[:700]
             record["person_voice_expression_form"] = (
                 "explicitly_marked_verbatim"
@@ -1206,7 +1220,11 @@ def _safe_person_voice_source_context(raw_context: Any) -> dict[str, Any]:
         key: raw_context.get(key)
         for key in (
             "kind", "category", "source_kind", "contributor_label",
-            "communication_method", "support_used",
+            "communication_method", "support_used", "record_kind",
+            "decision_under_consideration", "decision_context", "participation",
+            "person_expression", "support_provided", "outcome",
+            "relationship_to_wishes", "rationale", "unresolved_questions",
+            "assent_inferred", "decision_record_version",
         )
         if raw_context.get(key) is not None
     }
@@ -1469,6 +1487,17 @@ def build_companion_phase4_context_lines(
                     "contributor_label": item["record"].get("person_voice_contributor_label"),
                     "communication_method": item["record"].get("person_voice_communication_method"),
                     "support_used": item["record"].get("person_voice_support_used"),
+                    "decision_record_kind": item["record"].get("person_voice_record_kind"),
+                    "decision_under_consideration": item["record"].get("person_voice_decision_under_consideration"),
+                    "decision_context": item["record"].get("person_voice_decision_context"),
+                    "participation": item["record"].get("person_voice_participation"),
+                    "decision_outcome": item["record"].get("person_voice_outcome"),
+                    "relationship_to_wishes": item["record"].get("person_voice_relationship_to_wishes"),
+                    "decision_rationale": item["record"].get("person_voice_rationale"),
+                    "unresolved_decision_questions": item["record"].get("person_voice_unresolved_questions"),
+                    "person_expression": item["record"].get("person_voice_expression"),
+                    "support_provided": item["record"].get("person_voice_support_provided"),
+                    "assent_inferred": False,
                     "expression": item["record"].get("person_voice_expression"),
                     "expression_form": item["record"].get("person_voice_expression_form"),
                     "occurred_at": item["record"].get("occurred_at"),
