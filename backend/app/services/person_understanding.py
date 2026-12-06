@@ -95,6 +95,7 @@ def build_person_understanding_projection(
     functional = functional_independence if isinstance(functional_independence, dict) else {}
     if str(functional.get("person_id") or "") != str(person_id):
         functional = {}
+    functional_profiles = _rows(functional.get("profiles"))
     baseline_understanding = historical.get("personal_baseline_understanding")
     if not isinstance(baseline_understanding, dict):
         baseline_understanding = {}
@@ -243,6 +244,7 @@ def build_person_understanding_projection(
         elif not retrieval_complete:
             projection["status"] = "partial"
 
+    any_dimension_data = any_dimension_data or bool(functional_profiles)
     source_snapshot = historical.get("reproducibility")
     if not isinstance(source_snapshot, dict):
         source_snapshot = {}
@@ -317,7 +319,7 @@ def build_person_understanding_projection(
             ),
             "history_complete": functional.get("history_complete", False),
             "truncated": functional.get("truncated", True),
-            "profiles": _rows(functional.get("profiles"))[:20],
+            "profiles": functional_profiles[:20],
             "preserved_abilities": _rows(functional.get("preserved_abilities"))[:20],
             "support_implications": (
                 functional.get("support_implications")
