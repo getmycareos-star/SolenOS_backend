@@ -257,3 +257,10 @@ This is deliberately labelled partial. It does not include unchanged entities,
 source families outside the configured revision table set, or targets whose
 before-state is missing/unreadable. It must not be presented as a complete
 historical LCR snapshot. PostgreSQL integration verification remains pending.
+
+
+The integrity overview also includes latest purpose-specific completeness
+assessments, unresolved open questions, and correction-processing states. It
+distinguishes completed corrections from queued, processing, retry-scheduled,
+failed, and legacy-unverified correction records without exposing correction
+text in the aggregate overview.
