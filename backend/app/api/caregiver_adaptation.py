@@ -572,6 +572,9 @@ def get_caregiver_adaptation_outcomes(
         and consent.multi_caregiver_acknowledged is True
         and consent.no_advertising_acknowledged is True
     )
+    # Workflow counts are friction indicators only. Without a reliable task
+    # duration baseline, this endpoint deliberately does not estimate minutes
+    # saved, work avoided, or causal burden reduction.
     workflow_activity: dict[str, dict[str, int]] = {}
     if learning_consent_active:
         usage_rows = db.query(
