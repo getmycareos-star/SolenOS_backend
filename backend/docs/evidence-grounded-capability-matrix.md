@@ -274,3 +274,11 @@ reported by source family without disclosing foreign identifiers. Evidence
 review outcomes are retained per evidence/review-type pair; a verified
 source-confidence review is not treated as a verified medical assertion.
 Correction-processing and execution-receipt states are also monitored.
+
+
+Daily Care's LCR merge now carries the shared information status, dependency
+currentness, source lifecycle, and interpretation limit into each retrieved
+record and its structured source reference. Missing dependency-currentness
+metadata is treated as unknown for assertions, not silently as current. The
+Qwen instruction contract explicitly prevents blocked/unknown dependencies or
+historical assertions from being presented as current facts.
