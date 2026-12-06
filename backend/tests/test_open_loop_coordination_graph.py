@@ -695,3 +695,74 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
         )
     finally:
         db.close()
+
+
+def test_healthcare_follow_up_source_review_block_prevents_reliance_on_active_but_insufficient_evidence():
+    from app.models.care_continuity import EvidenceReviewRecord
+    from app.services.appointment_followup_sync import sync_appointment_followups
+
+    client = TestClient(app)
+    session_response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Healthcare source review block", "caregiver_name": "Family caregiver"},
+    )
+    assert session_response.status_code == 201, session_response.text
+    body = session_response.json()
+    person_id = body["person"]["id"]
+    caregiver_id = body["caregiver"]["id"]
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+
+    db = TestSessionLocal()
+    evidence = Evidence(
+        person_id=person_id,
+        type="document",
+        source_text="A document whose quality review is insufficient.",
+        uploaded_by_caregiver_id=caregiver_id,
+        evidence_status=None,
+    )
+    db.add(evidence)
+    db.flush()
+    evidence_id = evidence.id
+    sync_appointment_followups(
+        db,
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        workspace_id="healthcare-review-block-workspace",
+        payload={"healthcareInteraction": {
+            "type": "consultation",
+            "investigations": [{
+                "id": "review-blocked-test",
+                "name": "Blood test",
+                "status": "pending",
+                "evidence_ids": [evidence_id],
+            }],
+        }},
+    )
+    db.add(EvidenceReviewRecord(
+        evidence_id=evidence_id,
+        person_id=person_id,
+        review_type="quality",
+        outcome="insufficient",
+        rationale="The saved source does not contain enough readable information to support this follow-up.",
+        criteria=[],
+        policy_version="test-v1",
+        source_attribution_snapshot="{}",
+        reviewed_by_caregiver_id=caregiver_id,
+    ))
+    db.commit()
+    loop_id = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+        OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+    ).one().id
+    db.close()
+
+    response = client.get(f"/api/v1/open-loops/{loop_id}", headers=headers)
+    assert response.status_code == 200, response.text
+    item = response.json()["loop"]
+    assert item["source_review_state"] == "review_required"
+    assert item["requires_source_review"] is True
+    assert item["linked_evidence"] == [{
+        "evidence_id": evidence_id,
+        "state": "review_blocked",
+    }]
+    assert item["status"] == "open"
