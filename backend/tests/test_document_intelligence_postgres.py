@@ -1674,12 +1674,10 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
                 CareAssertion.person_id == person_id,
                 CareAssertion.subject_id == medication_id,
                 CareAssertion.subject_type == "medication",
+                CareAssertion.id.in_(confirmed_body["assertion_ids"]),
                 CareAssertion.field == "dose",
                 CareAssertion.asserted_value == "10 mg once daily",
-                CareAssertion.source_event_id == confirmed_body["care_continuity_execution"]["source_event_id"]
-                if confirmed_body.get("care_continuity_execution", {}).get("source_event_id")
-                else CareAssertion.asserted_value == "10 mg once daily",
-            ).order_by(CareAssertion.recorded_at.desc()).first()
+            ).one()
             assert historical_dose.assertion_status == "superseded"
             assert replacement_dose is not None
             assert replacement_dose.assertion_status == "reported"
