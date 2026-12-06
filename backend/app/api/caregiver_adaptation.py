@@ -3,7 +3,7 @@
 This state changes how SolenOS presents support. It is not care evidence and must
 never write to or alter the Living Care Record.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 import uuid
 
