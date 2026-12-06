@@ -356,7 +356,7 @@ def assess_medication_continuity(
                         "classification": "reported_possible_side_effect",
                         "causation_established": False,
                     })
-                if status == "treatment_changed" or any(term in note_norm for term in (
+                if status in {"treatment_changed", "discontinued", "stopped", "started", "dose_changed", "instructions_changed"} or any(term in note_norm for term in (
                     "medication started", "medicine started", "prescription started",
                     "medication stopped", "medicine stopped", "discontinued",
                     "dose changed", "dose was changed", "changed the dose", "new dose",
@@ -429,6 +429,7 @@ def assess_medication_continuity(
             "dose increased", "dose decreased", "dose reduced", "dose lowered",
             "dose raised", "dose adjusted", "dose modified", "medication adjusted",
             "prescription modified", "treatment changed", "new prescription",
+            "medication discontinued", "prescription discontinued",
         )):
             treatment_changes.append({**item, "classification": "reported_treatment_change", "requires_confirmation": True})
 
