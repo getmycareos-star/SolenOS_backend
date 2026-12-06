@@ -4785,6 +4785,12 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
         raise HTTPException(status_code=404, detail="Assertion not found")
     previous = _jsonable(dict(row))
     requested_status = str(payload.get("assertion_status") or "").strip()
+    expected_status = payload.get("expected_assertion_status")
+    if expected_status is not None and str(expected_status).strip() != str(previous.get("assertion_status") or ""):
+        raise HTTPException(
+            status_code=409,
+            detail="This care detail changed after it was displayed. Refresh the latest version before reviewing it.",
+        )
 
     # Withdrawal is a caregiver-authored lifecycle transition, not deletion.
     # It is deliberately separate from acceptance: only an already accepted
@@ -4863,8 +4869,8 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
 
     if requested_status != "accepted":
         raise HTTPException(status_code=422, detail="This workflow only records an explicit caregiver review as accepted or withdrawn")
-    if previous.get("assertion_status") in {"retracted", "superseded", "withdrawn"}:
-        raise HTTPException(status_code=409, detail="Retracted or superseded assertions cannot be accepted; preserve them and create a new assertion")
+    if previous.get("assertion_status") in {"rejected", "retracted", "superseded", "withdrawn"}:
+        raise HTTPException(status_code=409, detail="Rejected, retracted, superseded or withdrawn assertions cannot be accepted; preserve them and create a new assertion")
     review_days = payload.get("review_after_days", previous.get("review_after_days"))
     if review_days is not None:
         try:
