@@ -4020,3 +4020,75 @@ def test_daily_care_structured_medicine_supply_report_reaches_continuity_intelli
         assert issue["medication_link_status"] == "linked_to_same_person_medication_assertion"
     finally:
         teardown_db()
+
+
+def test_explicit_medication_treatment_change_creates_a_source_linked_professional_question_without_changing_lcr():
+    from app.models.care_continuity import CareAssertion
+    from app.services.care_continuity import has_valid_caregiver_necessity
+
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine", "dose": "5 mg"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "medication-treatment-change-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "medication_id": medication_id,
+                    "status": "treatment_changed",
+                    "note": "Caregiver reports that the prescriber changed the dose after the appointment. Exact new instructions are not yet confirmed.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                status="open",
+            ).one()
+            assert question.intended_answerer_role == "professional"
+            assert question.intended_answerer_label == "Prescribing healthcare professional or pharmacist"
+            assert question.necessity == "necessary"
+            assert question.evidence_ids
+            assert has_valid_caregiver_necessity(question, db, "person-daily-test") is True
+            assertions = db.query(CareAssertion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+            ).all()
+            assert all(row.assertion_status == "reported" for row in assertions)
+        finally:
+            db.close()
+
+        intelligence = client.get(
+            "/api/v1/care-continuity/medications/intelligence",
+            headers=headers,
+        )
+        assert intelligence.status_code == 200, intelligence.text
+        questions = intelligence.json()["unresolved_treatment_questions"]
+        assert len(questions) == 1
+        assert questions[0]["intended_answerer_label"] == "Prescribing healthcare professional or pharmacist"
+    finally:
+        teardown_db()
