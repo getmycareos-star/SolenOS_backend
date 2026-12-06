@@ -623,6 +623,16 @@ def test_postgres_person_voice_review_window_requires_fresh_state_and_does_not_v
     assert body["epistemic_state"] == "reported"
     assert body["review_after_days"] == 90
 
+    freshness = client.get(
+        f"/api/v1/care-continuity/freshness/{session['person']['id']}",
+        headers=headers,
+    )
+    assert freshness.status_code == 200, freshness.text
+    freshness_item = next(item for item in freshness.json() if item["assertion_id"] == assertion_id)
+    assert freshness_item["status"] == "within_review_window"
+    assert freshness_item["reviewed_at"] is not None
+    assert freshness_item["review_after_days"] == 90
+
     db = SessionLocal()
     try:
         stored = db.query(CareAssertion).filter_by(id=assertion_id).one()
