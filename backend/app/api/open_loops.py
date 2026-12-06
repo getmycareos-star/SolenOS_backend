@@ -836,7 +836,10 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
         # database state. Waiting, deferred, blocked and review-needed items
         # are still outstanding commitments and must not disappear from it.
         if status == "open":
-            query = query.filter(OpenLoopRecord.status.in_(OPEN_STATES))
+            query = query.filter(or_(
+                OpenLoopRecord.status.in_(OPEN_STATES),
+                OpenLoopRecord.dependency_review_required.is_(True),
+            ))
         else:
             query = query.filter(OpenLoopRecord.status == status)
     if loop_type:
