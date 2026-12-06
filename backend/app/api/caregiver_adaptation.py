@@ -649,6 +649,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     for report in reports[:500]:
         latest_reports.setdefault((str(report.caregiver_id), report.support_scope), report)
     availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": caregiver_count}
+    willingness = {"willing": 0, "not_willing": 0, "unknown": caregiver_count}
     confirmed_reports = []
     for report in latest_reports.values():
         if report.report_status != "confirmed" or report.effective_from > now or report.expires_at <= now:
@@ -656,6 +657,8 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
         if report.support_scope == "general" and str(report.caregiver_id) in identity_ids:
             availability[report.availability_status] += 1
             availability["unknown"] = max(0, availability["unknown"] - 1)
+            willingness[report.willingness_status] += 1
+            willingness["unknown"] = max(0, willingness["unknown"] - 1)
         confirmed_reports.append({
             "caregiver_id": report.caregiver_id,
             "availability_status": report.availability_status,
@@ -697,6 +700,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
         "availability_reports_truncated": availability_truncated,
         "availability_reports": confirmed_reports,
         "availability": availability,
+        "willingness": willingness,
         "responsibilities": {
             "explicitly_accepted": accepted,
             "pending_confirmation": pending,
