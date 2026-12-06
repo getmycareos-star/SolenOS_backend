@@ -218,7 +218,9 @@ def _change_candidate(db: Session, change: Change, now: datetime) -> dict[str, A
         action = "The reports do not agree. Review the original observations and clarify what happened before treating this as an established change."
         missing = ["Which observation best reflects what happened, and when?"]
         conflicts = [change.explanation or "The change has an explicitly conflicting confirmation state."]
-    elif verdict == "insufficient_evidence" or (verdict == "meaningful_candidate" and not baseline_usable):
+    elif verdict == "insufficient_evidence" or ((verdict == "meaningful_candidate" or change_type == "recovery") and not baseline_usable):
+        if not (bool(change.attention_candidate) or bool(change.follow_up_candidate)):
+            return None
         classification, urgency = "clarification_required", "unknown"
         action = "A reliable comparison is not available yet. Clarify the missing details before treating this as a confirmed change."
         missing = []
@@ -482,6 +484,11 @@ def _information_gap_candidate(item: InformationGap) -> dict[str, Any] | None:
     if status not in {"open", "partially_resolved", "reopened"}:
         return None
     reason = _value(item.gap_reason)
+    priority = _value(item.priority)
+    # Do not turn every low-value missing field into another caregiver task.
+    # Conflicts remain visible regardless of their assigned priority.
+    if priority not in {"critical", "high"} and reason != "conflicting":
+        return None
     classification = "conflicting_evidence" if reason == "conflicting" else "clarification_required"
     evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
     question = item.description or f"More information is needed about {item.field.replace('_', ' ')}."
@@ -510,7 +517,12 @@ def _information_gap_candidate(item: InformationGap) -> dict[str, Any] | None:
 
 def _open_question_candidate(item: OpenQuestion) -> dict[str, Any] | None:
     status = _value(item.status)
-    if status not in {"open", "pending", "asked", "awaiting_answer"} or item.answered_at is not None:
+    necessity = _value(item.necessity)
+    if (
+        status not in {"open", "pending", "asked", "awaiting_answer"}
+        or item.answered_at is not None
+        or necessity not in {"necessary", "required"}
+    ):
         return None
     evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
     snapshot = {

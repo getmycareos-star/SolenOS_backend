@@ -93,7 +93,7 @@ def test_unresolved_contradiction_becomes_conflicting_evidence_not_a_guessed_res
 def test_open_information_gap_and_question_are_clarification_candidates():
     gap = SimpleNamespace(
         id="gap-1", person_id="person-1", lifecycle_status="open",
-        epistemic_state="unknown", gap_reason="not_provided", priority="medium",
+        epistemic_state="unknown", gap_reason="not_provided", priority="high",
         evidence_ids=[], subject_type="nutrition", subject_id="person-1",
         field="appetite_frequency", description="How often has appetite been reduced?",
         expected_by=None, context=[], created_at=None,

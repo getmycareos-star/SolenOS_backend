@@ -2209,25 +2209,45 @@ def list_cide_decisions(
     )
     if classification:
         query = query.where(decisions.c.classification == classification)
+    superseded_ids = select(decisions.c.supersedes_decision_id).where(
+        decisions.c.person_id == person_id,
+        decisions.c.supersedes_decision_id.is_not(None),
+    )
+    # Only the current decision for each source thread is shown. Earlier
+    # decisions remain immutable and their outcome history follows the thread.
+    query = query.where(~decisions.c.id.in_(superseded_ids))
     rows = db.execute(
         query.order_by(decisions.c.created_at.desc(), decisions.c.id.asc()).offset(offset).limit(limit)
     ).mappings().all()
-    ids = [row["id"] for row in rows]
+    scope_keys = list(dict.fromkeys(
+        row["decision_scope_key"] for row in rows if row["decision_scope_key"]
+    ))
+    history_rows = db.execute(
+        select(decisions.c.id, decisions.c.decision_scope_key).where(
+            decisions.c.person_id == person_id,
+            decisions.c.decision_scope_key.in_(scope_keys),
+            decisions.c.decision_engine_version.is_not(None),
+        )
+    ).all() if scope_keys else []
+    decision_scope = {str(row.id): str(row.decision_scope_key) for row in history_rows}
+    history_ids = list(decision_scope)
     outcome_rows = db.execute(
         select(outcomes).where(
             outcomes.c.person_id == person_id,
-            outcomes.c.decision_id.in_(ids),
+            outcomes.c.decision_id.in_(history_ids),
             outcomes.c.cide_event_type.is_not(None),
         ).order_by(outcomes.c.created_at.asc(), outcomes.c.id.asc())
-    ).mappings().all() if ids else []
+    ).mappings().all() if history_ids else []
     grouped: dict[str, list[dict[str, Any]]] = {}
     for outcome in outcome_rows:
-        grouped.setdefault(str(outcome["decision_id"]), []).append(dict(outcome))
+        scope = decision_scope.get(str(outcome["decision_id"]))
+        if scope:
+            grouped.setdefault(scope, []).append(dict(outcome))
     return {
         "person_id": person_id,
         "count": len(rows),
         "decisions": [
-            {**dict(row), "outcomes": grouped.get(str(row["id"]), [])}
+            {**dict(row), "outcomes": grouped.get(str(row["decision_scope_key"]), [])}
             for row in rows
         ],
     }
