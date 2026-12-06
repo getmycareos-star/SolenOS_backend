@@ -216,8 +216,16 @@ def validate_incident_creation(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Unknown event time cannot include a timestamp")
     if precision != "unknown" and not event_time:
         raise ValueError("A stated event time precision requires an event time")
-    if event_time and len(str(event_time)) > 64:
-        raise ValueError("Event time is invalid")
+    if event_time:
+        if len(str(event_time)) > 64:
+            raise ValueError("Event time is invalid")
+        try:
+            if precision == "date_only":
+                datetime.strptime(str(event_time), "%Y-%m-%d")
+            else:
+                datetime.fromisoformat(str(event_time).replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError("Event time must be a valid ISO 8601 date or timestamp")
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 100 or any(not isinstance(item, str) or not item for item in evidence_ids):
         raise ValueError("Evidence references must be a list of at most 100 IDs")
