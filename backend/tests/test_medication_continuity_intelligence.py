@@ -89,6 +89,31 @@ def test_causal_and_prescription_safety_boundaries_are_explicit():
     }
 
 
+def test_medication_assertions_keep_field_level_source_lineage():
+    source = SimpleNamespace(
+        id="document-assertion-1", subject_type="medication", subject_id="med-1",
+        assertion_kind="current_state", assertion_status="reported",
+        field="dose", asserted_value="2 mg", review_after_days=30,
+        source_label="Caregiver-reviewed discharge document",
+        evidence_ids=["discharge-evidence-1"], epistemic_state="reported",
+        observed_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
+        recorded_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        created_by_caregiver_id="caregiver-1",
+    )
+    result = assess_medication_continuity([
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+        source,
+    ])
+    sources = result["medications"][0]["assertion_sources"]
+    medication_source = next(item for item in sources if item["assertion_id"] == "document-assertion-1")
+    assert medication_source["source_label"] == "Caregiver-reviewed discharge document"
+    assert medication_source["source_evidence_ids"] == ["discharge-evidence-1"]
+    assert medication_source["epistemic_state"] == "reported"
+    assert medication_source["observed_at"] == "2026-11-30T00:00:00+00:00"
+    assert medication_source["recorded_at"] == "2026-12-01T00:00:00+00:00"
+
+
 def test_strength_is_not_treated_as_prescribed_dose():
     result = assess_medication_continuity([
         assertion("medication_name", "Example medicine"),
