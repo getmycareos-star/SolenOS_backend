@@ -114,6 +114,27 @@ def _is_missing_s3_object_error(exc: Exception) -> bool:
     return isinstance(exc, KeyError)
 
 
+def _validate_s3_storage_key(
+    upload: Any,
+    storage_key: str | None,
+    *,
+    expected_person_id: str | None = None,
+) -> str:
+    """Bind an S3 object key to the evidence ID and, when known, its person owner."""
+    evidence_id = str(getattr(upload, "evidence_id", None) or "").strip()
+    key = str(storage_key or "").strip()
+    if not evidence_id:
+        raise RuntimeError("S3-backed document is missing its evidence identifier")
+    expected_suffix = f"/documents/{evidence_id}"
+    if not key.startswith("care-records/") or not key.endswith(expected_suffix):
+        raise RuntimeError("S3 document key does not match its evidence identifier")
+    if expected_person_id is not None:
+        expected_key = f"care-records/{str(expected_person_id)}/documents/{evidence_id}"
+        if key != expected_key:
+            raise RuntimeError("S3 document key does not match its care-recipient owner")
+    return key
+
+
 def _verify_payload_integrity(upload: Any, payload: bytes) -> bytes:
     """Verify bytes against immutable upload metadata and return the same bytes."""
     expected_size = int(getattr(upload, "size_bytes", -1))
@@ -127,7 +148,7 @@ def _verify_payload_integrity(upload: Any, payload: bytes) -> bytes:
     return payload
 
 
-def verify_document_binary(upload: Any) -> bytes:
+def verify_document_binary(upload: Any, *, expected_person_id: str | None = None) -> bytes:
     """Read and verify the primary persisted original without repairing storage.
 
     For S3-backed rows this verifies the object-store copy only. The independent
@@ -137,9 +158,10 @@ def verify_document_binary(upload: Any) -> bytes:
     """
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "s3":
-        key = getattr(upload, "storage_key", None)
-        if not key:
-            raise RuntimeError("S3-backed document is missing its storage key")
+        key = _validate_s3_storage_key(
+            upload, getattr(upload, "storage_key", None),
+            expected_person_id=expected_person_id or getattr(upload, "person_id", None),
+        )
         response = _s3_client().get_object(Bucket=_bucket_name(), Key=key)
         body = response["Body"]
         try:
@@ -174,7 +196,7 @@ def verify_document_recovery_copy(upload: Any) -> bytes:
     return _verify_payload_integrity(upload, payload)
 
 
-def read_document_binary(upload: Any) -> bytes:
+def read_document_binary(upload: Any, *, expected_person_id: str | None = None) -> bytes:
     """Read and integrity-check an original, repairing only an explicitly missing S3 object.
 
     Network, permission, and integrity errors fail closed. Audits must use
@@ -182,9 +204,10 @@ def read_document_binary(upload: Any) -> bytes:
     """
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "s3":
-        key = getattr(upload, "storage_key", None)
-        if not key:
-            raise RuntimeError("S3-backed document is missing its storage key")
+        key = _validate_s3_storage_key(
+            upload, getattr(upload, "storage_key", None),
+            expected_person_id=expected_person_id or getattr(upload, "person_id", None),
+        )
         try:
             response = _s3_client().get_object(Bucket=_bucket_name(), Key=key)
         except Exception as exc:
@@ -205,11 +228,11 @@ def read_document_binary(upload: Any) -> bytes:
     return _verify_payload_integrity(upload, payload)
 
 
-def restore_document_binary_from_database(upload: Any) -> bytes:
+def restore_document_binary_from_database(upload: Any, *, expected_person_id: str | None = None) -> bytes:
     """Rebuild a missing S3 object from the PostgreSQL recovery copy."""
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "postgres":
-        return read_document_binary(upload)
+        return read_document_binary(upload, expected_person_id=expected_person_id)
     if backend != "s3":
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
 
@@ -219,9 +242,10 @@ def restore_document_binary_from_database(upload: Any) -> bytes:
     if len(payload) != expected_size or hashlib.sha256(payload).hexdigest() != expected_hash:
         raise RuntimeError("PostgreSQL document recovery copy failed its integrity check")
 
-    key = getattr(upload, "storage_key", None)
-    if not key:
-        raise RuntimeError("S3-backed document is missing its storage key")
+    key = _validate_s3_storage_key(
+        upload, getattr(upload, "storage_key", None),
+        expected_person_id=expected_person_id or getattr(upload, "person_id", None),
+    )
     _s3_client().put_object(
         Bucket=_bucket_name(),
         Key=key,
@@ -229,19 +253,20 @@ def restore_document_binary_from_database(upload: Any) -> bytes:
         ContentType=getattr(upload, "mime_type", "application/octet-stream"),
         Metadata={"sha256": expected_hash, "evidence-id": str(getattr(upload, "evidence_id", ""))},
     )
-    return read_document_binary(upload)
+    return read_document_binary(upload, expected_person_id=expected_person_id)
 
 
-def delete_document_binary(upload: Any) -> None:
+def delete_document_binary(upload: Any, *, expected_person_id: str | None = None) -> None:
     """Delete an external object; PostgreSQL-backed binaries cascade with metadata."""
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "postgres":
         return
     if backend != "s3":
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
-    key = getattr(upload, "storage_key", None)
-    if not key:
-        raise RuntimeError("S3-backed document is missing its storage key")
+    key = _validate_s3_storage_key(
+        upload, getattr(upload, "storage_key", None),
+        expected_person_id=expected_person_id or getattr(upload, "person_id", None),
+    )
     _s3_client().delete_object(Bucket=_bucket_name(), Key=key)
 
 
