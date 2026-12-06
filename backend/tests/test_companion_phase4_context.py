@@ -1445,7 +1445,18 @@ def test_caregiver_reported_identity_context_is_retrieved_without_becoming_perso
             "contributor_label": "Daughter",
         },
     }
-    context = {"sources": {"assertions": {"items": [item]}}}
+    speculative = {
+        **item,
+        "id": "identity-caregiver-interpretation",
+        "asserted_value": "May prefer staying at home.",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "caregiver_interpretation",
+            "contributor_label": "Daughter",
+        },
+    }
+    context = {"sources": {"assertions": {"items": [item, speculative]}}}
     identity_records = extract_person_identity_context_records(context)
     explicit_voice = extract_explicit_person_voice_records(context)
 
