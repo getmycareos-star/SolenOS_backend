@@ -1370,3 +1370,41 @@ def test_complete_wellbeing_source_contributes_to_person_understanding_status():
     assert set(projection["dimensions"]["physical_condition"]["wellbeing_evidence_ids"]) == {
         "evidence-a", "evidence-b"
     }
+
+
+
+def test_single_wellbeing_observation_populates_physical_condition_without_pattern():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {},
+        },
+        wellbeing_intelligence={
+            "status": "available",
+            "history_complete": True,
+            "records_considered": 1,
+            "eligible_observations_count": 1,
+            "observations": [{
+                "record_id": "single-observation",
+                "domain": "hydration",
+                "attribute": "fluid_intake",
+                "value": "250",
+                "units": "ml",
+                "evidence_ids": ["source-evidence"],
+            }],
+            "patterns": [],
+            "interpretation_limit": "Complete bounded observation review.",
+        },
+    )
+    physical = projection["dimensions"]["physical_condition"]
+    assert physical["status"] == "available"
+    assert physical["wellbeing_record_count"] == 1
+    assert physical["wellbeing_patterns"] == []
+    assert physical["evidence_record_ids"] == ["single-observation"]
+    assert physical["wellbeing_evidence_ids"] == ["source-evidence"]
