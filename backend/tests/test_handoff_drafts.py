@@ -3665,5 +3665,5 @@ def test_handoff_attribution_keeps_professional_documentation_distinct_from_pers
     assert attributed is not None
     context = attributed["person_voice_context"]
     assert context["source_kind"] == "professional_documented_assessment"
-    assert context["attribution_status"] == "professional_document_not_person_expression"
+    assert context["attribution_status"] == "caregiver_report_of_professional_documentation"
     assert context["person_expression"] is None
