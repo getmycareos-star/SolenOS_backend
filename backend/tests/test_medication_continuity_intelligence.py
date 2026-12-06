@@ -162,3 +162,21 @@ def test_withheld_dose_is_not_mislabeled_as_missed():
     result = assess_medication_continuity([], [event])
     assert result["counts"]["reported_withheld_doses"] == 1
     assert result["counts"]["reported_missed_or_not_taken_doses"] == 0
+
+
+def test_reported_dose_reduction_is_a_treatment_change_not_an_instruction_update():
+    event = SimpleNamespace(
+        id="event-dose-reduced",
+        event_type="medication_dose_reduced",
+        title="Dose reduced after appointment",
+        description="Caregiver reports a clinician changed the dose; exact instructions not yet recorded.",
+        occurred_at=datetime.now(timezone.utc),
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="day",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["reported_treatment_changes"] == 1
+    assert result["reported_treatment_changes"][0]["requires_confirmation"] is True
+    assert result["medications"] == []
