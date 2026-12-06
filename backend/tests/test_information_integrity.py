@@ -1,0 +1,104 @@
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.database import Base
+from app.models.care import Person, Caregiver, Evidence
+from app.models.care_continuity import CareAssertion
+from app.models.uncertainty import Contradiction, InformationGap
+from app.services.information_integrity import build_information_integrity_overview
+
+
+def _session():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(bind=engine, expire_on_commit=False)()
+
+
+def test_integrity_overview_preserves_reported_uncertainty_and_open_conflict():
+    db = _session()
+    try:
+        person = Person(id="integrity-person", name="Test person")
+        caregiver = Caregiver(
+            id="integrity-caregiver", name="Reporter",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        evidence = Evidence(
+            id="integrity-evidence", person_id=person.id, type="text",
+            source_text="I think she may have fallen.",
+            uploaded_by_caregiver_id=caregiver.id,
+            source_type="caregiver_report",
+            occurred_at_precision="unknown",
+        )
+        db.add(evidence)
+        db.flush()
+        db.add(CareAssertion(
+            id="integrity-assertion", person_id=person.id,
+            subject_type="person", subject_id=person.id,
+            field="possible_fall", asserted_value="may have fallen",
+            source_label="Caregiver report", source_text="I think she may have fallen.",
+            evidence_ids=[evidence.id], assertion_status="reported",
+            epistemic_state="reported", created_by_caregiver_id=caregiver.id,
+        ))
+        db.add(Contradiction(
+            id="integrity-conflict", person_id=person.id,
+            subject_type="person", subject_id=person.id, field="fall",
+            description="Caregivers disagree about whether a fall occurred.",
+            evidence_ids=[evidence.id], resolution_status="unresolved",
+        ))
+        db.add(InformationGap(
+            id="integrity-gap", person_id=person.id,
+            subject_type="person", subject_id=person.id, field="event_time",
+            description="The event time is not known.",
+            epistemic_state="unknown", gap_reason="not_documented",
+            priority="informational", lifecycle_status="open",
+            evidence_ids=[evidence.id],
+        ))
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        assert result["trust_score"] is None
+        assert result["assertions"]["active_unverified_or_nonfactual_states"] == 1
+        assert result["assertions"]["active_without_source_anchor"] == 0
+        assert result["conflicts"]["active_unresolved_or_partial"] == 1
+        assert result["information_gaps"]["open_or_partial"] == 1
+        assert result["status"] == "attention_required"
+        assert result["is_clinical_assessment"] is False
+        assert any("unresolved" in warning for warning in result["warnings"])
+    finally:
+        db.close()
+
+
+def test_integrity_overview_flags_missing_source_anchor_and_partial_history():
+    db = _session()
+    try:
+        person = Person(id="integrity-person-2", name="Test person")
+        caregiver = Caregiver(
+            id="integrity-caregiver-2", name="Reporter",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        db.add(CareAssertion(
+            id="integrity-assertion-2", person_id=person.id,
+            subject_type="person", subject_id=person.id,
+            field="sleep", asserted_value="sleeping poorly",
+            source_label="Caregiver report", assertion_status="reported",
+            epistemic_state="reported", evidence_ids=[],
+            created_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        assert result["assertions"]["active_without_source_anchor"] == 1
+        assert result["coverage"]["historical_reconstruction"] == "partial_revision_history_only"
+        assert result["trust_score"] is None
+        assert result["status"] == "attention_required"
+    finally:
+        db.close()
