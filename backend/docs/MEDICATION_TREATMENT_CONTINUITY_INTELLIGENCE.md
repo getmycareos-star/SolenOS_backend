@@ -13,7 +13,7 @@ Medication current-state information remains represented by append-only `care_as
 - absent instruction fields as information gaps, not clinical deficiencies;
 - medication-related events separated from actual administration-status reports, missed/not-taken reports, withheld doses, reported treatment changes, possible side effects, and supply concerns;
 - medication review freshness, including expired caregiver review windows that require confirmation;
-- structured Daily Care reports for given, missed, refused, withheld, uncertain, scheduled, running-low, out-of-stock, refill-requested, and pharmacy-unavailable states;
+- structured Daily Care reports for given, missed, refused, withheld, uncertain, scheduled, running-low, out-of-stock, refill-requested, pharmacy-unavailable, possible-side-effect, and treatment-changed states;
 - medication-event linkage only to an exact same-person medication assertion ID or a unique same-person medication-name match;
 - source event/assertion identifiers, event time and recorded time;
 - explicit safety boundaries and interpretation limitations.
