@@ -83,15 +83,18 @@ def list_significance_assessment_reviews(
     ).one_or_none()
     if assessment is None:
         raise HTTPException(status_code=404, detail="Care significance assessment was not found.")
+    # Fetch the newest bounded page, then reverse it for chronological display.
+    # Taking the first 200 ascending rows would silently omit the latest decisions
+    # and could report an obsolete review status for long-lived assessments.
     rows = db.query(SignificanceAssessmentReviewEvent).filter(
         SignificanceAssessmentReviewEvent.assessment_id == assessment_id,
         SignificanceAssessmentReviewEvent.person_id == person_id,
     ).order_by(
-        SignificanceAssessmentReviewEvent.created_at.asc(),
-        SignificanceAssessmentReviewEvent.id.asc(),
+        SignificanceAssessmentReviewEvent.created_at.desc(),
+        SignificanceAssessmentReviewEvent.id.desc(),
     ).limit(201).all()
     truncated = len(rows) > 200
-    rows = rows[:200]
+    rows = list(reversed(rows[:200]))
     return {
         "assessment_id": assessment_id,
         "person_id": person_id,
