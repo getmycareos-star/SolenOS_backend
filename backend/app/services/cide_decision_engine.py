@@ -281,7 +281,7 @@ def _load_source_record_lookup(
 
 def _source_record_snapshots(
     source_ids: list[str], source_lookup: dict[str, dict[str, Any]] | None = None,
-) -> tuple[list[dict[str, Any]], list[str], list[str], list[str]]:
+) -> tuple[list[dict[str, Any]], list[str], list[str], list[str], bool]:
     ids = sorted({str(value) for value in source_ids if value})
     lookup = source_lookup or {}
     records = [lookup[source_id] for source_id in ids if source_id in lookup]
@@ -1262,14 +1262,16 @@ def _functional_independence_candidates_legacy(
                 isinstance(item, dict) and item.get("evidence_ids_truncated") is True
                 for item in same_time_disagreements
             )
+            conflict_provenance = _functional_source_provenance(
+                conflict_evidence_ids, source_lookup,
+                source_ids_total_count=len(conflict_evidence_ids_all),
+            )
             conflict_snapshot = {
                 "source_type": "functional_independence",
                 "activity": activity,
                 "change": "conflicting_reports",
                 "same_time_disagreements": same_time_disagreements[:5],
-                "source_evidence_ids": conflict_evidence_ids,
-                "source_evidence_ids_total_count": len(conflict_evidence_ids_all),
-                "source_evidence_ids_truncated": len(conflict_evidence_ids_all) > 50,
+                **conflict_provenance,
                 "truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated,
                 "source_evidence_ids_truncated": len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated,
             }
@@ -1352,6 +1354,10 @@ def _functional_independence_candidates_legacy(
         })
         if not evidence_ids:
             continue
+        source_provenance = _functional_source_provenance(
+            evidence_ids, source_lookup,
+            source_ids_total_count=int(profile.get("evidence_ids_total_count", len(evidence_ids))),
+        )
         flags = profile.get("review_flags") or []
         material_change = any(
             isinstance(flag, dict) and flag.get("type") == "material_functional_change"
@@ -1501,6 +1507,43 @@ def _functional_independence_candidates_legacy(
         ))
     return candidates
 
+
+
+def _functional_source_provenance(
+    source_ids: list[str],
+    source_lookup: dict[str, dict[str, Any]] | None,
+    *,
+    source_ids_total_count: int | None = None,
+) -> dict[str, Any]:
+    """Build a bounded, person-scoped source snapshot for functional decisions."""
+    requested = sorted({str(value) for value in source_ids if value})
+    total_count = max(len(requested), int(source_ids_total_count or 0))
+    if source_lookup is None:
+        return {
+            "source_evidence_ids": requested[:50],
+            "source_evidence_ids_total_count": total_count,
+            "source_evidence_ids_truncated": total_count > 50,
+            "source_records": [],
+            "source_records_status": "not_loaded",
+            "source_records_truncated": total_count > 50,
+        }
+    records, eligible_ids, retired_ids, unresolved_ids, records_truncated = _source_record_snapshots(
+        requested, source_lookup,
+    )
+    return {
+        "source_evidence_ids": eligible_ids[:50],
+        "source_evidence_ids_total_count": len(eligible_ids),
+        "source_evidence_ids_truncated": len(eligible_ids) > 50,
+        "retired_source_ids": retired_ids[:50],
+        "retired_source_ids_total_count": len(retired_ids),
+        "unresolved_source_ids": unresolved_ids[:50],
+        "unresolved_source_ids_total_count": len(unresolved_ids),
+        "source_records": records[:20],
+        "source_records_status": "resolved",
+        "source_records_truncated": records_truncated or len(eligible_ids) > 50
+            or len(retired_ids) > 50 or len(unresolved_ids) > 50
+            or total_count > len(requested),
+    }
 
 
 def _functional_independence_candidates(
@@ -1830,7 +1873,9 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
             truncated=functional_scan_truncated,
             activity_baselines=functional_baselines,
         )
-        functional_candidates = _functional_independence_candidates(functional_intelligence, now)
+        functional_candidates = _functional_independence_candidates(
+            functional_intelligence, now, source_lookup=source_lookup,
+        )
         candidates.extend(functional_candidates)
         candidates.extend(_functional_stale_decision_candidates(
             db,
