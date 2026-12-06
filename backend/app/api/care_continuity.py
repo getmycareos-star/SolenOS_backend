@@ -2990,10 +2990,27 @@ def link_unmatched_medication_report(
     question = db.query(OpenQuestion).filter(
         OpenQuestion.id == question_id,
         OpenQuestion.person_id == person_id,
-        OpenQuestion.subject_type == "medication_report",
         OpenQuestion.status.in_(("open", "unresolved")),
     ).with_for_update().first()
     if question is None:
+        raise HTTPException(status_code=404, detail="Unmatched medication report not found")
+    if question.subject_type == "medication":
+        linked_before = any(
+            isinstance(item, dict)
+            and item.get("source_kind") == "caregiver_explicit_medication_record_link"
+            for item in (question.context or [])
+        )
+        if linked_before and str(question.subject_id) == medication_id:
+            return {
+                "question_id": question_id,
+                "medication_id": medication_id,
+                "status": "linked_pending_professional_confirmation",
+                "matching_rule": "exact_normalized_medication_name_and_explicit_caregiver_selection",
+                "idempotent_replay": True,
+                "message": "This report is already linked to the medication record you selected. The reported change still needs professional confirmation.",
+            }
+        raise HTTPException(status_code=409, detail="This question is already linked to a different medication record.")
+    if question.subject_type != "medication_report":
         raise HTTPException(status_code=404, detail="Unmatched medication report not found")
 
     context_items = question.context if isinstance(question.context, list) else []
