@@ -753,11 +753,13 @@ def record_workflow_duration_baseline(
         and consent.no_advertising_acknowledged is True
     ):
         raise HTTPException(status_code=403, detail="Duration measurement requires optional improvement consent.")
+    recorded_at = datetime.now(timezone.utc)
     row = CaregiverWorkflowBaseline(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
         workflow=payload.workflow, task_key=payload.task_key,
         baseline_seconds=payload.baseline_seconds,
         baseline_method=payload.baseline_method, sample_count=payload.sample_count,
+        recorded_at=recorded_at,
     )
     db.add(row)
     db.commit()
@@ -773,7 +775,7 @@ def list_workflow_duration_baselines(request: Request, db: Session = Depends(get
     person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     rows = db.query(CaregiverWorkflowBaseline).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
-    ).order_by(CaregiverWorkflowBaseline.recorded_at.desc()).limit(100).all()
+    ).order_by(CaregiverWorkflowBaseline.recorded_at.desc(), CaregiverWorkflowBaseline.id.desc()).limit(100).all()
     return {"items": [{
         "workflow": row.workflow, "task_key": row.task_key,
         "baseline_seconds": row.baseline_seconds, "baseline_method": row.baseline_method,
@@ -889,7 +891,7 @@ def get_caregiver_adaptation_outcomes(
         baselines = db.query(CaregiverWorkflowBaseline).filter(
             CaregiverWorkflowBaseline.person_id == person_id,
             CaregiverWorkflowBaseline.caregiver_id == caregiver_id,
-        ).order_by(CaregiverWorkflowBaseline.recorded_at.desc()).limit(100).all()
+        ).order_by(CaregiverWorkflowBaseline.recorded_at.desc(), CaregiverWorkflowBaseline.id.desc()).limit(100).all()
         latest_baselines = {}
         for baseline in baselines:
             latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
