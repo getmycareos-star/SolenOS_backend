@@ -2853,6 +2853,8 @@ def _generate_grounded_handoff(
                 "Preserve explicit source labels and source_attribution metadata. patient_reported means the source attributes the report to the person; it does not make the report independently verified. "
                 "When person_voice_context is present, use its source_kind: direct_expression is a caregiver-recorded report of the person's expression, not direct capture and not verified verbatim; caregiver_observation, caregiver_interpretation, and third_party_report must be attributed to their actual source and never presented as the person's own expressed words. "
                 "Do not assume a recorded preference or wish is current unless the source explicitly establishes current validity. Preserve communication_method and support_used when supplied. "
+                "For care_decision_participation records, preserve the decision considered, the person's recorded participation, any caregiver-recorded expression, the outcome, its stated relationship to wishes, and unresolved questions. "
+                "Never infer consent, agreement, assent, decision-making capacity, or that an outcome reflects the person's wishes from silence, no response, a gesture, or caregiver interpretation. A recorded relationship-to-wishes label is an attributed report, not proof. "
                 "Never attribute a caregiver observation or interpretation to the person. If speaker attribution is absent, do not invent one. "
                 "Do not convert observed behaviour into an expressed preference or wish. "
                 "Each summary must cautiously paraphrase only its own source. Copy supporting_quote exactly "
