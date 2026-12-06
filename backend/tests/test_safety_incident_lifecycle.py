@@ -365,3 +365,72 @@ def test_incident_assignment_is_replayed_as_history_not_erased():
     assert incident["assigned_to"] == "caregiver-2"
     assert incident["assignment_note"] == "Agreed to check the handrail."
     assert incident["history"][-1]["action"] == "assignment_changed"
+
+
+def test_overlapping_supervision_windows_surface_conflicting_coverage_without_winner():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "window-conflict",
+        "category": "supervision_or_left_alone",
+        "status": "under_review",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "coverage_window_start": "2026-12-01T18:00:00+00:00",
+                "coverage_window_end": "2026-12-01T22:00:00+00:00",
+            },
+            {
+                "supervision_need": "periodic_check_ins",
+                "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "reported_by_caregiver_id": "caregiver-b",
+                "coverage_window_start": "2026-12-01T20:00:00+02:00",
+                "coverage_window_end": "2026-12-02T01:00:00+02:00",
+            },
+        ],
+    }])
+    variances = signals["supervision_report_variances"]
+    assert len(variances) == 1
+    assert variances[0]["overlap_start"] == "2026-12-01T20:00:00+00:00"
+    assert variances[0]["overlap_end"] == "2026-12-01T22:00:00+00:00"
+    assert variances[0]["automatic_winner_selected"] is False
+
+
+def test_non_overlapping_supervision_windows_are_not_conflicts():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "separate-windows",
+        "category": "supervision_or_left_alone",
+        "status": "under_review",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {"supervision_need": "continuous_presence", "coverage_status": "gap",
+             "left_alone_outcome": "unsafe_situation_reported", "reported_by_caregiver_id": "a",
+             "coverage_window_start": "2026-12-01T08:00:00+00:00",
+             "coverage_window_end": "2026-12-01T10:00:00+00:00"},
+            {"supervision_need": "periodic_check_ins", "coverage_status": "confirmed",
+             "left_alone_outcome": "no_concern_reported", "reported_by_caregiver_id": "b",
+             "coverage_window_start": "2026-12-01T10:00:00+00:00",
+             "coverage_window_end": "2026-12-01T12:00:00+00:00"},
+        ],
+    }])
+    assert signals["supervision_report_variances"] == []
+
+
+def test_supervision_coverage_window_requires_two_aware_ordered_timestamps():
+    with pytest.raises(ValueError):
+        validate_supervision_review({
+            "coverage_window_start": "2026-12-01T08:00:00",
+            "coverage_window_end": "2026-12-01T10:00:00+00:00",
+        }, "caregiver-1")
+    with pytest.raises(ValueError):
+        validate_supervision_review({
+            "coverage_window_start": "2026-12-01T11:00:00+00:00",
+            "coverage_window_end": "2026-12-01T10:00:00+00:00",
+        }, "caregiver-1")
