@@ -1426,6 +1426,68 @@ def test_person_voice_topic_filter_includes_identity_routines_priorities_and_dec
 
 
 
+def test_database_identity_scan_finds_older_identity_beyond_newest_general_person_voice_slice():
+    from app.services.companion_phase4 import _augment_person_voice_context_from_database
+
+    rows = [
+        SimpleNamespace(
+            id="new-pref-1", person_id="person-1", subject_type="person", subject_id="person-1",
+            field="persons_voice.personal_preferences", assertion_kind="current_state",
+            asserted_value="Prefers tea.", source_label="Person's Voice", source_text="Prefers tea.",
+            source_context={"kind": "persons_voice", "category": "personal_preferences", "source_kind": "direct_expression"},
+            event_time_text=None, observed_at=None, recorded_at=datetime(2026, 12, 6, tzinfo=timezone.utc),
+            assertion_status="reported", epistemic_state="reported", created_by_caregiver_id="caregiver-1",
+            updated_by_caregiver_id=None, evidence_ids=[], source_proposal_id=None,
+            source_conversation_id=None, source_message_id=None,
+        ),
+        SimpleNamespace(
+            id="old-identity", person_id="person-1", subject_type="person", subject_id="person-1",
+            field="persons_voice.identity_individuality", assertion_kind="current_state",
+            asserted_value="Gardening and jazz music have been lifelong interests.",
+            source_label="Daughter's account",
+            source_text="Her daughter reports that gardening and jazz music have mattered to her for decades.",
+            source_context={"kind": "persons_voice", "category": "identity_individuality", "source_kind": "third_party_report", "contributor_label": "Daughter"},
+            event_time_text=None, observed_at=None, recorded_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            assertion_status="reported", epistemic_state="reported", created_by_caregiver_id="caregiver-1",
+            updated_by_caregiver_id=None, evidence_ids=[], source_proposal_id=None,
+            source_conversation_id=None, source_message_id=None,
+        ),
+    ]
+
+    class Query:
+        def __init__(self):
+            self.selected = rows
+            self.limit_value = None
+        def filter(self, *criteria):
+            for criterion in criteria:
+                if getattr(getattr(criterion, "left", None), "name", None) == "field":
+                    value = getattr(getattr(criterion, "right", None), "value", None)
+                    if value == "persons_voice.identity_individuality":
+                        self.selected = [row for row in rows if row.field == value]
+            return self
+        def order_by(self, *args):
+            self.selected = sorted(self.selected, key=lambda row: row.recorded_at, reverse=True)
+            return self
+        def limit(self, value):
+            self.limit_value = value
+            return self
+        def all(self):
+            return self.selected[:self.limit_value]
+
+    class FakeDB:
+        def query(self, model):
+            return Query()
+        def rollback(self):
+            raise AssertionError("Identity retrieval unexpectedly rolled back the read session")
+
+    result = _augment_person_voice_context_from_database(FakeDB(), "person-1", None, limit=1)
+    items = result["sources"]["assertions"]["items"]
+    assert [item["id"] for item in items] == ["new-pref-1", "old-identity"]
+    scan = result["sources"]["assertions"]["person_voice_database_scan"]
+    assert scan["identity_scan_returned_count"] == 1
+    assert scan["identity_scan_has_more"] is False
+
+
 def test_caregiver_reported_identity_context_is_retrieved_without_becoming_persons_own_words():
     from app.services.companion_phase4 import extract_person_identity_context_records
 
