@@ -195,6 +195,21 @@ def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, pr
         and str(context.get("support_used") or "") == str(payload.support_used or "").strip()
         and str(existing.event_time_text or "") == str(payload.event_time_text or "")
         and str(context.get("correction_reason") or "") == payload.correction_reason.strip()
+        and (
+            payload.category != "decision_participation"
+            or (
+                context.get("record_kind") == "care_decision_participation"
+                and str(context.get("decision_under_consideration") or "") == str(payload.decision_under_consideration or "").strip()
+                and str(context.get("decision_context") or "") == str(payload.decision_context or "").strip()
+                and str(context.get("participation") or "") == str(payload.participation or "")
+                and str(context.get("person_expression") or "") == str(payload.person_expression or "").strip()
+                and str(context.get("support_provided") or "") == str(payload.support_used or "").strip()
+                and str(context.get("outcome") or "") == str(payload.outcome or "")
+                and str(context.get("relationship_to_wishes") or "not_assessed") == str(payload.relationship_to_wishes or "not_assessed")
+                and str(context.get("rationale") or "") == str(payload.rationale or "").strip()
+                and str(context.get("unresolved_questions") or "") == str(payload.unresolved_questions or "").strip()
+            )
+        )
     )
 
 
