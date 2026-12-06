@@ -269,7 +269,7 @@ EVENT_DATA_ALLOWED = {
     "burden_source_reported": {"source", "intensity"},
     "support_changed": {"change", "support_available"},
     "responsibility_changed": {"responsibility", "change"},
-    "adaptation_feedback": {"usefulness", "reason_code", "effort_change", "workflow"},
+    "adaptation_feedback": {"usefulness", "reason_code", "effort_change", "workflow", "adaptation_version"},
     "recovery_reported": {"capacity", "reason_code"},
     "profile_corrected": {"field", "reason_code"},
 }
@@ -296,6 +296,7 @@ EVENT_VALUE_ALLOWLIST = {
     "field": {"capacity", "support", "responsibilities", "preferences"},
     "effort_change": {"much_less", "a_little_less", "about_the_same", "a_little_more", "much_more", "not_sure"},
     "workflow": {"daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"},
+    "adaptation_version": set(range(0, 10001)),
 }
 
 
@@ -304,7 +305,12 @@ def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
     if not value or set(value) - allowed_keys or not EVENT_DATA_REQUIRED[event_type].issubset(value):
         raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
     for key, item in value.items():
-        if key not in EVENT_VALUE_ALLOWLIST or isinstance(item, (dict, list)) or item not in EVENT_VALUE_ALLOWLIST[key]:
+        if (
+            key not in EVENT_VALUE_ALLOWLIST
+            or isinstance(item, (dict, list))
+            or (key == "adaptation_version" and (isinstance(item, bool) or not isinstance(item, int)))
+            or item not in EVENT_VALUE_ALLOWLIST[key]
+        ):
             raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
 
 
@@ -919,6 +925,7 @@ def get_caregiver_adaptation_outcomes(
                 "workflow": data.get("workflow"),
                 "effort_change": change,
                 "reported_at": row.recorded_at.isoformat(),
+                "adaptation_version": data.get("adaptation_version") if isinstance(data.get("adaptation_version"), int) and not isinstance(data.get("adaptation_version"), bool) else None,
             })
 
     return {
