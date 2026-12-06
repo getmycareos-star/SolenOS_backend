@@ -587,7 +587,7 @@ def test_functional_independence_cide_scopes_help_needed_and_ability_separately(
                 },
                 "demonstrated_ability": {
                     "measure_label": "Ability shown",
-                    "change": "reduced_assistance",
+                    "change": "increased_ability",
                     "baseline": {"level": "fully_dependent", "label": "Needs another person to do all the steps", "observed_at": "2026-10-01T09:00:00+00:00", "evidence_ids": ["e4"]},
                     "current": {"level": "independent_with_difficulty", "label": "Can do it alone, but with difficulty", "observed_at": "2026-12-01T09:00:00+00:00", "evidence_ids": ["e5", "e6"]},
                     "observations_compared": 3,

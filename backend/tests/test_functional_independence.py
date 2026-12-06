@@ -538,3 +538,36 @@ def test_repeated_increase_review_flag_requires_more_than_one_later_observation_
     assert profile["measure_profiles"]["assistance_required"]["repeated_increase_days"] == 2
     assert profile["review_flags"][0]["type"] == "repeated_functional_change_review"
     assert profile["review_flags"][0]["clinical_urgency"] == "not_assessed"
+
+
+
+def test_demonstrated_ability_change_uses_ability_language_not_help_language():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="ability-base", evidence_id="e1", attribute="bathing.ability_level",
+             value="independent", occurred=start),
+        _row(obs_id="ability-later", evidence_id="e2", attribute="bathing.ability_level",
+             value="fully dependent", occurred=start + timedelta(days=30)),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    ability = profile["measure_profiles"]["demonstrated_ability"]
+    assert ability["change"] == "reduced_ability"
+    assert ability["trend_assessment"]["direction"] == "less_ability_demonstrated"
+    assert ability["trend_assessment"]["net_ability_level_change"] == -6
+    assert profile["caregiver_follow_up_candidates"][0]["measure"] == "demonstrated_ability"
+    assert "what changed in what the person could do" in profile["caregiver_follow_up_candidates"][0]["question"].lower()
+
+
+def test_improved_demonstrated_ability_is_not_labelled_reduced_assistance():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="ability-base", evidence_id="e1", attribute="bathing.ability_level",
+             value="fully dependent", occurred=start),
+        _row(obs_id="ability-later", evidence_id="e2", attribute="bathing.ability_level",
+             value="independent", occurred=start + timedelta(days=30)),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    ability = result["profiles"][0]["measure_profiles"]["demonstrated_ability"]
+    assert ability["change"] == "increased_ability"
+    assert ability["trend_assessment"]["direction"] == "more_ability_demonstrated"

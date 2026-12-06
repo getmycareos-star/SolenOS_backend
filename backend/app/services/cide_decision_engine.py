@@ -1557,7 +1557,11 @@ def _functional_independence_candidates(
             projection.update({
                 "baseline": baseline,
                 "current": current or {},
-                "change": track.get("change") or "unknown",
+                "change": (
+                    {"reduced_ability": "increased_assistance", "increased_ability": "reduced_assistance", "variable_ability": "variable_assistance"}.get(track.get("change"), track.get("change") or "unknown")
+                    if measure == "demonstrated_ability"
+                    else track.get("change") or "unknown"
+                ),
                 "change_basis": track.get("change_basis"),
                 "observations_compared": track.get("observations_compared", 0),
                 "same_time_disagreements": (track.get("same_time_disagreements") or [])[:10],

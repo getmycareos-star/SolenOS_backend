@@ -197,19 +197,22 @@ def _functional_follow_up_candidates(profiles: list[dict[str, Any]]) -> list[dic
         question = None
         reason = None
         priority = "routine"
+        measure = "assistance_required"
         if conflicts:
             conflict = conflicts[0]
+            measure = str(conflict.get("measure") or "assistance_required")
+            evidence_ids = list(conflict.get("evidence_ids") or evidence_ids)
             if conflict.get("conflict_type") == "same_date_reports_differ":
                 question = (
                     "The reports about " + activity + " differ for the same date. "
                     "Were they describing the same occasion or different occasions?"
                 )
-            elif conflict.get("measure") == "demonstrated_ability":
+            elif measure == "demonstrated_ability":
                 question = (
                     "The reports about what the person could do during " + activity
                     + " differ for the same time. What did you personally observe?"
                 )
-            elif conflict.get("measure") == "assistance_received":
+            elif measure == "assistance_received":
                 question = (
                     "The reports about help given during " + activity
                     + " differ for the same time. What help was actually provided?"
@@ -237,10 +240,29 @@ def _functional_follow_up_candidates(profiles: list[dict[str, Any]]) -> list[dic
                 + activity + " and the occasions when less help was needed?"
             )
             reason = "The recorded level of help varies; the reason is not established."
+        else:
+            ability_track = (profile.get("measure_profiles") or {}).get("demonstrated_ability") or {}
+            ability_change = ability_track.get("change")
+            if ability_change == "reduced_ability":
+                measure = "demonstrated_ability"
+                evidence_ids = list(ability_track.get("evidence_ids") or evidence_ids)
+                question = "What changed in what the person could do during " + activity + "?"
+                reason = "The recorded descriptions show less ability than the available reference; the reason is not established."
+            elif ability_change == "increased_ability":
+                measure = "demonstrated_ability"
+                evidence_ids = list(ability_track.get("evidence_ids") or evidence_ids)
+                question = "What was different on the occasions when the person could do more during " + activity + "?"
+                reason = "The recorded descriptions show more ability than the available reference; the reason is not established."
+            elif ability_change == "variable_ability":
+                measure = "demonstrated_ability"
+                evidence_ids = list(ability_track.get("evidence_ids") or evidence_ids)
+                question = "What was different between the occasions when the person could do more or less during " + activity + "?"
+                reason = "The recorded descriptions of ability vary; the reason is not established."
         if not question:
             continue
         candidates.append({
             "activity": profile.get("activity"),
+            "measure": measure,
             "question": question,
             "reason": reason,
             "priority": priority,
@@ -483,6 +505,15 @@ def build_functional_independence_intelligence(
                 change = "reduced_assistance"
             else:
                 change = "no_change_observed"
+            # The ordinal scale is assistance-equivalent. For demonstrated
+            # ability, a higher assistance-equivalent level means less ability,
+            # not that more help was necessarily provided or required.
+            if measure == "demonstrated_ability":
+                change = {
+                    "increased_assistance": "reduced_ability",
+                    "reduced_assistance": "increased_ability",
+                    "variable_assistance": "variable_ability",
+                }.get(change, change)
 
             event_days = sorted({
                 str(item["occurred_at"])[:10] for item in occasions
@@ -565,7 +596,10 @@ def build_functional_independence_intelligence(
                 },
                 "trend_assessment": {
                     "direction": (
-                        "increasing_assistance" if change == "increased_assistance"
+                        "less_ability_demonstrated" if measure == "demonstrated_ability" and change == "reduced_ability"
+                        else "more_ability_demonstrated" if measure == "demonstrated_ability" and change == "increased_ability"
+                        else "variable_ability" if measure == "demonstrated_ability" and change == "variable_ability"
+                        else "increasing_assistance" if change == "increased_assistance"
                         else "decreasing_assistance" if change == "reduced_assistance"
                         else "variable" if change == "variable_assistance"
                         else "conflicted" if change == "conflicting_reports"
@@ -576,6 +610,11 @@ def build_functional_independence_intelligence(
                     "net_level_change": (
                         levels_by_occasion[-1] - levels_by_occasion[0]
                         if len(levels_by_occasion) >= 2 and not trend_conflicts else None
+                    ),
+                    "net_ability_level_change": (
+                        levels_by_occasion[0] - levels_by_occasion[-1]
+                        if measure == "demonstrated_ability" and len(levels_by_occasion) >= 2 and not trend_conflicts
+                        else None
                     ),
                     "repeated_increase_days": repeated_increase_days,
                     "persistence_established": False,
@@ -662,13 +701,23 @@ def build_functional_independence_intelligence(
             or any(item.get("assistance_required") in {"independent", "independent_with_difficulty"} for item in rows)
         )
         review_flags = []
-        if primary and primary.get("change") == "increased_assistance":
-            if primary.get("repeated_increase_days", 0) >= 2:
-                review_flags.append({
-                    "type": "repeated_functional_change_review",
-                    "message": "More help is recorded on more than one later day. Review the original reports and the person's current support.",
-                    "clinical_urgency": "not_assessed",
-                })
+        primary_change_needs_review = bool(
+            primary and (
+                (primary_measure == "assistance_required" and primary.get("change") == "increased_assistance")
+                or (primary_measure == "demonstrated_ability" and primary.get("change") == "reduced_ability")
+            )
+        )
+        if primary_change_needs_review and primary.get("repeated_increase_days", 0) >= 2:
+            message = (
+                "Less ability is recorded on more than one later day."
+                if primary_measure == "demonstrated_ability"
+                else "More help is recorded on more than one later day."
+            )
+            review_flags.append({
+                "type": "repeated_functional_change_review",
+                "message": message + " Review the original reports and the person's current support.",
+                "clinical_urgency": "not_assessed",
+            })
 
         all_conflicts = [
             disagreement
