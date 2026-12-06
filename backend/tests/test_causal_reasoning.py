@@ -914,3 +914,98 @@ def test_assessment_uses_only_explicit_person_scoped_evidence_and_strength():
         db.close()
     finally:
         teardown_db()
+
+
+
+def test_hypothesis_created_from_analysis_preserves_evidence_lineage():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        seed_person(db, person_id="person-lineage")
+
+        engine = CausalReasoningEngine(db)
+        hypothesis = engine.create_hypothesis(
+            CausalHypothesisCreate(
+                person_id="person-lineage",
+                potential_cause_type="medication",
+                potential_cause_description="Medication was changed",
+                outcome_type="sleep_change",
+                outcome_description="Sleep became disrupted",
+            )
+        )
+
+        supporting = engine.add_evidence(
+            CausalEvidenceCreate(
+                hypothesis_id=hypothesis.id,
+                person_id="person-lineage",
+                role=EvidenceRole.SUPPORTING,
+                evidence_type=EvidenceType.CLINICIAN_DOCUMENTATION,
+                strength=EvidenceStrength.STRONG,
+                description="Clinician documented a possible medication relationship",
+            )
+        )
+        contradictory = engine.add_evidence(
+            CausalEvidenceCreate(
+                hypothesis_id=hypothesis.id,
+                person_id="person-lineage",
+                role=EvidenceRole.CONTRADICTORY,
+                evidence_type=EvidenceType.CORRELATION,
+                strength=EvidenceStrength.MODERATE,
+                description="Sleep disruption was also reported before the change",
+            )
+        )
+
+        analysis = engine.assess_relationship(
+            person_id="person-lineage",
+            potential_cause_type="medication",
+            potential_cause_description="Medication was changed",
+            outcome_type="sleep_change",
+            outcome_description="Sleep became disrupted",
+            cause_time=datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc),
+            outcome_time=datetime(2026, 11, 3, 9, 0, tzinfo=timezone.utc),
+            evidence_ids=[supporting.id, contradictory.id],
+        )
+        saved = engine.create_hypothesis_from_analysis(
+            person_id="person-lineage",
+            analysis=analysis,
+            caregiver_id="caregiver-1",
+        )
+
+        assert saved.supporting_evidence_ids == [supporting.id]
+        assert saved.contradictory_evidence_ids == [contradictory.id]
+        assert set(saved.evidence_ids) == {supporting.id, contradictory.id}
+        assert analysis.supporting_evidence[0].id == supporting.id
+        assert analysis.contradictory_evidence[0].id == contradictory.id
+
+        db.close()
+    finally:
+        teardown_db()
+
+
+def test_hypothesis_creation_rejects_analysis_for_another_person():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        seed_person(db, person_id="person-lineage-a")
+        db.add(Person(id="person-lineage-b", name="Other Person"))
+        db.commit()
+
+        engine = CausalReasoningEngine(db)
+        analysis = engine.assess_relationship(
+            person_id="person-lineage-a",
+            potential_cause_type="medication",
+            potential_cause_description="Medication was changed",
+            outcome_type="sleep_change",
+            outcome_description="Sleep changed",
+            cause_time=datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc),
+            outcome_time=datetime(2026, 11, 3, 9, 0, tzinfo=timezone.utc),
+        )
+
+        with pytest.raises(ValueError, match="person_id must match"):
+            engine.create_hypothesis_from_analysis(
+                person_id="person-lineage-b",
+                analysis=analysis,
+            )
+        db.close()
+    finally:
+        teardown_db()
