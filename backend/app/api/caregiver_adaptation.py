@@ -850,6 +850,30 @@ def get_caregiver_adaptation_outcomes(
                 "interpretation": "descriptive_comparison_not_causal_time_saved",
             })
 
+    effort_since = datetime.now(timezone.utc) - timedelta(days=90)
+    effort_rows = db.query(CaregiverAdaptationEvent).filter(
+        CaregiverAdaptationEvent.person_id == person_id,
+        CaregiverAdaptationEvent.caregiver_id == caregiver_id,
+        CaregiverAdaptationEvent.event_type == "adaptation_feedback",
+        CaregiverAdaptationEvent.recorded_at >= effort_since,
+    ).order_by(CaregiverAdaptationEvent.recorded_at.desc()).limit(101).all()
+    effort_truncated = len(effort_rows) > 100
+    effort_rows = effort_rows[:100]
+    effort_distribution: dict[str, int] = {}
+    effort_observations = []
+    for row in effort_rows:
+        data = row.event_data if isinstance(row.event_data, dict) else {}
+        change = data.get("effort_change")
+        if change not in {"much_less", "a_little_less", "about_the_same", "a_little_more", "much_more", "not_sure"}:
+            continue
+        effort_distribution[change] = effort_distribution.get(change, 0) + 1
+        if len(effort_observations) < 20:
+            effort_observations.append({
+                "workflow": data.get("workflow"),
+                "effort_change": change,
+                "reported_at": row.recorded_at.isoformat(),
+            })
+
     return {
         "window_days": 30,
         "sample_truncated": sample_truncated,
@@ -863,9 +887,13 @@ def get_caregiver_adaptation_outcomes(
         "recovery_reports": sum(1 for row in rows if row.event_type == "recovery_reported"),
         "workflow_activity": workflow_activity,
         "duration_comparisons": duration_comparisons,
+        "effort_observations_90d": len(effort_distribution) and sum(effort_distribution.values()) or 0,
+        "effort_change_distribution_90d": effort_distribution,
+        "effort_observations": effort_observations,
+        "effort_observations_truncated": effort_truncated,
         "workflow_activity_consent": "active" if learning_consent_active else "not_enabled",
         "time_saved_measurement": "matched_task_duration_comparisons_only" if duration_comparisons else "not_available",
-        "interpretation": "These are caregiver-reported signals and consented interaction counts. They do not prove that SolenOS caused a change in caregiver burden. Task-duration comparisons are shown only when at least three baseline samples and three matched, consented start/completion observations exist; differences are descriptive and do not establish causal time saved or work avoided.",
+        "interpretation": "These are caregiver-reported signals and consented interaction counts. They do not prove that SolenOS caused a change in caregiver burden. Task-duration comparisons are shown only when a baseline and at least three matched, consented start/completion observations exist. Repeated effort reports are self-assessments, not proof of causation; differences are descriptive and do not establish time saved or work avoided.",
     }
 
 
