@@ -436,13 +436,9 @@ def build_functional_independence_intelligence(
                     "evidence_ids_total_count": len(item["evidence_ids"]),
                     "evidence_ids_truncated": len(item["evidence_ids"]) > 50,
                     "reporters": item["reporters"][:20],
+                    "reporters_total_count": len(item["reporters"]),
+                    "reporters_truncated": len(item["reporters"]) > 20,
                     "report_count": item["report_count"],
-                    "baseline_id": item.get("baseline_id"),
-                    "baseline_qualification": item.get("baseline_qualification"),
-                    "provisional": item.get("baseline_provisional", True),
-                    "baseline_source": item.get("baseline_source"),
-                    "coverage_limitations": item.get("coverage_limitations") or [],
-                    "documentation_bias_assessed": item.get("documentation_bias_assessed", False),
                     "conflict_type": (
                         "same_date_reports_differ"
                         if item["occurred_at_precision"] == "date_or_mixed"
@@ -556,12 +552,17 @@ def build_functional_independence_intelligence(
                     "label": LEVEL_LABELS.get(level),
                     "observed_at": item["occurred_at"],
                     "occurred_at_precision": item["occurred_at_precision"],
-                    "evidence_ids": item["evidence_ids"],
-                    "reporters": item["reporters"],
+                    "evidence_ids": item["evidence_ids"][:50],
+                    "evidence_ids_total_count": item.get("evidence_ids_total_count", len(item["evidence_ids"])),
+                    "evidence_ids_truncated": item.get("evidence_ids_truncated", len(item["evidence_ids"]) > 50),
+                    "reporters": item["reporters"][:20],
                     "report_count": item["report_count"],
                     "baseline_id": item.get("baseline_id"),
                     "baseline_qualification": item.get("baseline_qualification"),
                     "provisional": item.get("baseline_provisional", True),
+                    "baseline_source": item.get("baseline_source"),
+                    "coverage_limitations": item.get("coverage_limitations") or [],
+                    "documentation_bias_assessed": item.get("documentation_bias_assessed", False),
                 }
 
             measure_profiles[measure] = {
