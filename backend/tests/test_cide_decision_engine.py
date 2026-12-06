@@ -735,3 +735,44 @@ def test_functional_ability_conflict_cide_does_not_describe_it_as_help_needed():
     assert len(candidates) == 1
     assert "what the person could do" in candidates[0]["title"].lower()
     assert "help needed" not in candidates[0]["decision_text"].lower()
+
+
+
+def test_functional_cide_fails_closed_when_source_evidence_cannot_be_resolved():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    intelligence = {
+        "person_id": "person-1",
+        "truncated": False,
+        "profiles": [{
+            "activity": "bathing",
+            "change": "increased_assistance",
+            "potential_support_gap": None,
+            "evidence_ids": ["evidence-a", "evidence-b"],
+            "measure_profiles": {
+                "assistance_required": {
+                    "measure_label": "Help needed",
+                    "change": "increased_assistance",
+                    "change_basis": "provisional_coverage_qualified_historical_reference",
+                    "baseline_qualification": "provisional_coverage_qualified_historical_reference",
+                    "baseline": {
+                        "level": "independent",
+                        "label": "Does it without help",
+                        "provisional": True,
+                        "evidence_ids": ["evidence-a"],
+                    },
+                    "current": {
+                        "level": "verbal_prompting",
+                        "label": "Needs reminders or spoken guidance",
+                        "evidence_ids": ["evidence-b"],
+                    },
+                    "evidence_ids": ["evidence-a", "evidence-b"],
+                    "evidence_ids_total_count": 2,
+                    "observations_compared": 2,
+                    "same_time_disagreements": [],
+                },
+            },
+        }],
+    }
+    assert _functional_independence_candidates(
+        intelligence, now, source_lookup={},
+    ) == []
