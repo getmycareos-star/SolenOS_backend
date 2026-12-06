@@ -279,7 +279,7 @@ def _assess_change_coverage(
     ledgers. Never borrow a domain denominator for a narrower subject.
     """
     return assess_observation_coverage(
-        db, person_id, subject_type, window_start, window_end, subject_id
+        db, person_id, subject_type, window_start, window_end, subject_id or None
     )
 
 def detect_event_changes(
