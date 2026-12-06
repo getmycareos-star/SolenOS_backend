@@ -1606,6 +1606,8 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
         )
         assert "hospital document" in pending["question"].lower()
         assert pending["required_fields"] == ["dose"]
+        assert pending["reported_change_kinds"] == ["discontinuation_reported"]
+        assert "says metformin was discontinued" in pending["question"].lower()
         assert intelligence.json()["safety_boundaries"]["prescription_changes_made"] is False
 
         # The discharge workflow must remain open until every source-reported
