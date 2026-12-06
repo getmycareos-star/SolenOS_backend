@@ -130,7 +130,9 @@ def _source_is_currently_usable(current_status: str, assessment_status: str) -> 
         and recorded in _CURRENT_SOURCE_STATUSES
     )
 _VOICE_TOPIC = re.compile(
-    r"\b(prefer(?:ence|ences)?|wish(?:es)?|value(?:s)?|comfort|communication|"
+    r"\b(identity|individuality|interest(?:s)?|role(?:s)?|relationship(?:s)?|"
+    r"life experience(?:s)?|background|hobb(?:y|ies)|occupation|career|"
+    r"prefer(?:ence|ences)?|wish(?:es)?|value(?:s)?|comfort|communication|"
     r"routine(?:s)?|priority|priorities|decision|participation|choice|"
     r"personal goal|what matters|dislike(?:s)?)\b",
     re.I,
