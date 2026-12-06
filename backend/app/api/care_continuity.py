@@ -2666,6 +2666,16 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
         "medication_dose": "dose",
         "prescribed_dose": "dose",
         "medication_strength": "strength",
+        "medication_formulation": "formulation",
+        "medication_route": "route",
+        "medication_frequency": "frequency",
+        "medication_schedule": "schedule",
+        "administration_time": "schedule",
+        "medication_prescriber": "prescriber",
+        "prescribing_professional": "prescriber",
+        "start_date": "effective_from",
+        "end_date": "effective_to",
+        "medication_pharmacy": "pharmacy",
     }
     for row in rows:
         field = str(row.field).strip().lower()
