@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from app.models.care import CareEvent, Caregiver, Evidence, Person
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.change import Baseline
+from app.models.observation_coverage import ObservationCoverage
 from app.core.change_enums import BaselineConfidence, BaselineType
 from app.services.functional_independence import build_functional_independence_intelligence
 from app.services.functional_independence_retrieval import (
@@ -748,5 +749,125 @@ def test_postgres_only_returns_qualified_activity_specific_baselines():
             assert baselines[0]["measure"] == "assistance_required"
             assert baselines[0]["level"] == "independent"
             assert baselines[0]["qualification"] == "coverage_qualified_personal_historical_baseline"
+    finally:
+        engine.dispose()
+
+
+
+def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"functional-derived-baseline-person-{suffix}"
+    caregiver_id = f"functional-derived-baseline-caregiver-{suffix}"
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    historical = [
+        datetime(2026, 9, 1, 8, tzinfo=timezone.utc),
+        datetime(2026, 9, 1, 9, tzinfo=timezone.utc),
+        datetime(2026, 9, 10, 8, tzinfo=timezone.utc),
+        datetime(2026, 9, 10, 9, tzinfo=timezone.utc),
+        datetime(2026, 9, 20, 8, tzinfo=timezone.utc),
+    ]
+    current = [
+        datetime(2026, 11, 15, 8, tzinfo=timezone.utc),
+        datetime(2026, 11, 30, 8, tzinfo=timezone.utc),
+    ]
+    evidence_ids = [f"functional-derived-evidence-{index}-{suffix}" for index in range(7)]
+    observation_ids = [f"functional-derived-observation-{index}-{suffix}" for index in range(7)]
+    coverage_id = f"functional-derived-coverage-{suffix}"
+    try:
+        with SessionLocal() as db:
+            person = Person(id=person_id, name="Derived functional baseline recipient")
+            caregiver = Caregiver(
+                id=caregiver_id, name="Derived functional baseline caregiver",
+                relationship="family", person_id=person_id,
+            )
+            db.add_all([person, caregiver])
+            db.flush()
+            all_times = historical + current
+            all_values = ["independent"] * len(historical) + ["verbal prompting"] * len(current)
+            evidence_rows = []
+            observation_rows = []
+            for index, (occurred, value) in enumerate(zip(all_times, all_values)):
+                passage = f"Caregiver reports bathing assistance level: {value}."
+                evidence = Evidence(
+                    id=evidence_ids[index], person_id=person_id, type="caregiver_report",
+                    source_text=passage, uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id, evidence_status="active",
+                )
+                evidence_rows.append(evidence)
+                observation_rows.append(EvidenceObservation(
+                    id=observation_ids[index], person_id=person_id,
+                    evidence_id=evidence_ids[index],
+                    observation_kind="caregiver_report", epistemic_status="reported",
+                    subject_label="Person", attribute="bathing.assistance_level",
+                    normalized_value=value, context={}, occurred_at=occurred,
+                    occurred_at_precision="exact", observer_label="Family caregiver",
+                    observer_caregiver_id=caregiver_id, source_passage=passage,
+                    source_span_start=0, source_span_end=len(passage),
+                    extraction_method="structured_daily_capture",
+                    extraction_version="functional-baseline-derivation-test-v1",
+                    created_by_caregiver_id=caregiver_id,
+                ))
+            db.add_all([*evidence_rows, *observation_rows])
+            db.commit()
+
+            source_rows, truncated = load_functional_independence_observations(db, person_id)
+            assert truncated is False
+            # A domain-wide declaration cannot establish coverage for bathing.
+            db.add(ObservationCoverage(
+                id=f"functional-domain-coverage-{suffix}",
+                person_id=person_id, subject_type="functional_activity",
+                subject_id=None,
+                window_start=datetime(2026, 8, 31, tzinfo=timezone.utc),
+                window_end=datetime(2026, 10, 25, tzinfo=timezone.utc),
+                coverage_status="covered", source_evidence_ids=evidence_ids[:5],
+                rationale="Caregiver recorded general functional observation coverage.",
+                recorded_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+            assert load_functional_independence_baselines(
+                db, person_id, as_of=now, source_rows=source_rows,
+                history_truncated=truncated,
+            ) == []
+
+            # Exact activity-and-measure coverage qualifies the stable baseline.
+            db.add(ObservationCoverage(
+                id=coverage_id, person_id=person_id,
+                subject_type="functional_activity",
+                subject_id="bathing:assistance_required",
+                window_start=datetime(2026, 8, 31, tzinfo=timezone.utc),
+                window_end=datetime(2026, 10, 25, tzinfo=timezone.utc),
+                coverage_status="covered", source_evidence_ids=evidence_ids[:5],
+                rationale="Caregiver confirms bathing was observed throughout this period.",
+                recorded_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+            baselines = load_functional_independence_baselines(
+                db, person_id, as_of=now, source_rows=source_rows,
+                history_truncated=truncated,
+            )
+            assert len(baselines) == 1
+            baseline = baselines[0]
+            assert baseline["baseline_id"] is None
+            assert baseline["baseline_source"] == "derived_read_only_from_accepted_lcr_observations"
+            assert baseline["level"] == "independent"
+            assert baseline["event_count"] == 5
+            assert baseline["distinct_observation_days"] == 3
+            assert set(baseline["evidence_ids"]) == set(evidence_ids[:5])
+
+            projection = build_functional_independence_intelligence(
+                source_rows, person_id=person_id, as_of=now,
+                activity_baselines=baselines,
+            )
+            profile = next(item for item in projection["profiles"] if item["activity"] == "bathing")
+            assert profile["baseline"]["provisional"] is False
+            assert profile["baseline"]["level"] == "independent"
+            assert profile["current"]["assistance_required"] == "verbal_prompting"
+            assert profile["change"] == "increased_assistance"
+            assert db.query(Baseline).filter(
+                Baseline.person_id == person_id,
+                Baseline.subject_type == "functional_activity",
+            ).count() == 0
     finally:
         engine.dispose()
