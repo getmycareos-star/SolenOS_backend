@@ -10,7 +10,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import text, func
+from sqlalchemy import text, func, or_
 
 from app.api.collaboration import _scope
 from app.core.database import get_db
@@ -588,6 +588,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     Inferred and unconfirmed assignments stay separate.
     """
     person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    now = datetime.now(timezone.utc)
     profiles = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id
     ).order_by(CaregiverProfile.id.asc()).limit(51).all()
@@ -595,8 +596,10 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     profiles = profiles[:50]
     caregiver_identities = db.query(Caregiver.id).filter(
         Caregiver.person_id == person_id,
-    ).limit(51).all()
+    ).order_by(Caregiver.id.asc()).limit(51).all()
+    identities_truncated = len(caregiver_identities) > 50
     identity_ids = {str(row[0]) for row in caregiver_identities[:50]}
+    identity_ids.add(str(caregiver_id))
     profile_session_ids = {
         str(profile.session_caregiver_id) for profile in profiles
         if profile.session_caregiver_id
@@ -604,11 +607,15 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     caregiver_count = len(profiles) + len(identity_ids - profile_session_ids)
     responsibilities = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
+        CaregiverResponsibility.effective_start <= now,
+        or_(
+            CaregiverResponsibility.effective_end.is_(None),
+            CaregiverResponsibility.effective_end > now,
+        ),
     ).order_by(CaregiverResponsibility.id.asc()).limit(501).all()
     responsibilities_truncated = len(responsibilities) > 500
     responsibilities = responsibilities[:500]
 
-    now = datetime.now(timezone.utc)
     reports = db.query(CaregiverAvailabilityReport).filter(
         CaregiverAvailabilityReport.person_id == person_id,
     ).order_by(
@@ -662,7 +669,8 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
 
     return {
         "caregiver_count": caregiver_count,
-        "caregiver_list_truncated": profiles_truncated,
+        "caregiver_list_truncated": profiles_truncated or identities_truncated,
+        "caregiver_identities_truncated": identities_truncated,
         "responsibilities_truncated": responsibilities_truncated,
         "availability_reports_truncated": availability_truncated,
         "availability_reports": confirmed_reports,
