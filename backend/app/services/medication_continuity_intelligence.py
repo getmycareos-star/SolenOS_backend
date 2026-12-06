@@ -197,6 +197,7 @@ def assess_medication_continuity(
 
     medication_events: list[dict[str, Any]] = []
     administration: list[dict[str, Any]] = []
+    given: list[dict[str, Any]] = []
     missed: list[dict[str, Any]] = []
     withheld: list[dict[str, Any]] = []
     refusals: list[dict[str, Any]] = []
@@ -275,6 +276,8 @@ def assess_medication_continuity(
                 medication_events.append({**item, "classification": "structured_caregiver_medication_report"})
                 if status in {"given", "administered", "missed", "not_given", "withheld", "refused", "uncertain"}:
                     administration.append({**item, "classification": "reported_administration_status"})
+                if status in {"given", "administered"}:
+                    given.append({**item, "classification": "explicitly_reported_given"})
                 if status in {"missed", "not_given"}:
                     missed.append({**item, "classification": "explicitly_reported_missed_or_not_taken"})
                 if status == "withheld":
@@ -333,16 +336,30 @@ def assess_medication_continuity(
         medication_events.append({**item, "classification": "reported_medication_event"})
         is_missed = any(term in event_type_words or term in text_norm for term in ("missed dose", "dose missed", "not taken", "not given", "not administered"))
         is_withheld = any(term in event_type_words or term in text_norm for term in ("withheld dose", "dose withheld", "medication withheld"))
-        is_administration_report = is_missed or is_withheld or any(
+        is_refused = any(term in event_type_words or term in text_norm for term in ("refused dose", "dose refused", "medication refused"))
+        is_uncertain = any(term in event_type_words or term in text_norm for term in ("uncertain administration", "unsure whether given", "unsure if taken", "not sure whether given"))
+        is_given = not (is_missed or is_withheld or is_refused or is_uncertain) and any(
             term in event_type_words or term in text_norm
-            for term in ("dose given", "dose administered", "medication taken", "medicine taken", "administered", "refused dose", "dose refused")
+            for term in ("dose given", "dose administered", "medication taken", "medicine taken", "administered")
+        )
+        is_administration_report = is_missed or is_withheld or is_refused or is_uncertain or is_given
+        reported_status = (
+            "missed" if is_missed else "withheld" if is_withheld else
+            "refused" if is_refused else "uncertain" if is_uncertain else
+            "given" if is_given else None
         )
         if is_administration_report:
-            administration.append({**item, "classification": "reported_administration_status"})
+            administration.append({**item, "reported_status": reported_status, "classification": "reported_administration_status"})
+        if is_given:
+            given.append({**item, "reported_status": "given", "classification": "explicitly_reported_given"})
         if is_missed:
-            missed.append({**item, "classification": "explicitly_reported_missed_or_not_taken"})
+            missed.append({**item, "reported_status": "missed", "classification": "explicitly_reported_missed_or_not_taken"})
         if is_withheld:
-            withheld.append({**item, "classification": "explicitly_reported_withheld"})
+            withheld.append({**item, "reported_status": "withheld", "classification": "explicitly_reported_withheld"})
+        if is_refused:
+            refusals.append({**item, "reported_status": "refused", "classification": "explicitly_reported_refusal"})
+        if is_uncertain:
+            uncertain_administration.append({**item, "reported_status": "uncertain", "classification": "administration_status_uncertain"})
         if any(term in event_type_words or term in text_norm for term in ("side effect", "adverse effect", "reaction after")):
             side_effects.append({**item, "classification": "reported_possible_side_effect", "causation_established": False})
         if any(term in event_type_words or term in text_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage", "supply issue")):
@@ -367,6 +384,7 @@ def assess_medication_continuity(
         "information_gaps": information_gaps,
         "reported_medication_events": medication_events,
         "reported_administration_events": administration,
+        "reported_given_doses": given,
         "reported_missed_or_not_taken_doses": missed,
         "reported_withheld_doses": withheld,
         "reported_refusals": refusals,
@@ -382,6 +400,7 @@ def assess_medication_continuity(
             "information_gaps": len(information_gaps),
             "medication_events": len(medication_events),
             "administration_events": len(administration),
+            "reported_given_doses": len(given),
             "reported_missed_or_not_taken_doses": len(missed),
             "reported_withheld_doses": len(withheld),
             "reported_refusals": len(refusals),
