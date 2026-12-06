@@ -19,7 +19,8 @@ import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.care import CareEvent
 from app.models.care_continuity import CareAssertion
-from app.models.appointment_workspace import AppointmentWorkspaceRecord
+from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
+from app.models.time_location import Appointment
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(
@@ -74,6 +75,14 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                 now = datetime.now(timezone.utc)
                 medication_name = "Synthetic medicine " + suffix[:8]
                 medication_id = "med-" + suffix
+                appointment_id = "appointment-" + suffix
+                workspace_id = "workspace-" + suffix
+                discharge_evidence_id = "synthetic-discharge-evidence-" + suffix
+                workspace_payload = {
+                    "medicationReconciliation": "Caregiver reports discharge paperwork lists a changed medicine dose.",
+                    "medicationQuestions": "Confirm whether the previous dose was discontinued.",
+                    "attachedEvidenceIds": [discharge_evidence_id],
+                }
                 write_db.add_all([
                     CareAssertion(
                         person_id=owner_person_id,
@@ -99,7 +108,7 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                         asserted_value="5 mg",
                         source_label="Caregiver-reviewed discharge document",
                         source_text="Synthetic discharge instruction source",
-                        evidence_ids=["synthetic-discharge-evidence-" + suffix],
+                        evidence_ids=[discharge_evidence_id],
                         assertion_status="reported",
                         epistemic_state="reported",
                         observed_at=now,
@@ -136,17 +145,33 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                         recorded_at=now,
                         created_by_caregiver_id=other_session.caregiver_id,
                     ),
+                    Appointment(
+                        id=appointment_id,
+                        person_id=owner_person_id,
+                        title="Synthetic hospital follow-up",
+                        status="completed",
+                        created_by_caregiver_id=owner_session.caregiver_id,
+                        evidence_ids=[discharge_evidence_id],
+                        medication_questions=["Confirm whether the previous dose was discontinued."],
+                    ),
                     AppointmentWorkspaceRecord(
+                        id=workspace_id,
                         person_id=owner_person_id,
                         created_by_caregiver_id=owner_session.caregiver_id,
-                        appointment_id=None,
+                        updated_by_caregiver_id=owner_session.caregiver_id,
+                        appointment_id=appointment_id,
                         status="saved",
-                        version_number=1,
-                        payload={
-                            "medicationReconciliation": "Caregiver reports discharge paperwork lists a changed medicine dose.",
-                            "medicationQuestions": "Confirm whether the previous dose was discontinued.",
-                        },
+                        version_number=2,
+                        payload=workspace_payload,
                         idempotency_key="medication-context-" + suffix,
+                    ),
+                    AppointmentWorkspaceRevision(
+                        id="workspace-revision-" + suffix,
+                        record_id=workspace_id,
+                        person_id=owner_person_id,
+                        revision_number=1,
+                        payload={"instructions": "Earlier note: medication dose needs confirmation."},
+                        changed_by_caregiver_id=owner_session.caregiver_id,
                     ),
                     CareEvent(
                         person_id=owner_person_id,
@@ -189,7 +214,7 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
             assert any(item["name"] == medication_name for item in body["medications"])
             medication = next(item for item in body["medications"] if item["name"] == medication_name)
             discharge_source = next(source for source in medication["assertion_sources"] if source["source_label"] == "Caregiver-reviewed discharge document")
-            assert discharge_source["source_evidence_ids"] == ["synthetic-discharge-evidence-" + suffix]
+            assert discharge_source["source_evidence_ids"] == [discharge_evidence_id]
             assert body["counts"]["reported_given_doses"] == 1
             assert body["counts"]["reported_availability_issues"] == 1
             assert body["reported_given_doses"][0]["reported_dose"] == "5 mg"
@@ -197,10 +222,14 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
             assert body["source_coverage"]["scope"] == "authenticated_person_only"
             assert body["safety_boundaries"]["prescription_changes_made"] is False
             appointment_context = body["appointment_medication_context"]["records"]
-            assert len(appointment_context) == 1
-            assert appointment_context[0]["source_type"] == "caregiver_authored_appointment_workspace"
-            assert appointment_context[0]["current_instruction_authority"] is False
-            assert "discharge paperwork" in appointment_context[0]["fields"][0]["reported_text"]
+            workspace_context = next(item for item in appointment_context if item["source_type"] == "caregiver_authored_appointment_workspace")
+            appointment_context_record = next(item for item in appointment_context if item["source_type"] == "appointment_record")
+            historical_context = next(item for item in appointment_context if item["source_type"] == "historical_appointment_workspace_revision")
+            assert workspace_context["current_instruction_authority"] is False
+            assert "discharge paperwork" in workspace_context["fields"][0]["reported_text"]
+            assert workspace_context["linked_medication_assertions"][0]["assertion_id"] == discharge_source["assertion_id"]
+            assert appointment_context_record["linked_medication_assertions"][0]["medication_id"] == medication_id
+            assert historical_context["epistemic_status"] == "historical_caregiver_report"
 
             isolated = client.get(endpoint, headers=other_headers)
             assert isolated.status_code == 200, isolated.text
