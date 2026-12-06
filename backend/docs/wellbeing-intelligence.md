@@ -79,3 +79,14 @@ Run the ordinary backend unit suite and the PostgreSQL-only longitudinal benchma
 against the disposable CI database. Review test results against the exact commit
 SHA. Clinical warning-sign protocols and any validated screening instruments
 require qualified clinical review before production reliance.
+
+
+## Document-to-LCR and Daily Care integration
+
+A document candidate is still review-only. After an authorized caregiver accepts a candidate, the backend may append a structured wellbeing observation only when the observation wording is present in one unique, exact source quotation and the persisted character span resolves to that quotation. The observation is linked to the original document evidence, retains page/source context, and is marked as a reported document observation rather than a verified clinical fact. Relative or unresolved dates remain undated. Only an explicit event date that passes the document event-time parser becomes a date-precision event time.
+
+Byte-identical duplicate uploads do not create another structured wellbeing observation. Rejected candidates never create one. A source that is missing or retired cannot support a current pattern. LCR retrieval now carries source evidence lifecycle into the observation projection and marks observations historical or currentness-unknown when the original source cannot be confirmed.
+
+Daily Care history now retrieves structured evidence observations as first-class records. The Daily Care API returns a separate wellbeing_assessment with source coverage, pattern results, and explicit interpretation limits. Partial or bounded observation retrieval is marked partial; a failed source is marked unavailable rather than interpreted as no change. The model-facing view receives pattern explanations and limitations but not opaque source IDs. Proposed LCR updates still require their own caregiver review.
+
+This is not a validated nutritional, hydration, sleep, frailty, or clinical deterioration screening tool. It does not infer daily fluid totals from individual drinks, sleep totals from incomplete intervals, meal completion from general appetite language, or causation from co-occurring reports.
