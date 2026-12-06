@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
