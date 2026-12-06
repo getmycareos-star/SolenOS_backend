@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+from sqlalchemy import Column, DateTime, JSON, MetaData, String, Table, create_engine, insert
+from sqlalchemy.orm import Session
+
 import app.services.cide_decision_engine as cide_engine
 
 from app.services.cide_decision_engine import (
@@ -13,6 +16,7 @@ from app.services.cide_decision_engine import (
     _deduplicate_emergency_candidates,
     _decision_instance_fingerprint,
     _functional_independence_candidates,
+    _functional_stale_decision_candidates,
     screen_cide_emergency_safety,
 )
 
@@ -433,3 +437,77 @@ def test_incomplete_emergency_scan_is_never_reported_as_clear(monkeypatch):
     assert result["automatic_actions_taken"] == []
     assert result["care_record_writes"] == 0
 
+
+
+
+def test_functional_cide_records_repeated_no_change_as_bounded_continuity_not_reassurance():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    intelligence = _functional_intelligence("no_change_observed")
+    intelligence["profiles"][0]["baseline"]["level"] = "partial_physical_assistance"
+    intelligence["profiles"][0]["baseline"]["label"] = "Needs partial physical assistance"
+    candidate = _functional_independence_candidates(intelligence, now)[0]
+    assert candidate["classification"] == "continue_monitoring"
+    assert candidate["urgency"] == "routine"
+    assert "does not prove" in candidate["decision_text"]
+
+
+def test_functional_cide_supersedes_prior_decision_when_source_is_no_longer_eligible():
+    engine = create_engine("sqlite://")
+    metadata = MetaData()
+    decisions = Table(
+        "care_decisions", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("decision_scope_key", String),
+        Column("decision_engine_version", String),
+        Column("source_snapshot", JSON),
+        Column("evidence_ids", JSON),
+        Column("supersedes_decision_id", String),
+    )
+    metadata.create_all(engine)
+    with Session(engine) as db:
+        db.execute(insert(decisions), {
+            "id": "old-functional-decision",
+            "person_id": "person-1",
+            "decision_scope_key": "functional_independence:bathing",
+            "decision_engine_version": "cide.deterministic.v1",
+            "source_snapshot": {
+                "source_type": "functional_independence",
+                "activity": "bathing",
+            },
+            "evidence_ids": ["withdrawn-evidence"],
+            "supersedes_decision_id": None,
+        })
+        db.commit()
+
+        stale = _functional_stale_decision_candidates(
+            db, "person-1", [],
+            datetime(2026, 12, 6, tzinfo=timezone.utc),
+            source_scan_truncated=False,
+        )
+        assert len(stale) == 1
+        assert stale[0]["decision_scope_key"] == "functional_independence:bathing"
+        assert stale[0]["classification"] == "clarification_required"
+        assert stale[0]["urgency"] == "unknown"
+        assert stale[0]["evidence_ids"] == []
+        assert stale[0]["source_snapshot"]["prior_evidence_ids_for_audit_only"] == ["withdrawn-evidence"]
+        assert "does not establish improvement or decline" in stale[0]["decision_text"]
+
+        still_current = _functional_stale_decision_candidates(
+            db, "person-1",
+            [{
+                "source_type": "functional_independence",
+                "decision_scope_key": "functional_independence:bathing",
+            }],
+            datetime(2026, 12, 6, tzinfo=timezone.utc),
+            source_scan_truncated=False,
+        )
+        assert still_current == []
+
+        not_stale_when_truncated = _functional_stale_decision_candidates(
+            db, "person-1", [],
+            datetime(2026, 12, 6, tzinfo=timezone.utc),
+            source_scan_truncated=True,
+        )
+        assert not_stale_when_truncated == []
+    engine.dispose()

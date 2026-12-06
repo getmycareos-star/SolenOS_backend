@@ -1247,7 +1247,7 @@ def _functional_independence_candidates(
         # incomparable measures into an actionable deterioration finding.
         if change not in {
             "increased_assistance", "reduced_assistance",
-            "variable_assistance",
+            "variable_assistance", "no_change_observed",
         } and support_gap != "potential_support_gap":
             continue
 
@@ -1404,6 +1404,121 @@ def _functional_independence_candidates(
     return candidates
 
 
+def _functional_stale_decision_candidates(
+    db: Session,
+    person_id: str,
+    current_candidates: list[dict[str, Any]],
+    now: datetime,
+    *,
+    source_scan_truncated: bool,
+) -> list[dict[str, Any]]:
+    """Supersede old functional decisions when their evidence is no longer eligible.
+
+    A missing profile is not a decline or an improvement. If the scan is
+    complete, an earlier functional decision whose source is no longer present
+    must be replaced with an explicit unknown-state review candidate. A
+    truncated scan cannot establish that a profile disappeared.
+    """
+    if source_scan_truncated:
+        return []
+    decisions = Table("care_decisions", MetaData(), autoload_with=db.get_bind())
+    required = {
+        "id", "person_id", "decision_scope_key", "decision_engine_version",
+        "source_snapshot", "evidence_ids", "supersedes_decision_id",
+    }
+    if not required.issubset(decisions.c.keys()):
+        raise RuntimeError("CIDE decision schema cannot reconcile functional decision lineage")
+
+    current_scopes = {
+        str(item.get("decision_scope_key") or "")
+        for item in current_candidates
+        if item.get("source_type") == "functional_independence"
+    }
+    superseded_ids = select(decisions.c.supersedes_decision_id).where(
+        decisions.c.person_id == str(person_id),
+        decisions.c.decision_engine_version.is_not(None),
+        decisions.c.supersedes_decision_id.is_not(None),
+    )
+    active_rows = db.execute(select(
+        decisions.c.id,
+        decisions.c.decision_scope_key,
+        decisions.c.source_snapshot,
+        decisions.c.evidence_ids,
+    ).where(
+        decisions.c.person_id == str(person_id),
+        decisions.c.decision_engine_version.is_not(None),
+        decisions.c.decision_scope_key.like("functional_independence:%"),
+        ~decisions.c.id.in_(superseded_ids),
+    )).mappings().all()
+
+    candidates = []
+    for row in active_rows:
+        scope = str(row["decision_scope_key"] or "")
+        if not scope or scope in current_scopes:
+            continue
+        snapshot = row["source_snapshot"] if isinstance(row["source_snapshot"], dict) else {}
+        if snapshot.get("source_type") != "functional_independence":
+            continue
+        activity = str(snapshot.get("activity") or scope.split(":", 1)[-1]).strip()
+        previous_evidence_ids = sorted({
+            str(value) for value in (row["evidence_ids"] or []) if value
+        })
+        candidates.append(_make_candidate(
+            str(person_id),
+            scope,
+            "clarification_required",
+            "unknown",
+            f"Earlier information about {activity.replace('_', ' ')} needs review",
+            (
+                f"An earlier functional finding about {activity.replace('_', ' ')} is no longer "
+                "supported by the current eligible source observations. The person's current "
+                "ability is unknown. This does not establish improvement or decline."
+            ),
+            (
+                "Review the updated care record and the reason the earlier source was corrected, "
+                "withdrawn or became unavailable. If appropriate, record a new dated observation. "
+                "Do not rely on the earlier finding to make a care decision."
+            ),
+            "functional_independence",
+            activity,
+            [],
+            [],
+            {
+                "source_type": "functional_independence",
+                "activity": activity,
+                "finding_status": "prior_source_no_longer_eligible",
+                "prior_decision_id": str(row["id"]),
+                "prior_evidence_ids_for_audit_only": previous_evidence_ids,
+                "current_source_evidence_ids": [],
+                "source_scan_truncated": False,
+            },
+            severity="not_clinically_scored",
+            confidence=None,
+            baseline={
+                "status": "not_established_from_current_eligible_evidence",
+                "provisional": True,
+            },
+            evidence_assessment={
+                "supporting_evidence_count": 0,
+                "prior_evidence_used_as_support": False,
+                "limitations": [
+                    "The previous source is retained only as decision lineage, not current supporting evidence.",
+                    "No current functional ability is inferred from the absence of eligible observations.",
+                ],
+            },
+            temporal_assessment={"evaluated_at": now.isoformat()},
+            known_information=[
+                "An earlier functional decision exists in the audit history.",
+                "Its supporting source is no longer eligible for the current functional projection.",
+            ],
+            missing_information=[
+                "A current, source-linked functional observation with an explicit event date.",
+            ],
+            conflicting_information=[],
+        ))
+    return candidates
+
+
 def evaluate_cide_for_person(db: Session, person_id: str, reference_time: datetime | None = None, *, include_emergency: bool = True) -> dict[str, Any]:
     """Evaluate current persisted findings for one person in the caller's transaction."""
     now = reference_time or datetime.now(timezone.utc)
@@ -1471,7 +1586,15 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
             functional_rows, person_id=person_id, as_of=now,
             truncated=functional_scan_truncated,
         )
-        candidates.extend(_functional_independence_candidates(functional_intelligence, now))
+        functional_candidates = _functional_independence_candidates(functional_intelligence, now)
+        candidates.extend(functional_candidates)
+        candidates.extend(_functional_stale_decision_candidates(
+            db,
+            person_id,
+            functional_candidates,
+            now,
+            source_scan_truncated=functional_scan_truncated,
+        ))
     except Exception:
         # A broken optional projection must not be misrepresented as a clean
         # functional assessment. Fail this CIDE evaluation closed instead.
