@@ -1350,7 +1350,7 @@ def test_unmatched_discharge_medication_change_creates_idempotent_professional_q
     try:
         client = TestClient(app)
         session_data = create_record(client, "Unmatched discharge medication caregiver")
-        source_text = "The discharge plan says the prescriber discontinued Example medicine."
+        source_text = "The discharge plan says the prescriber discontinued Example medicine. The discharge note says Example medicine was restarted."
         evidence_id = save_original(session_data, source_text)
         db = Session()
         try:
