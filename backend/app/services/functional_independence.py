@@ -281,6 +281,7 @@ def build_functional_independence_intelligence(
     observations: list[dict[str, Any]], *, person_id: str,
     as_of: datetime | None = None, truncated: bool = False,
     activity_baselines: list[dict[str, Any]] | None = None,
+    include_full_occasions: bool = False,
 ) -> dict[str, Any]:
     """Build deterministic activity profiles without treating missing data as decline."""
     reference = _utc(as_of) or datetime.now(timezone.utc)
@@ -623,9 +624,9 @@ def build_functional_independence_intelligence(
                     "clinical_significance_assessed": False,
                 },
                 "occasion_count": len(occasions),
-                "occasions_truncated": len(occasions) > 50,
+                "occasions_truncated": len(occasions) > 50 and not include_full_occasions,
                 "occasions": (
-                    occasions if len(occasions) <= 50
+                    occasions if include_full_occasions or len(occasions) <= 50
                     else occasions[:25] + occasions[-25:]
                 ),
             }
