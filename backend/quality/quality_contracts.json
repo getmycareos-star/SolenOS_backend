@@ -786,7 +786,8 @@
         "safety_critical_visibility_across_all_workflows",
         "full_workflow_adaptation_coverage",
         "runtime_database_role_bypass_verification",
-        "objective_burden_reduction_measurement"
+        "objective_burden_reduction_measurement",
+        "care_profile_state_persistence"
       ],
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py",
@@ -799,7 +800,8 @@
         "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causality",
         "backend/tests/test_companion_caregiver_context.py::test_companion_context_includes_only_allowlisted_caregiver_adaptation_preferences",
         "backend/tests/test_companion_caregiver_context.py::test_companion_context_includes_only_explicit_caregiver_capacity_reports",
-        "backend/tests/test_companion_caregiver_context.py::test_companion_context_uses_recent_moderate_or_high_burden_report_without_inventing_capacity"
+        "backend/tests/test_companion_caregiver_context.py::test_companion_context_uses_recent_moderate_or_high_burden_report_without_inventing_capacity",
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_care_profile_inference_state_is_durable_scoped_and_server_identified"
       ],
       "known_gaps": [
         "Documents, Appointments, Handoffs and notification dispatch do not yet consume one shared adaptation policy end to end.",
@@ -834,6 +836,9 @@
         ],
         "false_causal_outcome_claim": [
           "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causality"
+        ],
+        "care_profile_state_persistence": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_care_profile_inference_state_is_durable_scoped_and_server_identified"
         ]
       },
       "uncovered_failure_modes": [
