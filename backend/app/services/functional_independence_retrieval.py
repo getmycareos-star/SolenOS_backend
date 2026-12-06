@@ -15,10 +15,126 @@ from sqlalchemy.orm import Session
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.change import Baseline
+from app.core.change_enums import BaselineConfidence, BaselineType
 from app.services.capture_review import normalize_source_grounded_functional_detail
 
 
 MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS = 2000
+
+
+
+def load_functional_independence_baselines(
+    db: Session,
+    person_id: str,
+    *,
+    as_of=None,
+) -> list[dict[str, Any]]:
+    """Load only explicitly qualified, activity-and-measure-specific baselines.
+
+    The canonical scope is subject_type='functional_activity' and
+    subject_id='<activity>:<measure>'. A domain-wide baseline is never reused
+    for a different activity or measure. The baseline must already carry
+    complete coverage, high confidence, stability and active source evidence.
+    This loader does not create or promote baselines.
+    """
+    from datetime import datetime, timezone
+
+    reference = as_of or datetime.now(timezone.utc)
+    rows = db.query(Baseline).filter(
+        Baseline.person_id == person_id,
+        Baseline.subject_type == "functional_activity",
+        Baseline.baseline_type == BaselineType.PERSONAL_HISTORICAL,
+        Baseline.confidence == BaselineConfidence.HIGH,
+        Baseline.coverage_status == "covered",
+        Baseline.history_completeness == "complete",
+        Baseline.is_active.is_(True),
+        Baseline.is_stable.is_(True),
+        Baseline.documentation_bias_flag.is_(False),
+        Baseline.superseded_by_baseline_id.is_(None),
+    ).order_by(Baseline.window_end.desc(), Baseline.created_at.desc()).all()
+
+    eligible: list[dict[str, Any]] = []
+    requested_evidence_ids: set[str] = set()
+    candidates: list[tuple[Baseline, str, str, str]] = []
+    for row in rows:
+        subject_parts = str(row.subject_id or "").split(":", 1)
+        if len(subject_parts) != 2:
+            continue
+        activity, measure = subject_parts
+        if measure not in {"assistance_required", "demonstrated_ability"}:
+            continue
+        if not row.window_start or not row.window_end or row.window_end <= row.window_start:
+            continue
+        if row.window_end >= reference:
+            continue
+        if int(row.event_count or 0) < 1:
+            continue
+        raw_state = str(row.state_value or "").strip()
+        if not raw_state:
+            continue
+        try:
+            parsed_state = json.loads(raw_state)
+            if isinstance(parsed_state, dict):
+                raw_state = str(
+                    parsed_state.get("level")
+                    or parsed_state.get(measure)
+                    or parsed_state.get("state")
+                    or ""
+                ).strip()
+        except (TypeError, ValueError):
+            pass
+        normalized_level = " ".join(raw_state.casefold().replace("_", " ").replace("-", " ").split())
+        level_aliases = {
+            "independent": "independent",
+            "independent with difficulty": "independent_with_difficulty",
+            "verbal prompting": "verbal_prompting",
+            "supervision": "supervision",
+            "partial physical assistance": "partial_physical_assistance",
+            "substantial assistance": "substantial_assistance",
+            "fully dependent": "fully_dependent",
+        }
+        level = level_aliases.get(normalized_level)
+        if not level:
+            continue
+        evidence_ids = [str(value) for value in (row.evidence_ids or []) if value]
+        if not evidence_ids:
+            continue
+        requested_evidence_ids.update(evidence_ids)
+        candidates.append((row, activity, measure, level))
+
+    evidence_by_id = {}
+    if requested_evidence_ids:
+        evidence_rows = db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(sorted(requested_evidence_ids)),
+            Evidence.evidence_status.is_(None)
+            | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
+        ).all()
+        evidence_by_id = {str(item.id): item for item in evidence_rows}
+
+    for row, activity, measure, level in candidates:
+        evidence_ids = [str(value) for value in (row.evidence_ids or []) if value]
+        # A baseline is rejected as a whole if any cited source is no longer
+        # active and available in this person's record.
+        if not evidence_ids or any(value not in evidence_by_id for value in evidence_ids):
+            continue
+        eligible.append({
+            "baseline_id": str(row.id),
+            "activity": activity,
+            "measure": measure,
+            "level": level,
+            "window_start": row.window_start,
+            "window_end": row.window_end,
+            "event_count": int(row.event_count or 0),
+            "confidence": "high",
+            "coverage_status": "covered",
+            "history_completeness": "complete",
+            "evidence_ids": evidence_ids,
+            "qualification": "coverage_qualified_personal_historical_baseline",
+        })
+    return eligible
+
 
 
 def _chronological_key(row: dict[str, Any]) -> tuple[Any, ...]:
