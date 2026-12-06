@@ -22,6 +22,7 @@ from app.api.learning_system import router as learning_system_router
 from app.models.care import Correction as CorrectionModel
 from app.api.uncertainty import router as uncertainty_router
 from app.api.change import router as change_router
+from app.api.significance_review import router as significance_review_router
 from app.api.caregiver_intelligence import router as caregiver_intelligence_router
 from app.api.safety import router as safety_router
 from app.api.causal import router as causal_router
@@ -487,6 +488,7 @@ app.include_router(api_v1_router, prefix="/api/v1")
 app.include_router(learning_system_router, prefix="/api/v1")
 app.include_router(uncertainty_router, prefix="/api/v1")
 app.include_router(change_router, prefix="/api/v1")
+app.include_router(significance_review_router, prefix="/api/v1")
 app.include_router(caregiver_intelligence_router, prefix="/api/v1")
 app.include_router(safety_router, prefix="/api/v1/safety")
 app.include_router(causal_router, prefix="/api/v1")
