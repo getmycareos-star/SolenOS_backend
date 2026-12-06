@@ -2240,8 +2240,8 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
             pending_name = pending_claim(("name", "medication_name"))
             pending_status = pending_claim(("status", "medication_status"))
             if pending_name and pending_status and str(pending_status.asserted_value).strip().casefold() == "active":
-                pending_dose = pending_claim(("dose",))
-                pending_strength = pending_claim(("strength",))
+                pending_dose = pending_claim(("dose", "medication_dose", "prescribed_dose"))
+                pending_strength = pending_claim(("strength", "medication_strength"))
                 pending_instruction_claims = {
                     field: pending_claim((field,))
                     for field in ("formulation", "route", "frequency", "schedule", "prescriber", "effective_from", "effective_to", "pharmacy")
@@ -2295,8 +2295,8 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                     },
                 })
             continue
-        dose_claim = accepted_current(("dose",))
-        strength_claim = accepted_current(("strength",))
+        dose_claim = accepted_current(("dose", "medication_dose", "prescribed_dose"))
+        strength_claim = accepted_current(("strength", "medication_strength"))
         instruction_claims = {
             field: accepted_current((field,))
             for field in ("formulation", "route", "frequency", "schedule", "prescriber", "effective_from", "effective_to", "pharmacy")
