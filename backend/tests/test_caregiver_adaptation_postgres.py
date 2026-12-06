@@ -25,6 +25,8 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert inspector.has_table("caregiver_adaptation_profiles")
     assert inspector.has_table("caregiver_adaptation_events")
     assert inspector.has_table("caregiver_adaptation_revisions")
+    assert inspector.has_table("caregiver_availability_reports")
+    assert inspector.has_table("caregiver_workflow_baselines")
     assert {"person_id", "caregiver_id", "version", "preferences", "capacity_state", "adaptation_state", "care_profile_state"} <= {
         item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")
     }
@@ -37,10 +39,12 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
               AND relname IN (
                 'caregiver_adaptation_profiles',
                 'caregiver_adaptation_events',
-                'caregiver_adaptation_revisions'
+                'caregiver_adaptation_revisions',
+                'caregiver_availability_reports',
+                'caregiver_workflow_baselines'
             )
         """)).all()
-        assert len(secured) == 3
+        assert len(secured) == 5
         assert all(row.relrowsecurity and row.relforcerowsecurity for row in secured)
         policies = connection.execute(text("""
             SELECT tablename FROM pg_policies
@@ -48,13 +52,17 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
               AND policyname IN (
                 'caregiver_adaptation_profiles_scope_policy',
                 'caregiver_adaptation_events_scope_policy',
-                'caregiver_adaptation_revisions_scope_policy'
+                'caregiver_adaptation_revisions_scope_policy',
+                'caregiver_availability_reports_scope_policy',
+                'caregiver_workflow_baselines_scope_policy'
             )
         """)).scalars().all()
         assert set(policies) == {
             "caregiver_adaptation_profiles",
             "caregiver_adaptation_events",
             "caregiver_adaptation_revisions",
+            "caregiver_availability_reports",
+            "caregiver_workflow_baselines",
         }
 
     suffix = uuid.uuid4().hex[:10]
