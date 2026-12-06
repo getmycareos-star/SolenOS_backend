@@ -585,7 +585,7 @@ def persist_source_grounded_daily_observations(
             units=normalized_detail.get("units") if normalized_detail else None,
             context=(
                 functional_detail["context"]
-                if functional_detail is not None and weight_detail is None
+                if functional_detail is not None and normalized_detail is functional_detail
                 else " ".join(context_parts)
             ),
             ambiguity_note=(
