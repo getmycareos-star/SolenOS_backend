@@ -2915,8 +2915,11 @@ def current_care_projection(
     for row in (sources.get("decisions") or {}).get("items", []):
         add("decisions", row, "Care decision", 9, require_open=True)
 
-    # Completed outcomes remain part of the care history after an action closes.
+    # Completed outcomes remain part of the care history after an action closes,
+    # but only when their parent decision resolves to this same care record.
     for row in (sources.get("decision_outcomes") or {}).get("items", []):
+        if row.get("decision_link_status") != "verified_same_person":
+            continue
         add("decision_outcomes", row, "Decision outcome", 10)
     for row in (sources.get("action_outcomes") or {}).get("items", []):
         add("action_outcomes", row, "Action outcome", 10)
@@ -3017,6 +3020,7 @@ def current_care_projection(
             "history_complete": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("history_complete", False),
             "decision_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("decision_count", 0),
             "outcome_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("outcome_count", 0),
+            "unlinked_outcome_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("unlinked_outcome_count", 0),
             "follow_up_candidates": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("follow_up_candidates", [])[:3],
             "interpretation_limit": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("interpretation_limit"),
         },
