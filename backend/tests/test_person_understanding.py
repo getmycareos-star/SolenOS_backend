@@ -274,3 +274,56 @@ def test_personhood_projection_preserves_identity_routines_priorities_and_choice
     assert personhood["daily_routines"][0]["record_id"] == "personhood-1"
     assert personhood["personal_priorities"][0]["record_id"] == "personhood-2"
     assert personhood["decision_participation"][0]["record_id"] == "personhood-3"
+
+
+
+def test_dimension_reporting_activity_is_not_misrepresented_as_observation_coverage():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [
+                {
+                    "record_id": "report-1",
+                    "source_type": "events",
+                    "subject_type": "mobility",
+                    "subject_id": "walking",
+                    "event_time": "2026-11-01T09:00:00+00:00",
+                    "reported_by": "caregiver-a",
+                },
+                {
+                    "record_id": "report-2",
+                    "source_type": "events",
+                    "subject_type": "mobility",
+                    "subject_id": "walking",
+                    "event_time": "2026-11-01T11:00:00+00:00",
+                    "reported_by": "caregiver-b",
+                },
+                {
+                    "record_id": "report-3",
+                    "source_type": "caregiver_observations",
+                    "subject_type": "mobility",
+                    "subject_id": "walking",
+                    "event_time": "2026-11-03T10:00:00+00:00",
+                    "reported_by": "caregiver-a",
+                },
+            ],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+    )
+    activity = result["dimensions"]["mobility"]["reporting_activity"]
+    assert activity["record_count"] == 3
+    assert activity["distinct_event_days"] == 2
+    assert activity["distinct_reporters"] == 2
+    assert activity["is_observation_coverage"] is False
+    assert result["dimensions"]["mobility"]["baseline_status"] == "unknown"
