@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
@@ -670,15 +670,6 @@ def get_safety_metrics(person_id: str, request: Request, db: Session = Depends(g
 
 # Safety incidents are an append-only workflow journal. They are not LCR
 # observations and cannot be used to assert that a hazard is clinically resolved.
-from fastapi import Body
-from app.services.safety_incident_lifecycle import (
-    append_incident_event,
-    list_incidents,
-    lock_incident_journal,
-    validate_hazard_mitigation,
-    validate_incident_creation,
-    validate_status_change,
-)
 
 
 @router.get("/incidents/{person_id}")
