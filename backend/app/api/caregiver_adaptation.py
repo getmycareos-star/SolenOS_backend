@@ -524,21 +524,21 @@ def withdraw_family_availability(request: Request, db: Session = Depends(get_db)
     """Append a withdrawal for every currently reported support scope."""
     person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     now = datetime.now(timezone.utc)
-    history = db.query(CaregiverAvailabilityReport).filter_by(
-        person_id=person_id, caregiver_id=caregiver_id,
-    ).order_by(
-        CaregiverAvailabilityReport.reported_at.desc(),
-        CaregiverAvailabilityReport.id.desc(),
-    ).limit(101).all()
-    latest_by_scope = {}
-    for report in history[:100]:
-        latest_by_scope.setdefault(report.support_scope, report)
-    scopes = [
-        scope for scope, report in latest_by_scope.items()
-        if report.report_status == "confirmed"
-        and report.effective_from <= now
-        and report.expires_at > now
-    ] or ["general"]
+    supported_scopes = (
+        "general", "daily_care", "medication", "appointments",
+        "documents", "supervision", "transport", "other",
+    )
+    scopes = []
+    for scope in supported_scopes:
+        latest = db.query(CaregiverAvailabilityReport).filter_by(
+            person_id=person_id, caregiver_id=caregiver_id, support_scope=scope,
+        ).order_by(
+            CaregiverAvailabilityReport.reported_at.desc(),
+            CaregiverAvailabilityReport.id.desc(),
+        ).first()
+        if latest is not None and latest.report_status == "confirmed" and latest.effective_from <= now and latest.expires_at > now:
+            scopes.append(scope)
+    scopes = scopes or ["general"]
     withdrawals = []
     for scope in scopes:
         row = CaregiverAvailabilityReport(
