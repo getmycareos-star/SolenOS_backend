@@ -3881,8 +3881,11 @@ def test_care_entity_resolution_retrieves_unanswered_healthcare_questions_with_a
                 "id": "question-dose-timing",
                 "question": "Should the evening dose timing change?",
                 "status": "awaiting_response",
+                "owner": "Family caregiver",
+                "owner_role": "caregiver",
                 "intended_answerer_role": "professional",
                 "intended_answerer_label": "Prescribing clinician",
+                "due_at": "2026-12-10T12:00:00+00:00",
             }]}},
         }]}},
     )
@@ -3890,7 +3893,13 @@ def test_care_entity_resolution_retrieves_unanswered_healthcare_questions_with_a
     assert result["domain"] == "clinical_question"
     candidate = result["candidates"][0]
     assert "Should the evening dose timing change?" in candidate["label"]
+    assert "Follow-up owner: Family caregiver" in candidate["label"]
+    assert "Expected answer from: Prescribing clinician" in candidate["label"]
+    assert "Target date: 2026-12-10T12:00:00+00:00" in candidate["label"]
     source = candidate["source_refs"][0]
     assert source["healthcare_item_id"] == "question-dose-timing"
     assert source["healthcare_item_type"] == "questions"
+    assert source["healthcare_item_owner"] == "Family caregiver"
+    assert source["healthcare_intended_answerer_label"] == "Prescribing clinician"
+    assert source["healthcare_item_due_at"] == "2026-12-10T12:00:00+00:00"
     assert source["epistemic_status"] == "caregiver_reported"
