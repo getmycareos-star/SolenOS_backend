@@ -1239,3 +1239,21 @@ def test_document_medication_instruction_comparison_does_not_guess_unit_conversi
         },
     )
     assert conflicts == []
+
+
+def test_document_medication_dose_comparison_does_not_confuse_per_tablet_strength_with_total_dose():
+    conflicts = intelligence_module._medication_document_instruction_conflicts(
+        {
+            "canonical_candidate": {
+                "medication_details": {
+                    "strength": "250 mg per tablet",
+                    "dosage_instructions": "Take 2 tablets (250 mg each) once daily",
+                }
+            }
+        },
+        {
+            "strength": "250 mg per tablet",
+            "dose": "500 mg once daily",
+        },
+    )
+    assert conflicts == []
