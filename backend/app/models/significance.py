@@ -47,6 +47,10 @@ class SignificanceAssessmentReviewEvent(Base):
     __tablename__ = "significance_assessment_review_events"
     __table_args__ = (
         UniqueConstraint(
+            "assessment_id", "sequence_number",
+            name="uq_sig_review_assessment_sequence",
+        ),
+        UniqueConstraint(
             "person_id", "actor_caregiver_id", "request_fingerprint",
             name="uq_sig_review_person_actor_request",
         ),
@@ -63,6 +67,7 @@ class SignificanceAssessmentReviewEvent(Base):
     )
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     actor_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="RESTRICT"), nullable=False)
+    sequence_number = Column(Integer, nullable=False)
     action = Column(String(32), nullable=False)
     reason = Column(Text, nullable=False)
     corrected_interpretation = Column(Text, nullable=True)
