@@ -2431,7 +2431,17 @@ def test_draft_includes_caregiver_reviewable_medication_assertions_with_source_l
     created = test_client.post(
         "/api/v1/care-continuity/medications",
         headers={"Authorization": f"Bearer {token}"},
-        json={"name": "Example prescribed medicine", "dose": "5 mg", "note": "Caregiver-reported medication"},
+        json={
+            "name": "Example prescribed medicine",
+            "dose": "5 mg",
+            "note": "Caregiver-reported medication",
+            "attributes": {
+                "strength": "250 mg per tablet",
+                "route": "by mouth",
+                "frequency": "once daily",
+                "schedule": "with breakfast",
+            },
+        },
     )
     assert created.status_code == 201, created.text
     created_body = created.json()
@@ -2493,6 +2503,8 @@ def test_draft_includes_caregiver_reviewable_medication_assertions_with_source_l
     assert all(item["source_table"] == "care_assertions" for item in medication_refs)
     assert all(item["epistemic_status"] == "reported" for item in medication_refs)
     assert all(item["record_status"] in {"reported", "review_required"} for item in medication_refs)
+    medication_fields = {item["details"]["medication_field"] for item in medication_refs}
+    assert {"name", "status", "dose", "strength", "route", "frequency", "schedule"} <= medication_fields
     assert any(
         item["source_id"] == historical_assertion_id
         and item["record_status"] == "historical"
