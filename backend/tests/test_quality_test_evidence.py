@@ -84,3 +84,23 @@ def test_quality_report_rejects_changed_workflow_run_id():
         expected_commit_sha="a" * 40, expected_run_id=999,
     )
     assert any("workflow run ID" in error for error in errors)
+
+
+def test_quality_report_rejects_duplicate_contract_result_ids():
+    report = _report()
+    report["contract_results"].append(dict(report["contract_results"][0]))
+    errors = VALIDATOR.validate_report(
+        report, _registry(), registry_sha256="registry-hash",
+        expected_commit_sha="a" * 40, expected_run_id=123,
+    )
+    assert any("duplicate contract result IDs" in error for error in errors)
+
+
+def test_quality_report_rejects_non_object_contract_result():
+    report = _report()
+    report["contract_results"].append("not-a-contract-result")
+    errors = VALIDATOR.validate_report(
+        report, _registry(), registry_sha256="registry-hash",
+        expected_commit_sha="a" * 40, expected_run_id=123,
+    )
+    assert any("non-object contract result" in error for error in errors)
