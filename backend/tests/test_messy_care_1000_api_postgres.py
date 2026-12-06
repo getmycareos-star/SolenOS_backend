@@ -1687,6 +1687,8 @@ def test_postgres_relationship_projection_rejects_foreign_or_unresolved_endpoint
             by_id = {row["id"]: row for row in relationship_source["items"]}
             assert by_id[f"rel-valid-{suffix}"]["source_endpoint_status"] == "verified_same_person"
             assert by_id[f"rel-valid-{suffix}"]["target_endpoint_status"] == "verified_same_person"
+            assert by_id[f"rel-valid-{suffix}"]["source_endpoint"]["label"] == "Event A"
+            assert by_id[f"rel-valid-{suffix}"]["target_endpoint"]["label"] == "Event B"
             assert by_id[f"rel-foreign-{suffix}"]["source_endpoint_status"] == "verified_same_person"
             assert by_id[f"rel-foreign-{suffix}"]["target_endpoint_status"] == "not_found_in_same_person"
     finally:
