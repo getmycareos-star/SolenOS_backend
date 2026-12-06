@@ -52,6 +52,12 @@ class RestoreAdaptationRevision(BaseModel):
     expected_version: int = Field(ge=0)
 
 
+class CareProfileStateUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+    care_profile_state: dict[str, Any]
+
+
 def _validate_small_json(value: Any, *, depth: int = 0) -> None:
     if depth > 3:
         raise HTTPException(status_code=422, detail="Please keep this update short and simple.")
@@ -541,3 +547,58 @@ def restore_caregiver_adaptation_revision(
     db.commit()
     db.refresh(row)
     return _profile_json(row)
+
+
+@router.get("/caregiver/adaptation/care-profile")
+def get_persisted_care_profile_state(request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    row = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).first()
+    return {
+        "version": row.version if row is not None else 0,
+        "care_profile_state": row.care_profile_state if row is not None else None,
+    }
+
+
+@router.put("/caregiver/adaptation/care-profile")
+def save_persisted_care_profile_state(
+    payload: CareProfileStateUpdate, request: Request, db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    care_profile_state = _validate_care_profile_state(payload.care_profile_state)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text(
+            "SELECT pg_advisory_xact_lock(hashtextextended(:scope_key, 0))"
+        ), {"scope_key": f"{person_id}:{caregiver_id}"})
+    row = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).with_for_update().first()
+    current_version = row.version if row is not None else 0
+    if current_version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="Your caregiver profile changed. Refresh and try again.")
+    if row is None:
+        row = CaregiverAdaptationProfile(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            version=1, preferences={}, capacity_state={}, adaptation_state={},
+            care_profile_state=care_profile_state,
+        )
+        db.add(row)
+        next_version = 1
+    else:
+        row.care_profile_state = care_profile_state
+        row.version += 1
+        next_version = row.version
+    db.flush()
+    db.add(CaregiverAdaptationRevision(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+        version=next_version,
+        snapshot={
+            "preferences": row.preferences or {},
+            "capacity_state": row.capacity_state or {},
+            "care_profile_state": care_profile_state,
+        },
+        change_source="explicit_preference",
+    ))
+    db.commit()
+    return {"version": next_version, "care_profile_state": care_profile_state}
