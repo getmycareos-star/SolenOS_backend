@@ -33,6 +33,9 @@ class OpenLoopRecord(Base):
     # This prevents dependency resolution from clearing an unrelated caregiver
     # or source-review block.
     dependency_blocked = Column(Boolean, nullable=False, default=False)
+    # A closed item remains historical, but is not a currently trusted
+    # prerequisite if one of the dependencies it relied on was later reopened.
+    dependency_review_required = Column(Boolean, nullable=False, default=False)
     outcome_status = Column(String(32), nullable=False, default="outcome_unknown")
     owner_role = Column(String(100), nullable=True)
     owner_label = Column(String(200), nullable=True)
