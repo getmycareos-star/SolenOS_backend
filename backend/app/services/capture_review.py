@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from decimal import Decimal, InvalidOperation
 from datetime import datetime
 from typing import Any
 
@@ -407,17 +408,17 @@ def normalize_source_grounded_wellbeing_detail(
     # percentage or simple fraction for a named meal. General phrases such as
     # "ate well" or "ate most" are not converted into quantities.
     meal_percent = re.search(
-        r"\b(?:ate|eaten|finished|completed|consumed)\s+(\d+(?:[.,]\d+)?)\s*%\s+(?:of\s+)?(?:the\s+)?(?:meal|breakfast|lunch|dinner)\b",
+        r"\b(?:ate|eaten|finished|completed|consumed)\s+(\d+(?:[.,]\d+)?)\s*%\s+(?:of\s+)?(?:(?:the|his|her|their|my)\s+)?(?:meal|breakfast|lunch|dinner)\b",
         text,
     )
     if meal_percent:
         try:
-            percentage = float(meal_percent.group(1).replace(",", "."))
-        except ValueError:
-            percentage = -1
-        if 0 <= percentage <= 100:
+            percentage = Decimal(meal_percent.group(1).replace(",", "."))
+        except (InvalidOperation, ValueError):
+            percentage = Decimal("-1")
+        if percentage.is_finite() and Decimal("0") <= percentage <= Decimal("100"):
             attribute = "meal_completion"
-            normalized_value = str(percentage).rstrip("0").rstrip(".") if "." in str(percentage) else str(int(percentage))
+            normalized_value = str(percentage.normalize())
             units = "percent"
     if attribute is None:
         meal_fraction = re.search(
