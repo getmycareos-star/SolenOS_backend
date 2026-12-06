@@ -22,7 +22,8 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.care import CareEvent, Caregiver, Evidence, Person
 from app.models.change import Change, Pattern, Baseline
 from app.models.observation_coverage import ObservationCoverage
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.services.wellbeing_intelligence import evaluate_wellbeing_patterns
 from app.services.baseline import get_longitudinal_event_counts
 from app.services.change_detection import detect_event_changes
 from app.services.pattern_detection import detect_patterns
@@ -2517,3 +2518,148 @@ def test_correction_retires_original_care_event_and_its_dependent_assessment():
         ).count() == 1
         assert prior_assessment.is_active is False
         db.rollback()
+
+
+
+def _persist_wellbeing_observation(db, person, caregiver, *, suffix, attribute, days_ago, value=None, units=None, supersedes=None):
+    evidence_id = f"src-wb-{suffix}"
+    add_event(
+        db, person, caregiver, "wellbeing_observation", days_ago,
+        f"Wellbeing observation {suffix}", [evidence_id],
+    )
+    row = EvidenceObservation(
+        id=f"obs-wb-{suffix}",
+        person_id=person.id,
+        evidence_id=evidence_id,
+        supersedes_observation_id=supersedes,
+        correction_rationale="Corrected source observation" if supersedes else None,
+        observation_kind="physical_wellbeing",
+        epistemic_status="reported",
+        subject_label=person.name,
+        attribute=attribute,
+        value_text=str(value) if value is not None else None,
+        normalized_value=str(value) if value is not None else None,
+        units=units,
+        context="Caregiver-reported benchmark observation",
+        occurred_at=NOW - timedelta(days=days_ago),
+        occurred_at_precision="exact",
+        observed_at=NOW - timedelta(days=days_ago),
+        reported_at=NOW - timedelta(days=days_ago),
+        observer_label=caregiver.name,
+        observer_caregiver_id=caregiver.id,
+        observation_method="caregiver_report",
+        source_passage=f"Caregiver reported {attribute}",
+        source_span_start=0,
+        source_span_end=32,
+        extraction_method="caregiver_structured",
+        extraction_version="wellbeing-postgres-test-v1",
+        created_by_caregiver_id=caregiver.id,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _wellbeing_projection(db, person_id):
+    rows = db.query(EvidenceObservation).filter(
+        EvidenceObservation.person_id == person_id,
+    ).order_by(EvidenceObservation.occurred_at.asc()).all()
+    return [{
+        "id": row.id,
+        "person_id": row.person_id,
+        "source": "evidence_observations",
+        "attribute": row.attribute,
+        "epistemic_status": row.epistemic_status,
+        "occurred_at": row.occurred_at,
+        "observed_at": row.observed_at,
+        "reported_at": row.reported_at,
+        "recorded_at": row.recorded_at,
+        "normalized_value": row.normalized_value,
+        "units": row.units,
+        "negated": row.negated,
+        "hedge_marker": row.hedge_marker,
+        "ambiguity_note": row.ambiguity_note,
+        "supersedes_observation_id": row.supersedes_observation_id,
+        "evidence_ids": [row.evidence_id],
+    } for row in rows]
+
+
+def test_postgres_wellbeing_patterns_preserve_person_scope_and_correction_lineage():
+    from app.core.database import SessionLocal as DefaultSessionLocal
+
+    db = TestingSessionLocal()
+    try:
+        person_a, caregiver_a = make_person(db, "wellbeing-a")
+        person_b, caregiver_b = make_person(db, "wellbeing-b")
+        _persist_wellbeing_observation(
+            db, person_a, caregiver_a, suffix="a-appetite-1",
+            attribute="appetite", days_ago=5,
+        )
+        _persist_wellbeing_observation(
+            db, person_a, caregiver_a, suffix="a-fluid-1",
+            attribute="fluid_intake", days_ago=3,
+        )
+        _persist_wellbeing_observation(
+            db, person_a, caregiver_a, suffix="a-sleep-1",
+            attribute="sleep_disturbance", days_ago=1,
+        )
+        _persist_wellbeing_observation(
+            db, person_b, caregiver_b, suffix="b-appetite-1",
+            attribute="appetite", days_ago=5,
+        )
+        db.commit()
+
+        assessment_a = evaluate_wellbeing_patterns(_wellbeing_projection(db, person_a.id), NOW)
+        assessment_b = evaluate_wellbeing_patterns(_wellbeing_projection(db, person_b.id), NOW)
+        cross_a = next(
+            item for item in assessment_a
+            if item["pattern_type"] == "wellbeing_cross_domain_cooccurrence"
+        )
+        assert set(cross_a["wellbeing_domains"]) == {"nutrition", "hydration", "sleep"}
+        assert all(
+            record["record_id"].startswith("obs-wb-a-")
+            for record in cross_a["records"]
+        )
+        assert not any(
+            item["pattern_type"] == "wellbeing_cross_domain_cooccurrence"
+            for item in assessment_b
+        )
+
+        old = db.query(EvidenceObservation).filter_by(id="obs-wb-a-appetite-1").one()
+        replacement = _persist_wellbeing_observation(
+            db, person_a, caregiver_a, suffix="a-appetite-corrected",
+            attribute="appetite", days_ago=4, supersedes=old.id,
+        )
+        db.commit()
+        corrected = evaluate_wellbeing_patterns(_wellbeing_projection(db, person_a.id), NOW)
+        for item in corrected:
+            if item.get("pattern_type") == "wellbeing_domain_recurrence":
+                assert "obs-wb-a-appetite-1" not in {
+                    record["record_id"] for record in item["records"]
+                }
+    finally:
+        db.close()
+
+
+def test_postgres_wellbeing_weight_sequence_uses_persisted_units():
+    db = TestingSessionLocal()
+    try:
+        person, caregiver = make_person(db, "wellbeing-weight")
+        _persist_wellbeing_observation(
+            db, person, caregiver, suffix="weight-1",
+            attribute="body_weight", days_ago=14, value="70", units="kg",
+        )
+        _persist_wellbeing_observation(
+            db, person, caregiver, suffix="weight-2",
+            attribute="body_weight", days_ago=1, value="150", units="lb",
+        )
+        db.commit()
+        assessment = evaluate_wellbeing_patterns(_wellbeing_projection(db, person.id), NOW)
+        item = next(
+            result for result in assessment
+            if result["pattern_type"] == "wellbeing_weight_measurement_sequence"
+        )
+        assert item["first_weight_kg"] == "70.00"
+        assert item["latest_weight_kg"] == "68.04"
+    finally:
+        db.close()
