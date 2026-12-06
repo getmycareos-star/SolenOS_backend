@@ -167,9 +167,10 @@ def verify_document_recovery_copy(upload: Any) -> bytes:
         return verify_document_binary(upload)
     if backend != "s3":
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
-    payload = bytes(getattr(upload, "content", None) or b"")
-    if not payload:
+    stored_copy = getattr(upload, "content", None)
+    if stored_copy is None:
         raise RuntimeError("PostgreSQL document recovery copy is missing")
+    payload = bytes(stored_copy)
     return _verify_payload_integrity(upload, payload)
 
 
