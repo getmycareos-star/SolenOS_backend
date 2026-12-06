@@ -440,3 +440,58 @@ def test_personhood_preserves_private_vs_shared_caregiver_perspective_visibility
     assert shared["information_visibility"] == "shared"
     assert shared["is_promoted_to_shared"] is True
     assert shared["promoted_by_caregiver_id"] == "caregiver-1"
+
+
+
+def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknowns():
+    from app.api.care_continuity import _caregiver_person_understanding_projection
+
+    projection = _caregiver_person_understanding_projection({
+        "engine_version": "person-understanding.v1",
+        "person_id": "person-1",
+        "status": "partial",
+        "dimensions": {
+            "mobility": {
+                "status": "unknown",
+                "baseline_status": "unknown",
+                "evidence_record_count": 0,
+                "reporting_activity": {
+                    "record_count": 0,
+                    "distinct_event_days": 0,
+                    "distinct_reporters": 0,
+                    "is_observation_coverage": False,
+                },
+                "evidence": [],
+                "personal_baselines": [],
+                "caregiver_designated_baselines": [],
+                "baseline_candidates_pending_review": [],
+                "changes": [],
+                "patterns": [],
+                "behavioural_findings": [],
+                "preferences": [],
+                "conflicts": [],
+                "missing_information": [],
+                "interpretation_limit": "No supported mobility information was retrieved.",
+            },
+        },
+        "personhood": {
+            "identity_and_individuality": [
+                {"record_id": str(index), "content": "x" * 1000}
+                for index in range(8)
+            ],
+        },
+        "quality": {
+            "retrieval_complete": False,
+            "unclassified_record_count": 2,
+        },
+        "source_snapshot_sha256": "must-not-leave-the-service",
+        "interpretation_boundary": "Read-only; no diagnosis.",
+    })
+    assert projection["person_id"] == "person-1"
+    assert projection["status"] == "partial"
+    assert projection["dimensions"]["mobility"]["status"] == "unknown"
+    assert projection["dimensions"]["mobility"]["baseline_status"] == "unknown"
+    assert projection["dimensions"]["mobility"]["reporting_activity"]["is_observation_coverage"] is False
+    assert len(projection["personhood"]["identity_and_individuality"]) == 5
+    assert len(projection["personhood"]["identity_and_individuality"][0]["content"]) == 320
+    assert "source_snapshot_sha256" not in projection
