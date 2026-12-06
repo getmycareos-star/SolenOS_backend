@@ -153,7 +153,7 @@ def _verified_pdf_page_count(metadata: dict, upload: EvidenceUpload | None = Non
     if metadata.get("page_count_source") == "original_binary" and stored_count_is_valid:
         return stored_count
     try:
-        reader = PdfReader(io.BytesIO(read_document_binary(upload)), strict=True)
+        reader = PdfReader(io.BytesIO(read_document_binary(upload, expected_person_id=person_id)), strict=True)
         actual_count = len(reader.pages)
     except Exception:
         return None
