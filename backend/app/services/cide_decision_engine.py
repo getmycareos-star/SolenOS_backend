@@ -1166,6 +1166,9 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         changes_truncated, situations_truncated, contradictions_truncated,
         gaps_truncated, questions_truncated, emergency_truncated, source_refs_truncated,
     ))
+    for candidate in candidates:
+        candidate["source_snapshot"]["source_scan_truncated"] = source_scan_truncated
+        candidate["evidence_assessment"]["source_scan_truncated"] = source_scan_truncated
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
     limitations = [
         "CIDE provides advisory care decision support, not diagnosis or treatment.",
