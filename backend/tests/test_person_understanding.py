@@ -228,3 +228,47 @@ def test_person_understanding_preserves_decisions_and_outcomes_without_claiming_
     assert "does not prove causation" in support["decision_outcome_interpretation_limit"]
     assert result["relationships"]["source_relationships"][0]["relationship_id"] == "relationship-1"
     assert result["relationships"]["causation_established"] is False
+
+
+
+def test_personhood_projection_preserves_identity_routines_priorities_and_choice():
+    evidence = [
+        ("identity_individuality", "Gardening and old jazz records have always mattered."),
+        ("daily_routines", "Prefers a quiet pause before morning activities."),
+        ("personal_priorities", "Spending time with family matters most."),
+        ("decision_participation", "Wants to choose which activities to take part in."),
+    ]
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [
+                {
+                    "record_id": f"personhood-{index}",
+                    "source_type": "caregiver_perspectives",
+                    "claim_type": category,
+                    "content": content,
+                    "epistemic_status": "reported",
+                    "reported_by": "caregiver-1",
+                }
+                for index, (category, content) in enumerate(evidence)
+            ],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={"status": "unavailable"},
+    )
+    personhood = result["personhood"]
+    assert personhood["identity_and_individuality"][0]["record_id"] == "personhood-0"
+    assert personhood["daily_routines"][0]["record_id"] == "personhood-1"
+    assert personhood["personal_priorities"][0]["record_id"] == "personhood-2"
+    assert personhood["decision_participation"][0]["record_id"] == "personhood-3"
