@@ -15,7 +15,7 @@ The Quality Engine coordinates verification of SolenOS software behavior. It is 
 
 ## Implemented foundations
 
-- `backend/quality/quality_contracts.json` contains eleven contracts spanning identity, LCR promotion, provenance, correction, documents, Companion grounding, handoffs, PostgreSQL, privacy, longitudinal understanding and person understanding.
+- `backend/quality/quality_contracts.json` contains twelve contracts spanning identity, LCR promotion, provenance, correction, documents, Companion grounding, handoffs, PostgreSQL, privacy, longitudinal understanding, person understanding and Quality Engine self-verification.
 - Every contract has exact test node IDs, a per-failure-mode mapping to those node IDs, an explicit list of uncovered failure modes and a `known_gaps` list. The validator enforces a complete, non-overlapping partition of required failure modes.
 - `backend/scripts/validate_quality_contracts.py` validates contract structure, repository-contained test paths, discoverable test files, exact test function names and evidence requirements.
 - `backend/scripts/validate_constitutional_register.py` invokes the quality-contract validator. The existing backend main validation workflow already runs the constitutional validator before the full test suite.
