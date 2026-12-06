@@ -75,7 +75,7 @@ def load_functional_independence_observations(
             by_id.values(),
             key=lambda pair: (
                 pair[0].occurred_at is None,
-                pair[0].occurred_at or pair[0].recorded_at,
+                pair[0].occurred_at or pair[0].observed_at or pair[0].recorded_at,
                 str(pair[0].id),
             ),
         )
