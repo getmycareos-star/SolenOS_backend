@@ -10,6 +10,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 
 from app.api.collaboration import _scope
 from app.core.database import get_db
@@ -82,6 +83,39 @@ def _validate_capacity_state(value: dict[str, Any]) -> None:
             raise HTTPException(status_code=422, detail="Please choose one of the supported capacity options.")
 
 
+EVENT_DATA_ALLOWED = {
+    "capacity_check_in": {"capacity", "available_time", "sleep", "support_available"},
+    "burden_source_reported": {"source", "intensity"},
+    "support_changed": {"change", "support_available"},
+    "responsibility_changed": {"responsibility", "change"},
+    "adaptation_feedback": {"usefulness", "reason_code"},
+    "recovery_reported": {"capacity", "reason_code"},
+    "profile_corrected": {"field", "reason_code"},
+}
+EVENT_VALUE_ALLOWLIST = {
+    "capacity": {"very_limited", "limited", "normal", "unknown"},
+    "available_time": {"very_limited", "limited", "some", "available", "unknown"},
+    "sleep": {"severely_disrupted", "disrupted", "adequate", "unknown"},
+    "support_available": {"none", "limited", "reliable", "unknown"},
+    "intensity": {"low", "moderate", "high", "unknown"},
+    "source": {"night_supervision", "medication", "appointments", "administration", "family_coordination", "employment", "physical_care", "emotional_strain", "other"},
+    "change": {"increased", "decreased", "started", "stopped", "unchanged"},
+    "responsibility": {"daily_care", "medication", "appointments", "documents", "supervision", "transport", "other"},
+    "usefulness": {"helpful", "not_helpful", "uncertain"},
+    "reason_code": {"too_many_steps", "too_many_questions", "wrong_priority", "less_relevant", "more_support_needed", "circumstances_improved", "other"},
+    "field": {"capacity", "support", "responsibilities", "preferences"},
+}
+
+
+def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
+    allowed_keys = EVENT_DATA_ALLOWED[event_type]
+    if not value or set(value) - allowed_keys:
+        raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
+    for key, item in value.items():
+        if key not in EVENT_VALUE_ALLOWLIST or isinstance(item, (dict, list)) or item not in EVENT_VALUE_ALLOWLIST[key]:
+            raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
+
+
 def _profile_json(row: CaregiverAdaptationProfile) -> dict:
     return {
         "version": row.version,
@@ -113,6 +147,8 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
     if payload.capacity_state is not None:
         _validate_small_json(payload.capacity_state)
         _validate_capacity_state(payload.capacity_state)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:scope_key, 0))"), {"scope_key": f"{person_id}:{caregiver_id}"})
     row = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id
     ).with_for_update().first()
@@ -145,6 +181,7 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     if payload.event_type not in ALLOWED_EVENT_TYPES or payload.source not in ALLOWED_SOURCES:
         raise HTTPException(status_code=422, detail="This update type is not supported.")
     _validate_small_json(payload.event_data)
+    _validate_event_data(payload.event_type, payload.event_data)
     occurred_at = payload.occurred_at or datetime.now(timezone.utc)
     if occurred_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
