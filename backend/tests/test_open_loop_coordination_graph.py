@@ -726,7 +726,7 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
                         "owner": "Family caregiver",
                         "owner_role": "caregiver",
                         "intended_answerer_role": "clinic",
-                        "intended_answerer_label": "Clinic",
+                        "intended_answerer_label": "Different clinic",
                     },
                     {
                         "id": "question-answered",
@@ -749,6 +749,13 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
         assert withdrawn_loop.status == "cancelled"
         assert withdrawn_loop.closure_result == "cancelled_not_resolved"
         assert withdrawn_loop.outcome_status == "outcome_unknown"
+        db.refresh(awaiting)
+        assert any(item.get("intended_answerer_label") == "Different clinic" for item in awaiting.evidence)
+        answerer_revision_events = db.query(OpenLoopEvent).filter(
+            OpenLoopEvent.loop_id == awaiting.id,
+            OpenLoopEvent.event_type == "source_reconciled",
+        ).all()
+        assert answerer_revision_events, "changing the intended answerer must create an auditable source reconciliation"
     finally:
         db.close()
 
