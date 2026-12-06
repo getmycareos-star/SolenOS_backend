@@ -183,6 +183,12 @@ def _healthcare_followups(payload: dict) -> list[dict]:
             stable_id = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else hashlib.sha256(
                 f"questions:{question_text.strip().casefold()}".encode("utf-8")
             ).hexdigest()[:24]
+            # "Answered" is only a caregiver-reported state. Keep a review
+            # loop open until the answer and its consequence are reconciled.
+            # "Withdrawn" is intentionally omitted: reconciliation cancels the
+            # prior loop as no longer present, without recording it as resolved.
+            if status == "withdrawn":
+                continue
             evidence_ids = question.get("evidence_ids") or []
             if isinstance(evidence_ids, str):
                 evidence_ids = [evidence_ids]
@@ -191,14 +197,16 @@ def _healthcare_followups(payload: dict) -> list[dict]:
             derived.append({
                 "id": f"healthcare-questions-{stable_id}",
                 "action": action[:4000],
-                "owner": question.get("owner") or question.get("intended_answerer_label"),
-                "owner_role": question.get("owner_role") or question.get("intended_answerer_role"),
+                "owner": question.get("owner"),
+                "owner_role": question.get("owner_role"),
                 "due": question.get("due_at"),
                 "timezone": question.get("timezone"),
                 "status": "completed" if status == "answered" else "open",
                 "evidence_ids": evidence_ids,
                 "healthcare_source_category": "questions",
                 "healthcare_source_status": status,
+                "intended_answerer_role": question.get("intended_answerer_role"),
+                "intended_answerer_label": question.get("intended_answerer_label"),
             })
     return derived
 
@@ -382,6 +390,8 @@ def sync_appointment_followups(
             "reported_owner_role": owner_role,
             "healthcare_source_category": item.get("healthcare_source_category"),
             "healthcare_source_status": item.get("healthcare_source_status"),
+            "intended_answerer_role": item.get("intended_answerer_role"),
+            "intended_answerer_label": item.get("intended_answerer_label"),
             "reported_due": due_text, "reported_status": source_status,
             "evidence_ids": clarification_evidence_ids,
             "clarification_assessment": ({
