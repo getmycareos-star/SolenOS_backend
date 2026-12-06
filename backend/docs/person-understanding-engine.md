@@ -61,6 +61,8 @@ The projection preserves explicit categories for:
 - Decision participation.
 - Preferences and reported personal context.
 
+Person's Voice attribution is retained through the historical projection: direct expression remains distinguishable from caregiver observation, third-party report and professional documentation. Non-direct sources are never emitted as the person's own words; currentness and verbatim wording remain unverified unless separately established.
+
 It also preserves recorded decisions, linked reported outcomes, follow-up candidates, source relationships, conflicts, missing information, caregiver-impact context, and supervision requirements. A decision is not proof that an action occurred; a reported outcome is not proof of causation or clinical verification.
 
 ## Safety and interpretation invariants
