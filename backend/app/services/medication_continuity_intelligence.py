@@ -292,8 +292,10 @@ def assess_medication_continuity(
                 if any(term in note_norm for term in (
                     "medication started", "medicine started", "prescription started",
                     "medication stopped", "medicine stopped", "discontinued",
-                    "dose changed", "dose increased", "dose decreased", "dose reduced",
-                    "dose lowered", "dose raised", "dose adjusted", "strength changed",
+                    "dose changed", "dose was changed", "changed the dose", "new dose",
+                    "dose increased", "dose decreased", "dose reduced", "dose lowered",
+                    "dose raised", "dose adjusted", "strength changed", "changed medication",
+                    "medication changed", "medicine changed", "prescription changed",
                     "frequency changed", "new prescription", "treatment changed",
                 )):
                     treatment_changes.append({
@@ -338,6 +340,7 @@ def assess_medication_continuity(
             "medication started", "medicine started", "prescription started",
             "medication stopped", "medicine stopped", "discontinued",
             "medication changed", "prescription changed", "dose changed",
+            "dose was changed", "changed the dose", "new dose",
             "dose increased", "dose decreased", "dose reduced", "dose lowered",
             "dose raised", "dose adjusted", "dose modified", "medication adjusted",
             "prescription modified", "treatment changed", "new prescription",
