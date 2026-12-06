@@ -97,6 +97,27 @@ from the persisted document; incomplete page extraction blocks interpretation.
 A source conflict may open a question before the caregiver accepts the document
 candidate, but it does not write a new medication instruction into the LCR.
 
+## Discharge-document reconciliation when a medication cannot be matched
+
+A discharge-document medication candidate is compared with person-scoped medication
+records using a strict normalized-name match. The comparison includes caregiver-reviewed
+active and historical medication statuses. A candidate is not attached to a record when
+there is no exact match or more than one exact match.
+
+When the document explicitly reports a medication change but no unique record can be
+matched, SolenOS creates a source-linked professional clarification question rather than
+dropping the report or creating a medication assertion. The caregiver can later choose a
+same-name medication record explicitly. The backend verifies the person scope, exact
+normalized name, and continued availability of every linked source-evidence record before
+linking the question. The question remains open until the caregiver records what the
+prescriber or pharmacist confirmed.
+
+Document comparison checks only explicit single-quantity strength/dose mismatches and
+explicitly stated frequency or route differences. It does not convert units, infer a
+missing schedule or route, or choose between duplicate medication records. Distinct
+passages for the same medicine remain distinct questions; duplicate uploads of the same
+passage retain their additional evidence lineage.
+
 ## Scope boundaries
 
 This implementation does not calculate drug interactions, recommend doses, prescribe, discontinue, pause, substitute, or schedule medication. It does not claim a prescription is current based only on caregiver review. Medication availability and administration status are reported only when recorded in source events.
