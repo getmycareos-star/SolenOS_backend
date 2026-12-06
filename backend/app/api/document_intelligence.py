@@ -789,6 +789,35 @@ def _persist_unmatched_document_medication_question(
     return str(question.id)
 
 
+def _reported_medication_change_kind(source_text: str) -> str | None:
+    """Classify explicit source wording without turning negated status into a change."""
+    value = str(source_text or "").casefold()
+    negated_status = re.search(
+        r"\b(?:not|never)\s+(?:(?:been|yet)\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|suspended|suspend)\b"
+        r"|\b(?:was|were|is|are)\s+not\s+(?:discontinued|stopped|held|suspended)\b"
+        r"|\bno\s+(?:discontinuation|stoppage|hold)\b"
+        r"|\bwithout\s+(?:the\s+medicine\s+being\s+)?(?:discontinuation|stopping)\b",
+        value,
+    )
+    other_instruction_change = re.search(
+        r"\b(dose changed|new dose|dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|"
+        r"strength changed|new strength|different strength|new formulation|route changed|frequency changed|"
+        r"schedule changed|new instructions|new prescription|new medication)\b",
+        value,
+    )
+    if negated_status:
+        return "medication_instruction_change_reported" if other_instruction_change else None
+    if re.search(r"\b(discontinued|discontinue|stopped|stop)\b", value):
+        return "discontinuation_reported"
+    if re.search(r"\b(restart|restarted|resume|resumed)\b", value):
+        return "restart_or_resumption_reported"
+    if re.search(r"\b(held|hold|suspend)\b", value):
+        return "temporary_hold_reported"
+    if other_instruction_change:
+        return "medication_instruction_change_reported"
+    return None
+
+
 def _persist_medication_document_conflict_question(
     db: Session,
     *,
@@ -809,19 +838,8 @@ def _persist_medication_document_conflict_question(
     if not subject or not quote:
         return None
     source_language = (quote + " " + observation).casefold()
-    change_language = re.search(
-        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|strength changed|new strength|different strength|new formulation|route changed|frequency changed|schedule changed|new instructions|new prescription|new medication|restart|restarted|resume|resumed)\b",
-        source_language,
-    )
-    reported_change_kind = None
-    if re.search(r"\b(discontinued|discontinue|stopped|stop)\b", source_language):
-        reported_change_kind = "discontinuation_reported"
-    elif re.search(r"\b(restart|restarted|resume|resumed)\b", source_language):
-        reported_change_kind = "restart_or_resumption_reported"
-    elif re.search(r"\b(held|hold|suspend)\b", source_language):
-        reported_change_kind = "temporary_hold_reported"
-    elif change_language:
-        reported_change_kind = "medication_instruction_change_reported"
+    reported_change_kind = _reported_medication_change_kind(source_language)
+    change_language = reported_change_kind is not None
     normalize = lambda value: re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
     if normalize(subject) != normalize(medication_record.get("name")):
         return None
