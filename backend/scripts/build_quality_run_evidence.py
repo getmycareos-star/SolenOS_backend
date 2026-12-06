@@ -61,6 +61,32 @@ def inspect_quality_test_report(
         return "invalid", {"available": True, "errors": [str(exc)]}
 
 
+def inspect_accuracy_dataset(
+    policy_path: Path | None,
+    dataset_path: Path | None,
+) -> tuple[str, dict[str, Any]]:
+    if policy_path is None or dataset_path is None or not policy_path.is_file() or not dataset_path.is_file():
+        return "not_provided", {"case_count": 0}
+    try:
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
+        validator_path = Path(__file__).resolve().parent / "validate_accuracy_evaluation_dataset.py"
+        spec = importlib.util.spec_from_file_location("solenos_accuracy_dataset_validator", validator_path)
+        if spec is None or spec.loader is None:
+            return "invalid", {"case_count": 0, "errors": ["accuracy dataset validator could not be loaded"]}
+        validator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(validator)
+        errors, status = validator.validate_dataset(dataset, policy, root=ROOT)
+        result = "invalid" if errors else status
+        return result, {
+            "case_count": len(dataset.get("cases", [])),
+            "policy_sha256": hashlib.sha256(policy_path.read_bytes()).hexdigest(),
+            "dataset_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
+            "errors": errors,
+        }
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, AttributeError) as exc:
+        return "invalid", {"case_count": 0, "errors": [str(exc)]}
+
 def build_report(
     *,
     commit_sha: str,
@@ -72,6 +98,8 @@ def build_report(
     job_results: dict[str, Any],
     registry_path: Path,
     quality_test_report_path: Path | None = None,
+    accuracy_policy_path: Path | None = None,
+    accuracy_dataset_path: Path | None = None,
 ) -> dict[str, Any]:
     if not SHA.fullmatch(commit_sha):
         raise ValueError("GITHUB_SHA must be a full 40-character commit SHA")
@@ -99,8 +127,11 @@ def build_report(
         if quality_test_report_path is not None
         else ("not_provided", {"available": False, "mapped_node_count": 0, "contract_count": 0})
     )
+    accuracy_evaluation_status, accuracy_evaluation_evidence = inspect_accuracy_dataset(
+        accuracy_policy_path, accuracy_dataset_path
+    )
     passed = all(normalized[name] == "success" for name in required)
-    passed = passed and quality_test_result == "passed"
+    passed = passed and quality_test_result == "passed" and accuracy_evaluation_status != "invalid"
 
     registry_hash = None
     if registry_path.is_file():
@@ -121,6 +152,8 @@ def build_report(
         "required_jobs": required,
         "quality_test_evidence": quality_test_evidence,
         "quality_test_result": quality_test_result,
+        "accuracy_evaluation_status": accuracy_evaluation_status,
+        "accuracy_evaluation_evidence": accuracy_evaluation_evidence,
         "gate_result": "passed" if passed else "not_certified",
         "scope": {
             "workflow_level_only": True,
@@ -151,6 +184,8 @@ def main() -> int:
             job_results=jobs,
             registry_path=ROOT / "backend" / "quality" / "quality_contracts.json",
             quality_test_report_path=ROOT / "reports" / "quality-test-results.json",
+            accuracy_policy_path=ROOT / "backend" / "quality" / "accuracy_evaluation_policy.json",
+            accuracy_dataset_path=ROOT / "backend" / "quality" / "accuracy_evaluation_dataset.json",
         )
         OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         OUTPUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
