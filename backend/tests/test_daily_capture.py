@@ -3828,3 +3828,124 @@ def test_medication_continuity_intelligence_preserves_instruction_details_and_re
         assert payload["safety_boundaries"]["dosage_recommendations_made"] is False
     finally:
         teardown_db()
+
+
+def test_medication_review_refuses_conflicting_dose_instructions():
+    from app.models.care_continuity import CareAssertion
+
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine", "dose": "5 mg"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+
+        db = TestingSessionLocal()
+        try:
+            db.add(CareAssertion(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="dose",
+                assertion_kind="current_state",
+                asserted_value="10 mg",
+                source_label="Caregiver report",
+                source_text="A different caregiver reported 10 mg.",
+                evidence_ids=[],
+                assertion_status="reported",
+                epistemic_state="reported",
+                review_after_days=30,
+                created_by_caregiver_id="caregiver-daily-test",
+            ))
+            db.commit()
+        finally:
+            db.close()
+
+        with engine.begin() as connection:
+            connection.exec_driver_sql("""
+                CREATE TABLE IF NOT EXISTS care_assertion_revisions (
+                    id VARCHAR(36) PRIMARY KEY,
+                    person_id VARCHAR(36) NOT NULL,
+                    assertion_id VARCHAR(36) NOT NULL,
+                    revision_number INTEGER NOT NULL,
+                    previous_payload JSON,
+                    current_payload JSON,
+                    revision_reason TEXT,
+                    provenance_id VARCHAR(36),
+                    changed_by_caregiver_id VARCHAR(36),
+                    changed_at DATETIME NOT NULL
+                )
+            """)
+
+        reviewed = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/review",
+            headers=headers,
+            json={},
+        )
+        assert reviewed.status_code == 409, reviewed.text
+        assert reviewed.json()["detail"]["code"] == "medication_instruction_conflict"
+        assert "dose" in reviewed.json()["detail"]["conflicting_fields"]
+
+        db = TestingSessionLocal()
+        try:
+            stored = db.query(CareAssertion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="dose",
+            ).all()
+            assert len(stored) == 2
+            assert {row.assertion_status for row in stored} == {"reported"}
+        finally:
+            db.close()
+    finally:
+        with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE IF EXISTS care_assertion_revisions")
+        teardown_db()
+
+
+def test_current_medication_projection_keeps_strength_separate_from_dose():
+    from app.models.care_continuity import CareAssertion
+
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        db = TestingSessionLocal()
+        for field, value in (
+            ("medication_name", "Example tablet"),
+            ("medication_status", "active"),
+            ("strength", "250 mg per tablet"),
+        ):
+            db.add(CareAssertion(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id="med-strength-separate",
+                field=field,
+                assertion_kind="current_state",
+                asserted_value=value,
+                source_label="Caregiver report",
+                source_text="Caregiver-reviewed report.",
+                evidence_ids=[],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                review_after_days=30,
+                recorded_at=datetime.now(timezone.utc) - timedelta(days=1),
+            ))
+        db.commit()
+        db.close()
+
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        response = client.get("/api/v1/care-continuity/medications", headers=headers)
+        assert response.status_code == 200, response.text
+        item = next(row for row in response.json()["medications"] if row["medication_id"] == "med-strength-separate")
+        assert item["dose"] is None
+        assert item["strength"] == "250 mg per tablet"
+    finally:
+        teardown_db()
