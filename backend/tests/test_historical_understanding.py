@@ -965,3 +965,98 @@ def test_personal_baseline_understanding_unifies_caregiver_review_and_covered_hi
     assert provisional["frequency_per_period"] is None
     assert understanding["established_historical_baseline_count"] == 1
     assert understanding["provisional_historical_baseline_count"] == 1
+
+
+def test_relationship_projection_uses_latest_version_and_preserves_retraction_history():
+    context = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {
+            "relationships": {
+                "status": "available",
+                "returned_history_complete": True,
+                "candidate_count": 2,
+                "has_more": False,
+                "items": [
+                    {
+                        "id": "relation-v1", "source_type": "situation", "source_id": "s1",
+                        "relationship_type": "related_to", "relationship_version": 1,
+                        "target_type": "situation", "target_id": "s2",
+                        "source_endpoint_status": "verified_same_person",
+                        "target_endpoint_status": "verified_same_person",
+                        "created_at": "2026-12-01T10:00:00+00:00",
+                    },
+                    {
+                        "id": "relation-v2", "source_type": "situation", "source_id": "s1",
+                        "relationship_type": "unrelated_to", "relationship_version": 2,
+                        "target_type": "situation", "target_id": "s2",
+                        "source_endpoint_status": "verified_same_person",
+                        "target_endpoint_status": "verified_same_person",
+                        "created_at": "2026-12-02T10:00:00+00:00",
+                    },
+                ],
+            },
+        },
+    }
+    result = build_historical_understanding(context)
+    relationships = result["relationships"]
+    assert relationships["history_complete"] is True
+    assert relationships["active_relationship_count"] == 0
+    assert relationships["retracted_relationship_count"] == 1
+    states = {row["relationship_id"]: row["lifecycle_status"] for row in relationships["history"]}
+    assert states == {"relation-v2": "retracted", "relation-v1": "superseded_version"}
+
+
+def test_active_relationship_requires_both_same_person_endpoints_and_never_establishes_cause():
+    context = {
+        "sources": {
+            "relationships": {
+                "status": "available",
+                "returned_history_complete": True,
+                "candidate_count": 2,
+                "has_more": False,
+                "items": [
+                    {
+                        "id": "verified-link", "source_type": "care_event", "source_id": "event-a",
+                        "relationship_type": "related_to", "relationship_version": 1,
+                        "target_type": "care_event", "target_id": "event-b",
+                        "source_endpoint_status": "verified_same_person",
+                        "target_endpoint_status": "verified_same_person",
+                        "created_at": "2026-12-01T10:00:00+00:00",
+                    },
+                    {
+                        "id": "foreign-link", "source_type": "care_event", "source_id": "event-a",
+                        "relationship_type": "possible_contributor", "relationship_version": 1,
+                        "target_type": "care_event", "target_id": "other-person-event",
+                        "source_endpoint_status": "verified_same_person",
+                        "target_endpoint_status": "not_found_in_same_person",
+                        "created_at": "2026-12-02T10:00:00+00:00",
+                    },
+                ],
+            },
+        },
+    }
+    result = build_historical_understanding(context)
+    relationships = result["relationships"]
+    assert relationships["active_relationship_count"] == 1
+    assert relationships["active_relationships"][0]["relationship_id"] == "verified-link"
+    assert relationships["active_relationships"][0]["causal_interpretation"] == "not_established"
+    foreign = next(row for row in relationships["history"] if row["relationship_id"] == "foreign-link")
+    assert foreign["lifecycle_status"] == "endpoint_unverified"
+
+
+def test_partial_relationship_history_is_never_reported_complete():
+    result = build_historical_understanding({
+        "sources": {
+            "relationships": {
+                "status": "partial",
+                "returned_history_complete": False,
+                "candidate_count": 900,
+                "has_more": True,
+                "items": [],
+            },
+        },
+    })
+    assert result["relationships"]["status"] == "partial"
+    assert result["relationships"]["history_complete"] is False
+    assert result["relationships"]["has_more"] is True
