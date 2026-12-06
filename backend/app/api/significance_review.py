@@ -56,17 +56,6 @@ def _review_payload(row: SignificanceAssessmentReviewEvent) -> dict:
     })
 
 
-def _identity(request: Request, db: Session, person_id: str, permission: str):
-    scoped_person_id, caregiver_id = _scoped_identity(request, db)
-    if str(scoped_person_id) != str(person_id):
-        raise HTTPException(status_code=403, detail="This session cannot access the requested care record.")
-    require_caregiver_permission(
-        db, scoped_person_id, caregiver_id, permission,
-        request_id=getattr(request.state, "request_id", None),
-    )
-    return str(scoped_person_id), str(caregiver_id)
-
-
 @router.get("/{assessment_id}/reviews")
 def list_significance_assessment_reviews(
     assessment_id: str,
@@ -132,11 +121,6 @@ def create_significance_assessment_review(
         raise HTTPException(
             status_code=422,
             detail="Provide a corrected interpretation of at least three characters.",
-        )
-    if payload.action == "correct" and not (payload.corrected_interpretation or "").strip():
-        raise HTTPException(
-            status_code=422,
-            detail="Provide the corrected interpretation when correcting an assessment.",
         )
     if payload.action != "correct" and payload.corrected_interpretation is not None:
         raise HTTPException(
