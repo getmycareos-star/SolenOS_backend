@@ -46,7 +46,9 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "source_type": source_type,
         "subject_type": row.get("subject_type"),
         "subject_id": row.get("subject_id"),
-        "field": row.get("field") or row.get("attribute") or row.get("category"),
+        "field": row.get("field") or row.get("attribute") or row.get("claim_type") or row.get("category"),
+        "claim_type": row.get("claim_type"),
+        "reported_by": row.get("reported_by") or row.get("recorded_by"),
         "event_time": row.get("event_time") or row.get("first_observed_at"),
         "recorded_at": row.get("recorded_at") or row.get("last_observed_at"),
         "evidence_ids": list(row.get("evidence_ids") or []),
@@ -209,12 +211,36 @@ def build_person_understanding_projection(
             "preferences": [
                 _record_ref(row, "preference") for row in preferences[:40]
             ],
+            "identity_and_individuality": [
+                _record_ref(row, "caregiver_perspective")
+                for row in _rows(historical.get("evidence"))
+                if str(row.get("claim_type") or "").casefold() == "identity_individuality"
+                and _belongs_to_person(row, person_id)
+            ][:20],
+            "daily_routines": [
+                _record_ref(row, "caregiver_perspective")
+                for row in _rows(historical.get("evidence"))
+                if str(row.get("claim_type") or "").casefold() == "daily_routines"
+                and _belongs_to_person(row, person_id)
+            ][:20],
+            "personal_priorities": [
+                _record_ref(row, "caregiver_perspective")
+                for row in _rows(historical.get("evidence"))
+                if str(row.get("claim_type") or "").casefold() == "personal_priorities"
+                and _belongs_to_person(row, person_id)
+            ][:20],
+            "decision_participation": [
+                _record_ref(row, "caregiver_perspective")
+                for row in _rows(historical.get("evidence"))
+                if str(row.get("claim_type") or "").casefold() == "decision_participation"
+                and _belongs_to_person(row, person_id)
+            ][:20],
             "reported_context": [
                 _record_ref(row, str(row.get("source_type") or "caregiver_context"))
                 for row in _rows(historical.get("evidence"))
-                if row.get("source_type") == "caregiver_contexts"
+                if row.get("source_type") in {"caregiver_contexts", "caregiver_perspectives"}
                 and _belongs_to_person(row, person_id)
-            ][:20],
+            ][:30],
             "interpretation_limit": (
                 "Preferences and personal context are source-attributed reports about what matters to the person. "
                 "They are not inferred from diagnosis or assumed to be permanent."
