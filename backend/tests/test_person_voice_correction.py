@@ -658,3 +658,29 @@ def test_postgres_person_voice_rejected_assertion_cannot_be_accepted():
         },
     )
     assert response.status_code == 409, response.text
+
+
+
+def test_postgres_person_voice_can_preserve_professional_documentation_without_attributing_it_to_the_person():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice professional documentation")
+    response = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "Whether the morning routine should change",
+            "decision_context": "A professional assessment described the person's communication support needs.",
+            "source_kind": "professional_documented_assessment",
+            "contributor_label": "Occupational therapist report",
+            "participation": "unable_to_determine",
+            "outcome": "not_recorded",
+            "relationship_to_wishes": "not_assessed",
+            "rationale": "The document did not record the person's own view on this decision.",
+        },
+    )
+    assert response.status_code == 201, response.text
+    context = response.json()["assertion"]["source_context"]
+    assert context["source_kind"] == "professional_documented_assessment"
+    assert context["person_expression"] is None
+    assert context["communication_method"] is None
+    assert context["assent_inferred"] is False
