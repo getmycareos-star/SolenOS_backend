@@ -30,6 +30,7 @@ def assess_observation_coverage(
         .order_by(ObservationCoverage.window_start.asc(), ObservationCoverage.id.asc())
         .all()
     )
+    all_rows = list(rows)
     rows_by_id = {str(row.id): row for row in rows}
     superseded_ids = set()
     invalid_correction_ids = set()
@@ -128,5 +129,11 @@ def assess_observation_coverage(
         "person_id": person_id, "subject_type": subject_type, "subject_id": subject_id,
         "window_start": start, "window_end": end, "coverage_status": status,
         "covered_seconds": covered_seconds, "window_seconds": window_seconds,
-        "coverage_fraction": fraction, "records": rows, "limitations": limitations,
+        "coverage_fraction": fraction,
+        "records": rows,
+        "history_records": [
+            row for row in all_rows
+            if str(row.id) in superseded_ids or str(row.id) in invalid_correction_ids
+        ],
+        "limitations": limitations,
     }
