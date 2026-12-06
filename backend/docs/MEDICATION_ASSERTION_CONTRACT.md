@@ -63,9 +63,12 @@ No migration or new persistence table is required for this contract.
 
 ## Caregiver authoring and review endpoints
 
-- `POST /api/v1/care-continuity/medications` accepts a name, optional dose/note,
-  and review window. It creates name, explicit `active` status, and optional
-  dose assertions under one generated medication `subject_id`. All assertions
+- `POST /api/v1/care-continuity/medications` accepts a name, optional prescribed
+  dose/note, review window, and an optional `attributes` object for product
+  strength, formulation, route, frequency, schedule, prescriber, effective dates,
+  and pharmacy. Each supplied field is persisted as its own assertion under one
+  generated medication `subject_id`; product strength is never used as dose.
+  All assertions
   begin with `assertion_status = "reported"` and
   `epistemic_state = "reported"`. The create operation is one transaction.
 - `GET /api/v1/care-continuity/medications` returns eligible current records
