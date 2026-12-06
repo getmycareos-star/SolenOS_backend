@@ -52,7 +52,8 @@ class _DB:
         self.rows = rows
 
     def query(self, model):
-        return _Query(self.rows)
+        from app.models.safety import SafetyEventModel
+        return _Query(self.rows if model is SafetyEventModel else [])
 
 
 def test_incident_projection_replays_append_only_lifecycle():
