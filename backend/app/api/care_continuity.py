@@ -157,6 +157,15 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             "change": profile.get("change", "unknown"),
             "preserved_ability_observed": profile.get("preserved_ability_observed", False),
             "potential_support_gap": profile.get("potential_support_gap"),
+            "review_flags": [
+                {
+                    "type": str(flag.get("type") or "")[:80],
+                    "clinical_urgency": str(flag.get("clinical_urgency") or "not_assessed")[:40],
+                    "message": str(flag.get("message") or "")[:240],
+                }
+                for flag in profile.get("review_flags", [])[:2]
+                if isinstance(flag, dict)
+            ] if isinstance(profile.get("review_flags"), list) else [],
             "evidence_ids": [
                 str(item) for item in profile.get("evidence_ids", [])[:4]
             ] if isinstance(profile.get("evidence_ids"), list) else [],
