@@ -50,7 +50,11 @@ def _normalise(text: str) -> tuple[set[str], bool, bool]:
             concepts.add(concept)
     tokens = set(re.findall(r"[a-z0-9]+", raw))
     tokens -= {"the", "and", "or", "a", "an", "is", "was", "were", "has", "had", "have", "of", "to", "in", "on", "with", "for"}
-    return concepts | tokens, bool(_NEGATION.search(raw)), bool(_HEDGE.search(raw))
+    # "Not eating" is a positive report of reduced intake, not a negation of it.
+    # Remove that known symptom phrase before detecting grammatical negation.
+    negation_text = raw.replace("not eating", "reduced intake")
+    tokens -= {"no", "not", "never", "without", "denies", "denied"}
+    return concepts | tokens, bool(_NEGATION.search(negation_text)), bool(_HEDGE.search(raw))
 
 
 def _utc(value: Any) -> datetime | None:
