@@ -2772,6 +2772,21 @@ def current_care_projection(
                 "decision_outcomes", "action_outcomes", "follow_up_outcomes",
             }
         ][:50],
+        "decision_support": {
+            "status": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("status", "unknown"),
+            "history_complete": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("history_complete", False),
+            "decision_count": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("decision_count", 0),
+            "outcome_count": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("outcome_count", 0),
+            "follow_up_candidates": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("follow_up_candidates", [])[:3],
+            "interpretation_limit": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("interpretation_limit"),
+        },
+        "relationship_understanding": {
+            "status": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("status", "unknown"),
+            "history_complete": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("history_complete", False),
+            "active_relationship_count": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("active_relationship_count", 0),
+            "active_relationships": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("active_relationships", [])[:5],
+            "interpretation_limit": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("interpretation_limit"),
+        },
         "outcomes_has_more": (
             sum(
                 1 for item in ordered
