@@ -400,3 +400,27 @@ def test_dose_and_strength_spacing_is_normalized_without_erasing_schedule_confli
     ])
     assert len(different_schedule["discrepancies"]) == 1
     assert different_schedule["discrepancies"][0]["field"] == "dose"
+
+def test_structured_discontinuation_is_a_reviewable_treatment_change_not_a_status_update():
+    import json
+    event = SimpleNamespace(
+        id="event-discontinued",
+        event_type="daily_care_entry",
+        title="Daily Care entry",
+        description=json.dumps({"original_capture": {"medications": [{
+            "medication_name": "Example medicine",
+            "status": "discontinued",
+            "note": "Hospital discharge paperwork reportedly said to stop it.",
+        }]}}),
+        occurred_at=datetime.now(timezone.utc),
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=["evidence-discharge-1"],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="day",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["reported_treatment_changes"] == 1
+    change = result["reported_treatment_changes"][0]
+    assert change["reported_status"] == "discontinued"
+    assert change["requires_confirmation"] is True
+    assert result["medications"] == []
