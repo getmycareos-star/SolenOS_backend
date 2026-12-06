@@ -927,9 +927,9 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
 @router.post("/responsibility-transfers/{transfer_id}/reject")
 def reject_responsibility_transfer(
     transfer_id: str,
-    payload: ResponsibilityTransferReject | None = None,
     request: Request,
     db: Session = Depends(get_db),
+    payload: ResponsibilityTransferReject | None = None,
 ):
     person_id, session_caregiver_id, profile = _current_profile(request, db)
     require_caregiver_permission(db, person_id, session_caregiver_id, "manage_responsibilities")
