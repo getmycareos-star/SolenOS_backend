@@ -338,3 +338,85 @@ def test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causalit
     assert summary.json()["caregiver_reported_feedback_count"] == 1
     assert summary.json()["caregiver_reported_helpful"] == 1
     assert "do not prove" in summary.json()["interpretation"]
+
+
+def test_care_profile_inference_state_is_durable_scoped_and_server_identified():
+    client = TestClient(app)
+    suffix = uuid.uuid4().hex[:10]
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Care profile recipient {suffix}", "caregiver_name": f"Care profile caregiver {suffix}"},
+    )
+    assert created.status_code == 201, created.text
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+
+    initial = client.get("/api/v1/caregiver/adaptation/care-profile", headers=headers)
+    assert initial.status_code == 200, initial.text
+    assert initial.json() == {"version": 0, "care_profile_state": None}
+
+    profile = {
+        "roleInCareGraph": "primary_caregiver",
+        "careRelationships": {"dependents": [], "sharedCareWith": [], "externalCaregivers": []},
+        "conditionSignals": {"medicationReminders": False, "mobilityAssistance": False},
+        "workloadIntensity": "MEDIUM",
+        "timeSensitivity": "unpredictable",
+    }
+    state = {
+        "userId": "client-controlled-id",
+        "currentVersion": 1,
+        "profile": profile,
+        "history": [{
+            "version": 1, "profile": profile, "updatedAt": "2026-12-06T10:00:00+00:00",
+            "updateMode": "USER_CONFIRMED", "confidence": 1.0, "reason": "initial default profile",
+        }],
+        "pendingConflicts": [],
+        "inferenceSignalCounts": {},
+    }
+    saved = client.put(
+        "/api/v1/caregiver/adaptation/care-profile",
+        headers=headers,
+        json={"expected_version": 0, "care_profile_state": state},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 1
+    assert saved.json()["care_profile_state"]["userId"] == "__caregiver_scoped__"
+
+    restored = client.get("/api/v1/caregiver/adaptation/care-profile", headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["care_profile_state"]["profile"]["roleInCareGraph"] == "primary_caregiver"
+
+    stale = client.put(
+        "/api/v1/caregiver/adaptation/care-profile",
+        headers=headers,
+        json={"expected_version": 0, "care_profile_state": state},
+    )
+    assert stale.status_code == 409
+
+    malformed = {**state, "profile": {**profile, "roleInCareGraph": ["primary_caregiver"]}}
+    invalid = client.put(
+        "/api/v1/caregiver/adaptation/care-profile",
+        headers=headers,
+        json={"expected_version": 1, "care_profile_state": malformed},
+    )
+    assert invalid.status_code == 422
+
+    account_email = f"care-profile-{suffix}@example.test"
+    account_password = f"care-profile-password-{suffix}"
+    account = client.post("/api/v1/accounts", headers=headers, json={"email": account_email, "password": account_password})
+    assert account.status_code == 201, account.text
+    login = client.post("/api/v1/accounts/login", json={"email": account_email, "password": account_password})
+    assert login.status_code == 200, login.text
+    new_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    across_session = client.get("/api/v1/caregiver/adaptation/care-profile", headers=new_headers)
+    assert across_session.status_code == 200
+    assert across_session.json()["care_profile_state"]["userId"] == "__caregiver_scoped__"
+
+    other = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Other care profile recipient {suffix}", "caregiver_name": f"Other care profile caregiver {suffix}"},
+    )
+    assert other.status_code == 201, other.text
+    other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+    isolated = client.get("/api/v1/caregiver/adaptation/care-profile", headers=other_headers)
+    assert isolated.status_code == 200
+    assert isolated.json() == {"version": 0, "care_profile_state": None}
