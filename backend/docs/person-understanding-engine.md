@@ -97,8 +97,8 @@ Relevant implementation and tests:
 
 1. Persist immutable PUE snapshots with source manifests and engine/policy versions. This requires an explicit privacy-erasure and retention design first; a person-scoped snapshot must not leak caregiver-private context to another caregiver.
 2. Complete source revision coverage so a historical PUE snapshot can be reconstructed for every relevant source type, not just fingerprinted.
-3. Integrate the projection into caregiver-facing UI with plain-language labels and no new mandatory reporting burden.
-4. Add end-to-end PostgreSQL tests for the complete LCR → PUE → Companion path, including correction, withdrawal, late-arriving evidence, and concurrent source changes.
+3. The bounded projection is now included in the authenticated current-care API response and rendered in the existing Care Record as a collapsible, plain-language summary. Validate its accessibility, caregiver comprehension, and progressive disclosure with real caregivers; do not add mandatory reporting.
+4. Complete end-to-end PostgreSQL tests for the full LCR → PUE → Companion and LCR → PUE → caregiver API paths, including correction, withdrawal, late-arriving evidence, caregiver-private versus shared perspectives, and concurrent source changes.
 5. Validate domain classification recall and false assignment rates against a labelled messy-care corpus.
 6. Verify all backend tests, migration graph, PostgreSQL migrations, backup/restore, and frontend journeys on the exact final `main` SHA.
 
