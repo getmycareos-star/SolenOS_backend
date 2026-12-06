@@ -109,9 +109,13 @@ def create_significance_assessment_review(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    person_id, caregiver_id = _identity(
-        request, db, str(_scoped_identity(request, db)[0]), "correct_records"
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(
+        db, person_id, caregiver_id, "correct_records",
+        request_id=getattr(request.state, "request_id", None),
     )
+    person_id = str(person_id)
+    caregiver_id = str(caregiver_id)
     if payload.action == "correct" and not (payload.corrected_interpretation or "").strip():
         raise HTTPException(
             status_code=422,
