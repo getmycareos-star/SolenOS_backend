@@ -401,7 +401,10 @@ def restore_caregiver_adaptation_revision(
         raise HTTPException(status_code=409, detail="Your settings changed. Refresh and try again.")
     snapshot = source.snapshot if isinstance(source.snapshot, dict) else {}
     preferences = snapshot.get("preferences", {})
-    capacity_state = snapshot.get("capacity_state", {})
+    # Restoring presentation preferences must not roll back a newer
+    # caregiver capacity report. Capacity history is event-based and remains
+    # governed by its own timestamps and explicit recovery check-ins.
+    capacity_state = (row.capacity_state or {}) if row is not None else {}
     if not isinstance(preferences, dict) or not isinstance(capacity_state, dict):
         raise HTTPException(status_code=409, detail="That saved version cannot be restored safely.")
     try:
