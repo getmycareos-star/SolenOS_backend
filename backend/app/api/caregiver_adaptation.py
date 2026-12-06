@@ -611,6 +611,7 @@ def save_persisted_care_profile_state(
         previous_state = row.care_profile_state if isinstance(row.care_profile_state, dict) else {}
         meaningful_change = (
             previous_state.get("profile") != care_profile_state.get("profile")
+            or previous_state.get("currentVersion") != care_profile_state.get("currentVersion")
             or previous_state.get("history") != care_profile_state.get("history")
             or previous_state.get("pendingConflicts") != care_profile_state.get("pendingConflicts")
         )
