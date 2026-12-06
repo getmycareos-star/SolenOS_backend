@@ -568,6 +568,21 @@ def _medication_quantity_signature(value: Any) -> tuple[str, str] | None:
     return normalized_amount, unit
 
 
+def _match_exact_medication_record(
+    candidate_subject: Any,
+    medication_records: list[dict[str, Any]],
+) -> tuple[dict[str, Any] | None, int]:
+    """Match only one exact normalized name; return ambiguity count instead of guessing."""
+    normalized_subject = re.sub(r"[^a-z0-9]+", "", str(candidate_subject or "").casefold())
+    if not normalized_subject:
+        return None, 0
+    matches = [
+        item for item in medication_records
+        if normalized_subject == re.sub(r"[^a-z0-9]+", "", str(item.get("name") or "").casefold())
+    ]
+    return (matches[0] if len(matches) == 1 else None), len(matches)
+
+
 def _medication_document_instruction_conflicts(
     candidate: dict[str, Any],
     active_medication: dict[str, Any],
@@ -1435,14 +1450,10 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
     for candidate in grounded:
         if candidate.get("field_type") != "medication":
             continue
-        candidate_subject = re.sub(r"[^a-z0-9]+", "", str(candidate.get("subject") or "").casefold())
-        matching_medications = [
-            item for item in medication_records
-            if candidate_subject
-            and candidate_subject == re.sub(r"[^a-z0-9]+", "", str(item.get("name") or "").casefold())
-        ]
-        matching_medication = matching_medications[0] if len(matching_medications) == 1 else None
-        if len(matching_medications) > 1:
+        matching_medication, exact_match_count = _match_exact_medication_record(
+            candidate.get("subject"), medication_records
+        )
+        if exact_match_count > 1:
             candidate.setdefault("warnings", []).append(
                 "More than one medication record has this exact name. SolenOS did not choose one. Review the records and confirm which prescription the document refers to."
             )
