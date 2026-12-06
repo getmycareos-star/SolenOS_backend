@@ -33,7 +33,7 @@ from app.services.care_continuity import create_assertion
 from app.services.qwen_gateway import qwen_chat
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.lcr_context import build_lcr_context, _expanded_search_terms
-from app.services.wellbeing_intelligence import evaluate_wellbeing_patterns
+from app.services.wellbeing_intelligence import build_wellbeing_assessment
 from app.services.response_length_policy import resolve_response_length_policy, response_exceeds_hard_maximum, is_critical_safety_message
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 
@@ -115,54 +115,10 @@ def _event_json(event: CareEvent, capture_processing: dict | None = None) -> dic
 
 
 def _wellbeing_assessment_from_lcr(lcr_context: dict[str, Any], as_of: datetime | None = None) -> dict[str, Any]:
-    """Build a bounded, source-status-aware wellbeing view from LCR observations."""
+    """Adapt the shared LCR source to the wellbeing assessment contract."""
     sources = lcr_context.get("sources") if isinstance(lcr_context, dict) else {}
     source = sources.get("evidence_observations") if isinstance(sources, dict) else None
-    if not isinstance(source, dict):
-        return {
-            "status": "unavailable",
-            "patterns": [],
-            "records_considered": 0,
-            "interpretation_limit": "Structured observation history could not be retrieved. No conclusion can be drawn about the person's wellbeing history.",
-        }
-    source_status = str(source.get("status") or "unknown").casefold()
-    items = source.get("items") if isinstance(source.get("items"), list) else []
-    records = [
-        {**item, "source": "evidence_observations"}
-        for item in items if isinstance(item, dict)
-    ]
-    if source_status in {"failed", "unavailable", "unsearchable"}:
-        return {
-            "status": "unavailable",
-            "patterns": [],
-            "records_considered": 0,
-            "source_status": source_status,
-            "interpretation_limit": "Structured observations could not be checked. This does not mean that no wellbeing changes were recorded.",
-        }
-    patterns = evaluate_wellbeing_patterns(records, as_of or datetime.now(timezone.utc))
-    history_complete = bool(
-        source_status in {"available", "empty"}
-        and source.get("candidate_scan_complete")
-        and source.get("returned_history_complete")
-        and not source.get("has_more")
-    )
-    assessment_status = "available" if history_complete else "partial"
-    limit = (
-        "The available observation history was checked for supported patterns. This is not a clinical screening result."
-        if history_complete
-        else "This review covers only the observations retrieved. Older or additional records may exist; no pattern found here does not establish that no change occurred."
-    )
-    return {
-        "status": assessment_status,
-        "patterns": patterns,
-        "records_considered": len(records),
-        "source_status": source_status,
-        "candidate_count": source.get("candidate_count"),
-        "returned_count": source.get("returned_count", len(records)),
-        "has_more": bool(source.get("has_more")),
-        "history_complete": history_complete,
-        "interpretation_limit": limit,
-    }
+    return build_wellbeing_assessment(source, as_of)
 
 
 def _history_bundle(
