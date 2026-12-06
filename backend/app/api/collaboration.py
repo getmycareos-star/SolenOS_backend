@@ -2016,7 +2016,13 @@ async def upload_evidence(
             db.rollback()
             if stored_binary["storage_backend"] == "s3":
                 try:
-                    await asyncio.to_thread(delete_document_object, "s3", stored_binary["storage_key"])
+                    await asyncio.to_thread(
+                        delete_document_object,
+                        "s3",
+                        stored_binary["storage_key"],
+                        expected_person_id=scoped_person_id,
+                        expected_evidence_id=persisted_evidence_id,
+                    )
                 except Exception:
                     logger.exception("Unreferenced document object cleanup failed for evidence %s", persisted_evidence_id)
             raise
@@ -2066,7 +2072,13 @@ async def upload_evidence(
                 db.rollback()
                 if stored_binary["storage_backend"] == "s3":
                     try:
-                        await asyncio.to_thread(delete_document_object, "s3", stored_binary["storage_key"])
+                        await asyncio.to_thread(
+                        delete_document_object,
+                        "s3",
+                        stored_binary["storage_key"],
+                        expected_person_id=scoped_person_id,
+                        expected_evidence_id=persisted_evidence_id,
+                    )
                     except Exception:
                         logger.exception("Unreferenced document object cleanup failed for evidence %s", persisted_evidence_id)
                 raise HTTPException(
@@ -2085,7 +2097,13 @@ async def upload_evidence(
         db.rollback()
         if stored_binary["storage_backend"] == "s3":
             try:
-                await asyncio.to_thread(delete_document_object, "s3", stored_binary["storage_key"])
+                await asyncio.to_thread(
+                        delete_document_object,
+                        "s3",
+                        stored_binary["storage_key"],
+                        expected_person_id=scoped_person_id,
+                        expected_evidence_id=persisted_evidence_id,
+                    )
             except Exception:
                 logger.exception("Unreferenced document object cleanup failed for evidence %s", persisted_evidence_id)
         raise
