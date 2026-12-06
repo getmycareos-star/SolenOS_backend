@@ -172,7 +172,7 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
         latest_clearer = clearing_events[-1] if clearing_events else None
         burden_signal_active = bool(
             latest_burden and (
-                latest_clearer is None or latest_burden[:2] > latest_clearer[:2]
+                latest_clearer is None or latest_burden[0] > latest_clearer[0]
             )
         )
         if latest_burden is not None:
