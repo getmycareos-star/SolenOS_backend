@@ -448,6 +448,7 @@ class MultiCaregiverSummary(BaseModel):
     perspective_conflicts: List[dict[str, Any]]
     duplicate_actions: List[dict[str, Any]]
     coverage_gaps: List[dict[str, Any]]
+    coverage_assessments: List[dict[str, Any]] = Field(default_factory=list)
 
 
 class CaregiverQuestionResponse(BaseModel):
