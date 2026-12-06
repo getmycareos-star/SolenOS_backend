@@ -1480,7 +1480,7 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
     monkeypatch.setattr(main_module, "SessionLocal", Session)
 
     source_quote = (
-        "Metformin dose changed to 10 mg once daily at hospital discharge on 2026-12-01."
+        "Metformin 10 mg once daily. Dose changed at hospital discharge on 2026-12-01."
     )
     source = "Hospital discharge summary\\n[Page 1]\\n" + source_quote
 
@@ -1517,7 +1517,7 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
             json={
                 "name": "Metformin",
                 "dose": "5 mg once daily",
-                "attributes": {"strength": "5 mg", "route": "by mouth", "frequency": "once daily"},
+                "attributes": {"strength": "10 mg", "route": "by mouth", "frequency": "once daily"},
                 "review_after_days": 30,
             },
         )
@@ -1579,6 +1579,7 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
                 isinstance(item, dict)
                 and item.get("source_kind") == "document_extraction"
                 and item.get("source_quote") == source_quote
+                and item.get("instruction_conflict_fields") == ["dose"]
                 for item in question.context
             )
 
@@ -1601,6 +1602,7 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
             if item["question_id"] == candidate["professional_confirmation_question_id"]
         )
         assert "hospital document" in pending["question"].lower()
+        assert pending["required_fields"] == ["dose"]
         assert intelligence.json()["safety_boundaries"]["prescription_changes_made"] is False
     finally:
         app.dependency_overrides.pop(get_db, None)
