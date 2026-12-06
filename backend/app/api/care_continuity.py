@@ -2244,8 +2244,17 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                 pending_dose = pending_claim(("dose", "medication_dose", "prescribed_dose"))
                 pending_strength = pending_claim(("strength", "medication_strength"))
                 pending_instruction_claims = {
-                    field: pending_claim((field,))
-                    for field in ("formulation", "route", "frequency", "schedule", "prescriber", "effective_from", "effective_to", "pharmacy")
+                    field: pending_claim(aliases)
+                    for field, aliases in (
+                        ("formulation", ("formulation", "medication_formulation")),
+                        ("route", ("route", "medication_route")),
+                        ("frequency", ("frequency", "medication_frequency")),
+                        ("schedule", ("schedule", "medication_schedule", "administration_time")),
+                        ("prescriber", ("prescriber", "medication_prescriber", "prescribing_professional")),
+                        ("effective_from", ("effective_from", "start_date")),
+                        ("effective_to", ("effective_to", "end_date")),
+                        ("pharmacy", ("pharmacy", "medication_pharmacy")),
+                    )
                 }
                 reviewed_before = any(
                     claim.assertion_status in {"accepted", "caregiver_reviewed"}
