@@ -239,62 +239,86 @@ def _scope(request: Request, db: Session) -> tuple[str, str]:
     return str(session.person_id), str(session.caregiver_id)
 
 
-def _healthcare_source_evidence_state(db: Session, person_id: str, loop: OpenLoopRecord) -> dict[str, Any]:
-    """Expose whether healthcare follow-through still relies on usable source evidence."""
-    if loop.source_type != "appointment_workspace_follow_up":
-        return {}
-    evidence_ids = list(dict.fromkeys(
-        str(value)
-        for item in (loop.evidence or [])
-        if isinstance(item, dict)
-        for value in (
-            list(item.get("evidence_ids") or [])
-            + list((item.get("clarification_assessment") or {}).get("evidence_ids") or [])
-            if isinstance(item.get("clarification_assessment") or {}, dict)
-            else list(item.get("evidence_ids") or [])
-        )
-        if value
-    ))
-    if not evidence_ids:
-        return {
-            "linked_evidence": [],
-            "source_review_state": "no_linked_source",
-            "requires_source_review": False,
-        }
-    rows = db.query(Evidence.id, Evidence.evidence_status).filter(
-        Evidence.person_id == str(person_id),
-        Evidence.id.in_(evidence_ids),
-    ).all()
-    by_id = {str(row[0]): row[1] for row in rows}
-    review_rows = db.query(EvidenceReviewRecord).filter(
-        EvidenceReviewRecord.person_id == str(person_id),
-        EvidenceReviewRecord.evidence_id.in_(evidence_ids),
-        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
-    ).all()
-    review_blocked_ids = blocked_by_latest_source_reviews(review_rows, evidence_ids)
-    linked = []
-    requires_review = False
-    for evidence_id in evidence_ids:
-        if evidence_id not in by_id:
-            state = "missing_or_not_accessible"
-            requires_review = True
-        else:
-            raw_status = by_id[evidence_id]
-            status = str(getattr(raw_status, "value", raw_status) or "active").casefold()
-            if status in RETIRED_EVIDENCE_STATUSES:
-                state = "retired_or_withdrawn"
-                requires_review = True
-            elif evidence_id in review_blocked_ids:
-                state = "review_blocked"
+def _healthcare_source_evidence_ids(loop: OpenLoopRecord) -> list[str]:
+    ids: list[str] = []
+    for item in loop.evidence or []:
+        if not isinstance(item, dict):
+            continue
+        raw_ids = item.get("evidence_ids")
+        if isinstance(raw_ids, list):
+            ids.extend(str(value) for value in raw_ids if value)
+        assessment = item.get("clarification_assessment")
+        if isinstance(assessment, dict):
+            assessment_ids = assessment.get("evidence_ids")
+            if isinstance(assessment_ids, list):
+                ids.extend(str(value) for value in assessment_ids if value)
+    return list(dict.fromkeys(ids))
+
+
+def _healthcare_source_evidence_states(
+    db: Session, person_id: str, loops: list[OpenLoopRecord],
+) -> dict[str, dict[str, Any]]:
+    """Batch-check source lifecycle and adverse reviews for healthcare follow-ups."""
+    eligible = [
+        loop for loop in loops
+        if loop.source_type == "appointment_workspace_follow_up"
+    ]
+    ids_by_loop = {loop.id: _healthcare_source_evidence_ids(loop) for loop in eligible}
+    all_ids = sorted({value for values in ids_by_loop.values() for value in values})
+    by_id: dict[str, Any] = {}
+    review_blocked_ids: set[str] = set()
+    if all_ids:
+        rows = db.query(Evidence.id, Evidence.evidence_status).filter(
+            Evidence.person_id == str(person_id),
+            Evidence.id.in_(all_ids),
+        ).all()
+        by_id = {str(row[0]): row[1] for row in rows}
+        review_rows = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == str(person_id),
+            EvidenceReviewRecord.evidence_id.in_(all_ids),
+            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+        ).all()
+        review_blocked_ids = blocked_by_latest_source_reviews(review_rows, all_ids)
+
+    result: dict[str, dict[str, Any]] = {}
+    for loop in eligible:
+        evidence_ids = ids_by_loop[loop.id]
+        if not evidence_ids:
+            result[loop.id] = {
+                "linked_evidence": [],
+                "source_review_state": "no_linked_source",
+                "requires_source_review": False,
+            }
+            continue
+        linked = []
+        requires_review = False
+        for evidence_id in evidence_ids:
+            if evidence_id not in by_id:
+                state = "missing_or_not_accessible"
                 requires_review = True
             else:
-                state = status
-        linked.append({"evidence_id": evidence_id, "state": state})
-    return {
-        "linked_evidence": linked,
-        "source_review_state": "review_required" if requires_review else "linked_sources_current",
-        "requires_source_review": requires_review,
-    }
+                raw_status = by_id[evidence_id]
+                status = str(getattr(raw_status, "value", raw_status) or "active").casefold()
+                if status in RETIRED_EVIDENCE_STATUSES:
+                    state = "retired_or_withdrawn"
+                    requires_review = True
+                elif evidence_id in review_blocked_ids:
+                    state = "review_blocked"
+                    requires_review = True
+                else:
+                    state = status
+            linked.append({"evidence_id": evidence_id, "state": state})
+        result[loop.id] = {
+            "linked_evidence": linked,
+            "source_review_state": "review_required" if requires_review else "linked_sources_current",
+            "requires_source_review": requires_review,
+        }
+    return result
+
+
+def _healthcare_source_evidence_state(db: Session, person_id: str, loop: OpenLoopRecord) -> dict[str, Any]:
+    """Detail-view wrapper around the batch source-review projection."""
+    return _healthcare_source_evidence_states(db, person_id, [loop]).get(loop.id, {})
 
 
 def _snapshot(loop):
@@ -932,6 +956,7 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
         OpenLoopRecord.id.asc(),
     ).offset(offset).limit(limit).all()
     items = []
+    source_review_by_loop = _healthcare_source_evidence_states(db, person_id, rows)
     for loop in rows:
         deps = db.query(OpenLoopDependency).filter(
             OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None),
@@ -953,7 +978,7 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
                 })
         loop._mandatory_blockers = blockers
         item = _snapshot(loop)
-        item.update(_healthcare_source_evidence_state(db, person_id, loop))
+        item.update(source_review_by_loop.get(loop.id, {}))
         items.append(item)
     return {"items": items, "limit": limit, "offset": offset, "count": total}
 
