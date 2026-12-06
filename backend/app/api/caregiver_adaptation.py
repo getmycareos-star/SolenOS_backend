@@ -245,6 +245,8 @@ def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
 def _profile_json(row: CaregiverAdaptationProfile) -> dict:
     return {
         "version": row.version,
+        "care_profile_version": row.care_profile_version,
+        "revision_version": row.revision_version,
         "preferences": row.preferences or {},
         "capacity_state": row.capacity_state or {},
         "adaptation_state": row.adaptation_state or {},
@@ -260,7 +262,7 @@ def get_caregiver_adaptation(request: Request, db: Session = Depends(get_db)):
         person_id=person_id, caregiver_id=caregiver_id
     ).first()
     if row is None:
-        return {"version": 0, "preferences": {}, "capacity_state": {}, "adaptation_state": {}, "updated_at": None}
+        return {"version": 0, "care_profile_version": 0, "revision_version": 0, "preferences": {}, "capacity_state": {}, "adaptation_state": {}, "care_profile_state": None, "updated_at": None}
     return _profile_json(row)
 
 
@@ -285,7 +287,8 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
             raise HTTPException(status_code=409, detail="Your settings changed. Refresh and try again.")
         row = CaregiverAdaptationProfile(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-            version=1, preferences=payload.preferences,
+            version=1, care_profile_version=0, revision_version=1,
+            preferences=payload.preferences,
             capacity_state=payload.capacity_state or {}, adaptation_state={},
             care_profile_state=care_profile_state,
         )
@@ -293,7 +296,7 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
         db.flush()
         db.add(CaregiverAdaptationRevision(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-            version=1,
+            version=row.revision_version,
             snapshot={"preferences": payload.preferences, "capacity_state": payload.capacity_state or {}, "care_profile_state": care_profile_state},
             change_source="explicit_preference",
         ))
@@ -308,9 +311,10 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
         if care_profile_state is not None:
             row.care_profile_state = care_profile_state
         row.version += 1
+        row.revision_version += 1
         db.add(CaregiverAdaptationRevision(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-            version=row.version,
+            version=row.revision_version,
             snapshot={"preferences": row.preferences or {}, "capacity_state": row.capacity_state or {}, "care_profile_state": row.care_profile_state},
             change_source="explicit_preference",
         ))
@@ -527,7 +531,8 @@ def restore_caregiver_adaptation_revision(
     if row is None:
         row = CaregiverAdaptationProfile(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-            version=1, preferences=preferences, capacity_state=capacity_state,
+            version=1, care_profile_version=0, revision_version=1,
+            preferences=preferences, capacity_state=capacity_state,
             adaptation_state={},
         )
         db.add(row)
@@ -536,11 +541,12 @@ def restore_caregiver_adaptation_revision(
         row.preferences = preferences
         row.capacity_state = capacity_state
         row.version += 1
+        row.revision_version += 1
         next_version = row.version
     db.flush()
     db.add(CaregiverAdaptationRevision(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-        version=next_version,
+        version=row.revision_version,
         snapshot={"preferences": preferences, "capacity_state": capacity_state, "care_profile_state": row.care_profile_state if row is not None else None},
         change_source="restore",
     ))
@@ -556,7 +562,7 @@ def get_persisted_care_profile_state(request: Request, db: Session = Depends(get
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
     return {
-        "version": row.version if row is not None else 0,
+        "version": row.care_profile_version if row is not None else 0,
         "care_profile_state": row.care_profile_state if row is not None else None,
     }
 
@@ -574,25 +580,27 @@ def save_persisted_care_profile_state(
     row = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).with_for_update().first()
-    current_version = row.version if row is not None else 0
+    current_version = row.care_profile_version if row is not None else 0
     if current_version != payload.expected_version:
         raise HTTPException(status_code=409, detail="Your caregiver profile changed. Refresh and try again.")
     if row is None:
         row = CaregiverAdaptationProfile(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-            version=1, preferences={}, capacity_state={}, adaptation_state={},
+            version=1, care_profile_version=1, revision_version=1,
+            preferences={}, capacity_state={}, adaptation_state={},
             care_profile_state=care_profile_state,
         )
         db.add(row)
         next_version = 1
     else:
         row.care_profile_state = care_profile_state
-        row.version += 1
-        next_version = row.version
+        row.care_profile_version += 1
+        row.revision_version += 1
+        next_version = row.care_profile_version
     db.flush()
     db.add(CaregiverAdaptationRevision(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
-        version=next_version,
+        version=row.revision_version,
         snapshot={
             "preferences": row.preferences or {},
             "capacity_state": row.capacity_state or {},
