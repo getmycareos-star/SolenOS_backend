@@ -288,8 +288,9 @@ def delete_document_object(
     storage_key: str | None,
     *,
     expected_person_id: str | None = None,
+    expected_evidence_id: str | None = None,
 ) -> None:
-    """Delete an object, optionally enforcing its care-recipient key namespace."""
+    """Delete an object only within the expected care-recipient/evidence namespace."""
     if storage_backend == "postgres":
         return
     if storage_backend != "s3" or not storage_key:
@@ -300,8 +301,16 @@ def delete_document_object(
     key = str(storage_key).strip()
     prefix = f"care-records/{owner_id}/documents/"
     evidence_id = key[len(prefix):] if key.startswith(prefix) else ""
-    if not evidence_id or "/" in evidence_id or evidence_id in {".", ".."}:
-        raise RuntimeError("S3 document key does not match its care-recipient owner")
+    if (
+        not evidence_id
+        or "/" in evidence_id
+        or evidence_id in {".", ".."}
+        or (
+            expected_evidence_id is not None
+            and evidence_id != str(expected_evidence_id)
+        )
+    ):
+        raise RuntimeError("S3 document key does not match its care-recipient/evidence owner")
     _validate_s3_storage_key(
         SimpleNamespace(evidence_id=evidence_id),
         key,
