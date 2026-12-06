@@ -1607,6 +1607,94 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
         assert "hospital document" in pending["question"].lower()
         assert pending["required_fields"] == ["dose"]
         assert intelligence.json()["safety_boundaries"]["prescription_changes_made"] is False
+
+        # The discharge workflow must remain open until every source-reported
+        # conflicting field is explicitly confirmed. A status-only answer is
+        # insufficient when the discharge passage also conflicts on dose.
+        missing_dose = api_client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{candidate['professional_confirmation_question_id']}/review",
+            headers=headers,
+            json={
+                "confirmed_status": "active",
+                "confirmation_source": "prescriber",
+                "confirmation_details": "Synthetic caregiver report: prescriber conversation occurred.",
+            },
+        )
+        assert missing_dose.status_code == 422, missing_dose.text
+        assert missing_dose.json()["detail"]["required_fields"] == ["dose"]
+
+        confirmed = api_client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{candidate['professional_confirmation_question_id']}/review",
+            headers=headers,
+            json={
+                "confirmed_status": "active",
+                "confirmation_source": "prescriber",
+                "confirmation_details": "Synthetic caregiver report: prescriber confirmed the updated daily dose.",
+                "confirmed_instructions": {"dose": "10 mg once daily"},
+            },
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        confirmed_body = confirmed.json()
+        assert confirmed_body["confirmed_status"] == "active"
+        assert confirmed_body["confirmed_instructions"] == {"dose": "10 mg once daily"}
+        assert confirmed_body["clinical_verification"] == "not_independently_verified"
+        assert confirmed_body["record_status"] == "caregiver_reviewed_report"
+
+        # The old reviewed assertion must remain in history as superseded;
+        # the new assertion is a reported account of professional confirmation.
+        with Session() as db:
+            old_dose = db.query(CareAssertion).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_id == medication_id,
+                CareAssertion.subject_type == "medication",
+                CareAssertion.field == "dose",
+                CareAssertion.asserted_value == "5 mg once daily",
+                CareAssertion.assertion_status == "accepted",
+            ).one()
+            old_dose_id = str(old_dose.id)
+        assert old_dose_id in confirmed_body["superseded_assertion_ids"]
+
+        current_after_confirmation = api_client.get(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+        )
+        assert current_after_confirmation.status_code == 200, current_after_confirmation.text
+        updated_medication = next(
+            item for item in current_after_confirmation.json()["medications"]
+            if item["medication_id"] == medication_id
+        )
+        assert updated_medication["dose"] == "10 mg once daily"
+
+        with Session() as db:
+            historical_dose = db.query(CareAssertion).filter(
+                CareAssertion.id == old_dose_id,
+                CareAssertion.person_id == person_id,
+            ).one()
+            replacement_dose = db.query(CareAssertion).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_id == medication_id,
+                CareAssertion.subject_type == "medication",
+                CareAssertion.field == "dose",
+                CareAssertion.asserted_value == "10 mg once daily",
+                CareAssertion.source_event_id == confirmed_body["care_continuity_execution"]["source_event_id"]
+                if confirmed_body.get("care_continuity_execution", {}).get("source_event_id")
+                else CareAssertion.asserted_value == "10 mg once daily",
+            ).order_by(CareAssertion.recorded_at.desc()).first()
+            assert historical_dose.assertion_status == "superseded"
+            assert replacement_dose is not None
+            assert replacement_dose.assertion_status == "reported"
+            assert replacement_dose.epistemic_state == "reported"
+            assert replacement_dose.source_event_id is not None
+
+        after_review_intelligence = api_client.get(
+            "/api/v1/care-continuity/medications/intelligence",
+            headers=headers,
+        )
+        assert after_review_intelligence.status_code == 200, after_review_intelligence.text
+        assert all(
+            item["question_id"] != candidate["professional_confirmation_question_id"]
+            for item in after_review_intelligence.json()["unresolved_treatment_questions"]
+        )
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
