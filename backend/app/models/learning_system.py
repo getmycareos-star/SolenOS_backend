@@ -8,8 +8,9 @@ class ProductUsageEvent(Base):
     __tablename__ = "product_usage_events"
     __table_args__ = (
         UniqueConstraint("person_id", "caregiver_id", "idempotency_key", name="uq_product_usage_person_caregiver_idem"),
-        Index("ix_product_usage_person_time", "person_id", "occurred_at"),
-        Index("ix_product_usage_person_workflow_time", "person_id", "workflow", "occurred_at"),
+        Index("ix_product_usage_person_caregiver_time", "person_id", "caregiver_id", "occurred_at"),
+        Index("ix_product_usage_person_caregiver_workflow_time", "person_id", "caregiver_id", "workflow", "occurred_at"),
+        Index("ix_product_usage_person_caregiver_received", "person_id", "caregiver_id", "received_at"),
         Index("ix_product_usage_event_time", "event_name", "occurred_at"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -25,7 +26,7 @@ class ProductUsageEvent(Base):
 
 class ProductFeedback(Base):
     __tablename__ = "product_feedback"
-    __table_args__ = (Index("ix_product_feedback_person_created", "person_id", "created_at"),)
+    __table_args__ = (Index("ix_product_feedback_person_caregiver_created", "person_id", "caregiver_id", "created_at"),)
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     caregiver_id = Column(String(36), ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
