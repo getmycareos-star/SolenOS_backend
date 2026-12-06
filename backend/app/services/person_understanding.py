@@ -249,6 +249,12 @@ def build_person_understanding_projection(
         if isinstance(row, dict)
         for evidence_id in (row.get("evidence_ids") or [])
         if evidence_id
+    } | {
+        str(evidence_id)
+        for pattern in wellbeing_patterns
+        if isinstance(pattern, dict)
+        for evidence_id in (pattern.get("evidence_ids") or [])
+        if evidence_id
     })
 
     history_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
@@ -275,20 +281,18 @@ def build_person_understanding_projection(
             )
             if record_id
         })
-        wellbeing_source_ids = {
-            str(evidence_id)
+        wellbeing_record_ids = {
+            str(observation.get("record_id"))
+            for observation in projection.get("wellbeing_observations", [])
+            if isinstance(observation, dict) and observation.get("record_id")
+        } | {
+            str(record.get("record_id"))
             for pattern in projection.get("wellbeing_patterns", [])
             if isinstance(pattern, dict)
-            for evidence_id in (pattern.get("evidence_ids") or [])
-            if evidence_id
-        } | {
-            str(evidence_id)
-            for observation in projection.get("wellbeing_observations", [])
-            if isinstance(observation, dict)
-            for evidence_id in (observation.get("evidence_ids") or [])
-            if evidence_id
+            for record in (pattern.get("records") or [])
+            if isinstance(record, dict) and record.get("record_id")
         }
-        evidence_ids = sorted(set(evidence_ids) | wellbeing_source_ids)
+        evidence_ids = sorted(set(evidence_ids) | wellbeing_record_ids)
         projection["evidence_record_ids"] = evidence_ids
         evidence_rows = projection["evidence"]
         event_days = {
