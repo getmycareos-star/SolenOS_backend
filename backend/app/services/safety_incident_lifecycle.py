@@ -501,12 +501,25 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
                 "support_requirement_changed": False,
                 "automatic_support_change_applied": False,
             })
+        follow_ups = list(incident.get("follow_ups") or [])
+        open_follow_ups = [
+            item for item in follow_ups
+            if item.get("status") not in {"completed", "cancelled"}
+        ]
         coordination_reviews.append({
             "incident_id": incident["id"],
             "category": incident["category"],
             "incident_status": incident["status"],
             "evidence_ids": evidence_ids,
             "source_review_state": source_review_state,
+            "follow_ups": follow_ups,
+            "open_follow_up_count": len(open_follow_ups),
+            "awaiting_follow_up_acceptance_count": sum(
+                1 for item in open_follow_ups if item.get("status") == "awaiting_acceptance"
+            ),
+            "blocked_follow_up_count": sum(
+                1 for item in open_follow_ups if item.get("status") == "blocked"
+            ),
             "follow_up_review_required": True,
             "responsible_person_id": incident.get("assigned_to"),
             "owner_assignment_status": "assigned" if incident.get("assigned_to") else "unassigned",
