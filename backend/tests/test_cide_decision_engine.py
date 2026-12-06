@@ -28,6 +28,7 @@ def test_emergency_phrase_screen_does_not_treat_negated_or_historical_text_as_cu
     assert detect_emergency_phrases("History of one-sided weakness years ago.") == []
     assert detect_emergency_phrases("Watch for signs of sudden confusion.") == []
     assert detect_emergency_phrases("The person is no longer having difficulty breathing.") == []
+    assert detect_emergency_phrases("If the person develops sudden confusion, call for help.") == []
 
 
 def test_situation_improvement_and_deterioration_are_independent_decisions():
@@ -111,3 +112,5 @@ def test_open_information_gap_and_question_are_clarification_candidates():
     assert question_candidate["classification"] == "clarification_required"
     assert "leave it unanswered" in gap_candidate["recommended_action"].lower()
     assert "leave it open" in question_candidate["recommended_action"].lower()
+    low_priority_gap = SimpleNamespace(**{**gap.__dict__, "priority": "low"})
+    assert _information_gap_candidate(low_priority_gap) is None

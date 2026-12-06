@@ -90,9 +90,14 @@ def _is_negated(text: str, start: int, end: int) -> bool:
     # Only nearby negation is considered; a negation elsewhere in a long
     # narrative must not suppress an unrelated positive symptom report.
     return bool(
-        re.search(r"\b(no|not|denies|denied|without|never|absence of)\b(?:\W+\w+){0,5}\W*$", before, re.I)
-        or re.match(r"^\W*(no longer|not present|has resolved|resolved)\b", after, re.I)
+        re.search(
+            r"\b(no|not|denies|denied|without|never|absence of|doesn't|isn't|aren't|wasn't|weren't)\b"
+            r"(?:\s+(?:currently|any|a|an|the|is|are|was|were|have|has|had|having|experiencing|showing|evidence|signs|of|longer)){0,6}\s*$",
+            before, re.I,
+        )
+        or re.match(r"^\W*(no longer|not present|has resolved|resolved|was denied)\b", after, re.I)
         or re.search(r"\b(history of|previously|used to|last year|in the past|watch for|risk of)\b", before[-90:], re.I)
+        or re.search(r"\b(if|when|should|in case of)\b(?:\W+\w+){0,6}\W*$", before[-90:], re.I)
         or re.search(r"\b(if this happens|if they develop|signs of)\b", before[-90:], re.I)
     )
 
@@ -182,12 +187,12 @@ def _make_candidate(
     return candidate
 
 
-def _change_candidate(db: Session, change: Change, now: datetime) -> dict[str, Any] | None:
+def _change_candidate(db: Session, change: Change, now: datetime, baseline_lookup: dict[str, Baseline] | None = None) -> dict[str, Any] | None:
     verdict = _value(change.significance_verdict)
     change_type = _value(change.change_type)
     direction = _value(change.change_direction)
     confirmation = _value(change.confirmation_status)
-    baseline_row = db.get(Baseline, change.baseline_id) if change.baseline_id else None
+    baseline_row = (baseline_lookup.get(str(change.baseline_id)) if baseline_lookup is not None else db.get(Baseline, change.baseline_id)) if change.baseline_id else None
     baseline_status = _value(baseline_row.confidence) if baseline_row else "not_established"
     baseline_coverage = _value(baseline_row.coverage_status) if baseline_row else "unknown"
     baseline_history = _value(baseline_row.history_completeness) if baseline_row else "unknown"
@@ -197,6 +202,9 @@ def _change_candidate(db: Session, change: Change, now: datetime) -> dict[str, A
         and baseline_status in {"high", "moderate"}
         and baseline_coverage == "covered"
         and baseline_history == "complete"
+        and baseline_row.is_active is True
+        and baseline_row.is_stable is True
+        and baseline_row.superseded_by_baseline_id is None
         and not bool(baseline_row.documentation_bias_flag)
         and current_coverage == "covered"
     )
@@ -350,10 +358,14 @@ def _situation_candidate(situation: Situation, now: datetime) -> dict[str, Any] 
             "temporal_end": _iso(situation.temporal_end),
             "evaluated_at": _iso(now),
         },
-        contextual_factors=situation.context if isinstance(situation.context, list) else [],
+        contextual_factors={
+            "reported_context": situation.context if isinstance(situation.context, (list, dict)) else [],
+            "possible_explanations": situation.alternative_interpretations or [],
+        },
         known_information=[situation.description or situation.explanation] if (situation.description or situation.explanation) else [],
-        missing_information=["The cause of this change has not been established."],
-        conflicting_information=situation.alternative_interpretations or [],
+        missing_information=["The cause of this change has not been established."]
+        if state in {"worsening", "improving"} else [],
+        conflicting_information=[],
     )
 
 
@@ -361,7 +373,7 @@ def _emergency_candidate(
     person_id: str, source_type: str, source_id: str, source_text: str,
     occurred_at: datetime | None, recorded_at: datetime | None,
     evidence_ids: list[str], source_event_ids: list[str], signals: list[str],
-    now: datetime,
+    now: datetime, source_provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     classification, urgency = "immediate_safety_concern", "immediate"
     action = (
@@ -378,6 +390,7 @@ def _emergency_candidate(
         "matched_safety_phrases": signals,
         "occurred_at": _iso(occurred_at), "recorded_at": _iso(recorded_at),
         "time_interpretation": "unknown" if occurred_at is None else "reported_event_time",
+        "source_provenance": _json_safe(source_provenance or {}),
     }
     return _make_candidate(
         person_id, f"emergency:{source_type}:{source_id}", classification, urgency,
@@ -389,6 +402,7 @@ def _emergency_candidate(
             "matched_phrases": signals,
             "epistemic_limit": "A phrase match is not clinical confirmation and may require caregiver clarification.",
             "clinical_validation_status": "requires_clinical_review_before_production",
+            "source_provenance": _json_safe(source_provenance or {}),
         },
         temporal_assessment={
             "occurred_at": _iso(occurred_at), "recorded_at": _iso(recorded_at),
@@ -399,8 +413,9 @@ def _emergency_candidate(
     )
 
 
-def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) -> list[dict[str, Any]]:
+def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) -> tuple[list[dict[str, Any]], bool]:
     candidates: list[dict[str, Any]] = []
+    scan_truncated = False
     observations = (
         db.query(EvidenceObservation, Evidence)
         .join(Evidence, Evidence.id == EvidenceObservation.evidence_id)
@@ -414,8 +429,11 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
             ),
         )
         .order_by(EvidenceObservation.recorded_at.desc(), EvidenceObservation.id.asc())
-        .limit(500).all()
+        .limit(501).all()
     )
+    if len(observations) > 500:
+        scan_truncated = True
+        observations = observations[:500]
     for observation, evidence in observations:
         source_text = " ".join(filter(None, (
             observation.attribute, observation.value_text, observation.normalized_value,
@@ -428,12 +446,33 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
             person_id, "evidence_observation", str(observation.id), source_text,
             observation.occurred_at or observation.observed_at,
             observation.recorded_at, [str(evidence.id)], [], signals, now,
+            source_provenance={
+                "observer_label": observation.observer_label,
+                "observer_caregiver_id": str(observation.observer_caregiver_id) if observation.observer_caregiver_id else None,
+                "observation_method": observation.observation_method,
+                "extraction_method": observation.extraction_method,
+                "extraction_version": observation.extraction_version,
+                "epistemic_status": observation.epistemic_status,
+                "negated": observation.negated,
+                "hedge_marker": observation.hedge_marker,
+                "ambiguity_note": observation.ambiguity_note,
+                "evidence_type": evidence.type,
+                "evidence_source_type": evidence.source_type,
+                "evidence_epistemic_status": evidence.epistemic_status,
+                "reported_by_label": evidence.reported_by_label,
+                "occurred_at_precision": evidence.occurred_at_precision,
+                "time_provenance": evidence.time_provenance,
+                "evidence_status": evidence.evidence_status,
+            },
         ))
 
     events = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.status.notin_(tuple(_RETIRED_EVENT_STATES)),
-    ).order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc()).limit(500).all()
+    ).order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc()).limit(501).all()
+    if len(events) > 500:
+        scan_truncated = True
+        events = events[:500]
     for event in events:
         source_text = " ".join(filter(None, (event.title, event.description)))
         signals = detect_emergency_phrases(source_text)
@@ -444,8 +483,16 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
             event.occurred_at, event.recorded_at,
             [str(x) for x in (event.evidence_ids or []) if x], [str(event.id)],
             signals, now,
+            source_provenance={
+                "event_status": event.status,
+                "created_by_caregiver_id": str(event.created_by_caregiver_id) if event.created_by_caregiver_id else None,
+                "occurred_at_precision": event.occurred_at_precision,
+                "time_provenance": event.time_provenance,
+                "evidence_ids": [str(x) for x in (event.evidence_ids or []) if x],
+                "created_at": _iso(event.created_at),
+            },
         ))
-    return candidates
+    return candidates, scan_truncated
 
 
 
@@ -565,10 +612,12 @@ def screen_cide_emergency_safety(
     now = reference_time or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("CIDE reference_time must be timezone-aware")
-    candidates = _collect_emergency_candidates(db, person_id, now)
+    candidates, scan_truncated = _collect_emergency_candidates(db, person_id, now)
+    db.info["cide_emergency_scan_truncated"] = scan_truncated
     created, existing = _persist_candidates(db, candidates, now)
     return {
         "candidate_count": len(candidates),
+        "source_scan_truncated": scan_truncated,
         "created_count": len(created),
         "decision_ids": created + existing,
         "automatic_actions_taken": [],
@@ -649,46 +698,88 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         raise ValueError("CIDE reference_time must be timezone-aware")
     changes = db.query(Change).filter(
         Change.person_id == person_id, Change.is_active.is_(True),
-    ).order_by(Change.created_at.asc(), Change.id.asc()).limit(1000).all()
+    ).order_by(Change.created_at.asc(), Change.id.asc()).limit(1001).all()
+    changes_truncated = len(changes) > 1000
+    changes = changes[:1000]
     situations = db.query(Situation).filter(
         Situation.person_id == person_id, Situation.is_active.is_(True),
-    ).order_by(Situation.created_at.asc(), Situation.id.asc()).limit(500).all()
+    ).order_by(Situation.created_at.asc(), Situation.id.asc()).limit(501).all()
+    situations_truncated = len(situations) > 500
+    situations = situations[:500]
+
+    baseline_ids = sorted({str(change.baseline_id) for change in changes if change.baseline_id})
+    baseline_rows = db.query(Baseline).filter(
+        Baseline.person_id == person_id,
+        Baseline.id.in_(baseline_ids),
+    ).all() if baseline_ids else []
+    baseline_lookup = {str(row.id): row for row in baseline_rows}
 
     candidates: list[dict[str, Any]] = []
     for change in changes:
-        candidate = _change_candidate(db, change, now)
+        candidate = _change_candidate(db, change, now, baseline_lookup)
         if candidate:
             candidates.append(candidate)
     for situation in situations:
         candidate = _situation_candidate(situation, now)
         if candidate:
             candidates.append(candidate)
+    emergency_truncated = bool(db.info.pop("cide_emergency_scan_truncated", False))
     if include_emergency:
-        candidates.extend(_collect_emergency_candidates(db, person_id, now))
-    for contradiction in db.query(Contradiction).filter(
+        emergency_candidates, emergency_truncated = _collect_emergency_candidates(db, person_id, now)
+        candidates.extend(emergency_candidates)
+    else:
+        emergency_truncated = emergency_truncated
+    contradictions = db.query(Contradiction).filter(
         Contradiction.person_id == person_id,
-    ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).limit(500).all():
+    ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).limit(501).all()
+    contradictions_truncated = len(contradictions) > 500
+    for contradiction in contradictions[:500]:
         candidate = _contradiction_candidate(contradiction)
         if candidate:
             candidates.append(candidate)
-    for gap in db.query(InformationGap).filter(
+    gaps = db.query(InformationGap).filter(
         InformationGap.person_id == person_id,
-    ).order_by(InformationGap.created_at.asc(), InformationGap.id.asc()).limit(500).all():
+    ).order_by(InformationGap.created_at.asc(), InformationGap.id.asc()).limit(501).all()
+    gaps_truncated = len(gaps) > 500
+    for gap in gaps[:500]:
         candidate = _information_gap_candidate(gap)
         if candidate:
             candidates.append(candidate)
-    for question in db.query(OpenQuestion).filter(
+    questions = db.query(OpenQuestion).filter(
         OpenQuestion.person_id == person_id,
-    ).order_by(OpenQuestion.asked_at.asc(), OpenQuestion.id.asc()).limit(500).all():
+    ).order_by(OpenQuestion.asked_at.asc(), OpenQuestion.id.asc()).limit(501).all()
+    questions_truncated = len(questions) > 500
+    for question in questions[:500]:
         candidate = _open_question_candidate(question)
         if candidate:
             candidates.append(candidate)
 
+    source_scan_counts = {
+        "changes_scanned": len(changes), "situations_scanned": len(situations),
+        "contradictions_scanned": min(len(contradictions), 500),
+        "information_gaps_scanned": min(len(gaps), 500),
+        "open_questions_scanned": min(len(questions), 500),
+    }
+    source_scan_truncated = any((
+        changes_truncated, situations_truncated, contradictions_truncated,
+        gaps_truncated, questions_truncated, emergency_truncated,
+    ))
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
+    limitations = [
+        "CIDE provides advisory care decision support, not diagnosis or treatment.",
+        "Emergency phrase screening requires clinical review before production use.",
+        "A missing finding or baseline is not evidence that the person is well.",
+        "Caregiver and professional actions are never assumed; outcomes must be recorded separately.",
+    ]
+    if source_scan_truncated:
+        limitations.append("The source scan reached a safety limit. This evaluation may not include every saved record.")
     return {
         "person_id": str(person_id),
         "engine_version": ENGINE_VERSION,
         "evaluated_at": now.isoformat(),
+        "status": "partial" if source_scan_truncated else "complete",
+        "source_scan_truncated": source_scan_truncated,
+        "source_scan_counts": source_scan_counts,
         "candidate_count": len(candidates),
         "created_count": len(created_ids),
         "existing_count": len(existing_ids),
@@ -696,10 +787,5 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "decision_ids": created_ids + existing_ids,
         "automatic_actions_taken": [],
         "care_record_writes": 0,
-        "limitations": [
-            "CIDE provides advisory care decision support, not diagnosis or treatment.",
-            "Emergency phrase screening requires clinical review before production use.",
-            "A missing finding or baseline is not evidence that the person is well.",
-            "Caregiver and professional actions are never assumed; outcomes must be recorded separately.",
-        ],
+        "limitations": limitations,
     }

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 import hashlib
 import json
+import uuid
 from sqlalchemy import inspect, func, select, insert, MetaData, Table, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session

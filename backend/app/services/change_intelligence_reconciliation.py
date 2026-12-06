@@ -107,7 +107,15 @@ def reconcile_person_change_intelligence(
     # Screen explicit safety phrases before baseline, trend and pattern work.
     # This path is deterministic and does not call Qwen or any AI service.
     from app.services.cide_decision_engine import screen_cide_emergency_safety
-    screen_cide_emergency_safety(db, person_id, reference_time)
+    try:
+        with db.begin_nested():
+            screen_cide_emergency_safety(db, person_id, reference_time)
+    except Exception:
+        # A decision-service failure must never discard the caregiver's saved
+        # source event. Retry the deterministic screen after ordinary
+        # reconciliation and retain an explicit operational failure in logs.
+        db.info["cide_emergency_screen_failed"] = True
+        logger.exception("CIDE emergency screening failed for person %s", person_id)
     assert_source_assertions_preserved("cide_emergency_safety_screen")
     # Reconcile every event category that has ever produced a persisted
     # baseline or change record for this person, not only categories still
@@ -169,7 +177,15 @@ def reconcile_person_change_intelligence(
     # their source-linked reconciliation, in this same caller-owned transaction.
     # It writes only immutable decision snapshots, never accepted LCR facts.
     from app.services.cide_decision_engine import evaluate_cide_for_person
-    evaluate_cide_for_person(db, person_id, reference_time, include_emergency=False)
+    retry_emergency_screen = bool(db.info.pop("cide_emergency_screen_failed", False))
+    try:
+        with db.begin_nested():
+            evaluate_cide_for_person(
+                db, person_id, reference_time,
+                include_emergency=retry_emergency_screen,
+            )
+    except Exception:
+        logger.exception("CIDE decision reconciliation failed for person %s", person_id)
     assert_source_assertions_preserved("cide_decision_engine")
     db.flush()
     # Communication is downstream of reconciliation. Keep notification writes
