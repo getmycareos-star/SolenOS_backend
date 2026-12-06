@@ -12,6 +12,7 @@ from app.services.safety_incident_lifecycle import (
     validate_hazard_mitigation,
     validate_supervision_review,
     hazard_resolution_block_reason,
+    follow_up_source_block_reason,
     incident_follow_up_resolution_block_reason,
     incident_resolution_block_reason,
     build_incident_recurrence,
@@ -1201,3 +1202,27 @@ def test_unreconciled_same_caregiver_supervision_reports_can_also_conflict():
     }])
     assert len(signals["supervision_report_variances"]) == 1
     assert signals["supervision_report_variances"][0]["automatic_winner_selected"] is False
+
+
+def test_follow_up_with_withdrawn_or_blocked_evidence_cannot_be_accepted_or_completed():
+    stale = {
+        "follow_up_id": "follow-stale",
+        "status": "awaiting_acceptance",
+        "assigned_to": "caregiver-b",
+        "source_review_state": "review_required",
+    }
+    assert "needs review" in follow_up_source_block_reason(stale)
+    assert follow_up_source_block_reason({
+        "follow_up_id": "follow-no-source",
+        "status": "awaiting_acceptance",
+        "source_review_state": "no_linked_source",
+    }) is None
+
+
+def test_follow_up_with_no_evidence_is_not_blocked_by_source_reassessment():
+    follow_up = {
+        "follow_up_id": "follow-no-evidence",
+        "evidence_ids": [],
+        "source_review_state": "no_linked_source",
+    }
+    assert follow_up_source_block_reason(follow_up) is None
