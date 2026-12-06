@@ -69,7 +69,7 @@ def upgrade():
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
             sa.CheckConstraint("version >= 1", name="ck_caregiver_adaptation_revision_version"),
-            sa.CheckConstraint("change_source IN ('explicit_preference', 'restore')", name="ck_caregiver_adaptation_revision_source"),
+            sa.CheckConstraint("change_source IN ('explicit_preference', 'care_profile_update', 'restore')", name="ck_caregiver_adaptation_revision_source"),
         )
 
     # Defense in depth: enforce both care-record and caregiver ownership in
