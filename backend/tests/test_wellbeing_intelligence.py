@@ -535,5 +535,5 @@ def test_wellbeing_pattern_preserves_source_subject_label():
         item for item in result
         if item["pattern_type"] == "wellbeing_domain_recurrence"
     )
-    assert recurrence["subject_label"] == "mother"
+    assert recurrence["subject_label"] == "Mother"
     assert all(record["subject_label"] == "Mother" for record in recurrence["records"])
