@@ -2563,7 +2563,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         elif person_voice_source_kind == "third_party_report":
             section = "Third-party reports"
         elif person_voice_source_kind == "professional_documented_assessment":
-            section = "Professional-documented information"
+            section = "Caregiver-reported professional documentation"
         elif item["source_type"] == "medication_assertion":
             section = "Medication information and review status"
         elif item["source_table"] == "appointments":
