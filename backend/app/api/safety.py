@@ -47,7 +47,7 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
-from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review, hazard_resolution_block_reason
+from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review, hazard_resolution_block_reason, validate_follow_up_creation, validate_follow_up_status_change
 import uuid
 import os
 import hmac
@@ -812,6 +812,51 @@ def update_safety_incident(
             event_payload = review_payload
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(review_ids))
+        elif action == "record_follow_up":
+            require_caregiver_permission(
+                db, authorized_person_id, caregiver_id, "manage_handoffs",
+                request_id=getattr(request.state, "request_id", None),
+            )
+            follow_up_payload = validate_follow_up_creation(payload, caregiver_id)
+            follow_up = follow_up_payload["follow_up"]
+            if follow_up["assigned_to"]:
+                owner = db.query(Caregiver.id).filter(
+                    Caregiver.id == follow_up["assigned_to"],
+                    Caregiver.person_id == authorized_person_id,
+                ).first()
+                if owner is None:
+                    raise HTTPException(status_code=404, detail="The selected follow-up owner is not part of this care record")
+            follow_up_evidence_ids = follow_up["evidence_ids"]
+            if follow_up_evidence_ids:
+                evidence_rows = db.query(Evidence).filter(
+                    Evidence.person_id == authorized_person_id,
+                    Evidence.id.in_(follow_up_evidence_ids),
+                ).all()
+                if len(evidence_rows) != len(follow_up_evidence_ids):
+                    raise HTTPException(status_code=404, detail="One or more follow-up evidence records were not found in this care record")
+                if any(
+                    str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+                    for row in evidence_rows
+                ):
+                    raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot support a new follow-up")
+            event_payload = follow_up_payload
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+            evidence_ids = sorted(set(incident["evidence_ids"]) | set(follow_up_evidence_ids))
+        elif action == "update_follow_up":
+            require_caregiver_permission(
+                db, authorized_person_id, caregiver_id, "manage_handoffs",
+                request_id=getattr(request.state, "request_id", None),
+            )
+            follow_up_id = str(payload.get("follow_up_id") or "")
+            follow_up = next(
+                (item for item in incident.get("follow_ups", []) if item.get("follow_up_id") == follow_up_id),
+                None,
+            )
+            if follow_up is None:
+                raise HTTPException(status_code=404, detail="Safety follow-up not found in this incident")
+            event_payload = validate_follow_up_status_change(follow_up, payload, caregiver_id)
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+            evidence_ids = sorted(set(incident["evidence_ids"]) | set(follow_up.get("evidence_ids") or []))
         elif action == "link_evidence":
             evidence_ids = payload.get("evidence_ids")
             if not isinstance(evidence_ids, list) or not evidence_ids or len(evidence_ids) > 100:
