@@ -598,8 +598,9 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     for report in latest_reports.values():
         if report.report_status != "confirmed" or report.effective_from > now or report.expires_at <= now:
             continue
-        availability[report.availability_status] += 1
-        availability["unknown"] = max(0, availability["unknown"] - 1)
+        if report.support_scope == "general":
+            availability[report.availability_status] += 1
+            availability["unknown"] = max(0, availability["unknown"] - 1)
         confirmed_reports.append({
             "caregiver_id": report.caregiver_id,
             "availability_status": report.availability_status,
