@@ -336,8 +336,8 @@ def assess_medication_continuity(
         medication_events.append({**item, "classification": "reported_medication_event"})
         is_missed = any(term in event_type_words or term in text_norm for term in ("missed dose", "dose missed", "not taken", "not given", "not administered"))
         is_withheld = any(term in event_type_words or term in text_norm for term in ("withheld dose", "dose withheld", "medication withheld"))
-        is_refused = any(term in event_type_words or term in text_norm for term in ("refused dose", "dose refused", "medication refused"))
-        is_uncertain = any(term in event_type_words or term in text_norm for term in ("uncertain administration", "unsure whether given", "unsure if taken", "not sure whether given"))
+        is_refused = any(term in event_type_words or term in text_norm for term in ("refused dose", "dose refused", "medication refused", "refused to take"))
+        is_uncertain = any(term in event_type_words or term in text_norm for term in ("uncertain administration", "uncertain whether given", "uncertain if taken", "unsure whether given", "unsure if taken", "not sure whether given", "not sure if taken"))
         is_given = not (is_missed or is_withheld or is_refused or is_uncertain) and any(
             term in event_type_words or term in text_norm
             for term in ("dose given", "dose administered", "medication taken", "medicine taken", "administered")
