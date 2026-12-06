@@ -14,6 +14,7 @@ from app.services.safety_incident_lifecycle import (
     hazard_resolution_block_reason,
     validate_follow_up_creation,
     validate_follow_up_status_change,
+    validate_follow_up_reassignment,
     validate_incident_assignment,
     validate_incident_creation,
     validate_status_change,
@@ -726,3 +727,79 @@ def test_incident_journal_decoder_ignores_malformed_follow_up_evidence_ids():
         },
     })
     assert _decode(event) is None
+
+
+def test_safety_follow_up_reassignment_requires_new_owner_and_reason():
+    follow_up = {
+        "follow_up_id": "follow-reassign",
+        "status": "awaiting_acceptance",
+        "assigned_to": "caregiver-b",
+    }
+    with pytest.raises(ValueError):
+        validate_follow_up_reassignment(
+            follow_up, {"assigned_to": "caregiver-c"}, "caregiver-a",
+        )
+    with pytest.raises(ValueError):
+        validate_follow_up_reassignment(
+            follow_up, {"assigned_to": "caregiver-b", "assignment_note": "Same owner"}, "caregiver-a",
+        )
+    result = validate_follow_up_reassignment(
+        follow_up,
+        {"assigned_to": "caregiver-c", "assignment_note": "Previous owner no longer has access."},
+        "caregiver-a",
+    )
+    assert result["action"] == "follow_up_reassigned"
+    assert result["assigned_to"] == "caregiver-c"
+
+
+def test_incident_replay_reassignment_resets_follow_up_to_awaiting_acceptance():
+    rows = [
+        _event("created", payload={
+            "category": "fall_or_near_fall", "summary": "Near fall",
+            "event_occurred_at": None, "event_time_precision": "unknown", "evidence_ids": [],
+        }, minute=0),
+        _event("follow_up_recorded", payload={
+            "follow_up": {
+                "follow_up_id": "follow-reassign",
+                "next_step": "Check the hallway",
+                "assigned_to": "caregiver-b",
+                "status": "awaiting_acceptance",
+                "evidence_ids": [],
+                "created_by_caregiver_id": "caregiver-a",
+            },
+        }, minute=1),
+        _event("follow_up_status_changed", payload={
+            "follow_up_id": "follow-reassign", "status": "accepted",
+            "updated_by_caregiver_id": "caregiver-b",
+        }, minute=2),
+        _event("follow_up_reassigned", payload={
+            "follow_up_id": "follow-reassign",
+            "assigned_to": "caregiver-c",
+            "assignment_note": "Previous owner is no longer available.",
+            "updated_by_caregiver_id": "caregiver-a",
+        }, minute=3),
+    ]
+    incident = list_incidents(_DB(rows), "person-1")[0]
+    assert incident["follow_ups"][0]["assigned_to"] == "caregiver-c"
+    assert incident["follow_ups"][0]["status"] == "awaiting_acceptance"
+    assert incident["follow_ups"][0]["assignment_note"] == "Previous owner is no longer available."
+
+
+def test_coordination_signals_surface_ineligible_follow_up_owner():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "incident-owner-revoked",
+        "category": "fall_or_near_fall",
+        "status": "under_review",
+        "evidence_ids": [],
+        "source_review_state": "linked_sources_current",
+        "follow_ups": [{
+            "follow_up_id": "follow-1",
+            "status": "awaiting_acceptance",
+            "owner_access_status": "inactive_or_ineligible",
+        }],
+    }])
+    candidate = signals["coordination_follow_up_candidates"][0]
+    assert candidate["ineligible_follow_up_owner_count"] == 1
+    assert candidate["follow_up_owner_reassignment_required"] is True
