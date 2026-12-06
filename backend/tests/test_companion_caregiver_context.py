@@ -427,3 +427,28 @@ def test_specific_recorded_caregiver_relationship_is_preserved():
     caregiver = _caregiver(relationship="Daughter")
     context = build_companion_caregiver_context(caregiver, _grant())
     assert context["relationship"] == "Daughter"
+
+
+def test_companion_context_includes_only_allowlisted_caregiver_adaptation_preferences():
+    adaptation = SimpleNamespace(preferences={
+        "response_length": "short",
+        "interaction_density": "reduced",
+        "reminder_tolerance": "low",
+        "accessibility_needs": ["large_text", "screen_reader", "unknown_value"],
+        "private_note": "must never reach the model",
+    })
+    context = build_companion_caregiver_context(
+        _caregiver(),
+        _grant(),
+        adaptation_profile=adaptation,
+    )
+    assert context["adaptation_preferences"] == {
+        "response_length": "short",
+        "interaction_density": "reduced",
+        "reminder_tolerance": "low",
+        "accessibility_needs": ["large_text", "screen_reader"],
+    }
+    care_prompt = build_companion_prompt_identity_context(context, "Mum")
+    assert care_prompt["adaptation_preferences"]["response_length"] == "short"
+    greeting_prompt = build_companion_prompt_identity_context(context, "Mum", greeting_only=True)
+    assert "adaptation_preferences" not in greeting_prompt
