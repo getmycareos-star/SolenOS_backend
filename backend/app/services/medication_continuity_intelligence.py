@@ -222,6 +222,8 @@ def assess_medication_continuity(
         text = (title + " " + description).strip()
         text_norm = _normal(text).replace("_", " ")
         structured_items: list[dict[str, Any]] = []
+        structured_medication_array_present = False
+        structured_capture_notes = ""
         if description:
             try:
                 parsed_description = json.loads(description)
@@ -229,7 +231,9 @@ def assess_medication_continuity(
                     capture_detail = parsed_description.get("original_capture")
                     capture_detail = capture_detail if isinstance(capture_detail, dict) else parsed_description
                     candidate_items = capture_detail.get("medications")
+                    structured_capture_notes = str(capture_detail.get("notes") or "")
                     if isinstance(candidate_items, list):
+                        structured_medication_array_present = True
                         structured_items = [item for item in candidate_items[:12] if isinstance(item, dict)]
             except (TypeError, ValueError):
                 structured_items = []
@@ -306,6 +310,10 @@ def assess_medication_continuity(
                 if status == "other":
                     other_medication_reports.append({**item, "classification": "other_caregiver_medication_report"})
             continue
+        if structured_medication_array_present and not structured_items and "medication" not in event_type_words:
+            notes_norm = _normal(structured_capture_notes).replace("_", " ")
+            if not any(term in notes_norm for term in ("medication", "medicine", "prescription", "dose")):
+                continue
         if not ("medication" in event_type_words or "medicine" in text_norm or "medication" in text_norm or "prescription" in text_norm or "dose" in text_norm):
             continue
         item = {
