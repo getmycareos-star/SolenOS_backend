@@ -738,6 +738,7 @@ def _persist_structured_medication_treatment_questions(
             "source_id": str(event.id),
             "source_field": "medication_discontinuation" if treatment_status in {"discontinued", "stopped"} else "medication_start" if treatment_status == "started" else "treatment_change",
             "reported_change_kind": treatment_status,
+            "reported_medication_name": medication_name or None,
             "medication_entry_index": index,
             "source_record_refs": [
                 {"record_type": "care_event", "record_id": str(event.id)},
