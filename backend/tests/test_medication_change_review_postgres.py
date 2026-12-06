@@ -12,8 +12,9 @@ from sqlalchemy.orm import sessionmaker
 from app.core.database import get_db
 from app.main import app
 import app.main as main_module
+import app.api.care_continuity as care_continuity_module
 from app.models.anonymous_session import AnonymousSession
-from app.models.care import Evidence
+from app.models.care import Evidence, CareEvent
 from app.models.care_continuity import CareAssertion
 from app.models.uncertainty import OpenQuestion, OpenQuestionAnswerEvent, OpenQuestionReviewEvent
 from app.core.uncertainty_enums import Priority
@@ -134,6 +135,34 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 evidence_id = evidence.id
             finally:
                 db.close()
+
+            original_reconcile = care_continuity_module.execute_care_continuity_reconciliation
+            def fail_reconciliation(*args, **kwargs):
+                raise RuntimeError("synthetic reconciliation failure after review writes")
+            monkeypatch.setattr(care_continuity_module, "execute_care_continuity_reconciliation", fail_reconciliation)
+            failed_review = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "discontinued",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed this medicine was discontinued.",
+                    "review_after_days": 30,
+                },
+            )
+            assert failed_review.status_code == 503, failed_review.text
+            rollback_db = test_session_local()
+            try:
+                unchanged_claim = rollback_db.query(CareAssertion).filter_by(id=old_status_assertion_id, person_id=person_id).one()
+                unchanged_question = rollback_db.query(OpenQuestion).filter_by(id=question_id, person_id=person_id).one()
+                assert unchanged_claim.assertion_status == "accepted"
+                assert unchanged_question.status == "open"
+                assert rollback_db.query(OpenQuestionAnswerEvent).filter_by(question_id=question_id, person_id=person_id).count() == 0
+                assert rollback_db.query(OpenQuestionReviewEvent).filter_by(question_id=question_id, person_id=person_id).count() == 0
+                assert rollback_db.query(CareEvent).filter(CareEvent.person_id == person_id, CareEvent.event_type == "medication_change_review").count() == 0
+            finally:
+                rollback_db.close()
+            monkeypatch.setattr(care_continuity_module, "execute_care_continuity_reconciliation", original_reconcile)
 
             response = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
