@@ -42,15 +42,49 @@ def load_functional_independence_observations(
             | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
             ~EvidenceObservation.id.in_(superseded_ids),
         )
-        .order_by(
-            EvidenceObservation.occurred_at.asc().nullslast(),
-            EvidenceObservation.recorded_at.asc(),
-            EvidenceObservation.id.asc(),
-        )
     )
-    rows = query.limit(bounded_limit + 1).all()
-    truncated = len(rows) > bounded_limit
-    rows = rows[:bounded_limit]
+    chronological = (
+        EvidenceObservation.occurred_at.asc().nullslast(),
+        EvidenceObservation.recorded_at.asc(),
+        EvidenceObservation.id.asc(),
+    )
+    probe = query.order_by(*chronological).limit(bounded_limit + 1).all()
+    truncated = len(probe) > bounded_limit
+    if truncated and bounded_limit > 1:
+        # Preserve both ends of the timeline when the cap is reached. Keeping
+        # only the oldest page would hide the latest ability; keeping only the
+        # newest page would erase the earliest reference. The middle is
+        # intentionally sampled out and the result remains marked partial.
+        oldest_count = bounded_limit // 2
+        newest_count = bounded_limit - oldest_count
+        oldest = query.order_by(*chronological).limit(oldest_count).all()
+        newest = query.order_by(
+            EvidenceObservation.occurred_at.desc().nullsfirst(),
+            EvidenceObservation.recorded_at.desc(),
+            EvidenceObservation.id.desc(),
+        ).limit(newest_count).all()
+        by_id = {
+            str(observation.id): (observation, evidence)
+            for observation, evidence in oldest + newest
+        }
+        rows = sorted(
+            by_id.values(),
+            key=lambda pair: (
+                pair[0].occurred_at is None,
+                pair[0].occurred_at or pair[0].recorded_at,
+                str(pair[0].id),
+            ),
+        )
+    elif truncated:
+        # With a one-record cap, retain the most recent observation; no
+        # longitudinal comparison can be established from a single row.
+        rows = query.order_by(
+            EvidenceObservation.occurred_at.desc().nullsfirst(),
+            EvidenceObservation.recorded_at.desc(),
+            EvidenceObservation.id.desc(),
+        ).limit(1).all()
+    else:
+        rows = probe[:bounded_limit]
     source_rows = [
         {
             "id": observation.id,
