@@ -2382,7 +2382,11 @@ def _safe_person_voice_source_context(raw_context: Any) -> dict:
         key: value
         for key in (
             "kind", "category", "source_kind", "contributor_label",
-            "communication_method", "support_used",
+            "communication_method", "support_used", "record_kind",
+            "decision_under_consideration", "decision_context", "participation",
+            "person_expression", "support_provided", "outcome",
+            "relationship_to_wishes", "rationale", "unresolved_questions",
+            "assent_inferred", "decision_record_version",
         )
         if (value := _detail_value(raw_context.get(key))) is not None
     }
@@ -2412,6 +2416,21 @@ def _handoff_source_attribution(item: dict) -> dict | None:
             "contributor_label": str(context.get("contributor_label") or "")[:160] or None,
             "communication_method": str(context.get("communication_method") or "")[:48] or None,
             "support_used": str(context.get("support_used") or "")[:500] or None,
+            "record_kind": str(context.get("record_kind") or "")[:80] or None,
+            "decision_under_consideration": str(context.get("decision_under_consideration") or "")[:1000] or None,
+            "decision_context": str(context.get("decision_context") or "")[:1200] or None,
+            "participation": str(context.get("participation") or "")[:48] or None,
+            "person_expression": (
+                str(context.get("person_expression") or "")[:1000] or None
+                if source_kind == "direct_expression" else None
+            ),
+            "support_provided": str(context.get("support_provided") or context.get("support_used") or "")[:500] or None,
+            "outcome": str(context.get("outcome") or "")[:48] or None,
+            "relationship_to_wishes": str(context.get("relationship_to_wishes") or "")[:48] or None,
+            "rationale": str(context.get("rationale") or "")[:1000] or None,
+            "unresolved_questions": str(context.get("unresolved_questions") or "")[:1000] or None,
+            "assent_inferred": False,
+            "decision_record_version": str(context.get("decision_record_version") or "")[:80] or None,
             "currentness": "not_established",
             "wording_status": "not_verified_verbatim",
         }
