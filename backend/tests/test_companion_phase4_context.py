@@ -1393,8 +1393,9 @@ def test_structured_person_voice_direct_expression_reaches_companion_with_caregi
     assert record["preference_currentness"] == "currentness_not_established"
 
 
-def test_person_voice_topic_filter_includes_daily_routines_priorities_and_decision_participation():
+def test_person_voice_topic_filter_includes_identity_routines_priorities_and_decision_participation():
     categories = [
+        ("identity_individuality", "Gardening and old jazz records have always mattered to this person."),
         ("daily_routines", "I prefer a quiet pause before morning activities."),
         ("personal_priorities", "Spending time with family matters most to me."),
         ("decision_participation", "I want to choose which activities I take part in."),
@@ -1420,6 +1421,7 @@ def test_person_voice_topic_filter_includes_daily_routines_priorities_and_decisi
         "person-voice-category-0",
         "person-voice-category-1",
         "person-voice-category-2",
+        "person-voice-category-3",
     ]
 
 
