@@ -36,6 +36,19 @@ def _add_source_evidence(db, person, caregiver, evidence_id):
     ))
 
 
+def test_subject_coverage_rejects_blank_subject_identifiers():
+    with pytest.raises(ValidationError, match="subject_id"):
+        ObservationCoverageCreate(
+            person_id="coverage-person",
+            subject_type="daily_activity",
+            subject_id="   ",
+            window_start=datetime(2026, 10, 1, tzinfo=timezone.utc),
+            window_end=datetime(2026, 10, 2, tzinfo=timezone.utc),
+            coverage_status="covered",
+            rationale="The caregiver explicitly observed this interval.",
+        )
+
+
 def test_subject_coverage_never_borrows_domain_coverage_and_is_independently_assessed():
     db, person, caregiver = _db()
     try:
