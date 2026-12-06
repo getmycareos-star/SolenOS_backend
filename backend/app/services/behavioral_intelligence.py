@@ -522,3 +522,130 @@ def build_behavioral_intelligence(
             ],
         },
     }
+
+
+BEHAVIOURAL_COVERAGE_SUBJECT_TYPE = "mood_behaviour"
+MIN_BASELINE_OBSERVATIONS = 5
+MIN_BASELINE_SPAN_DAYS = 14
+
+
+def apply_subject_specific_observation_coverage(
+    projection: dict[str, Any],
+    coverage_by_category: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Qualify behavioural history only with exact category coverage.
+
+    A behavioural pattern may be described from reported observations without a
+    baseline. A comparison baseline is established only when the same category
+    has complete subject-specific coverage and enough dated history.
+    """
+    result = dict(projection)
+    findings = []
+    established_categories = []
+    provisional_categories = []
+    coverage_statuses = []
+
+    for raw in projection.get("behavioural_findings", []):
+        if not isinstance(raw, dict):
+            continue
+        finding = dict(raw)
+        category = str(finding.get("category") or "").strip()
+        coverage = coverage_by_category.get(category) if category else None
+        if not isinstance(coverage, dict):
+            coverage = {
+                "coverage_status": "unknown",
+                "coverage_fraction": None,
+                "records": [],
+                "limitations": ["No exact category-specific observation coverage was available."],
+            }
+        coverage_status = str(coverage.get("coverage_status") or "unknown")
+        coverage_fraction = coverage.get("coverage_fraction")
+        records = coverage.get("records") if isinstance(coverage.get("records"), list) else []
+        coverage_record_ids = sorted({
+            str(getattr(row, "id", None) or (row.get("id") if isinstance(row, dict) else "")).strip()
+            for row in records
+            if str(getattr(row, "id", None) or (row.get("id") if isinstance(row, dict) else "")).strip()
+        })
+        reference = finding.get("personal_history_reference")
+        if not isinstance(reference, dict):
+            reference = {}
+        reference = dict(reference)
+        enough_history = (
+            int(finding.get("observation_count") or 0) >= MIN_BASELINE_OBSERVATIONS
+            and int(finding.get("observed_span_days") or 0) >= MIN_BASELINE_SPAN_DAYS
+        )
+        complete_coverage = coverage_status == "covered" and coverage_fraction == 1.0
+        established = bool(
+            complete_coverage
+            and enough_history
+            and not (projection.get("coverage_and_uncertainty") or {}).get("source_scan_truncated", False)
+        )
+        baseline_status = "established" if established else (
+            "provisional" if coverage_status in {"covered", "partial"} or enough_history else "not_established"
+        )
+        reference.update({
+            "observation_coverage": coverage_status,
+            "coverage_fraction": coverage_fraction,
+            "coverage_record_ids": coverage_record_ids,
+            "baseline_status": baseline_status,
+            "stable_personal_baseline_established": established,
+            "interpretation": (
+                "This category has complete subject-specific observation coverage and sufficient dated history for a descriptive personal comparison baseline. It is not a diagnosis."
+                if established else
+                "This is a provisional description of recorded behaviour. A stable personal baseline is not established because observation coverage or dated history is insufficient."
+            ),
+        })
+        finding["personal_history_reference"] = reference
+        findings.append(finding)
+        coverage_statuses.append(coverage_status)
+        if established:
+            established_categories.append(category)
+        elif baseline_status == "provisional":
+            provisional_categories.append(category)
+
+    if findings and len(established_categories) == len(findings):
+        overall_status = "established"
+    elif established_categories:
+        overall_status = "partially_established"
+    elif provisional_categories:
+        overall_status = "provisional_only"
+    else:
+        overall_status = "not_established"
+
+    if coverage_statuses and all(value == "covered" for value in coverage_statuses):
+        overall_coverage = "covered"
+    elif any(value == "partial" for value in coverage_statuses):
+        overall_coverage = "partial"
+    elif any(value == "uncovered" for value in coverage_statuses):
+        overall_coverage = "uncovered"
+    else:
+        overall_coverage = "unknown"
+
+    result["behavioural_findings"] = findings
+    result["baseline"] = {
+        "status": overall_status,
+        "observation_coverage": overall_coverage,
+        "established_category_count": len(established_categories),
+        "provisional_category_count": len(provisional_categories),
+        "established_categories": sorted(set(established_categories)),
+        "provisional_categories": sorted(set(provisional_categories)),
+        "reason": (
+            "Each category is assessed against its own observation coverage and dated history. "
+            "A covered category does not establish a baseline for another category."
+        ),
+    }
+    uncertainty = dict(result.get("coverage_and_uncertainty") or {})
+    uncertainty["observation_coverage"] = overall_coverage
+    uncertainty["subject_specific_coverage"] = {
+        str(finding.get("category") or ""): {
+            "status": finding.get("personal_history_reference", {}).get("observation_coverage"),
+            "coverage_fraction": finding.get("personal_history_reference", {}).get("coverage_fraction"),
+            "baseline_status": finding.get("personal_history_reference", {}).get("baseline_status"),
+            "coverage_record_ids": finding.get("personal_history_reference", {}).get("coverage_record_ids", []),
+        }
+        for finding in findings
+    }
+    uncertainty["missing_data_is_not_absence"] = True
+    uncertainty["causal_claims_permitted"] = False
+    result["coverage_and_uncertainty"] = uncertainty
+    return result
