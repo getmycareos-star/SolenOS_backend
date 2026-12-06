@@ -31,6 +31,8 @@ def _payload(state: str = "mapped_unverified") -> dict:
             "authoritative_boundary": "A real enforcement boundary.",
             "required_failure_modes": ["negative_case"],
             "test_files": ["backend/tests/test_contract_anchor.py"],
+            "test_nodeids": ["backend/tests/test_contract_anchor.py::test_anchor"],
+            "known_gaps": ["A deliberately unverified fixture gap."],
             "verification_state": state,
         }],
     }
@@ -87,6 +89,7 @@ def test_register_rejects_test_file_without_test_declaration(tmp_path: Path):
 
 def test_register_accepts_verified_state_with_complete_exact_run_evidence(tmp_path: Path):
     payload = _payload("verified")
+    payload["contracts"][0]["known_gaps"] = []
     payload["contracts"][0]["verification_evidence"] = {
         "commit_sha": "a" * 40,
         "workflow_run_url": "https://github.com/example/repo/actions/runs/123",
@@ -96,3 +99,19 @@ def test_register_accepts_verified_state_with_complete_exact_run_evidence(tmp_pa
     }
     errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
     assert errors == []
+
+
+def test_register_rejects_node_id_for_missing_test_function(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["test_nodeids"] = [
+        "backend/tests/test_contract_anchor.py::test_does_not_exist"
+    ]
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("missing test function" in error for error in errors)
+
+
+def test_register_requires_known_gaps_to_be_explicit(tmp_path: Path):
+    payload = _payload()
+    del payload["contracts"][0]["known_gaps"]
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("missing fields" in error for error in errors)
