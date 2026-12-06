@@ -1480,7 +1480,7 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
     monkeypatch.setattr(main_module, "SessionLocal", Session)
 
     source_quote = (
-        "Metformin 10 mg once daily. Dose changed at hospital discharge on 2026-12-01."
+        "Metformin 10 mg once daily. The hospital discharge summary reports that this medicine was discontinued on 2026-12-01; the listed last dose is 10 mg once daily."
     )
     source = "Hospital discharge summary\n[Page 1]\n" + source_quote
 
