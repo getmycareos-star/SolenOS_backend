@@ -150,6 +150,100 @@ def test_postgres_appointment_medication_change_opens_professional_question_with
             assert updated_medication["reported_status"] == "discontinued"
             assert updated_medication["conflict_count"] == 0
             assert after_review.json()["counts"]["unresolved_treatment_questions"] == 0
+
+            dose_medication_name = "Synthetic dose-change medicine " + suffix
+            dose_medication = client.post(
+                "/api/v1/care-continuity/medications",
+                headers=headers,
+                json={
+                    "name": dose_medication_name,
+                    "dose": "5 mg once daily",
+                    "attributes": {"strength": "5 mg", "route": "by mouth", "frequency": "once daily"},
+                    "review_after_days": 30,
+                },
+            )
+            assert dose_medication.status_code == 201, dose_medication.text
+            dose_medication_id = dose_medication.json()["medication_id"]
+            dose_reviewed = client.post(
+                f"/api/v1/care-continuity/medications/{dose_medication_id}/review",
+                headers=headers,
+                json={},
+            )
+            assert dose_reviewed.status_code == 200, dose_reviewed.text
+
+            dose_workspace = client.post(
+                "/api/v1/appointment-workspaces",
+                headers=headers,
+                json={
+                    "status": "outcome_pending",
+                    "payload": {
+                        "visitPurpose": "Synthetic dose-change follow-up",
+                        "medicationReconciliation": (
+                            f"Dose changed to 10 mg once daily for {dose_medication_name}."
+                        ),
+                    },
+                    "change_reason": "Synthetic appointment dose-change fixture",
+                    "idempotency_key": "appt-dose-" + suffix,
+                },
+            )
+            assert dose_workspace.status_code == 201, dose_workspace.text
+            dose_record_id = dose_workspace.json()["id"]
+            dose_proposals = client.post(
+                f"/api/v1/appointment-workspaces/{dose_record_id}/outcome-proposals",
+                headers=headers,
+            )
+            assert dose_proposals.status_code == 200, dose_proposals.text
+            dose_proposal = next(
+                item for item in dose_proposals.json()["items"]
+                if item["proposed_change"].get("field") == "medication_information"
+            )
+            assert dose_proposal["proposed_change"]["reported_change_fields"] == ["dose"]
+            dose_accepted = client.post(
+                f"/api/v1/appointment-workspaces/{dose_record_id}/outcome-proposals/{dose_proposal['id']}/review",
+                headers=headers,
+                json={"decision": "accept"},
+            )
+            assert dose_accepted.status_code == 200, dose_accepted.text
+            dose_intelligence = client.get(
+                "/api/v1/care-continuity/medications/intelligence",
+                headers=headers,
+            )
+            dose_question = next(
+                item for item in dose_intelligence.json()["unresolved_treatment_questions"]
+                if item["subject_id"] == dose_medication_id
+            )
+            assert dose_question["required_fields"] == ["dose"]
+
+            missing_dose = client.post(
+                f"/api/v1/care-continuity/medications/{dose_medication_id}/change-questions/{dose_question['question_id']}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "active",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed the medicine is still active.",
+                },
+            )
+            assert missing_dose.status_code == 422, missing_dose.text
+
+            confirmed_dose = client.post(
+                f"/api/v1/care-continuity/medications/{dose_medication_id}/change-questions/{dose_question['question_id']}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "active",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed the new daily dose.",
+                    "confirmed_instructions": {"dose": "10 mg once daily"},
+                },
+            )
+            assert confirmed_dose.status_code == 200, confirmed_dose.text
+            assert confirmed_dose.json()["confirmed_instructions"] == {"dose": "10 mg once daily"}
+            current_after_dose = client.get("/api/v1/care-continuity/medications", headers=headers)
+            assert current_after_dose.status_code == 200, current_after_dose.text
+            updated_dose_medication = next(
+                item for item in current_after_dose.json()["medications"]
+                if item["medication_id"] == dose_medication_id
+            )
+            assert updated_dose_medication["dose"] == "10 mg once daily"
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
