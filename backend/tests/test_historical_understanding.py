@@ -1234,6 +1234,27 @@ def test_decision_outcomes_are_attached_only_to_verified_same_person_decisions()
     assert result["follow_up_candidate_count"] == 1
 
 
+def test_incomplete_decision_history_does_not_create_missing_outcome_followups():
+    result = build_historical_understanding({
+        "sources": {
+            "decisions": {
+                "status": "partial",
+                "returned_history_complete": False,
+                "has_more": True,
+                "items": [{"id": "decision-a", "decision_text": "Review support", "decision_status": "recorded"}],
+            },
+            "decision_outcomes": {
+                "status": "empty",
+                "returned_history_complete": True,
+                "items": [],
+            },
+        },
+    })["decision_support"]
+    assert result["history_complete"] is False
+    assert result["decisions"][0]["outcome_status"] == "outcome_not_returned_or_history_incomplete"
+    assert result["follow_up_candidate_count"] == 0
+
+
 def test_incomplete_outcome_history_does_not_create_a_missing_outcome_conclusion():
     result = build_historical_understanding({
         "sources": {
