@@ -479,6 +479,9 @@ def test_qualified_activity_baseline_replaces_first_observation_as_comparison_an
         "event_count": 8,
         "evidence_ids": ["baseline-evidence"],
         "qualification": "coverage_qualified_personal_historical_baseline",
+        "baseline_source": "persisted_personal_historical_baseline",
+        "provisional": False,
+        "documentation_bias_assessed": True,
     }
     result = build_functional_independence_intelligence(
         rows, person_id="person-1", activity_baselines=[baseline],
@@ -512,6 +515,9 @@ def test_qualified_activity_baseline_is_never_reused_for_another_activity_or_mea
         "event_count": 5,
         "evidence_ids": ["baseline-evidence"],
         "qualification": "coverage_qualified_personal_historical_baseline",
+        "baseline_source": "persisted_personal_historical_baseline",
+        "provisional": False,
+        "documentation_bias_assessed": True,
     }
     result = build_functional_independence_intelligence(
         rows, person_id="person-1", activity_baselines=[baseline],
