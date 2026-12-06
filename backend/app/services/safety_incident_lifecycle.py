@@ -13,8 +13,9 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.safety_enums import SafetyEventType
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care import Evidence
+from app.models.care_continuity import EvidenceReviewRecord
 from app.models.safety import SafetyEventModel
 
 JOURNAL_PREFIX = "solenos_safety_incident_v1:"
@@ -109,6 +110,16 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             Evidence.id.in_(all_evidence_ids),
         ).all()
     evidence_by_id = {str(row.id): row for row in evidence_rows}
+    review_rows = (
+        db.query(EvidenceReviewRecord)
+        .filter(
+            EvidenceReviewRecord.person_id == person_id,
+            EvidenceReviewRecord.evidence_id.in_(all_evidence_ids),
+        )
+        .all()
+        if all_evidence_ids else []
+    )
+    blocked_sources = blocked_by_latest_source_reviews(review_rows, all_evidence_ids)
     for item in result:
         linked = []
         requires_review = False
@@ -119,9 +130,14 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 requires_review = True
             else:
                 status = str(evidence.evidence_status or "active").casefold()
-                state = "retired_or_withdrawn" if status in RETIRED_EVIDENCE_STATUSES else status
-                if state == "retired_or_withdrawn":
+                if status in RETIRED_EVIDENCE_STATUSES:
+                    state = "retired_or_withdrawn"
                     requires_review = True
+                elif str(evidence_id) in blocked_sources:
+                    state = "blocked_by_source_review"
+                    requires_review = True
+                else:
+                    state = status
             linked.append({"evidence_id": str(evidence_id), "state": state})
         item["linked_evidence"] = linked
         item["source_review_state"] = (
