@@ -1,6 +1,6 @@
 """Auditable observation coverage for longitudinal care comparisons."""
 import uuid
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text, event
+from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, event
 from sqlalchemy.sql import func
 from app.core.database import Base
 from app.core.types import JSONList
@@ -14,6 +14,7 @@ class ObservationCoverage(Base):
     subject_type = Column(String(120), nullable=False, index=True)
     # NULL means domain-wide coverage; a non-NULL value is specific to one care subject.
     subject_id = Column(String(128), nullable=True)
+    supersedes_coverage_id = Column(String, ForeignKey("observation_coverage.id", ondelete="RESTRICT"), nullable=True)
     window_start = Column(DateTime(timezone=True), nullable=False, index=True)
     window_end = Column(DateTime(timezone=True), nullable=False, index=True)
     coverage_status = Column(String(16), nullable=False, index=True)
@@ -24,6 +25,7 @@ class ObservationCoverage(Base):
 
     __table_args__ = (
         Index("ix_observation_coverage_subject_scope", "person_id", "subject_type", "subject_id", "window_start", "window_end"),
+        UniqueConstraint("supersedes_coverage_id", name="uq_observation_coverage_supersedes"),
     )
 
 
