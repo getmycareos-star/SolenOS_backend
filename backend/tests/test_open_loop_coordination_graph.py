@@ -446,6 +446,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             "type": "hospital_discharge",
             "investigations": [
                 {"id": "blood-test-1", "name": "Blood test", "status": "pending", "owner_role": "clinic"},
+                {"id": "cancelled-scan-1", "name": "Cancelled scan", "status": "cancelled"},
             ],
             "referrals": [
                 {"id": "memory-referral-1", "specialty_or_provider": "Memory clinic", "status": "issued"},
@@ -478,19 +479,23 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             workspace_id=workspace_id, payload=payload,
         )
         db.commit()
-        assert first == {"created": 3, "updated": 0, "cancelled_not_completed": 0}
+        assert first == {"created": 5, "updated": 0, "cancelled_not_completed": 0}
 
         loops = db.query(OpenLoopRecord).filter(
             OpenLoopRecord.person_id == person_id,
             OpenLoopRecord.source_type == "appointment_workspace_follow_up",
             OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
         ).all()
-        assert len(loops) == 3
+        assert len(loops) == 5
         by_title = {loop.title: loop for loop in loops}
-        assert "Completed physiotherapy referral" not in by_title
+        assert "Completed physiotherapy referral" in by_title
+        assert "Cancelled scan" in by_title
         assert "Continue the usual routine" not in by_title
         assert all(loop.status == "open" for loop in loops)
-        assert all(loop.outcome_status == "outcome_unknown" for loop in loops)
+        completed_referral = by_title["Review the reported referral outcome and check whether another step remains: Completed physiotherapy referral"]
+        assert completed_referral.outcome_status == "outcome_reported"
+        assert completed_referral.closed_at is None
+        assert by_title["Clarify why the investigation was cancelled and what happens next: Cancelled scan"].outcome_status == "outcome_unknown"
         lab = next(loop for loop in loops if "Blood test" in loop.title)
         lab_id = lab.id
         assert lab.evidence[0]["healthcare_source_category"] == "investigations"
@@ -506,7 +511,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             OpenLoopRecord.person_id == person_id,
             OpenLoopRecord.source_type == "appointment_workspace_follow_up",
             OpenLoopRecord.source_id.like(f"{workspace_id}:%"),
-        ).count() == 3
+        ).count() == 5
 
         revised = {
             "healthcareInteraction": {
@@ -541,7 +546,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             workspace_id=workspace_id, payload={},
         )
         db.commit()
-        assert removed["cancelled_not_completed"] == 3
+        assert removed["cancelled_not_completed"] == 5
         lab = db.query(OpenLoopRecord).filter_by(id=lab_id).one()
         assert lab.status == "cancelled"
         assert lab.closure_result == "cancelled_not_resolved"
