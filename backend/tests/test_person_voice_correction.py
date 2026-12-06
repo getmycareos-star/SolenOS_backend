@@ -423,6 +423,7 @@ def test_postgres_person_voice_decision_participation_is_structured_and_never_in
         json={
             "decision_under_consideration": "Whether to change the morning routine",
             "decision_context": "The person was offered time and picture choices.",
+            "request_key": "person-voice-decision-001",
             "source_kind": "direct_expression",
             "contributor_label": "Family caregiver",
             "participation": "shared_preference",
@@ -451,6 +452,44 @@ def test_postgres_person_voice_decision_participation_is_structured_and_never_in
     assert context["outcome"] == "deferred"
     assert context["assent_inferred"] is False
     assert "does not prove consent" in body["interpretation_limit"]
+    assert body["idempotent_replay"] is False
+
+    replay = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "Whether to change the morning routine",
+            "decision_context": "The person was offered time and picture choices.",
+            "source_kind": "direct_expression",
+            "contributor_label": "Family caregiver",
+            "participation": "shared_preference",
+            "person_expression": "I would rather get dressed after breakfast.",
+            "communication_method": "supported_communication",
+            "support_provided": "Picture choices and extra time.",
+            "outcome": "deferred",
+            "relationship_to_wishes": "not_assessed",
+            "rationale": "The family wanted to discuss the options further.",
+            "unresolved_questions": "Whether this preference remains consistent across the week.",
+            "event_time_text": "2026-12-06",
+            "request_key": "person-voice-decision-001",
+        },
+    )
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["idempotent_replay"] is True
+    assert replay.json()["assertion"]["id"] == assertion["id"]
+
+    conflicting_replay = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "A different decision",
+            "source_kind": "caregiver_observation",
+            "participation": "unable_to_determine",
+            "outcome": "not_recorded",
+            "request_key": "person-voice-decision-001",
+        },
+    )
+    assert conflicting_replay.status_code == 409, conflicting_replay.text
 
     db = SessionLocal()
     try:
