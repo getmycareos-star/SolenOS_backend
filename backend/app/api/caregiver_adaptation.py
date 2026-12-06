@@ -281,7 +281,6 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     ).order_by(CaregiverProfile.id.asc()).limit(51).all()
     profiles_truncated = len(profiles) > 50
     profiles = profiles[:50]
-    profile_ids = [str(profile.id) for profile in profiles]
     responsibilities = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
     ).order_by(CaregiverResponsibility.id.asc()).limit(501).all()
