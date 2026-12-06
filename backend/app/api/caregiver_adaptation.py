@@ -599,6 +599,12 @@ def get_caregiver_adaptation_outcomes(
             "api_write_failed": "write_failures",
             "api_write_succeeded": "successful_writes",
             "document_extraction_failed": "document_extraction_failures",
+            "document_review_corrected": "document_review_corrections",
+            "ai_suggestion_accepted": "accepted_suggestions",
+            "ai_suggestion_corrected": "corrected_suggestions",
+            "ai_suggestion_rejected": "rejected_suggestions",
+            "appointment_created": "appointments_created",
+            "handoff_shared": "handoffs_shared",
         }
         for workflow, event_name, count in usage_rows:
             metric = event_keys.get(event_name)
