@@ -527,9 +527,11 @@ def test_companion_capacity_history_recovery_then_unknown_does_not_resurrect_old
     assert context["caregiver_capacity"]["kind"] == "capacity_report"
     assert context["caregiver_capacity"]["capacity"] == "unknown"
     assert context["caregiver_capacity"]["reported_at"] == "2026-12-05T10:00:00+00:00"
+    assert context["caregiver_capacity"]["prior_burden"]["status"] == "recovery_reported"
+    assert context["caregiver_capacity"]["prior_burden"]["intensity"] == "high"
 
 
-def test_companion_capacity_unknown_does_not_clear_burden_without_recovery():
+def test_companion_capacity_unknown_does_not_misrepresent_old_burden_as_current():
     burden = SimpleNamespace(
         event_type="burden_source_reported", source="caregiver_report",
         event_data={"source": "night_supervision", "intensity": "high"},
@@ -544,5 +546,26 @@ def test_companion_capacity_unknown_does_not_clear_burden_without_recovery():
         _caregiver(), _grant(), now=datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc),
         adaptation_capacity=[burden, unknown],
     )
-    assert context["caregiver_capacity"]["kind"] == "burden_report"
-    assert context["caregiver_capacity"]["intensity"] == "high"
+    assert context["caregiver_capacity"]["kind"] == "capacity_report"
+    assert context["caregiver_capacity"]["capacity"] == "unknown"
+    assert context["caregiver_capacity"]["prior_burden"]["status"] == "not_currently_confirmed"
+
+
+def test_companion_capacity_history_keeps_older_burden_as_history_not_current_state():
+    burden = SimpleNamespace(
+        id="older-burden", event_type="burden_source_reported", source="caregiver_report",
+        event_data={"source": "night_supervision", "intensity": "high"},
+        occurred_at=datetime(2026, 10, 1, 10, 0, tzinfo=timezone.utc),
+    )
+    unknown = SimpleNamespace(
+        id="later-unknown", event_type="capacity_check_in", source="caregiver_report",
+        event_data={"capacity": "unknown"},
+        occurred_at=datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc),
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), now=datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc),
+        adaptation_capacity=[burden, unknown],
+    )
+    assert context["caregiver_capacity"]["capacity"] == "unknown"
+    assert context["caregiver_capacity"]["prior_burden"]["status"] == "not_currently_confirmed"
+    assert context["caregiver_capacity"]["prior_burden"]["reported_at"] == "2026-10-01T10:00:00+00:00"
