@@ -7,6 +7,7 @@ so callers can qualify every downstream interpretation.
 from __future__ import annotations
 
 from collections import Counter
+import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -455,3 +456,123 @@ def build_information_integrity_overview(
             "A potentially stale dependent claim is flagged for review; this read-only endpoint does not invalidate or rewrite downstream artifacts.",
         ],
     }
+
+
+def reconstruct_revision_backed_history_as_of(
+    db: Any,
+    person_id: str,
+    as_of: datetime,
+    *,
+    limit: int = 1000,
+) -> dict[str, Any]:
+    """Return revision-backed pre-change states for targets changed after a time.
+
+    This is intentionally not advertised as a complete LCR snapshot. For each
+    target, the first revision after the requested time supplies its before-state.
+    Targets with no later revision are absent from this result.
+    """
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise ValueError("as_of must include a timezone offset")
+    reference = as_of.astimezone(timezone.utc)
+    bounded_limit = max(1, min(int(limit), MAX_ROWS))
+    revisions = (
+        db.query(CareStateRevision)
+        .filter(
+            CareStateRevision.person_id == person_id,
+            CareStateRevision.changed_at > reference,
+        )
+        .order_by(
+            CareStateRevision.changed_at.asc(),
+            CareStateRevision.target_type.asc(),
+            CareStateRevision.target_id.asc(),
+            CareStateRevision.revision_number.asc(),
+        )
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    truncated = len(revisions) > bounded_limit
+    revisions = revisions[:bounded_limit]
+    first_revision_by_target: dict[tuple[str, str], Any] = {}
+    for revision in revisions:
+        key = (str(revision.target_type), str(revision.target_id))
+        first_revision_by_target.setdefault(key, revision)
+
+    reconstructed = []
+    unavailable = []
+    unsupported = []
+    for (target_type, target_id), revision in sorted(first_revision_by_target.items()):
+        if target_type not in TRACKED_TABLES:
+            unsupported.append({"target_type": target_type, "target_id": target_id})
+            continue
+        if str(revision.change_kind).casefold() == "created":
+            reconstructed.append({
+                "target_type": target_type,
+                "target_id": target_id,
+                "state_at_as_of": None,
+                "existence_at_as_of": "did_not_exist",
+                "first_change_after_as_of": {
+                    "revision_id": str(revision.id),
+                    "revision_number": revision.revision_number,
+                    "change_kind": revision.change_kind,
+                    "changed_at": revision.changed_at.isoformat() if revision.changed_at else None,
+                    "changed_by_caregiver_id": revision.changed_by_caregiver_id,
+                },
+            })
+            continue
+        raw_state = revision.before_state
+        if isinstance(raw_state, str):
+            try:
+                raw_state = json.loads(raw_state)
+            except (TypeError, ValueError):
+                raw_state = None
+        if not isinstance(raw_state, dict):
+            unavailable.append({
+                "target_type": target_type,
+                "target_id": target_id,
+                "reason": "before_state_missing_or_unreadable",
+                "revision_id": str(revision.id),
+            })
+            continue
+        reconstructed.append({
+            "target_type": target_type,
+            "target_id": target_id,
+            "state_at_as_of": raw_state,
+            "existence_at_as_of": "existed",
+            "first_change_after_as_of": {
+                "revision_id": str(revision.id),
+                "revision_number": revision.revision_number,
+                "change_kind": revision.change_kind,
+                "changed_at": revision.changed_at.isoformat() if revision.changed_at else None,
+                "changed_by_caregiver_id": revision.changed_by_caregiver_id,
+            },
+        })
+
+    return {
+        "policy_version": "revision-backed-history-as-of.v1",
+        "person_id": person_id,
+        "as_of": reference.isoformat(),
+        "status": "partial",
+        "complete_historical_lcr_snapshot": False,
+        "reconstruction_method": "first_post_as_of_revision_before_state_per_target",
+        "coverage": {
+            "revision_rows_examined": len(revisions),
+            "targets_reconstructed": len(reconstructed),
+            "targets_unavailable": len(unavailable),
+            "unsupported_target_types": len(unsupported),
+            "truncated": truncated,
+            "tracked_table_types": len(TRACKED_TABLES),
+            "unchanged_targets_included": False,
+        },
+        "reconstructed_targets": reconstructed,
+        "unavailable_targets": unavailable,
+        "unsupported_target_types": unsupported,
+        "limitations": [
+            "Only targets with at least one revision after the requested time are represented.",
+            "The result does not include unchanged targets and is not a complete historical LCR snapshot.",
+            "Historical coverage is limited to the configured CareStateRevision tracked-table set.",
+            "A missing or unreadable before-state is reported as unavailable, never inferred from the current row.",
+            "The revision log preserves application-recorded state, not proof of what happened in the real world.",
+        ],
+    }
+
+
