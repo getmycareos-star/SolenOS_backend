@@ -623,7 +623,7 @@
       "known_gaps": [
         "GitHub branch protection and required-check configuration are not verified by this repository-local validator.",
         "Artifact tampering and long-term evidence retention controls are not yet independently attested.",
-        "The main validation gate does not yet aggregate all browser, document, backup/recovery and frontend workflow results into one system-wide release certificate."
+        "Browser E2E and frontend release-certification results remain outside the seven-workflow backend certification; production runtime telemetry and clinical validity are also not certified."
       ],
       "verification_state": "partially_mapped"
     }
