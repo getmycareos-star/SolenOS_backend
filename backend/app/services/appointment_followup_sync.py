@@ -8,11 +8,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.care import Evidence
 
-from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
 
 SOURCE_TYPE = "appointment_workspace_follow_up"
 
@@ -70,6 +71,14 @@ def sync_appointment_followups(
     The caller owns the transaction. Removal cancels, but never completes, a loop.
     A later reappearance reopens only a loop cancelled by this synchronizer.
     """
+    # Serialize appointment-derived follow-up reconciliation with dependency
+    # graph changes for this person. This uses the same PostgreSQL advisory key
+    # as Open Loop create/close/reopen/dependency mutations.
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"open-loop-dependency-graph:{person_id}"},
+        )
     raw = payload.get("followUps", payload.get("follow_ups", []))
     if not isinstance(raw, list):
         raw = []
@@ -268,15 +277,33 @@ def sync_appointment_followups(
             loop.closure_evidence = []
         loop.title = title
         loop.description = title
+        mandatory_edges = db.query(OpenLoopDependency).filter(
+            OpenLoopDependency.person_id == person_id,
+            OpenLoopDependency.dependent_id == loop.id,
+            OpenLoopDependency.removed_at.is_(None),
+            OpenLoopDependency.mandatory.is_(True),
+        ).all()
+        unresolved_prerequisite = False
+        for edge in mandatory_edges:
+            prerequisite = db.query(OpenLoopRecord).filter(
+                OpenLoopRecord.person_id == person_id,
+                OpenLoopRecord.id == edge.prerequisite_id,
+            ).first()
+            if prerequisite is None or prerequisite.status != "closed" or prerequisite.dependency_review_required:
+                unresolved_prerequisite = True
+                break
         if needs_clarification:
             loop.status = "blocked"
             # This block comes from the appointment source's unresolved
             # clarification, not from the dependency graph.
             loop.dependency_blocked = False
-        elif loop.status == "blocked" and loop.dependency_blocked:
-            # A source revision cannot clear a separate mandatory prerequisite.
-            pass
-        elif loop.status == "blocked" and loop.source_type == SOURCE_TYPE:
+        elif unresolved_prerequisite:
+            # A reappearing or revised follow-up cannot bypass prerequisites.
+            loop.status = "blocked"
+            loop.dependency_blocked = True
+        elif loop.status == "blocked" and (
+            loop.dependency_blocked or loop.source_type == SOURCE_TYPE
+        ) and not loop.missing_information and loop.loop_type != "contradiction":
             loop.status = "open"
             loop.dependency_blocked = False
         loop.owner_role = owner_role
