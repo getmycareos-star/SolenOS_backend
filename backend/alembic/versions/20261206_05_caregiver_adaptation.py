@@ -50,7 +50,7 @@ def upgrade():
             sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.CheckConstraint("event_type IN ('capacity_check_in', 'burden_source_reported', 'support_changed', 'responsibility_changed', 'adaptation_feedback', 'recovery_reported', 'profile_corrected')", name="ck_caregiver_adaptation_event_type"),
-            sa.CheckConstraint("source IN ('caregiver_report', 'explicit_preference')", name="ck_caregiver_adaptation_event_source"),
+            sa.CheckConstraint("source = 'caregiver_report'", name="ck_caregiver_adaptation_event_source"),
         )
     if not inspector.has_table("caregiver_adaptation_revisions"):
         op.create_table(
