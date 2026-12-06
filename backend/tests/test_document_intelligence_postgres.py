@@ -1482,7 +1482,7 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
     source_quote = (
         "Metformin 10 mg once daily. Dose changed at hospital discharge on 2026-12-01."
     )
-    source = "Hospital discharge summary\\n[Page 1]\\n" + source_quote
+    source = "Hospital discharge summary\n[Page 1]\n" + source_quote
 
     def deterministic_candidates(text, *, source_event_id, source_evidence_id=None, workflow_id="document_candidate_extraction", audit_context=None):
         assert workflow_id == "document_candidate_extraction"
