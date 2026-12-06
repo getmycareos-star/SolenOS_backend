@@ -7,7 +7,7 @@ import re
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 APP_ROOT = BACKEND_ROOT / "app"
 ALLOWED_ASSERTION_WRITER = Path("services/care_continuity.py")
-RAW_INSERT = re.compile(r"\binsert\s+into\s+care_assertions\b", re.IGNORECASE)
+RAW_ASSERTION_DML = re.compile(r"\b(?:insert\s+into|update|delete\s+from)\s+care_assertions\b", re.IGNORECASE)
 
 
 def _is_care_assertion_constructor(node):
@@ -18,15 +18,26 @@ def _is_care_assertion_constructor(node):
     )
 
 
-def _is_core_table_insert(node):
+def _is_core_table_dml(node):
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "insert"
+        and node.func.attr in {"insert", "update", "delete"}
         and isinstance(node.func.value, ast.Attribute)
         and node.func.value.attr == "__table__"
         and isinstance(node.func.value.value, ast.Name)
         and node.func.value.value.id == "CareAssertion"
+    )
+
+
+def _is_direct_dml_statement(node):
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"insert", "update", "delete"}
+        and bool(node.args)
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "CareAssertion"
     )
 
 
@@ -43,12 +54,12 @@ def test_production_assertion_writes_use_the_canonical_service():
             violations.append(f"{relative}: cannot parse for writer audit: {exc}")
             continue
         for node in ast.walk(tree):
-            if _is_care_assertion_constructor(node) or _is_core_table_insert(node):
+            if _is_care_assertion_constructor(node) or _is_core_table_dml(node) or _is_direct_dml_statement(node):
                 violations.append(f"{relative}:{getattr(node, 'lineno', '?')}")
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and RAW_INSERT.search(node.value):
-                violations.append(f"{relative}:{getattr(node, 'lineno', '?')} raw SQL INSERT")
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and RAW_ASSERTION_DML.search(node.value):
+                violations.append(f"{relative}:{getattr(node, 'lineno', '?')} raw SQL DML")
     assert not violations, (
-        "CareAssertion production writes must use care_continuity.create_assertion; "
-        "review and explicitly update this guard before adding another writer. "
-        f"Found: {violations}"
+        "CareAssertion production writes and mutations must use the canonical "
+        "care_continuity service; review and explicitly update this guard before "
+        f"adding another writer. Found: {violations}"
     )
