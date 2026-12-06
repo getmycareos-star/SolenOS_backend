@@ -344,17 +344,27 @@ def test_s3_storage_key_is_bound_to_evidence_and_expected_person(monkeypatch):
         storage.delete_document_binary(row, expected_person_id="different-person")
     assert len(client.put_calls) == 1
     assert client.delete_calls == []
-    with pytest.raises(RuntimeError, match="care-recipient owner"):
+    with pytest.raises(RuntimeError, match="owner"):
         storage.delete_document_object(
             "s3",
             stored["storage_key"],
             expected_person_id="different-person",
+            expected_evidence_id="evidence-owner",
+        )
+    assert client.delete_calls == []
+    with pytest.raises(RuntimeError, match="care-recipient/evidence owner"):
+        storage.delete_document_object(
+            "s3",
+            stored["storage_key"],
+            expected_person_id="person-owner",
+            expected_evidence_id="different-evidence",
         )
     assert client.delete_calls == []
     storage.delete_document_object(
         "s3",
         stored["storage_key"],
         expected_person_id="person-owner",
+        expected_evidence_id="evidence-owner",
     )
     assert client.delete_calls == [{
         "Bucket": "solenos-care-documents",
