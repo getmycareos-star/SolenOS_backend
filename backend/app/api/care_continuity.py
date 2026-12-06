@@ -32,7 +32,9 @@ from app.services.unified_lcr_retrieval import build_unified_lcr_context
 from app.services.care_attention_intelligence import build_care_attention_assessment, CARE_ATTENTION_POLICY_VERSION
 from app.services.care_continuity import get_freshness
 from app.services.medication_continuity_intelligence import assess_medication_continuity, normalize_medication_assertion_value
+from app.services.medication_appointment_context import project_appointment_medication_context
 from app.models.care import Evidence, Caregiver, CareEvent
+from app.models.appointment_workspace import AppointmentWorkspaceRecord
 from app.models.collaboration import EvidenceUpload
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.change import Situation as SituationModel, Change, Baseline
@@ -2447,6 +2449,26 @@ def medication_treatment_continuity_intelligence(
         medication_events,
         reviewed_at_by_assertion=reviewed_at_by_assertion,
     )
+    # Appointment workspaces are a separate caregiver-authored source. Include
+    # explicitly labelled medication context without promoting visit notes into
+    # current medication instructions or mutating accepted LCR assertions.
+    appointment_workspace_rows = (
+        db.query(AppointmentWorkspaceRecord)
+        .filter(AppointmentWorkspaceRecord.person_id == person_id)
+        .order_by(desc(AppointmentWorkspaceRecord.updated_at), desc(AppointmentWorkspaceRecord.id))
+        .limit(100)
+        .all()
+    )
+    appointment_context = project_appointment_medication_context(appointment_workspace_rows)
+    result["appointment_medication_context"] = appointment_context
+    result["source_coverage"]["appointment_workspaces_returned"] = len(appointment_workspace_rows)
+    result["source_coverage"]["appointment_workspaces_limit"] = 100
+    result["source_coverage"]["appointment_workspaces_may_be_truncated"] = len(appointment_workspace_rows) == 100
+    if len(appointment_workspace_rows) == 100:
+        result["status"] = "partial"
+        result["limitations"].append(
+            "Appointment medication context reached its retrieval limit. Older appointment notes may not be shown."
+        )
     reporter_ids = {
         str(item.get("reported_by_caregiver_id"))
         for item in result.get("reported_medication_events", [])
