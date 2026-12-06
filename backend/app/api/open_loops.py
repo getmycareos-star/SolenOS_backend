@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import (
     Boolean, Column, DateTime, ForeignKey, Index, Integer, JSON, String, Text,
-    UniqueConstraint, and_, or_
+    UniqueConstraint, and_, or_, text
 )
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -371,6 +371,103 @@ def _reassess(db, loop, *, now: datetime | None = None):
     # Initialize the first persisted version deterministically.
     loop.version = (loop.version or 0) + 1
     return reasons
+
+
+
+def _lock_dependency_graph(db: Session, person_id: str) -> None:
+    """Serialize dependency-graph mutations for one care record on PostgreSQL.
+
+    Locking only the two loop rows is insufficient: concurrent requests can
+    each observe an acyclic graph and insert opposite edges. A person-scoped
+    transaction advisory lock serializes cycle validation and graph transitions.
+    """
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"open-loop-dependency-graph:{person_id}"},
+        )
+
+
+def _last_dependency_engine_transition(db: Session, loop: OpenLoopRecord) -> bool:
+    """Only undo a blocked state when the dependency engine created that block."""
+    event = db.query(OpenLoopEvent).filter(
+        OpenLoopEvent.person_id == loop.person_id,
+        OpenLoopEvent.loop_id == loop.id,
+    ).order_by(OpenLoopEvent.created_at.desc(), OpenLoopEvent.id.desc()).first()
+    if event is None or not isinstance(event.after_state, dict):
+        return False
+    context = event.after_state.get("event_context")
+    return bool(isinstance(context, dict) and context.get("coordination_dependency_managed") is True)
+
+
+def _reconcile_dependency_descendants(
+    db: Session, person_id: str, caregiver_id: str, root_loop_id: str,
+) -> dict[str, int]:
+    """Recompute dependency-owned blocking through the complete downstream graph.
+
+    Never closes work or clears a block created for another reason. Mandatory
+    prerequisites count as satisfied only when explicitly closed; cancellation,
+    reported completion, and missing records do not satisfy them.
+    The caller owns the transaction and must hold the person graph lock.
+    """
+    frontier = [str(root_loop_id)]
+    visited = {str(root_loop_id)}
+    blocked = unblocked = examined = 0
+    while frontier:
+        prerequisite_id = frontier.pop(0)
+        edges = db.query(OpenLoopDependency).filter(
+            OpenLoopDependency.person_id == str(person_id),
+            OpenLoopDependency.prerequisite_id == prerequisite_id,
+            OpenLoopDependency.removed_at.is_(None),
+        ).order_by(OpenLoopDependency.dependent_id.asc()).all()
+        for edge in edges:
+            dependent_id = str(edge.dependent_id)
+            if dependent_id in visited:
+                continue
+            visited.add(dependent_id)
+            frontier.append(dependent_id)
+            dependent = _get_scoped(db, person_id, caregiver_id, dependent_id, for_update=True)
+            examined += 1
+            if dependent.status in TERMINAL_STATES:
+                continue
+            mandatory_edges = db.query(OpenLoopDependency).filter(
+                OpenLoopDependency.person_id == str(person_id),
+                OpenLoopDependency.dependent_id == dependent.id,
+                OpenLoopDependency.removed_at.is_(None),
+                OpenLoopDependency.mandatory.is_(True),
+            ).all()
+            unresolved = False
+            for mandatory_edge in mandatory_edges:
+                prerequisite = _get_scoped(db, person_id, caregiver_id, mandatory_edge.prerequisite_id)
+                if prerequisite.status != "closed":
+                    unresolved = True
+                    break
+            before = None
+            event_type = None
+            event_evidence = []
+            if unresolved and dependent.status == "open":
+                before = _snapshot(dependent)
+                dependent.status = "blocked"
+                event_type = "dependency_blocked"
+                event_evidence = [{"reason": "A mandatory prerequisite is not verified closed"}]
+                blocked += 1
+            elif not unresolved and dependent.status == "blocked" and _last_dependency_engine_transition(db, dependent):
+                before = _snapshot(dependent)
+                dependent.status = "open"
+                event_type = "dependency_unblocked"
+                event_evidence = [{"reason": "All mandatory prerequisites are verified closed"}]
+                unblocked += 1
+            if event_type is not None:
+                _reassess(db, dependent)
+                _audit(
+                    db, dependent, event_type, before, event_evidence,
+                    event_context={
+                        "coordination_dependency_managed": True,
+                        "root_loop_id": str(root_loop_id),
+                        "evaluated_prerequisite_id": prerequisite_id,
+                    },
+                )
+    return {"examined": examined, "blocked": blocked, "unblocked": unblocked}
 
 
 def _event_payload_matches(event, event_type: str, payload: BaseModel) -> bool:
@@ -1076,6 +1173,7 @@ def corroborate_outcome(loop_id: str, payload: EvidenceAction, request: Request,
 def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    _lock_dependency_graph(db, person_id)
     loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
     replay = _replay_event(db, person_id, caregiver_id, loop_id, "closure_verified", payload.idempotency_key, payload)
     if replay is not None:
@@ -1126,33 +1224,8 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
     loop.closed_at = datetime.now(timezone.utc)
     _reassess(db, loop)
 
-    # A mandatory dependent becomes actionable only when every prerequisite
-    # reaches verified "closed". Cancellation deliberately does not unblock it.
-    dependent_edges = db.query(OpenLoopDependency).filter(
-        OpenLoopDependency.prerequisite_id == loop.id,
-        OpenLoopDependency.removed_at.is_(None),
-        OpenLoopDependency.mandatory.is_(True),
-    ).all()
-    for edge in dependent_edges:
-        dependent = _get_scoped(db, person_id, caregiver_id, edge.dependent_id)
-        if dependent.status in TERMINAL_STATES:
-            continue
-        active_edges = db.query(OpenLoopDependency).filter(
-            OpenLoopDependency.dependent_id == dependent.id,
-            OpenLoopDependency.removed_at.is_(None),
-            OpenLoopDependency.mandatory.is_(True),
-        ).all()
-        all_verified_closed = all(
-            _get_scoped(db, person_id, caregiver_id, active_edge.prerequisite_id).status == "closed"
-            for active_edge in active_edges
-        )
-        if all_verified_closed and dependent.status == "blocked":
-            dependent_before = _snapshot(dependent)
-            dependent.status = "open"
-            _reassess(db, dependent)
-            _audit(db, dependent, "dependency_unblocked", dependent_before, [
-                {"verified_closed_prerequisite_id": loop.id}
-            ])
+    # Reconcile the complete downstream graph in this same transaction.
+    _reconcile_dependency_descendants(db, person_id, caregiver_id, loop.id)
 
     _audit(
         db, loop, "closure_verified", before, payload.evidence, payload.idempotency_key,
@@ -1191,6 +1264,7 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
 def reopen_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    _lock_dependency_graph(db, person_id)
     loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
     replay = _replay_event(db, person_id, caregiver_id, loop_id, "reopened", payload.idempotency_key, payload)
     if replay is not None:
@@ -1205,6 +1279,7 @@ def reopen_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
     loop.closure_evidence = [*(loop.closure_evidence or []), {"reopen_reason": payload.text, "evidence": payload.evidence}]
     _reassess(db, loop)
     _audit(db, loop, "reopened", before, payload.evidence, payload.idempotency_key)
+    _reconcile_dependency_descendants(db, person_id, caregiver_id, loop.id)
     db.commit()
     db.refresh(loop)
     return _snapshot(loop)
@@ -1214,6 +1289,7 @@ def reopen_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
 def add_dependency(loop_id: str, payload: DependencyInput, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    _lock_dependency_graph(db, person_id)
     dependent = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
     prerequisite = _get_scoped(db, person_id, caregiver_id, payload.prerequisite_id, for_update=True)
     if dependent.id == prerequisite.id:
@@ -1240,9 +1316,20 @@ def add_dependency(loop_id: str, payload: DependencyInput, request: Request, db:
     db.add(OpenLoopDependency(person_id=person_id, caregiver_id=caregiver_id,
                               prerequisite_id=prerequisite.id, dependent_id=dependent.id, mandatory=payload.mandatory))
     before = _snapshot(dependent)
-    dependent.status = "blocked" if payload.mandatory and prerequisite.status != "closed" else dependent.status
+    dependency_blocked = bool(payload.mandatory and prerequisite.status != "closed" and dependent.status == "open")
+    if dependency_blocked:
+        dependent.status = "blocked"
     _reassess(db, dependent)
-    _audit(db, dependent, "dependency_added", before, [{"prerequisite_id": prerequisite.id}])
+    _audit(
+        db, dependent, "dependency_added", before, [{"prerequisite_id": prerequisite.id}],
+        event_context={
+            "coordination_dependency_managed": dependency_blocked,
+            "mandatory": payload.mandatory,
+            "prerequisite_status_at_link": prerequisite.status,
+        },
+    )
+    db.flush()
+    _reconcile_dependency_descendants(db, person_id, caregiver_id, dependent.id)
     db.commit()
     return {"accepted": True, "prerequisite_id": prerequisite.id, "dependent_id": dependent.id, "blocked": dependent.status == "blocked"}
 
@@ -1300,6 +1387,7 @@ def loop_history(
 def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    _lock_dependency_graph(db, person_id)
     loops = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.person_id == person_id, OpenLoopRecord.caregiver_id == caregiver_id,
         OpenLoopRecord.status.notin_(TERMINAL_STATES)).limit(500).all()
@@ -1311,9 +1399,9 @@ def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
             OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None),
             OpenLoopDependency.mandatory.is_(True)).all()
         unresolved = any(_get_scoped(db, person_id, caregiver_id, dep.prerequisite_id).status != "closed" for dep in deps)
-        if unresolved:
+        if unresolved and loop.status == "open":
             loop.status = "blocked"
-        elif loop.status == "blocked":
+        elif not unresolved and loop.status == "blocked" and _last_dependency_engine_transition(db, loop):
             loop.status = "open"
         _reassess(db, loop)
         after = _snapshot(loop)
