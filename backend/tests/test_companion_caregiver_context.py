@@ -531,7 +531,7 @@ def test_companion_capacity_history_recovery_then_unknown_does_not_resurrect_old
     assert context["caregiver_capacity"]["prior_burden"]["intensity"] == "high"
 
 
-def test_companion_capacity_unknown_does_not_misrepresent_old_burden_as_current():
+def test_companion_capacity_unknown_does_not_clear_burden_without_recovery():
     burden = SimpleNamespace(
         event_type="burden_source_reported", source="caregiver_report",
         event_data={"source": "night_supervision", "intensity": "high"},
@@ -548,7 +548,8 @@ def test_companion_capacity_unknown_does_not_misrepresent_old_burden_as_current(
     )
     assert context["caregiver_capacity"]["kind"] == "capacity_report"
     assert context["caregiver_capacity"]["capacity"] == "unknown"
-    assert context["caregiver_capacity"]["prior_burden"]["status"] == "not_currently_confirmed"
+    assert context["caregiver_capacity"]["burden_signal_active"] is True
+    assert context["caregiver_capacity"]["prior_burden"]["status"] == "active"
 
 
 def test_companion_capacity_history_keeps_older_burden_as_history_not_current_state():
