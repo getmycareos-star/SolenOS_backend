@@ -418,7 +418,7 @@ def normalize_source_grounded_wellbeing_detail(
             percentage = Decimal("-1")
         if percentage.is_finite() and Decimal("0") <= percentage <= Decimal("100"):
             attribute = "meal_completion"
-            normalized_value = str(percentage.normalize())
+            normalized_value = format(percentage.normalize(), "f")
             units = "percent"
     if attribute is None:
         meal_fraction = re.search(
