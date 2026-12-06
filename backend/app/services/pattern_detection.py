@@ -47,25 +47,13 @@ def _assess_pattern_coverage(
     window_start: datetime,
     window_end: datetime,
 ) -> dict:
-    """Never apply domain-wide coverage to a narrower subject's history.
+    """Assess coverage at the exact care-subject scope being compared.
 
-    ObservationCoverage currently has no subject_id. A record that a person
-    was observed for a domain cannot prove that a particular subject within
-    that domain was observed. Until the ledger supports subject-level coverage,
-    subject-specific normalized rates and coverage-dependent patterns are
-    withheld rather than borrowing a broader denominator.
+    Domain-wide rows (subject_id NULL) and subject-specific rows are distinct.
+    A broad domain record never establishes coverage for a narrower subject.
     """
-    if subject_id:
-        return {
-            "coverage_status": "unknown",
-            "coverage_fraction": None,
-            "records": [],
-            "limitations": [
-                "Subject-level observation coverage is not recorded. Domain-wide coverage cannot establish observation coverage for this specific subject."
-            ],
-        }
     return assess_observation_coverage(
-        db, person_id, subject_type, window_start, window_end
+        db, person_id, subject_type, window_start, window_end, subject_id
     )
 
 
