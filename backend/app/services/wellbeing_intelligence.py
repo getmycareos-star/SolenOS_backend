@@ -113,6 +113,7 @@ def _record_reference(item: dict[str, Any], domain: str) -> dict[str, Any]:
     return {
         "source": str(item.get("source") or "unknown"),
         "record_id": str(item.get("id") or ""),
+        "subject_label": item.get("subject_label") or item.get("subject"),
         "title": str(item.get("title") or item.get("attribute") or domain)[:240],
         "domain": domain,
         "attribute": item.get("attribute") or item.get("observation_category")
