@@ -25,6 +25,7 @@ from app.models.care_continuity import CareStateRevision
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.services.epistemic_contract import assertion_information_status
+from app.core.personal_baseline_taxonomy import MONITORING_DIMENSIONS
 
 logger = logging.getLogger(__name__)
 
