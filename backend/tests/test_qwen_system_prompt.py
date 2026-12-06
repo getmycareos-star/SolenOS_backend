@@ -408,3 +408,27 @@ def test_shared_enforcement_includes_caregiver_language_boundary_for_every_workf
     ):
         assert phrase in boundary
     assert "plain American English" in system
+
+
+def test_compact_contract_preserves_functional_independence_measure_boundaries():
+    messages = apply_solenos_compact_system_contract([
+        {"role": "system", "content": "Use the care record."},
+        {"role": "user", "content": "What changed?"},
+    ])
+    system = messages[0]["content"]
+    assert "what the person has demonstrated they can do" in system
+    assert "what help they need" in system
+    assert "what help they actually received" in system
+    assert "Compare only the same activity and same measure." in system
+    assert "Ask at most one short, relevant question in a turn" in system
+    assert "not a task, reminder, care-plan instruction, or accepted fact" in system
+    assert "Never delay urgent real-world help" in system
+
+
+def test_compact_contract_does_not_turn_recording_frequency_into_activity_frequency():
+    messages = apply_solenos_compact_system_contract([
+        {"role": "user", "content": "How is bathing changing?"},
+    ])
+    system = messages[0]["content"]
+    assert "A few recorded notes show what was documented, not how often the activity happened." in system
+    assert "Do not infer decline, recovery, cause, permanence, or a diagnosis" in system
