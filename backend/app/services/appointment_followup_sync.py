@@ -54,7 +54,7 @@ def _snapshot(loop):
     return {
         "id": loop.id, "person_id": loop.person_id, "caregiver_id": loop.caregiver_id,
         "loop_type": loop.loop_type, "title": loop.title, "description": loop.description,
-        "status": loop.status, "owner_role": loop.owner_role, "owner_label": loop.owner_label,
+        "status": loop.status, "dependency_blocked": bool(loop.dependency_blocked), "owner_role": loop.owner_role, "owner_label": loop.owner_label,
         "source_type": loop.source_type, "source_id": loop.source_id,
         "deadline_at": loop.deadline_at.isoformat() if loop.deadline_at else None,
         "deadline_source": loop.deadline_source, "evidence": loop.evidence or [],
@@ -226,6 +226,7 @@ def sync_appointment_followups(
             loop = OpenLoopRecord(
                 person_id=person_id, caregiver_id=caregiver_id, loop_type="follow_up",
                 title=title, description=title, status="blocked" if needs_clarification else "open",
+                dependency_blocked=False,
                 outcome_status="outcome_reported" if reported_complete else "outcome_unknown",
                 outcome_evidence=evidence if reported_complete else [],
                 verification_rule=(
@@ -269,8 +270,15 @@ def sync_appointment_followups(
         loop.description = title
         if needs_clarification:
             loop.status = "blocked"
-        elif loop.status == "blocked":
+            # This block comes from the appointment source's unresolved
+            # clarification, not from the dependency graph.
+            loop.dependency_blocked = False
+        elif loop.status == "blocked" and loop.dependency_blocked:
+            # A source revision cannot clear a separate mandatory prerequisite.
+            pass
+        elif loop.status == "blocked" and loop.source_type == SOURCE_TYPE:
             loop.status = "open"
+            loop.dependency_blocked = False
         loop.owner_role = owner_role
         loop.owner_label = owner_label
         loop.deadline_at = due_at
