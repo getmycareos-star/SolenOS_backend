@@ -1460,3 +1460,148 @@ def test_postgres_concurrent_duplicate_document_reviews_create_one_assertion():
     finally:
         client.close()
         engine.dispose()
+
+
+def test_postgres_hospital_discharge_medication_conflict_opens_professional_review_without_changing_current_record(monkeypatch):
+    """A discharge medication difference is linked and queued, never auto-applied."""
+    from app.api import document_intelligence
+
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+    def override_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_db
+    monkeypatch.setattr(main_module, "SessionLocal", Session)
+
+    source_quote = (
+        "Metformin dose changed to 10 mg once daily at hospital discharge on 2026-12-01."
+    )
+    source = "Hospital discharge summary\\n[Page 1]\\n" + source_quote
+
+    def deterministic_candidates(text, *, source_event_id, source_evidence_id=None, workflow_id="document_candidate_extraction", audit_context=None):
+        assert workflow_id == "document_candidate_extraction"
+        if source_quote not in text:
+            return {"observations": [], "open_questions": []}
+        return {
+            "observations": [{
+                "subject": "Metformin",
+                "observation": source_quote,
+                "source_quote": source_quote,
+                "extraction_method": "test_verbatim",
+            }],
+            "open_questions": [],
+        }
+
+    monkeypatch.setattr(document_intelligence, "extract_review_candidates", deterministic_candidates)
+    api_client = TestClient(app)
+    try:
+        session = api_client.post(
+            "/api/v1/sessions/anonymous",
+            json={"caregiver_name": "Synthetic discharge reconciliation caregiver"},
+        )
+        assert session.status_code == 201, session.text
+        identity = session.json()
+        person_id = identity["person"]["id"]
+        caregiver_id = identity["caregiver"]["id"]
+        headers = {"Authorization": "Bearer " + identity["access_token"]}
+
+        medication = api_client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={
+                "name": "Metformin",
+                "dose": "5 mg once daily",
+                "attributes": {"strength": "5 mg", "route": "by mouth", "frequency": "once daily"},
+                "review_after_days": 30,
+            },
+        )
+        assert medication.status_code == 201, medication.text
+        medication_id = medication.json()["medication_id"]
+        reviewed = api_client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/review",
+            headers=headers,
+            json={},
+        )
+        assert reviewed.status_code == 200, reviewed.text
+
+        original = source.encode("utf-8")
+        with Session() as db:
+            uploaded = asyncio.run(upload_evidence(
+                _request(person_id, caregiver_id),
+                UploadFile(
+                    filename="hospital-discharge-summary.txt",
+                    file=io.BytesIO(original),
+                    headers=Headers({"content-type": "text/plain"}),
+                ),
+                person_id,
+                caregiver_id,
+                "document",
+                "",
+                "not_provided",
+                "0",
+                json.dumps({"filename": "hospital-discharge-summary.txt"}),
+                "false",
+                db,
+            ))
+            assert uploaded["persisted"] is True
+            evidence_id = uploaded["evidence_id"]
+
+        with Session() as db:
+            extracted = extract_saved_document(evidence_id, _request(person_id, caregiver_id), db)
+            assert extracted["written_to_lcr"] is False
+            analysis = analyze_saved_document(evidence_id, _request(person_id, caregiver_id), db)
+            assert analysis["review_required"] is True
+            assert analysis["written_to_lcr"] is False
+            candidate = next(
+                item for item in analysis["observations"]
+                if item.get("subject") == "Metformin"
+            )
+            assert candidate["source_quote"] == source_quote
+            assert candidate["source_evidence_id"] == evidence_id
+            assert candidate["page_number"] == 1
+            assert candidate["matched_lcr_medication_id"] == medication_id
+            assert candidate["professional_confirmation_question_id"]
+
+            question = db.query(OpenQuestion).filter_by(
+                id=candidate["professional_confirmation_question_id"],
+                person_id=person_id,
+                subject_id=medication_id,
+            ).one()
+            assert question.status == "open"
+            assert evidence_id in question.evidence_ids
+            assert any(
+                isinstance(item, dict)
+                and item.get("source_kind") == "document_extraction"
+                and item.get("source_quote") == source_quote
+                for item in question.context
+            )
+
+        current = api_client.get("/api/v1/care-continuity/medications", headers=headers)
+        assert current.status_code == 200, current.text
+        current_item = next(
+            item for item in current.json()["medications"]
+            if item["medication_id"] == medication_id
+        )
+        assert current_item["status"] == "active"
+        assert current_item["dose"] == "5 mg once daily"
+
+        intelligence = api_client.get(
+            "/api/v1/care-continuity/medications/intelligence",
+            headers=headers,
+        )
+        assert intelligence.status_code == 200, intelligence.text
+        pending = next(
+            item for item in intelligence.json()["unresolved_treatment_questions"]
+            if item["question_id"] == candidate["professional_confirmation_question_id"]
+        )
+        assert "hospital document" in pending["question"].lower()
+        assert intelligence.json()["safety_boundaries"]["prescription_changes_made"] is False
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
