@@ -150,3 +150,59 @@ def test_legacy_browser_push_is_disabled_and_existing_deliveries_are_cancelled()
                 db.query(CarePushSubscription).filter_by(id=subscription_id).delete(synchronize_session=False)
                 db.query(CareNotification).filter_by(id=notification_id).delete(synchronize_session=False)
                 db.commit()
+
+
+def test_notification_attempt_persists_opaque_notification_ids_longer_than_uuid():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={
+            "name": f"Opaque notification recipient {uuid.uuid4().hex[:8]}",
+            "caregiver_name": "Primary caregiver",
+        },
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+    notification_id = f"notification-{uuid.uuid4().hex}-external-reference-{uuid.uuid4().hex}"
+    assert len(notification_id) > 36
+
+    try:
+        with Session() as db:
+            notification = CareNotification(
+                id=notification_id,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                title="Opaque identifier persistence test",
+                body="Synthetic test notification.",
+                category="reminder_due",
+                priority="normal",
+            )
+            db.add(notification)
+            db.flush()
+            attempt = NotificationDeliveryAttempt(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                notification_id=notification_id,
+                attempt_number=1,
+                channel="in_app",
+                attempted_at=datetime.now(timezone.utc),
+                result="accepted",
+            )
+            db.add(attempt)
+            db.commit()
+
+            persisted = db.query(NotificationDeliveryAttempt).filter_by(
+                notification_id=notification_id,
+            ).one()
+            assert persisted.notification_id == notification_id
+    finally:
+        with Session() as db:
+            db.query(NotificationDeliveryAttempt).filter_by(
+                notification_id=notification_id,
+            ).delete(synchronize_session=False)
+            db.query(CareNotification).filter_by(id=notification_id).delete(
+                synchronize_session=False,
+            )
+            db.commit()
