@@ -114,17 +114,29 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
     # Separate ability from assistance actually supplied. Never collapse these:
     # a caregiver may help prevent risk even when the person retains ability.
     ability = _level(context.get("demonstrated_ability") or context.get("ability_level"))
+    is_received_attribute = (
+        "assistance_received" in attribute or "help_provided" in attribute
+    )
     required = _level(
         context.get("assistance_required") or context.get("assistance_level")
-        or context.get("support_level") or row.get("normalized_value")
-        if "assist" in attribute or "support" in attribute or context.get("assistance_required")
-        or context.get("assistance_level") or context.get("support_level")
-        else None
+        or context.get("support_level")
     )
+    # Do not read an assistance_received value as assistance_required merely
+    # because both attribute names contain the word "assistance".
+    if (
+        required is None
+        and not is_received_attribute
+        and ("assistance_required" in attribute or "assistance_level" in attribute or "support" in attribute)
+    ):
+        required = _level(row.get("normalized_value"))
     received = _level(context.get("assistance_received") or context.get("help_provided"))
-    # For explicitly named assistance attributes, value_text may contain the
-    # normalized human-readable level. Generic narrative is never searched.
-    if required is None and ("assist" in attribute or "support" in attribute):
+    if received is None and is_received_attribute:
+        received = _level(row.get("normalized_value") or row.get("value_text"))
+    # For explicitly named assistance-required attributes, value_text may
+    # contain the normalized human-readable level. Generic narrative is never searched.
+    if required is None and not is_received_attribute and (
+        "assistance_required" in attribute or "assistance_level" in attribute or "support" in attribute
+    ):
         required = _level(row.get("value_text"))
     if ability is None and ("ability" in attribute or "capacity" in attribute):
         ability = _level(row.get("normalized_value") or row.get("value_text"))
@@ -158,6 +170,8 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
                 "response", "outcome", "duration", "safety_reason",
                 "source_kind", "document_source_attribution", "document_page_number",
                 "document_statement_kind", "document_temporal_context",
+                "source_kind", "caregiver_reviewed", "accepted_wording_matches_original_source",
+                "reviewed_by_caregiver_id",
             )
             if context.get(key) is not None and str(context[key]).strip()
         },
@@ -207,8 +221,15 @@ def build_functional_independence_intelligence(
             parsed["evidence_id"], parsed["activity"], parsed["occurred_at"],
             span_start, span_end,
         ) if span_start is not None or span_end is not None else (
-            parsed["evidence_id"], parsed["activity"], parsed["occurred_at"],
-            str(row.get("source_passage") or ""),
+            (
+                parsed["evidence_id"], parsed["activity"], parsed["occurred_at"],
+                "caregiver_reviewed_assertion", str(row.get("id") or ""),
+            )
+            if row.get("source_kind") == "caregiver_reviewed_daily_capture"
+            else (
+                parsed["evidence_id"], parsed["activity"], parsed["occurred_at"],
+                str(row.get("source_passage") or ""),
+            )
         )
         if identity in seen:
             excluded["duplicate_source_occurrence"] += 1
@@ -220,8 +241,10 @@ def build_functional_independence_intelligence(
     for activity, rows in sorted(groups.items()):
         rows.sort(key=lambda item: (item["occurred_at"], item["observation_id"]))
         explicit = [item for item in rows if item["assistance_required"] or item["demonstrated_ability"]]
+        received_rows = [item for item in rows if item["assistance_received"]]
         baseline = explicit[0] if explicit else None
         latest = explicit[-1] if explicit else None
+        latest_received = received_rows[-1] if received_rows else None
         baseline_field = "assistance_required" if baseline and baseline["assistance_required"] else "demonstrated_ability"
         current_field = "assistance_required" if latest and latest["assistance_required"] else "demonstrated_ability"
         change = "unknown"
@@ -306,6 +329,16 @@ def build_functional_independence_intelligence(
                 "provisional": True,
                 "evidence_ids": [baseline["evidence_id"]] if baseline else [],
             } if baseline else None,
+            "latest_help_received": {
+                "level": latest_received["assistance_received"],
+                "label": LEVEL_LABELS.get(latest_received["assistance_received"]),
+                "observed_at": latest_received["occurred_at"],
+                "evidence_id": latest_received["evidence_id"],
+                "observer_label": latest_received["observer_label"],
+                "same_observation_as_current_ability": bool(
+                    latest and latest["observation_id"] == latest_received["observation_id"]
+                ),
+            } if latest_received else None,
             "current": {
                 "assistance_required": latest["assistance_required"],
                 "assistance_required_label": LEVEL_LABELS.get(latest["assistance_required"]) if latest["assistance_required"] else None,
@@ -345,6 +378,7 @@ def build_functional_independence_intelligence(
             ],
             "limitations": [
                 "The baseline is the earliest available structured observation, not a verified historical normal.",
+                "Help recorded as received is kept separate from help recorded as needed and from demonstrated ability.",
                 "The amount of help received does not by itself establish the person's underlying ability.",
                 "No observation during a period does not establish that the ability was absent or unchanged.",
             ],
@@ -369,6 +403,10 @@ def build_functional_independence_intelligence(
             ),
             "activities_with_potential_support_gap": sum(
                 1 for profile in profiles if profile["potential_support_gap"] == "potential_support_gap"
+            ),
+            "activities_with_help_received_but_no_ability_measure": sum(
+                1 for profile in profiles
+                if profile["latest_help_received"] is not None and profile["current"] is None
             ),
             "caregiver_burden_measured": False,
             "interpretation": "These are recorded support requirements, not a measurement of caregiver burden or proof that support was unavailable.",

@@ -237,3 +237,52 @@ def test_same_day_distinct_source_spans_are_not_collapsed_as_duplicate_observati
     profile = result["profiles"][0]
     assert profile["observation_count"] == 2
     assert profile["change"] == "increased_assistance"
+
+
+
+def test_help_received_alone_is_preserved_without_becoming_an_ability_or_need_measure():
+    row = _row(
+        obs_id="help-received-only",
+        evidence_id="e-help-received",
+        attribute="bathing.assistance_received",
+        value="assistance_unspecified",
+        context={"assistance_received": "assistance_unspecified"},
+    )
+    result = build_functional_independence_intelligence([row], person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["baseline"] is None
+    assert profile["current"] is None
+    assert profile["change"] == "insufficient_structured_assistance_evidence"
+    assert profile["latest_help_received"]["level"] == "assistance_unspecified"
+    assert profile["potential_support_gap"] is None
+
+
+def test_corrected_reviewed_statements_without_original_source_span_remain_distinct():
+    occurred = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(
+            obs_id="reviewed-correction-one",
+            evidence_id="same-daily-entry",
+            attribute="bathing.assistance_received",
+            value="assistance_unspecified",
+            occurred=occurred,
+            context={"assistance_received": "assistance_unspecified", "source_kind": "caregiver_reviewed_daily_capture"},
+        ),
+        _row(
+            obs_id="reviewed-correction-two",
+            evidence_id="same-daily-entry",
+            attribute="bathing.assistance_received",
+            value="assistance_unspecified",
+            occurred=occurred,
+            context={"assistance_received": "assistance_unspecified", "source_kind": "caregiver_reviewed_daily_capture"},
+        ),
+    ]
+    for row in rows:
+        row["source_kind"] = "caregiver_reviewed_daily_capture"
+        row["source_span_start"] = None
+        row["source_span_end"] = None
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["observation_count"] == 2
+    assert profile["current"] is None
+    assert profile["latest_help_received"] is not None

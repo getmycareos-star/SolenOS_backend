@@ -13,7 +13,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
-from app.models.care import Evidence
+from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.capture_review import normalize_source_grounded_functional_detail
 
@@ -51,12 +51,13 @@ def load_functional_independence_observations(
     *,
     limit: int = MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Load source-linked Daily Care and caregiver-reviewed document evidence.
+    """Load caregiver-entered or caregiver-accepted, person-scoped evidence.
 
-    Only active, non-superseded observations and accepted document assertions
-    are eligible. Document-derived activity details require an exact source
-    quotation and an explicit source event date; upload/recording time is never
-    substituted for the event date.
+    Direct structured Daily Care observations are eligible. Qwen-generated
+    suggestions are excluded until caregiver acceptance creates a CareAssertion.
+    Accepted Daily Care assertions must retain a valid source event/evidence
+    link. Document assertions must be caregiver accepted, source quoted and
+    explicitly dated. Upload/recording time is never substituted for event time.
     """
     bounded_limit = max(1, min(int(limit), MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS))
     superseded_ids = db.query(EvidenceObservation.supersedes_observation_id).filter(
@@ -70,6 +71,10 @@ def load_functional_independence_observations(
             EvidenceObservation.person_id == person_id,
             Evidence.person_id == person_id,
             EvidenceObservation.epistemic_status.in_(("reported", "observed", "verified")),
+            # Qwen extraction is a pending suggestion until a caregiver
+            # accepts it into CareAssertion. Only deterministic fields the
+            # caregiver submitted directly are eligible from this table.
+            EvidenceObservation.extraction_method == "structured_daily_capture",
             Evidence.evidence_status.is_(None)
             | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
             ~EvidenceObservation.id.in_(superseded_ids),
@@ -253,9 +258,124 @@ def load_functional_independence_observations(
             "source_attribution": document_candidate.get("source_attribution"),
         })
 
+    # Qwen-generated Daily Care suggestions are provisional before review.
+    # They become eligible only after the caregiver explicitly accepts them
+    # into CareAssertion. The source event and evidence links are revalidated.
+    daily_assertions = (
+        db.query(CareAssertion)
+        .filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.assertion_kind == "time_bound_observation",
+            CareAssertion.assertion_status == "caregiver_reviewed",
+            CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+            CareAssertion.source_event_id.is_not(None),
+            CareAssertion.source_label == "Caregiver-reported Daily Care observation; explicitly reviewed",
+        )
+        .order_by(
+            CareAssertion.observed_at.asc().nullslast(),
+            CareAssertion.recorded_at.asc(),
+            CareAssertion.id.asc(),
+        )
+        .limit(bounded_limit * 2 + 1)
+        .all()
+    )
+    daily_event_ids = sorted({
+        str(assertion.source_event_id) for assertion in daily_assertions
+        if assertion.source_event_id
+    })
+    events_by_id = {}
+    if daily_event_ids:
+        event_rows = db.query(CareEvent).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.id.in_(daily_event_ids),
+            CareEvent.event_type.in_({
+                "structured_daily_capture", "quick_daily_checkin", "daily_care_entry",
+            }),
+        ).all()
+        events_by_id = {str(event.id): event for event in event_rows}
+
+    daily_evidence_ids = sorted({
+        str(value)
+        for assertion in daily_assertions
+        for value in (assertion.evidence_ids or [])
+        if value
+    })
+    daily_evidence_by_id = {}
+    if daily_evidence_ids:
+        daily_evidence = db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(daily_evidence_ids),
+            Evidence.evidence_status.is_(None)
+            | (~func.lower(Evidence.evidence_status).in_(RETIRED_EVIDENCE_STATUSES)),
+        ).all()
+        daily_evidence_by_id = {str(item.id): item for item in daily_evidence}
+
+    for assertion in daily_assertions:
+        event = events_by_id.get(str(assertion.source_event_id))
+        if event is None:
+            continue
+        event_evidence_ids = {str(item) for item in (event.evidence_ids or [])}
+        linked_ids = [
+            str(value) for value in (assertion.evidence_ids or [])
+            if str(value) in daily_evidence_by_id and str(value) in event_evidence_ids
+        ]
+        if not linked_ids:
+            continue
+        accepted_value = str(assertion.asserted_value or "").strip()
+        accepted_statement = accepted_value.split(":", 1)[-1].strip()
+        if not accepted_statement:
+            continue
+        normalized = normalize_source_grounded_functional_detail(
+            source_text=accepted_statement,
+            observation_text=accepted_statement,
+        )
+        if normalized is None:
+            continue
+        source_text = str(assertion.source_text or daily_evidence_by_id[linked_ids[0]].source_text or "")
+        span_start = source_text.find(accepted_statement)
+        matches_original_source = span_start >= 0
+        span_end = span_start + len(accepted_statement) if matches_original_source else None
+        source_passage = accepted_statement if matches_original_source else source_text
+        context_values = json.loads(normalized["context"])
+        context_values.update({
+            "source_kind": "caregiver_reviewed_daily_capture",
+            "caregiver_reviewed": True,
+            "accepted_wording_matches_original_source": matches_original_source,
+            "reviewed_by_caregiver_id": str(assertion.created_by_caregiver_id or ""),
+        })
+        source_rows.append({
+            "id": str(assertion.id),
+            "person_id": str(assertion.person_id),
+            "evidence_id": linked_ids[0],
+            "linked_evidence_ids": linked_ids,
+            "epistemic_status": normalized["epistemic_status"],
+            "attribute": normalized["attribute"],
+            "value_text": accepted_statement,
+            "normalized_value": normalized["normalized_value"],
+            "context": context_values,
+            "occurred_at": event.occurred_at,
+            "occurred_at_precision": event.occurred_at_precision or "unknown",
+            "occurred_at_timezone": event.occurred_at_timezone,
+            "observed_at": event.occurred_at,
+            "recorded_at": assertion.recorded_at,
+            "source_passage": source_passage,
+            "source_span_start": span_start if matches_original_source else None,
+            "source_span_end": span_end,
+            "negated": normalized["negated"],
+            "hedge_marker": normalized.get("hedge_marker"),
+            "ambiguity_note": normalized.get("ambiguity_note"),
+            "observer_label": "Family caregiver",
+            "observer_caregiver_id": event.created_by_caregiver_id,
+            "created_by_caregiver_id": assertion.created_by_caregiver_id,
+            "source_kind": "caregiver_reviewed_daily_capture",
+            "source_event_id": str(event.id),
+            "source_attribution": "caregiver_reported",
+        })
+
     source_rows, combined_truncated = _sample_both_ends(source_rows, bounded_limit)
     return source_rows, bool(
         observations_truncated
         or len(assertion_rows) > bounded_limit * 2
+        or len(daily_assertions) > bounded_limit * 2
         or combined_truncated
     )

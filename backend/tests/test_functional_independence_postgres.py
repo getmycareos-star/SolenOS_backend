@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.models.care import Caregiver, Evidence, Person
+from app.models.care import CareEvent, Caregiver, Evidence, Person
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.functional_independence import build_functional_independence_intelligence
 from app.services.functional_independence_retrieval import load_functional_independence_observations
@@ -127,7 +127,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 source_passage=passage,
                 source_span_start=0,
                 source_span_end=len(passage),
-                extraction_method="caregiver_recorded",
+                extraction_method="structured_daily_capture",
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=caregiver_id,
             )
@@ -149,7 +149,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 source_passage=passage,
                 source_span_start=0,
                 source_span_end=len(passage),
-                extraction_method="caregiver_recorded",
+                extraction_method="structured_daily_capture",
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=caregiver_id,
             )
@@ -170,7 +170,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 source_passage=passage,
                 source_span_start=0,
                 source_span_end=len(passage),
-                extraction_method="caregiver_recorded",
+                extraction_method="structured_daily_capture",
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=caregiver_id,
             )
@@ -191,7 +191,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 source_passage=passage,
                 source_span_start=0,
                 source_span_end=len(passage),
-                extraction_method="caregiver_recorded",
+                extraction_method="structured_daily_capture",
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=caregiver_id,
             )
@@ -212,7 +212,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 source_passage=passage,
                 source_span_start=0,
                 source_span_end=len(passage),
-                extraction_method="caregiver_recorded",
+                extraction_method="structured_daily_capture",
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=caregiver_id,
             )
@@ -233,7 +233,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 source_passage=passage,
                 source_span_start=0,
                 source_span_end=len(passage),
-                extraction_method="caregiver_recorded",
+                extraction_method="structured_daily_capture",
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=foreign_caregiver_id,
             )
@@ -415,6 +415,146 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
             assert profile["reporters"] == ["A healthcare professional observed"]
             assert profile["context_observed"][0]["document_page_number"] == "2"
             assert "dressing" not in {item["activity"] for item in intelligence["profiles"]}
+            db.rollback()
+    finally:
+        engine.dispose()
+
+
+
+def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"functional-review-person-{suffix}"
+    caregiver_id = f"functional-review-caregiver-{suffix}"
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    try:
+        with SessionLocal() as db:
+            person = Person(id=person_id, name="Review-gated functional recipient")
+            caregiver = Caregiver(
+                id=caregiver_id,
+                name="Reviewing caregiver",
+                relationship="family",
+                person_id=person_id,
+            )
+            db.add_all([person, caregiver])
+            db.flush()
+
+            direct_evidence = Evidence(
+                id=f"functional-review-direct-evidence-{suffix}",
+                person_id=person_id,
+                type="note",
+                source_text="Mum dressed independently this morning.",
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="active",
+            )
+            reviewed_evidence = Evidence(
+                id=f"functional-review-reviewed-evidence-{suffix}",
+                person_id=person_id,
+                type="note",
+                source_text="I had to help her bathe this morning.",
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="active",
+            )
+            db.add_all([direct_evidence, reviewed_evidence])
+            db.flush()
+
+            direct = EvidenceObservation(
+                id=f"functional-review-direct-observation-{suffix}",
+                person_id=person_id,
+                evidence_id=direct_evidence.id,
+                observation_kind="caregiver_report",
+                epistemic_status="reported",
+                subject_label="Mum",
+                attribute="dressing.assistance_level",
+                normalized_value="independent",
+                context={"assistance_required": "independent"},
+                occurred_at=now - timedelta(days=2),
+                occurred_at_precision="exact",
+                observer_label="Family caregiver",
+                observer_caregiver_id=caregiver_id,
+                source_passage="Mum dressed independently this morning.",
+                source_span_start=0,
+                source_span_end=len("Mum dressed independently this morning."),
+                extraction_method="structured_daily_capture",
+                extraction_version="functional-review-test-v1",
+                created_by_caregiver_id=caregiver_id,
+            )
+            pending_qwen = EvidenceObservation(
+                id=f"functional-review-qwen-observation-{suffix}",
+                person_id=person_id,
+                evidence_id=reviewed_evidence.id,
+                observation_kind="caregiver_report",
+                epistemic_status="reported",
+                subject_label="Mum",
+                attribute="bathing.assistance_level",
+                normalized_value="substantial_assistance",
+                context={"assistance_required": "substantial_assistance"},
+                occurred_at=now - timedelta(days=1),
+                occurred_at_precision="exact",
+                observer_label="Caregiver",
+                observer_caregiver_id=caregiver_id,
+                source_passage="I had to help her bathe this morning.",
+                source_span_start=0,
+                source_span_end=len("I had to help her bathe this morning."),
+                extraction_method="qwen_source_grounded",
+                extraction_version="daily-capture-source-span-v1",
+                created_by_caregiver_id=caregiver_id,
+            )
+            event = CareEvent(
+                id=f"functional-review-event-{suffix}",
+                person_id=person_id,
+                event_type="daily_care_entry",
+                status="recorded",
+                occurred_at=now - timedelta(days=1),
+                occurred_at_precision="exact",
+                title="Daily care entry",
+                description="I had to help her bathe this morning.",
+                evidence_ids=[reviewed_evidence.id],
+                created_by_caregiver_id=caregiver_id,
+            )
+            accepted = CareAssertion(
+                id=f"functional-review-assertion-{suffix}",
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="Bathing",
+                assertion_kind="time_bound_observation",
+                asserted_value="Mum: I had to help her bathe this morning.",
+                source_event_id=event.id,
+                source_label="Caregiver-reported Daily Care observation; explicitly reviewed",
+                source_text="I had to help her bathe this morning.",
+                evidence_ids=[reviewed_evidence.id],
+                assertion_status="caregiver_reviewed",
+                epistemic_state="reported",
+                observed_at=event.occurred_at,
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add_all([direct, pending_qwen, event, accepted])
+            db.flush()
+
+            rows, truncated = load_functional_independence_observations(db, person_id)
+            ids = {row["id"] for row in rows}
+            assert direct.id in ids
+            assert accepted.id in ids
+            assert pending_qwen.id not in ids
+
+            accepted_row = next(row for row in rows if row["id"] == accepted.id)
+            assert accepted_row["source_kind"] == "caregiver_reviewed_daily_capture"
+            assert accepted_row["occurred_at_precision"] == "exact"
+            assert accepted_row["observer_caregiver_id"] == caregiver_id
+            assert accepted_row["context"]["caregiver_reviewed"] is True
+            assert accepted_row["context"]["accepted_wording_matches_original_source"] is True
+
+            intelligence = build_functional_independence_intelligence(
+                rows, person_id=person_id, as_of=now, truncated=truncated,
+            )
+            bathing = next(item for item in intelligence["profiles"] if item["activity"] == "bathing")
+            assert bathing["current"] is None
+            assert bathing["latest_help_received"]["label"] == "Assistance reported; amount or type not specified"
+            assert bathing["change"] == "insufficient_structured_assistance_evidence"
             db.rollback()
     finally:
         engine.dispose()
