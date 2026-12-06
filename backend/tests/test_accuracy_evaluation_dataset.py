@@ -96,3 +96,21 @@ def test_deidentified_fixture_requires_explicit_privacy_review(tmp_path: Path):
     errors, status = MODULE.validate_dataset(dataset, POLICY, root=tmp_path)
     assert any("de-identification review" in error for error in errors)
     assert status == "not_ready"
+
+
+def test_duplicate_case_ids_are_rejected(tmp_path: Path):
+    first = _case(tmp_path)
+    second = _case(tmp_path)
+    dataset = {"status": "not_ready", "cases": [first, second]}
+    errors, status = MODULE.validate_dataset(dataset, POLICY, root=tmp_path)
+    assert any("duplicate evaluation case_id" in error for error in errors)
+    assert status == "not_ready"
+
+
+def test_non_held_out_case_cannot_enter_accuracy_scoring(tmp_path: Path):
+    case = _case(tmp_path)
+    case["split"] = "training"
+    dataset = {"status": "not_ready", "cases": [case]}
+    errors, status = MODULE.validate_dataset(dataset, POLICY, root=tmp_path)
+    assert any("must be held_out" in error for error in errors)
+    assert status == "not_ready"
