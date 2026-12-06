@@ -13,7 +13,7 @@ from app.core.personal_baseline_taxonomy import (
     monitoring_dimensions_for_subject,
 )
 
-ENGINE_VERSION = "person-understanding.v3-person-voice-attribution"
+ENGINE_VERSION = "person-understanding.v4-person-voice-corrections"
 
 
 def _rows(value: Any) -> list[dict[str, Any]]:
