@@ -3977,6 +3977,18 @@ def test_daily_care_structured_medicine_supply_report_reaches_continuity_intelli
         seed_person_and_caregiver()
         client = TestClient(app)
         headers = session_headers("person-daily-test", "caregiver-daily-test")
+        intelligence = client.get(
+            "/api/v1/care-continuity/medications/intelligence",
+            headers=headers,
+        )
+        assert intelligence.status_code == 200, intelligence.text
+        unmatched = next(
+            item for item in intelligence.json()["unresolved_treatment_questions"]
+            if item["question_id"] == question_id
+        )
+        assert unmatched["subject_type"] == "medication_report"
+        assert unmatched["reported_medication_name"] == "Example medicine"
+
         created = client.post(
             "/api/v1/care-continuity/medications",
             headers=headers,
