@@ -2781,13 +2781,21 @@ def build_lcr_context(
     # Decision outcomes are only meaningful when their parent decision and
     # every cited source resolve inside the same care record. This protects
     # downstream outcome understanding from legacy/direct-SQL misbinding.
-    if only_sources is None or "decision_outcomes" in only_sources:
+    if only_sources is None or "decision_outcomes" in only_sources or "decisions" in only_sources:
         outcome_source = sources.get("decision_outcomes")
-        if isinstance(outcome_source, dict) and outcome_source.get("items"):
+        decision_source = sources.get("decisions")
+        decision_items = (
+            decision_source.get("items") or []
+            if isinstance(decision_source, dict) else []
+        )
+        outcome_items = (
+            outcome_source.get("items") or []
+            if isinstance(outcome_source, dict) else []
+        )
+        if decision_items or outcome_items:
             decision_table = metadata.tables.get("care_decisions")
             evidence_table = metadata.tables.get("evidence")
             event_table = metadata.tables.get("care_events")
-            outcome_items = outcome_source.get("items") or []
 
             def _reference_ids(value: Any) -> list[str]:
                 if isinstance(value, str):
@@ -2822,11 +2830,6 @@ def build_lcr_context(
                     ).all()
                 }
 
-            decision_source = sources.get("decisions")
-            decision_items = (
-                decision_source.get("items") or []
-                if isinstance(decision_source, dict) else []
-            )
             all_evidence_ids = {
                 evidence_id
                 for item in list(outcome_items) + list(decision_items)
