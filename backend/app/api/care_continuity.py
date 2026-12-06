@@ -2670,6 +2670,8 @@ def current_care_projection(
             "claim_count": len(claim_refs),
             "related_record_type": ("care_decision" if source_name == "decision_outcomes" else "care_action" if source_name == "action_outcomes" else "follow_up" if source_name == "follow_up_outcomes" else None),
             "related_record_id": (row.get("decision_id") if source_name == "decision_outcomes" else row.get("action_id") if source_name == "action_outcomes" else row.get("related_record_id") if source_name == "follow_up_outcomes" else None),
+            "decision_id": row.get("decision_id") if source_name == "decision_outcomes" else None,
+            "decision_link_status": row.get("decision_link_status") if source_name == "decision_outcomes" else None,
             "supersedes_observation_id": row.get("supersedes_observation_id") if source_name == "evidence_observations" else None,
             "correction_rationale": row.get("correction_rationale") if source_name == "evidence_observations" else None,
             "source_span_start": row.get("source_span_start") if source_name == "evidence_observations" else None,
