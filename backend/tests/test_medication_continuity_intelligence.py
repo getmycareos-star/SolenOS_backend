@@ -302,3 +302,28 @@ def test_explicit_structured_side_effect_and_treatment_change_statuses_keep_safe
     assert result["counts"]["reported_treatment_changes"] == 1
     assert result["reported_possible_side_effects"][0]["causation_established"] is False
     assert result["reported_treatment_changes"][0]["requires_confirmation"] is True
+
+
+def test_empty_structured_daily_care_medication_list_is_not_a_medication_event():
+    import json
+
+    event = SimpleNamespace(
+        id="daily-care-no-medication-entry",
+        event_type="structured_daily_capture",
+        title="Structured daily capture",
+        description=json.dumps({
+            "original_capture": {
+                "capture_kind": "measurement",
+                "medications": [],
+                "notes": "Caregiver recorded a blood pressure measurement.",
+            }
+        }),
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="unknown",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["medication_events"] == 0
+    assert result["status"] == "insufficient_recorded_information"
