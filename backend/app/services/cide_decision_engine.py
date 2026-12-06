@@ -1248,21 +1248,24 @@ def _functional_independence_candidates_legacy(
         if same_time_disagreements:
             # Preserve both reports and ask for clarification. Never choose a
             # caregiver as more credible from ordering, role, or model output.
-            conflict_evidence_ids = sorted({
+            conflict_evidence_ids_all = sorted({
                 str(evidence_id)
                 for disagreement in same_time_disagreements
                 if isinstance(disagreement, dict)
                 for evidence_id in (disagreement.get("evidence_ids") or [])
                 if evidence_id
             })
-            if not conflict_evidence_ids:
+            if not conflict_evidence_ids_all:
                 continue
+            conflict_evidence_ids = conflict_evidence_ids_all[:50]
             conflict_snapshot = {
                 "source_type": "functional_independence",
                 "activity": activity,
                 "change": "conflicting_reports",
-                "same_time_disagreements": same_time_disagreements,
+                "same_time_disagreements": same_time_disagreements[:5],
                 "source_evidence_ids": conflict_evidence_ids,
+                "source_evidence_ids_total_count": len(conflict_evidence_ids_all),
+                "source_evidence_ids_truncated": len(conflict_evidence_ids_all) > 50,
                 "truncated": intelligence.get("truncated") is True,
             }
             candidates.append(_make_candidate(
@@ -1278,8 +1281,8 @@ def _functional_independence_candidates_legacy(
                     else f"Reports differ about help needed for {activity.replace('_', ' ')}"
                 ),
                 (
-                    f"Different source records describe different levels of help for "
-                    f"{activity.replace('_', ' ')} at the same recorded time. The record "
+                    f"Different source records describe different accounts of {decision_measure.replace('_', ' ')} "
+                    f"during {activity.replace('_', ' ')} within the same recorded date/time group. The record "
                     "does not establish which account is correct."
                 ),
                 (
@@ -1298,7 +1301,7 @@ def _functional_independence_candidates_legacy(
                 evidence_assessment={
                     "supporting_evidence_count": len(conflict_evidence_ids),
                     "distinct_source_count": len(conflict_evidence_ids),
-                    "source_scan_truncated": intelligence.get("truncated") is True or projection.get("evidence_ids_total_count", 0) > 50,
+                    "source_scan_truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50,
                     "limitations": [
                         "Different reports are not proof that either reporter is wrong.",
                         "The system has not established whether the reports describe the same occasion.",
