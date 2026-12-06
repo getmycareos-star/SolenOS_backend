@@ -765,7 +765,7 @@ def test_historical_snapshot_manifest_is_stable_and_content_sensitive_without_ex
     reordered_result = build_historical_understanding(reordered)
     changed_result = build_historical_understanding(changed)
     manifest = result["reproducibility"]
-    assert manifest["algorithm_version"] == "historical-understanding.v2"
+    assert manifest["algorithm_version"] == "historical-understanding.v3-person-voice-attribution"
     assert manifest["snapshot_status"] == "complete_retrieved_projection"
     assert manifest["source_snapshot_sha256"] == reordered_result["reproducibility"]["source_snapshot_sha256"]
     assert manifest["source_snapshot_sha256"] != changed_result["reproducibility"]["source_snapshot_sha256"]
