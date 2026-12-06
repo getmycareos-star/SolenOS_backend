@@ -823,11 +823,19 @@ def fulfil_approved_correction(
     pending_storage_keys = metadata.get("storage_cleanup_pending")
     if isinstance(pending_storage_keys, list) and pending_storage_keys:
         try:
-            for storage_key in pending_storage_keys:
+            for pending_item in pending_storage_keys:
+                if isinstance(pending_item, dict):
+                    storage_key = str(pending_item.get("storage_key") or "")
+                    expected_person_id = str(pending_item.get("person_id") or row.person_id or "")
+                else:
+                    # Backward compatibility for cleanup receipts created before
+                    # owner-bound cleanup coordinates were introduced.
+                    storage_key = str(pending_item)
+                    expected_person_id = str(row.person_id or "")
                 delete_document_object(
                     "s3",
-                    str(storage_key),
-                    expected_person_id=row.person_id,
+                    storage_key,
+                    expected_person_id=expected_person_id or None,
                 )
         except Exception as exc:
             raise HTTPException(
@@ -1067,7 +1075,13 @@ def fulfil_approved_deletion(
         else []
     )
     storage_cleanup_keys = [
-        str(upload.storage_key)
+        {
+            "storage_key": str(upload.storage_key),
+            "evidence_id": str(upload.evidence_id),
+            # Keep the expected owner alongside the cleanup coordinate. The
+            # person row may be removed before a failed object deletion is retried.
+            "person_id": str(person_id),
+        }
         for upload in upload_rows_to_erase
         if (upload.storage_backend or "postgres") == "s3" and upload.storage_key
     ]
@@ -1472,11 +1486,11 @@ def fulfil_approved_deletion(
         # retry instead of falsely reporting the document bytes erased.
         if storage_cleanup_keys:
             try:
-                for storage_key in storage_cleanup_keys:
+                for cleanup_item in storage_cleanup_keys:
                     delete_document_object(
                         "s3",
-                        storage_key,
-                        expected_person_id=person_id,
+                        cleanup_item["storage_key"],
+                        expected_person_id=cleanup_item["person_id"],
                     )
             except Exception as exc:
                 raise HTTPException(
