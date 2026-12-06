@@ -1065,3 +1065,106 @@ def test_environmental_hazard_resolution_requires_verified_current_mitigation_ev
     assert "evidence needs review" in incident_resolution_block_reason(incident)
     incident["source_review_state"] = "linked_sources_current"
     assert incident_resolution_block_reason(incident) is None
+
+
+def test_supervision_conflicts_use_overlapping_observation_windows_not_nearby_recorded_times():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    base = {
+        "id": "window-conflict",
+        "category": "supervision_or_left_alone",
+        "status": "under_review",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {
+                "review_id": "window-a",
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "coverage_window_start": "2026-12-01T20:00:00+00:00",
+                "coverage_window_end": "2026-12-02T02:00:00+00:00",
+            },
+            {
+                "review_id": "window-b",
+                "supervision_need": "periodic_check_ins",
+                "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "reported_by_caregiver_id": "caregiver-b",
+                "coverage_window_start": "2026-12-02T00:00:00+00:00",
+                "coverage_window_end": "2026-12-02T06:00:00+00:00",
+            },
+        ],
+    }
+    signals = build_incident_downstream_signals([base])
+    variance = signals["supervision_report_variances"][0]
+    assert variance["comparison_basis"] == "overlapping_coverage_windows"
+    assert variance["overlap_start"] == "2026-12-02T00:00:00+00:00"
+    assert set(variance["review_ids"]) == {"window-a", "window-b"}
+    assert variance["automatic_winner_selected"] is False
+
+    base["supervision_reviews"][1]["coverage_window_start"] = "2026-12-02T03:00:00+00:00"
+    signals = build_incident_downstream_signals([base])
+    assert signals["supervision_report_variances"] == []
+
+
+def test_exact_event_inside_another_caregivers_supervision_window_is_comparable():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "point-in-window",
+        "category": "supervision_or_left_alone",
+        "status": "open",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {
+                "review_id": "window",
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "coverage_window_start": "2026-12-01T20:00:00+00:00",
+                "coverage_window_end": "2026-12-02T06:00:00+00:00",
+            },
+            {
+                "review_id": "point",
+                "supervision_need": "periodic_check_ins",
+                "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "reported_by_caregiver_id": "caregiver-b",
+                "event_occurred_at": "2026-12-02T01:00:00+00:00",
+                "event_time_precision": "exact",
+            },
+        ],
+    }])
+    assert signals["supervision_report_variances"][0]["comparison_basis"] == "event_time_within_coverage_window"
+
+
+def test_date_only_supervision_reports_compare_only_on_the_same_explicit_date():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    reviews = [
+        {
+            "review_id": "date-a", "supervision_need": "continuous_presence",
+            "coverage_status": "gap", "left_alone_outcome": "unsafe_situation_reported",
+            "reported_by_caregiver_id": "caregiver-a",
+            "event_occurred_at": "2026-12-01", "event_time_precision": "date_only",
+        },
+        {
+            "review_id": "date-b", "supervision_need": "periodic_check_ins",
+            "coverage_status": "confirmed", "left_alone_outcome": "no_concern_reported",
+            "reported_by_caregiver_id": "caregiver-b",
+            "event_occurred_at": "2026-12-01", "event_time_precision": "date_only",
+        },
+    ]
+    signals = build_incident_downstream_signals([{
+        "id": "date-conflict", "category": "supervision_or_left_alone",
+        "status": "open", "evidence_ids": [], "supervision_reviews": reviews,
+    }])
+    assert signals["supervision_report_variances"][0]["comparison_basis"] == "same_reported_event_date"
+    reviews[1]["event_occurred_at"] = "2026-12-02"
+    signals = build_incident_downstream_signals([{
+        "id": "different-date", "category": "supervision_or_left_alone",
+        "status": "open", "evidence_ids": [], "supervision_reviews": reviews,
+    }])
+    assert signals["supervision_report_variances"] == []
