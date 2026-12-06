@@ -330,3 +330,13 @@ def test_empty_structured_daily_care_medication_list_is_not_a_medication_event()
     result = assess_medication_continuity([], [event])
     assert result["counts"]["medication_events"] == 0
     assert result["status"] == "insufficient_recorded_information"
+
+
+def test_medication_review_freshness_discloses_recorded_time_fallback():
+    result = assess_medication_continuity([
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+        assertion("dose", "5 mg"),
+    ])
+    sources = result["medications"][0]["field_review_timestamp_sources"]
+    assert sources["dose"] == "recorded_at_fallback"
