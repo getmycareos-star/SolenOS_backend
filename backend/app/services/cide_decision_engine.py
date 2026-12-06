@@ -1548,6 +1548,8 @@ def _functional_independence_candidates(
                 "qualification": track.get("baseline_qualification"),
                 "baseline_id": baseline_event.get("baseline_id"),
                 "evidence_ids": baseline_event.get("evidence_ids") or [],
+                "baseline_source": baseline_event.get("baseline_source"),
+                "coverage_limitations": baseline_event.get("coverage_limitations") or [],
             } if baseline_event else {}
             combined_evidence_ids = list(dict.fromkeys([
                 *(baseline.get("evidence_ids") or []),

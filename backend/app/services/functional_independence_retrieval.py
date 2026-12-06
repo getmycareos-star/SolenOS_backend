@@ -219,6 +219,7 @@ def load_functional_independence_baselines(
                     "evidence_ids": baseline_evidence_ids,
                     "qualification": "coverage_qualified_personal_historical_baseline",
                     "baseline_source": "derived_read_only_from_accepted_lcr_observations",
+                    "coverage_limitations": coverage.get("limitations") or [],
                 })
     return eligible
 
