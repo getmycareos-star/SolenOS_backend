@@ -777,6 +777,15 @@ def test_lcr_context_excludes_other_caregivers_private_observations_perspectives
         assert "CURRENT CAREGIVER PRIVATE PERSPECTIVE" in perspective_text
         assert "OTHER CAREGIVER EXPLICITLY SHARED PERSPECTIVE" in perspective_text
         assert "OTHER CAREGIVER PRIVATE PERSPECTIVE" not in perspective_text
+        personhood_context = str(
+            (context.get("person_understanding") or {}).get("personhood", {}).get("reported_context", [])
+        )
+        assert "CURRENT CAREGIVER PRIVATE PERSPECTIVE" in personhood_context
+        assert "OTHER CAREGIVER EXPLICITLY SHARED PERSPECTIVE" in personhood_context
+        assert "OTHER CAREGIVER PRIVATE PERSPECTIVE" not in personhood_context
+        assert "OTHER CAREGIVER PRIVATE OBSERVATION" not in str(
+            (context.get("person_understanding") or {}).get("personhood", {}).get("reported_context", [])
+        )
         assert "CURRENT CAREGIVER OWNER CONTEXT" in caregiver_context_text
         assert "CURRENT CAREGIVER PROFILE ATTRIBUTION" in caregiver_context_text
         assert "CURRENT CAREGIVER SESSION ATTRIBUTION" in caregiver_context_text
