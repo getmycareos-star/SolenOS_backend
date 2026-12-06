@@ -2308,8 +2308,17 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
         dose_claim = accepted_current(("dose", "medication_dose", "prescribed_dose"))
         strength_claim = accepted_current(("strength", "medication_strength"))
         instruction_claims = {
-            field: accepted_current((field,))
-            for field in ("formulation", "route", "frequency", "schedule", "prescriber", "effective_from", "effective_to", "pharmacy")
+            field: accepted_current(aliases)
+            for field, aliases in (
+                ("formulation", ("formulation", "medication_formulation")),
+                ("route", ("route", "medication_route")),
+                ("frequency", ("frequency", "medication_frequency")),
+                ("schedule", ("schedule", "medication_schedule", "administration_time")),
+                ("prescriber", ("prescriber", "medication_prescriber", "prescribing_professional")),
+                ("effective_from", ("effective_from", "start_date")),
+                ("effective_to", ("effective_to", "end_date")),
+                ("pharmacy", ("pharmacy", "medication_pharmacy")),
+            )
         }
         active_records.append({
             "medication_id": subject_id,
