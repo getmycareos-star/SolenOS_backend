@@ -47,7 +47,7 @@ _INTENT_PATTERNS = (
         r"communication preference|what (?:would )?make .* comfortable|feel at ease)\b", re.I,
     )),
     ("person_identity", re.compile(
-        r"\b(who is (?:this )?person|tell me about (?:him|her|them|this person)|"
+        r"\b(who is (?:this )?person|who (?:is|was) (?:he|she|they)|tell me about (?:him|her|them|this person)|"
         r"life story|personal background|personal history|interests and roles|"
         r"what makes (?:him|her|them) who (?:he|she|they) (?:is|are))\b", re.I,
     )),
