@@ -33,6 +33,8 @@ def test_detects_increased_assistance_against_first_observed_reference():
     assert profile["baseline"]["level"] == "independent"
     assert profile["current"]["assistance_required"] == "partial_physical_assistance"
     assert profile["change"] == "increased_assistance"
+    assert profile["review_flags"][0]["type"] == "material_functional_change"
+    assert profile["review_flags"][0]["clinical_urgency"] == "not_assessed"
     assert profile["evidence_ids"] == ["e1", "e2"]
     assert profile["baseline"]["provisional"] is True
     assert profile["current"]["observer_label"] == "Family caregiver"
