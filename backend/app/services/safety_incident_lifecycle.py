@@ -419,7 +419,9 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             "evidence_ids": evidence_ids,
             "source_review_state": source_review_state,
             "follow_up_review_required": True,
-            "responsible_person_id": None,
+            "responsible_person_id": incident.get("assigned_to"),
+            "owner_assignment_status": "assigned" if incident.get("assigned_to") else "unassigned",
+            "assignment_note": incident.get("assignment_note"),
             "next_step": "not_recorded",
             "latest_supervision_review": latest_supervision,
             "supervision_coverage_review_required": bool(
