@@ -1376,6 +1376,7 @@ def _augment_person_voice_context_from_database(
     shared_lcr_context: dict[str, Any] | None,
     *,
     limit: int = 500,
+    include_identity_scan: bool = True,
 ) -> dict[str, Any]:
     """Add a bounded, person-scoped Person's Voice scan beyond the general LCR slice."""
     context = dict(shared_lcr_context) if isinstance(shared_lcr_context, dict) else {}
@@ -1417,6 +1418,7 @@ def _augment_person_voice_context_from_database(
             .order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc())
             .limit(identity_limit + 1)
             .all()
+            if include_identity_scan else []
         )
         identity_has_more = len(identity_fetched) > identity_limit
         rows_by_id = {
@@ -1604,11 +1606,18 @@ def build_companion_phase4_context_lines(
     intent = classify_companion_question_intent(question)
     if intent == "general_care_context":
         return []
+    include_identity_context = intent in {
+        "person_identity", "person_preferences", "person_wishes", "caregiver_clarification",
+    }
     person_voice_context = _augment_person_voice_context_from_database(
         db, str(person_id), shared_lcr_context, limit=500,
+        include_identity_scan=include_identity_context,
     )
     voice_records = extract_explicit_person_voice_records(person_voice_context, limit=8)
-    identity_context_records = extract_person_identity_context_records(person_voice_context, limit=4)
+    identity_context_records = (
+        extract_person_identity_context_records(person_voice_context, limit=4)
+        if include_identity_context else []
+    )
     voice_coverage = build_person_voice_retrieval_coverage(
         person_voice_context, voice_records, limit=8,
     )
@@ -1667,7 +1676,11 @@ def build_companion_phase4_context_lines(
                 "expression_summary": voice_expression_summary,
                 "identity_context_records": identity_context_records,
                 "identity_context_retrieval": {
-                    "status": "available" if identity_context_records else "no_attributed_identity_context_found_in_retrieved_slice",
+                    "status": (
+                        "not_requested_for_this_question" if not include_identity_context
+                        else "available" if identity_context_records
+                        else "no_attributed_identity_context_found_in_retrieved_slice"
+                    ),
                     "returned_count": len(identity_context_records),
                     "limit": 4,
                     "interpretation_limit": "No matching record in this bounded retrieval does not prove the person has no meaningful interests, roles, relationships or life experiences.",
