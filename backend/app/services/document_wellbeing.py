@@ -10,7 +10,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.models.care import Evidence
+from app.models.care import Evidence, Person
 from app.models.care_continuity import EvidenceObservation
 from app.services.capture_review import normalize_source_grounded_wellbeing_detail
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
@@ -35,6 +35,21 @@ def persist_document_wellbeing_observation(
     an ambiguous/repeated source span, a duplicate upload, or retired evidence.
     """
     if duplicate_source:
+        return None
+    # Document passages can mention relatives, clinicians, or other residents.
+    # Do not attach their wellbeing to the care recipient merely because the
+    # document was uploaded into this person's record.
+    person_name = db.query(Person.name).filter(Person.id == person_id).scalar()
+    def normalized_subject(value: Any) -> str:
+        import re
+        return re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold()).strip()
+    subject_key = normalized_subject(candidate.get("subject"))
+    person_key = normalized_subject(person_name)
+    explicit_patient_roles = {
+        "patient", "the patient", "resident", "the resident",
+        "care recipient", "the care recipient", "client", "the client",
+    }
+    if not subject_key or (subject_key not in explicit_patient_roles and subject_key != person_key):
         return None
     evidence = db.query(Evidence).filter(
         Evidence.id == evidence_id,
