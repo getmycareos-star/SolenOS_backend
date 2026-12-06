@@ -595,6 +595,15 @@ def test_postgres_person_voice_review_window_requires_fresh_state_and_does_not_v
     finally:
         db.close()
 
+    unreviewed_freshness = client.get(
+        f"/api/v1/care-continuity/freshness/{session['person']['id']}",
+        headers=headers,
+    )
+    assert unreviewed_freshness.status_code == 200, unreviewed_freshness.text
+    unreviewed_item = next(item for item in unreviewed_freshness.json() if item["assertion_id"] == assertion_id)
+    assert unreviewed_item["status"] == "not_reviewed"
+    assert unreviewed_item["reviewed_at"] is None
+
     stale = client.patch(
         f"/api/v1/care-continuity/assertions/{assertion_id}/status",
         headers=headers,
