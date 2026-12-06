@@ -73,7 +73,8 @@ def test_history_event_is_not_promoted_to_current_medication():
     )
     result = assess_medication_continuity([], [event])
     assert result["medications"] == []
-    assert result["reported_administration_events"][0]["event_id"] == "event-3"
+    assert result["reported_medication_events"][0]["event_id"] == "event-3"
+    assert result["reported_administration_events"] == []
 
 
 def test_causal_and_prescription_safety_boundaries_are_explicit():
