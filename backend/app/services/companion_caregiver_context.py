@@ -116,7 +116,7 @@ def _safe_adaptation_capacity(event) -> dict | None:
     available_time = data.get("available_time")
     if capacity not in {"very_limited", "limited", "normal", "unknown"}:
         return None
-    if available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
+    if available_time is not None and available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
         return None
     occurred_at = _iso_value(getattr(event, "occurred_at", None))
     return {
