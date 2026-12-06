@@ -22,6 +22,10 @@ Classification uses exact normalized structured attributes. Free-text titles,
 descriptions and source passages are not used to guess a domain. Unknown attributes
 remain unclassified.
 
+## Daily Care extraction
+
+Daily Care now applies a conservative, source-span-bound mapping to exact caregiver wording for appetite and eating difficulty, drinking, weight measurements, sleep and sleep duration, energy, bowel changes, and physical discomfort. Explicit numeric measurements are retained with recognized units. A small allowlist of plain-language descriptions can be retained as reported states (for example, reduced appetite or disrupted sleep) so later reports can be compared. Negation and hedging remain attached to the observation. The extractor does not convert relative phrases such as “last night” into a calendar timestamp, infer an amount from “drank less,” or label a clinical condition. Every candidate still requires an exact source quote and remains a reported observation, not an accepted clinical fact.
+
 ## Current pattern rules
 
 1. A pattern requires a person-scoped structured record, an explicit event or
@@ -40,7 +44,9 @@ remain unclassified.
    and a shared 14-day window.
 8. Weight measurements are normalized only for recognized kg and lb units. The
    output is arithmetic, not a malnutrition threshold or diagnosis.
-9. Missing observations are not interpreted as normal intake, normal sleep, or
+9. Explicit qualitative state sequences are compared only for a small allowlist of
+   caregiver-reported descriptions. They are not clinical scales or severity grades.
+10. Missing observations are not interpreted as normal intake, normal sleep, or
    absence of discomfort.
 
 ## Caregiver-facing interpretation
