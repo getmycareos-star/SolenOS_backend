@@ -6179,3 +6179,62 @@ def test_shared_reconciliation_never_runs_event_detector_for_assertion_or_numeri
     finally:
         teardown_db()
 
+
+
+def test_subject_scoped_observation_coverage_api_persists_and_reads_exact_scope():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person = Person(id="coverage-subject-api-person", name="Subject coverage API")
+        caregiver = Caregiver(
+            id="coverage-subject-api-caregiver",
+            name="Subject coverage caregiver",
+            email="coverage-subject-api@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.commit()
+        token = issue_scoped_session(db, person, caregiver)
+        person_id = person.id
+        db.close()
+        client = TestClient(app)
+        headers = {"Authorization": f"Bearer {token}"}
+        start = "2026-10-01T00:00:00+00:00"
+        end = "2026-10-08T00:00:00+00:00"
+        created = client.post(
+            "/api/v1/change/coverage",
+            headers=headers,
+            json={
+                "person_id": person_id,
+                "subject_type": "daily_activity",
+                "subject_id": "dressing",
+                "window_start": start,
+                "window_end": end,
+                "coverage_status": "covered",
+                "source_evidence_ids": [],
+                "rationale": "Dressing was explicitly observed throughout this interval.",
+            },
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["subject_id"] == "dressing"
+
+        exact = client.get(
+            f"/api/v1/change/coverage/{person_id}",
+            headers=headers,
+            params={"subject_type": "daily_activity", "subject_id": "dressing", "window_start": start, "window_end": end},
+        )
+        assert exact.status_code == 200, exact.text
+        assert exact.json()["coverage_status"] == "covered"
+        assert exact.json()["subject_id"] == "dressing"
+
+        domain = client.get(
+            f"/api/v1/change/coverage/{person_id}",
+            headers=headers,
+            params={"subject_type": "daily_activity", "window_start": start, "window_end": end},
+        )
+        assert domain.status_code == 200, domain.text
+        assert domain.json()["coverage_status"] == "unknown"
+        assert domain.json()["records"] == []
+    finally:
+        teardown_db()
