@@ -142,7 +142,14 @@ def validate_healthcare_interaction_payload(payload: dict[str, Any]) -> dict[str
     if not isinstance(interaction_type, str) or interaction_type.strip().casefold() not in _INTERACTION_TYPES:
         raise HTTPException(status_code=422, detail="healthcareInteraction.type is not supported")
     _aware_datetime(interaction.get("occurred_at"), "healthcareInteraction.occurred_at")
-    for key in ("provider", "facility", "summary", "reason", "source_document_id"):
+    _aware_datetime(interaction.get("admitted_at"), "healthcareInteraction.admitted_at")
+    _aware_datetime(interaction.get("discharged_at"), "healthcareInteraction.discharged_at")
+    if interaction.get("admitted_at") is not None and interaction.get("discharged_at") is not None:
+        admitted_at = datetime.fromisoformat(interaction["admitted_at"].strip().replace("Z", "+00:00"))
+        discharged_at = datetime.fromisoformat(interaction["discharged_at"].strip().replace("Z", "+00:00"))
+        if discharged_at < admitted_at:
+            raise HTTPException(status_code=422, detail="healthcareInteraction.discharged_at cannot occur before admitted_at")
+    for key in ("provider", "facility", "summary", "reason", "admission_reason", "discharge_destination", "source_document_id"):
         if key in interaction:
             _text(interaction.get(key), f"healthcareInteraction.{key}")
 
