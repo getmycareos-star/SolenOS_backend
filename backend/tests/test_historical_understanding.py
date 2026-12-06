@@ -1392,3 +1392,25 @@ def test_different_claims_without_shared_context_are_not_assumed_to_conflict():
     })["caregiver_perspectives"]
     assert result["statement_count"] == 2
     assert result["different_perspective_count"] == 0
+
+
+def test_has_more_overrides_inconsistent_complete_flags_for_decision_history():
+    result = build_historical_understanding({
+        "sources": {
+            "decisions": {
+                "status": "available",
+                "returned_history_complete": True,
+                "has_more": True,
+                "items": [{"id": "decision-a", "decision_text": "Review support", "decision_status": "recorded"}],
+            },
+            "decision_outcomes": {
+                "status": "empty",
+                "returned_history_complete": True,
+                "has_more": False,
+                "items": [],
+            },
+        },
+    })["decision_support"]
+    assert result["history_complete"] is False
+    assert result["decisions"][0]["outcome_status"] == "outcome_not_returned_or_history_incomplete"
+    assert result["follow_up_candidate_count"] == 0
