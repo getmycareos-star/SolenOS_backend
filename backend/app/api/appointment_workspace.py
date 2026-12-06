@@ -46,7 +46,10 @@ from app.services.care_continuity import (
 )
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.appointment_followup_sync import sync_appointment_followups
-from app.services.healthcare_interaction_contract import validate_healthcare_interaction_payload
+from app.services.healthcare_interaction_contract import (
+    validate_healthcare_interaction_payload,
+    validate_healthcare_interaction_evidence_references,
+)
 from app.services.lcr_context import build_lcr_context
 from app.services.cide_decision_engine import load_current_cide_decision_context
 
@@ -345,6 +348,7 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
     person_id, caregiver_id = _scope(request, db)
     _require_appointment_permission(request, db, person_id, caregiver_id, "add_evidence", read_only=False)
     validate_healthcare_interaction_payload(payload.payload)
+    validate_healthcare_interaction_evidence_references(db, person_id, payload.payload)
     if len(json.dumps(payload.payload, ensure_ascii=False, default=str)) > 100_000:
         raise HTTPException(status_code=413, detail="Appointment workspace payload exceeds 100 KB")
     if payload.appointment_id:
@@ -2614,6 +2618,7 @@ def update_appointment_workspace(record_id: str, payload: AppointmentWorkspaceUp
     person_id, caregiver_id = _scope(request, db)
     _require_appointment_permission(request, db, person_id, caregiver_id, "add_evidence", read_only=False)
     validate_healthcare_interaction_payload(payload.payload)
+    validate_healthcare_interaction_evidence_references(db, person_id, payload.payload)
     if len(json.dumps(payload.payload, ensure_ascii=False, default=str)) > 100_000:
         raise HTTPException(status_code=413, detail="Appointment workspace payload exceeds 100 KB")
     row = db.query(AppointmentWorkspaceRecord).filter(
