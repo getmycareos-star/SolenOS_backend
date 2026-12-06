@@ -452,3 +452,30 @@ def test_shared_assessment_marks_partial_source_as_partial_even_if_no_patterns_f
     assert result["status"] == "partial"
     assert result["history_complete"] is False
     assert "no pattern found here does not establish" in result["interpretation_limit"]
+
+
+
+def test_fluid_measurement_sequence_excludes_days_with_multiple_unreconciled_measurements():
+    rows = [
+        observation("drink-a", "fluid_intake", 4, value="200", units="ml", evidence=["source-a"]),
+        observation("drink-b", "fluid_intake", 4, value="300", units="ml", evidence=["source-b"]),
+        observation("drink-c", "fluid_intake", 2, value="450", units="ml", evidence=["source-c"]),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    assert not any(
+        item["pattern_type"] == "wellbeing_fluid_volume_measurement_sequence"
+        for item in result
+    )
+
+
+def test_sleep_measurement_sequence_excludes_overlapping_same_day_intervals():
+    rows = [
+        observation("sleep-a", "sleep_duration", 5, value="2", units="hours", evidence=["source-a"]),
+        observation("sleep-b", "sleep_duration", 5, value="3", units="hours", evidence=["source-b"]),
+        observation("sleep-c", "sleep_duration", 1, value="6", units="hours", evidence=["source-c"]),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    assert not any(
+        item["pattern_type"] == "wellbeing_sleep_duration_measurement_sequence"
+        for item in result
+    )
