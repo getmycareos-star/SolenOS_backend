@@ -329,7 +329,7 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
                 subject_type="person",
                 subject_id=person_id,
                 field="observation",
-                assertion_kind="document_reviewed_observation",
+                assertion_kind="time_bound_observation",
                 asserted_value="The patient needs assistance with bathing.",
                 source_label="Occupational therapy assessment",
                 source_text=quote,

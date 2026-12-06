@@ -137,7 +137,7 @@ def load_functional_independence_observations(
         .filter(
             CareAssertion.person_id == person_id,
             CareAssertion.field == "observation",
-            CareAssertion.assertion_kind == "document_reviewed_observation",
+            CareAssertion.assertion_kind.in_(("document_reviewed_observation", "time_bound_observation")),
             CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
             CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
         )
