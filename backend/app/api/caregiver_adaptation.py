@@ -926,6 +926,7 @@ def get_caregiver_adaptation_outcomes(
     effort_truncated = len(effort_rows) > 100
     effort_rows = effort_rows[:100]
     effort_distribution: dict[str, int] = {}
+    effort_by_adaptation_version: dict[str, dict[str, int]] = {}
     effort_observations = []
     for row in effort_rows:
         data = row.event_data if isinstance(row.event_data, dict) else {}
@@ -933,6 +934,11 @@ def get_caregiver_adaptation_outcomes(
         if change not in {"much_less", "a_little_less", "about_the_same", "a_little_more", "much_more", "not_sure"}:
             continue
         effort_distribution[change] = effort_distribution.get(change, 0) + 1
+        version = data.get("adaptation_version")
+        if isinstance(version, int) and not isinstance(version, bool):
+            version_key = str(version)
+            version_counts = effort_by_adaptation_version.setdefault(version_key, {})
+            version_counts[change] = version_counts.get(change, 0) + 1
         if len(effort_observations) < 20:
             effort_observations.append({
                 "workflow": data.get("workflow"),
@@ -956,6 +962,7 @@ def get_caregiver_adaptation_outcomes(
         "duration_comparisons": duration_comparisons,
         "effort_observations_90d": len(effort_distribution) and sum(effort_distribution.values()) or 0,
         "effort_change_distribution_90d": effort_distribution,
+        "effort_change_by_adaptation_version_90d": effort_by_adaptation_version,
         "effort_observations": effort_observations,
         "effort_observations_truncated": effort_truncated,
         "workflow_activity_consent": "active" if learning_consent_active else "not_enabled",
