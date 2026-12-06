@@ -1,5 +1,7 @@
 """PostgreSQL API and append-only persistence tests for significance review decisions."""
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -451,3 +453,42 @@ def test_postgres_significance_review_database_rejects_invalid_direct_writes():
             db.rollback()
     finally:
         db.close()
+
+def test_postgres_significance_review_serializes_concurrent_stale_writers():
+    client = TestClient(app)
+    owner, headers = _session(client, "Significance review concurrent writer")
+    assessment_id, source_id = _assessment(owner["person"]["id"])
+    barrier = Barrier(2)
+
+    def submit(action: str):
+        barrier.wait(timeout=10)
+        return client.post(
+            f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+            headers=headers,
+            json={
+                "action": action,
+                "reason": f"Concurrent caregiver review decision: {action}.",
+                "evidence_ids": [source_id],
+                "expected_previous_review_id": None,
+            },
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(submit, "acknowledge"),
+            executor.submit(submit, "follow_up"),
+        ]
+        responses = [future.result(timeout=30) for future in futures]
+
+    assert sorted(response.status_code for response in responses) == [201, 409], [
+        (response.status_code, response.text) for response in responses
+    ]
+    history = client.get(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+    )
+    assert history.status_code == 200, history.text
+    body = history.json()
+    assert len(body["reviews"]) == 1
+    assert body["reviews"][0]["sequence_number"] == 1
+    assert body["review_status"] in {"acknowledge", "follow_up"}
