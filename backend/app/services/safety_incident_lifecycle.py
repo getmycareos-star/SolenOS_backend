@@ -1,0 +1,182 @@
+"""Append-only safety incident lifecycle journal built on safety_events.
+
+The journal is deliberately separate from LCR facts: it records caregiver workflow
+and review decisions, never promotes inferred text into accepted care observations.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.safety_enums import SafetyEventType
+from app.models.safety import SafetyEventModel
+
+JOURNAL_PREFIX = "solenos_safety_incident_v1:"
+VALID_CATEGORIES = {
+    "fall_or_near_fall", "wandering_or_getting_lost",
+    "mobility_or_transfer_change", "environmental_hazard",
+    "supervision_or_left_alone", "injury_or_physical_harm",
+    "other_unsafe_situation",
+}
+VALID_STATUSES = {"open", "under_review", "action_planned", "monitoring", "resolved", "dismissed"}
+TRANSITIONS = {
+    "open": {"under_review", "action_planned", "monitoring", "resolved", "dismissed"},
+    "under_review": {"action_planned", "monitoring", "resolved", "dismissed", "open"},
+    "action_planned": {"under_review", "monitoring", "resolved", "open"},
+    "monitoring": {"under_review", "action_planned", "resolved", "open"},
+    "resolved": {"open"},
+    "dismissed": {"open"},
+}
+
+
+def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
+    if event.subject_type != "safety_incident" or not (event.description or "").startswith(JOURNAL_PREFIX):
+        return None
+    try:
+        value = json.loads(event.description[len(JOURNAL_PREFIX):])
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) -> list[dict[str, Any]]:
+    rows = (
+        db.query(SafetyEventModel)
+        .filter(SafetyEventModel.person_id == person_id, SafetyEventModel.subject_type == "safety_incident")
+        .order_by(SafetyEventModel.timestamp.asc(), SafetyEventModel.id.asc())
+        .all()
+    )
+    projections: dict[str, dict[str, Any]] = {}
+    for event in rows:
+        payload = _decode(event)
+        if not payload:
+            continue
+        incident_id = str(event.subject_id)
+        projection = projections.get(incident_id)
+        if payload.get("action") == "created":
+            if projection is not None:
+                continue
+            projection = {
+                "id": incident_id, "person_id": person_id,
+                "category": payload["category"], "summary": payload["summary"],
+                "event_occurred_at": payload.get("event_occurred_at"),
+                "event_time_precision": payload.get("event_time_precision", "unknown"),
+                "evidence_ids": payload.get("evidence_ids", []),
+                "status": "open", "resolution_note": None,
+                "hazard_mitigation": None, "assigned_to": None,
+                "created_at": event.timestamp.isoformat() if event.timestamp else None,
+                "updated_at": event.timestamp.isoformat() if event.timestamp else None,
+                "created_by_caregiver_id": event.created_by_caregiver_id,
+                "history": [],
+            }
+            projections[incident_id] = projection
+        elif projection is None:
+            # Ignore orphan updates rather than synthesizing an incident.
+            continue
+        if projection is None:
+            continue
+        action = payload.get("action")
+        if action != "created":
+            if action == "status_changed":
+                projection["status"] = payload["status"]
+                projection["resolution_note"] = payload.get("resolution_note")
+            elif action == "hazard_mitigation_recorded":
+                projection["hazard_mitigation"] = payload["mitigation"]
+            elif action == "assignment_changed":
+                projection["assigned_to"] = payload.get("assigned_to")
+            elif action == "evidence_linked":
+                projection["evidence_ids"] = sorted(set(projection["evidence_ids"]) | set(payload.get("evidence_ids", [])))
+            projection["updated_at"] = event.timestamp.isoformat() if event.timestamp else None
+        projection["history"].append({
+            "action": action, "at": event.timestamp.isoformat() if event.timestamp else None,
+            "caregiver_id": event.created_by_caregiver_id,
+            "details": {k: v for k, v in payload.items() if k != "action"},
+        })
+    result = list(projections.values())
+    if not include_closed:
+        result = [item for item in result if item["status"] not in {"resolved", "dismissed"}]
+    return sorted(result, key=lambda item: item.get("updated_at") or "", reverse=True)
+
+
+def append_incident_event(
+    db: Session, *, person_id: str, caregiver_id: str, incident_id: str,
+    payload: dict[str, Any], event_type: SafetyEventType,
+    evidence_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    encoded = JOURNAL_PREFIX + json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    row = SafetyEventModel(
+        id=str(uuid.uuid4()), event_type=event_type, person_id=person_id,
+        subject_type="safety_incident", subject_id=incident_id,
+        description=encoded, evidence_ids=evidence_ids or [],
+        input_claims=[], violations=[], policy_references=["safety-incident-lifecycle.v1"],
+        timestamp=datetime.now(timezone.utc), created_by_caregiver_id=caregiver_id,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def validate_incident_creation(payload: dict[str, Any]) -> dict[str, Any]:
+    category = str(payload.get("category") or "")
+    summary = str(payload.get("summary") or "").strip()
+    if category not in VALID_CATEGORIES:
+        raise ValueError("Unsupported safety incident category")
+    if not summary or len(summary) > 2000:
+        raise ValueError("A summary between 1 and 2000 characters is required")
+    event_time = payload.get("event_occurred_at")
+    precision = str(payload.get("event_time_precision") or ("unknown" if not event_time else "exact"))
+    if precision not in {"exact", "approximate", "date_only", "unknown"}:
+        raise ValueError("Invalid event time precision")
+    if precision == "unknown" and event_time:
+        raise ValueError("Unknown event time cannot include a timestamp")
+    if precision != "unknown" and not event_time:
+        raise ValueError("A stated event time precision requires an event time")
+    if event_time and len(str(event_time)) > 64:
+        raise ValueError("Event time is invalid")
+    evidence_ids = payload.get("evidence_ids") or []
+    if not isinstance(evidence_ids, list) or len(evidence_ids) > 100 or any(not isinstance(item, str) or not item for item in evidence_ids):
+        raise ValueError("Evidence references must be a list of at most 100 IDs")
+    if len(set(evidence_ids)) != len(evidence_ids):
+        raise ValueError("Duplicate evidence references are not allowed")
+    return {
+        "category": category, "summary": summary,
+        "event_occurred_at": str(event_time) if event_time else None,
+        "event_time_precision": precision, "evidence_ids": evidence_ids,
+    }
+
+
+def validate_status_change(current: str, payload: dict[str, Any]) -> dict[str, Any]:
+    target = str(payload.get("status") or "")
+    if target not in VALID_STATUSES or target not in TRANSITIONS.get(current, set()):
+        raise ValueError("That incident status transition is not allowed")
+    note = str(payload.get("resolution_note") or "").strip() or None
+    if target in {"resolved", "dismissed"} and not note:
+        raise ValueError("A resolution or dismissal note is required")
+    if note and len(note) > 2000:
+        raise ValueError("The resolution note is too long")
+    return {"action": "status_changed", "status": target, "resolution_note": note}
+
+
+def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
+    action = str(payload.get("action_taken") or "").strip()
+    status = str(payload.get("status") or "")
+    if not action or len(action) > 2000:
+        raise ValueError("Describe the mitigation action (up to 2000 characters)")
+    if status not in {"planned", "in_progress", "reported_complete", "verified_complete", "not_effective"}:
+        raise ValueError("Invalid mitigation status")
+    verifier_note = str(payload.get("verification_note") or "").strip() or None
+    if status == "verified_complete" and not verifier_note:
+        raise ValueError("A verification note is required before marking mitigation verified")
+    return {
+        "action": "hazard_mitigation_recorded",
+        "mitigation": {
+            "action_taken": action, "status": status,
+            "verification_note": verifier_note,
+            "verified_by_caregiver_id": payload.get("verified_by_caregiver_id"),
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+        },
+    }
