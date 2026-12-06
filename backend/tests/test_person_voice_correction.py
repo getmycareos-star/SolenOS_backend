@@ -684,3 +684,61 @@ def test_postgres_person_voice_can_preserve_professional_documentation_without_a
     assert context["person_expression"] is None
     assert context["communication_method"] is None
     assert context["assent_inferred"] is False
+
+
+def test_decision_correction_replay_compares_all_person_participation_fields():
+    from types import SimpleNamespace
+    from app.api.person_voice import PersonVoiceCorrection, _same_correction
+
+    payload_data = _correction_payload()
+    payload_data.update({
+        "category": "decision_participation",
+        "asserted_value": "Decision considered: whether to change the morning routine.",
+        "decision_under_consideration": "Whether to change the morning routine",
+        "decision_context": "The person was offered two options.",
+        "participation": "shared_preference",
+        "person_expression": "I prefer the current routine.",
+        "outcome": "deferred",
+        "relationship_to_wishes": "not_assessed",
+        "rationale": "The family agreed to revisit the question.",
+        "unresolved_questions": "Whether this preference is consistent.",
+        "support_used": "Picture choices and extra time.",
+    })
+    payload = PersonVoiceCorrection(**payload_data)
+    context = {
+        "supersedes_assertion_id": "prior-decision-assertion",
+        "category": "decision_participation",
+        "source_kind": payload.source_kind,
+        "contributor_label": payload.contributor_label,
+        "communication_method": payload.communication_method,
+        "support_used": payload.support_used,
+        "event_time_text": payload.event_time_text,
+        "correction_reason": payload.correction_reason,
+        "record_kind": "care_decision_participation",
+        "decision_under_consideration": payload.decision_under_consideration,
+        "decision_context": payload.decision_context,
+        "participation": payload.participation,
+        "person_expression": payload.person_expression,
+        "support_provided": payload.support_used,
+        "outcome": payload.outcome,
+        "relationship_to_wishes": payload.relationship_to_wishes,
+        "rationale": payload.rationale,
+        "unresolved_questions": payload.unresolved_questions,
+    }
+    replacement = SimpleNamespace(
+        assertion_status="reported",
+        asserted_value=payload.asserted_value,
+        event_time_text=payload.event_time_text,
+        source_context=context,
+    )
+    assert _same_correction(replacement, payload, "prior-decision-assertion") is True
+
+    changed_decision = payload.model_copy(update={
+        "decision_under_consideration": "A different care decision",
+    })
+    assert _same_correction(replacement, changed_decision, "prior-decision-assertion") is False
+
+    changed_expression = payload.model_copy(update={
+        "person_expression": "I would rather do this later.",
+    })
+    assert _same_correction(replacement, changed_expression, "prior-decision-assertion") is False
