@@ -11,7 +11,7 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated PostgreSQL DATABASE_URL")
 
 from app.main import app
-from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile
+from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile, CaregiverAdaptationRevision
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
 Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False) if engine else None
@@ -56,6 +56,10 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert saved.status_code == 200, saved.text
     assert saved.json()["version"] == 1
     assert saved.json()["preferences"]["communication_style"] == "concise"
+    revisions = client.get("/api/v1/caregiver/adaptation/revisions", headers=headers)
+    assert revisions.status_code == 200, revisions.text
+    assert [item["version"] for item in revisions.json()["items"]] == [1]
+    assert revisions.json()["items"][0]["snapshot"]["preferences"]["communication_style"] == "concise"
 
     stale = client.put(
         "/api/v1/caregiver/adaptation",
@@ -122,6 +126,9 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         json={"expected_version": 0, "preferences": {"communication_style": "detailed"}},
     )
     assert invited_saved.status_code == 200, invited_saved.text
+    invited_revisions = client.get("/api/v1/caregiver/adaptation/revisions", headers=invited_headers)
+    assert invited_revisions.status_code == 200, invited_revisions.text
+    assert [item["version"] for item in invited_revisions.json()["items"]] == [1]
     invited_readback = client.get("/api/v1/caregiver/adaptation", headers=invited_headers)
     assert invited_readback.json()["preferences"]["communication_style"] == "detailed"
     first_still_private = client.get("/api/v1/caregiver/adaptation", headers=new_headers)
@@ -147,6 +154,13 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
         assert row.version == 1
+        revision = db.query(CaregiverAdaptationRevision).filter_by(
+            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
+        ).one()
+        revision.snapshot = {"tampered": True}
+        with pytest.raises(Exception):
+            db.commit()
+        db.rollback()
         immutable = db.query(CaregiverAdaptationEvent).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
