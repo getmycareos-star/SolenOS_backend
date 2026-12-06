@@ -1543,7 +1543,7 @@ def _functional_independence_candidates(
                 "basis": "coverage_qualified_personal_historical_baseline"
                     if track.get("baseline_qualification") == "coverage_qualified_personal_historical_baseline"
                     else "earliest_explicit_observation",
-                "provisional": track.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline",
+                "provisional": baseline_event.get("provisional", track.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline"),
                 "measure": measure,
                 "qualification": track.get("baseline_qualification"),
                 "baseline_id": baseline_event.get("baseline_id"),

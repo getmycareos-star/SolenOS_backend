@@ -761,7 +761,7 @@ def build_functional_independence_intelligence(
                     else "earliest_explicit_observation"
                 ),
                 "measure": primary_measure,
-                "provisional": primary.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline",
+                "provisional": baseline.get("provisional", primary.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline"),
                 "qualification": primary.get("baseline_qualification"),
                 "baseline_id": baseline.get("baseline_id"),
                 "baseline_source": baseline.get("baseline_source"),
