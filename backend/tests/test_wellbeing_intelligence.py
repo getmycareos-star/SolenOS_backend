@@ -522,3 +522,18 @@ def test_weight_sequence_excludes_multiple_unreconciled_same_day_weigh_ins():
         item["pattern_type"] == "wellbeing_weight_measurement_sequence"
         for item in result
     )
+
+
+
+def test_wellbeing_pattern_preserves_source_subject_label():
+    rows = [
+        observation("mother-1", "appetite", 4, evidence=["source-1"], subject_label="Mother"),
+        observation("mother-2", "appetite", 2, evidence=["source-2"], subject_label="Mother"),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    recurrence = next(
+        item for item in result
+        if item["pattern_type"] == "wellbeing_domain_recurrence"
+    )
+    assert recurrence["subject_label"] == "mother"
+    assert all(record["subject_label"] == "Mother" for record in recurrence["records"])
