@@ -289,6 +289,22 @@ def _source_record_snapshots(
     records_truncated = len(records) > 20
     return records[:20], eligible_ids, retired_ids, unresolved_ids, records_truncated
 
+
+def _baseline_is_usable(change: Change, baseline_row: Baseline | None) -> bool:
+    if baseline_row is None:
+        return False
+    return bool(
+        _value(baseline_row.confidence) in {"high", "moderate"}
+        and _value(baseline_row.coverage_status) == "covered"
+        and _value(baseline_row.history_completeness) == "complete"
+        and baseline_row.is_active is True
+        and baseline_row.is_stable is True
+        and baseline_row.superseded_by_baseline_id is None
+        and not bool(baseline_row.documentation_bias_flag)
+        and _value(change.current_coverage_status) == "covered"
+    )
+
+
 def _change_candidate(db: Session, change: Change, now: datetime, baseline_lookup: dict[str, Baseline] | None = None, source_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     verdict = _value(change.significance_verdict)
     change_type = _value(change.change_type)
@@ -299,17 +315,7 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
     baseline_coverage = _value(baseline_row.coverage_status) if baseline_row else "unknown"
     baseline_history = _value(baseline_row.history_completeness) if baseline_row else "unknown"
     current_coverage = _value(change.current_coverage_status) or "unknown"
-    baseline_usable = bool(
-        baseline_row
-        and baseline_status in {"high", "moderate"}
-        and baseline_coverage == "covered"
-        and baseline_history == "complete"
-        and baseline_row.is_active is True
-        and baseline_row.is_stable is True
-        and baseline_row.superseded_by_baseline_id is None
-        and not bool(baseline_row.documentation_bias_flag)
-        and current_coverage == "covered"
-    )
+    baseline_usable = _baseline_is_usable(change, baseline_row)
     baseline_comparison = {
         "baseline_id": str(change.baseline_id) if change.baseline_id else None,
         "baseline_confidence": baseline_status,
@@ -441,7 +447,7 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
     )
 
 
-def _situation_candidate(situation: Situation, now: datetime, change_lookup: dict[str, Change] | None = None, source_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
+def _situation_candidate(situation: Situation, now: datetime, change_lookup: dict[str, Change] | None = None, source_lookup: dict[str, dict[str, Any]] | None = None, baseline_lookup: dict[str, Baseline] | None = None) -> dict[str, Any] | None:
     state = _value(situation.state)
     kind = _value(situation.situation_type)
     if state == "improving" or kind == "recovery_trajectory":
@@ -480,6 +486,19 @@ def _situation_candidate(situation: Situation, now: datetime, change_lookup: dic
         raw_evidence_ids, source_lookup,
     )
     pattern_ids = sorted({str(x) for x in (situation.pattern_ids or []) if x})
+    usable_baseline_changes = [
+        change for change in linked_changes
+        if baseline_lookup is not None and _baseline_is_usable(
+            change, baseline_lookup.get(str(change.baseline_id)) if change.baseline_id else None,
+        )
+    ]
+    if (
+        baseline_lookup is not None
+        and (state == "improving" or kind == "recovery_trajectory")
+        and not usable_baseline_changes
+    ):
+        classification, urgency = "clarification_required", "unknown"
+        action = "Some reports describe improvement, but there is not yet a reliable personal baseline to compare them with. Keep recording what the person can do; do not assume recovery."
     if change_lookup is not None and classification != "clarification_required" and not evidence_ids:
         classification, urgency = "clarification_required", "unknown"
         action = "There are not enough linked care records to support this change yet. Review the original notes before treating it as established."
@@ -498,6 +517,8 @@ def _situation_candidate(situation: Situation, now: datetime, change_lookup: dic
                 "previous_state": change.previous_state,
                 "current_state": change.current_state,
                 "evidence_ids": [str(x) for x in (change.evidence_ids or []) if x],
+                "baseline_id": str(change.baseline_id) if change.baseline_id else None,
+                "baseline_usable": change in usable_baseline_changes,
                 "created_at": _iso(change.created_at),
             } for change in linked_changes
         ],
@@ -548,6 +569,11 @@ def _situation_candidate(situation: Situation, now: datetime, change_lookup: dic
         missing_information=(
             ["The cause of this change has not been established."]
             if state in {"worsening", "improving"} else []
+        ) + (
+            ["A reliable personal baseline is not yet available for this comparison."]
+            if baseline_lookup is not None
+            and (state == "improving" or kind == "recovery_trajectory")
+            and not usable_baseline_changes else []
         ) + (
             ["Some linked source records are no longer eligible or could not be found."]
             if retired_source_ids or unresolved_source_ids else []
@@ -1107,7 +1133,7 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         if candidate:
             candidates.append(candidate)
     for situation in situations:
-        candidate = _situation_candidate(situation, now, change_lookup, source_lookup)
+        candidate = _situation_candidate(situation, now, change_lookup, source_lookup, baseline_lookup)
         if candidate:
             candidates.append(candidate)
     emergency_truncated = bool(db.info.pop("cide_emergency_scan_truncated", False))

@@ -248,3 +248,33 @@ def test_situation_decision_includes_linked_change_evidence_and_does_not_claim_r
     assert candidate["evidence_ids"] == ["e1"]
     assert candidate["source_snapshot"]["supporting_changes"][0]["change_id"] == "change-1"
     assert candidate["source_snapshot"]["evidence_records"][0]["source_excerpt"] == "Walking required more help."
+
+
+def test_situation_improvement_without_reliable_personal_baseline_requires_clarification():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    change = SimpleNamespace(
+        id="change-no-baseline", evidence_ids=["e1"], baseline_id=None,
+        explanation="Walking appeared easier in a recent report.",
+        previous_state="needs assistance", current_state="walked more independently",
+        created_at=now,
+    )
+    situation = SimpleNamespace(
+        state="improving", situation_type="recovery_trajectory",
+        signal_ids=["e1"], change_ids=["change-no-baseline"], pattern_ids=[],
+        id="situation-no-baseline", person_id="person-1", title="Walking may be improving",
+        description="One report describes easier walking.", explanation=None,
+        temporal_start=now, temporal_end=now, alternative_interpretations=[],
+        confidence=0.7, context=[],
+    )
+    source_lookup = {
+        "e1": {
+            "record_type": "evidence", "source_id": "e1", "eligible": True,
+            "retired": False, "source_excerpt": "Walking appeared easier.",
+        }
+    }
+    candidate = _situation_candidate(
+        situation, now, {"change-no-baseline": change}, source_lookup, {},
+    )
+    assert candidate["classification"] == "clarification_required"
+    assert candidate["urgency"] == "unknown"
+    assert any("personal baseline" in item.lower() for item in candidate["missing_information"])
