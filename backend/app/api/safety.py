@@ -744,13 +744,23 @@ def create_safety_incident(
         raise HTTPException(status_code=422, detail=str(exc))
     evidence_ids = incident["evidence_ids"]
     if evidence_ids:
-        rows = db.query(Evidence.id).filter(
+        rows = db.query(Evidence).filter(
             Evidence.person_id == authorized_person_id,
             Evidence.id.in_(evidence_ids),
-            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
         ).all()
         if len(rows) != len(evidence_ids):
-            raise HTTPException(status_code=404, detail="One or more evidence records were not found in this care record")
+            raise HTTPException(
+                status_code=404,
+                detail="One or more evidence records were not found in this care record",
+            )
+        if any(
+            str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+            for row in rows
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Withdrawn or retired evidence cannot support a new safety incident",
+            )
     incident_id = str(uuid.uuid4())
     try:
         append_incident_event(
@@ -992,13 +1002,23 @@ def update_safety_incident(
                 raise ValueError("Evidence references must be unique IDs")
             if len(set(evidence_ids)) != len(evidence_ids):
                 raise ValueError("Evidence references must be unique IDs")
-            found = db.query(Evidence.id).filter(
+            linked_rows = db.query(Evidence).filter(
                 Evidence.person_id == authorized_person_id,
                 Evidence.id.in_(evidence_ids),
-                Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
-            ).count()
-            if found != len(evidence_ids):
-                raise HTTPException(status_code=404, detail="One or more evidence records were not found in this care record")
+            ).all()
+            if len(linked_rows) != len(evidence_ids):
+                raise HTTPException(
+                    status_code=404,
+                    detail="One or more evidence records were not found in this care record",
+                )
+            if any(
+                str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+                for row in linked_rows
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Withdrawn or retired evidence cannot be linked to a current safety incident",
+                )
             event_payload = {"action": "evidence_linked", "evidence_ids": evidence_ids}
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
         else:
