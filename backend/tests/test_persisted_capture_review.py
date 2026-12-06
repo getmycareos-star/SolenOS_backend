@@ -1253,6 +1253,11 @@ def test_functional_extraction_understands_common_adl_assessment_terms():
     "pharmacy_unavailable",
     "possible_side_effect",
     "treatment_changed",
+    "discontinued",
+    "stopped",
+    "started",
+    "dose_changed",
+    "instructions_changed",
 ])
 def test_structured_daily_capture_accepts_distinct_medication_supply_and_withheld_statuses(status):
     detail = {
@@ -1267,7 +1272,7 @@ def test_structured_daily_capture_accepts_distinct_medication_supply_and_withhel
     assert structured_daily_capture_validation_error(detail) is None
 
 
-@pytest.mark.parametrize("status", ["possible_side_effect", "treatment_changed"])
+@pytest.mark.parametrize("status", ["possible_side_effect", "treatment_changed", "discontinued", "stopped", "started", "dose_changed", "instructions_changed"])
 def test_structured_medication_side_effect_and_change_require_a_source_note(status):
     detail = {
         "capture_kind": "medicine",
