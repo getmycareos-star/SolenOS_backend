@@ -115,7 +115,7 @@ def test_baseline_selection_uses_longest_stable_window():
         assert baseline.observation_density is None
         assert baseline.documentation_bias_flag is True
         assert baseline.coverage_status == "unknown"
-        assert baseline.analysis_version == "longitudinal-baseline-v4"
+        assert baseline.analysis_version == "longitudinal-baseline-v5-subject-coverage"
         assert baseline.history_completeness == "complete"
         db.close()
     finally:
@@ -766,6 +766,35 @@ def test_insufficient_baseline_low_confidence():
         baseline = build_baseline(db, person.id, "fall", None, now)
         assert baseline is not None
         assert baseline.confidence.value == "low"
+        assert baseline.analysis_version == "longitudinal-baseline-v5-subject-coverage"
+
+        # A matching subject-specific observation window may establish this
+        # baseline; domain-wide coverage above must never be borrowed.
+        db.add(ObservationCoverage(
+            id="subject-baseline-exact-coverage",
+            person_id=person.id,
+            subject_type="fall",
+            subject_id="specific-fall-concern",
+            window_start=baseline.window_start,
+            window_end=baseline.window_end,
+            coverage_status="covered",
+            source_evidence_ids=[],
+            rationale="The specific fall concern was explicitly observed throughout this interval.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        updated_baseline = build_baseline(
+            db, person.id, "fall", "specific-fall-concern", now
+        )
+        assert updated_baseline is not None
+        assert updated_baseline.id != baseline.id
+        assert updated_baseline.coverage_status == "covered"
+        assert updated_baseline.is_stable is True
+        assert updated_baseline.frequency_per_period is not None
+        assert updated_baseline.analysis_version == "longitudinal-baseline-v5-subject-coverage"
+        db.refresh(baseline)
+        assert baseline.is_active is False
+        assert updated_baseline.is_active is True
         db.close()
     finally:
         teardown_db()
