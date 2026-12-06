@@ -252,3 +252,51 @@ def lock_incident_journal(db: Session, person_id: str, incident_id: str) -> bool
         .first()
     )
     return row is not None
+
+
+SUPPORT_REVIEW_CATEGORIES = {
+    "fall_or_near_fall", "wandering_or_getting_lost",
+    "mobility_or_transfer_change", "supervision_or_left_alone",
+}
+
+
+def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[str, Any]:
+    """Produce review candidates for Adaptation/Coordination; never apply changes."""
+    support_reviews = []
+    coordination_reviews = []
+    for incident in incidents:
+        active = incident.get("status") not in {"resolved", "dismissed"}
+        if not active:
+            continue
+        evidence_ids = list(incident.get("evidence_ids") or [])
+        source_review_state = incident.get("source_review_state", "unknown")
+        if incident.get("category") in SUPPORT_REVIEW_CATEGORIES:
+            support_reviews.append({
+                "incident_id": incident["id"],
+                "category": incident["category"],
+                "incident_status": incident["status"],
+                "reason": "A reported change may affect the level or type of support needed; a caregiver must review the underlying report.",
+                "evidence_ids": evidence_ids,
+                "source_review_state": source_review_state,
+                "review_required": True,
+                "support_requirement_changed": False,
+                "automatic_support_change_applied": False,
+            })
+        coordination_reviews.append({
+            "incident_id": incident["id"],
+            "category": incident["category"],
+            "incident_status": incident["status"],
+            "evidence_ids": evidence_ids,
+            "source_review_state": source_review_state,
+            "follow_up_review_required": True,
+            "responsible_person_id": None,
+            "next_step": "not_recorded",
+            "handoff_created": False,
+        })
+    return {
+        "adaptation_review_candidates": support_reviews,
+        "coordination_follow_up_candidates": coordination_reviews,
+        "automatic_adaptation_changes": 0,
+        "automatic_handoffs_created": 0,
+        "interpretation": "These are evidence-linked review prompts, not confirmed changes in care needs or assigned tasks.",
+    }
