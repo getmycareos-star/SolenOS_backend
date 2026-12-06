@@ -565,6 +565,19 @@ def validate_status_change(current: str, payload: dict[str, Any]) -> dict[str, A
     return {"action": "status_changed", "status": target, "resolution_note": note}
 
 
+def incident_follow_up_resolution_block_reason(incident: dict[str, Any]) -> str | None:
+    open_follow_ups = [
+        item for item in (incident.get("follow_ups") or [])
+        if item.get("status") not in {"completed", "cancelled"}
+    ]
+    if open_follow_ups:
+        return (
+            f"{len(open_follow_ups)} safety follow-up(s) are still open. "
+            "Complete or cancel each follow-up before resolving or dismissing the incident."
+        )
+    return None
+
+
 def hazard_resolution_block_reason(incident: dict[str, Any]) -> str | None:
     mitigation = incident.get("hazard_mitigation") or {}
     if mitigation.get("status") != "verified_complete":
