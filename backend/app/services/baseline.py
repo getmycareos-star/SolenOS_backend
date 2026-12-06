@@ -237,7 +237,7 @@ def _assess_baseline_coverage(
     A broad domain declaration never certifies a narrower subject baseline.
     """
     return assess_observation_coverage(
-        db, person_id, event_type, window_start, window_end, subject_id
+        db, person_id, event_type, window_start, window_end, subject_id or None
     )
 
 def build_baseline(
