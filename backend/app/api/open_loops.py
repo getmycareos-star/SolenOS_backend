@@ -334,6 +334,20 @@ def _get_scoped(db, person_id, caregiver_id, loop_id, *, for_update=False):
     return loop
 
 
+def _get_person_scoped(db: Session, person_id: str, loop_id: str, *, for_update: bool = False):
+    """Internal graph lookup after the route has authorized the actor for this person."""
+    query = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.id == loop_id,
+        OpenLoopRecord.person_id == person_id,
+    )
+    if for_update and db.bind is not None and db.bind.dialect.name == "postgresql":
+        query = query.with_for_update().populate_existing()
+    loop = query.first()
+    if loop is None:
+        raise HTTPException(status_code=409, detail="A linked care matter is no longer available")
+    return loop
+
+
 def _reassess(db, loop, *, now: datetime | None = None):
     reasons = []
     now = now or datetime.now(timezone.utc)
@@ -429,7 +443,7 @@ def _reconcile_dependency_descendants(
                 continue
             visited.add(dependent_id)
             frontier.append(dependent_id)
-            dependent = _get_scoped(db, person_id, caregiver_id, dependent_id, for_update=True)
+            dependent = _get_person_scoped(db, person_id, dependent_id, for_update=True)
             examined += 1
             if dependent.status == "cancelled":
                 continue
@@ -441,7 +455,7 @@ def _reconcile_dependency_descendants(
             ).all()
             unresolved = False
             for mandatory_edge in mandatory_edges:
-                prerequisite = _get_scoped(db, person_id, caregiver_id, mandatory_edge.prerequisite_id)
+                prerequisite = _get_person_scoped(db, person_id, mandatory_edge.prerequisite_id)
                 if prerequisite.status != "closed" or prerequisite.dependency_review_required:
                     unresolved = True
                     break
@@ -887,7 +901,7 @@ def get_loop(loop_id: str, request: Request, db: Session = Depends(get_db)):
         OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None)).all()
     blockers = []
     for dep in deps:
-        prerequisite = _get_scoped(db, person_id, caregiver_id, dep.prerequisite_id)
+        prerequisite = _get_person_scoped(db, person_id, dep.prerequisite_id)
         if dep.mandatory and (prerequisite.status != "closed" or prerequisite.dependency_review_required):
             blockers.append({
                 "id": prerequisite.id, "title": prerequisite.title,
@@ -943,7 +957,7 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
             ).all()
             unresolved_prerequisite = any(
                 (
-                    _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id).status != "closed"
+                    _get_person_scoped(db, person_id, edge.prerequisite_id).status != "closed"
                     or _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id).dependency_review_required
                 )
                 for edge in mandatory_edges
@@ -1628,7 +1642,7 @@ def _reopen_due_deferred_loops(db: Session, now: datetime) -> int:
             ).all()
             unresolved_ids = []
             for edge in mandatory_edges:
-                prerequisite = _get_scoped(db, person_id, loop.caregiver_id, edge.prerequisite_id)
+                prerequisite = _get_person_scoped(db, person_id, edge.prerequisite_id)
                 if prerequisite.status != "closed" or prerequisite.dependency_review_required:
                     unresolved_ids.append(prerequisite.id)
             if unresolved_ids:
