@@ -59,6 +59,44 @@ uses a distinct question from a generic instruction change. These reports remain
 reported assertions; they do not change the medication's current status. A caregiver
 must not treat a report of discontinuation as permission to change administration.
 
+## Governed medication change review
+
+Appointment outcome proposals and hospital-discharge document candidates are compared
+with the person's currently caregiver-reviewed medication records. A match is exact
+on the medication name after conservative normalization; name similarity is not
+used to choose between multiple prescriptions. Document candidates retain their
+page, verbatim quote, extraction warnings, and source evidence ID.
+
+When a source reports a medication stop, discontinuation, or changed instruction,
+SolenOS creates a person-scoped professional confirmation question. The source
+report does not change the current medication assertion or authorize administration.
+The caregiver review form shows the reported change and requires explicit
+confirmation details from the prescriber or pharmacist.
+
+The governed endpoint is
+`POST /api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review`.
+It accepts the explicitly confirmed status, who confirmed it, the caregiver's
+account of that conversation, and any required instruction values (dose, strength,
+formulation, route, frequency, schedule, prescriber, effective dates, or pharmacy).
+A source-reported field conflict cannot be closed until its required value is
+provided. The operation appends an audit event, answer event, review event, and new
+reported assertions in one transaction. Previously caregiver-reviewed assertions
+for the fields being replaced are marked superseded; their history and source
+lineage remain available. Unreviewed reports are not silently erased.
+
+The result is always labelled as a caregiver-reported account of professional
+confirmation. The API does not independently verify the professional, the
+conversation, the prescription, or the instruction. It does not recommend,
+prescribe, discontinue, restart, or authorize a medication. An absent or failed
+review leaves the previous accepted care record unchanged.
+
+Appointment changes and hospital-discharge document changes use the same
+clarification lifecycle. Appointment notes are immutable revision-linked
+caregiver reports. Discharge candidates remain review-only and must be quoted
+from the persisted document; incomplete page extraction blocks interpretation.
+A source conflict may open a question before the caregiver accepts the document
+candidate, but it does not write a new medication instruction into the LCR.
+
 ## Scope boundaries
 
 This implementation does not calculate drug interactions, recommend doses, prescribe, discontinue, pause, substitute, or schedule medication. It does not claim a prescription is current based only on caregiver review. Medication availability and administration status are reported only when recorded in source events.
