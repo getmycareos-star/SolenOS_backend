@@ -62,6 +62,27 @@ def build_information_integrity_overview(
         reference = reference.astimezone(timezone.utc)
     bounded_limit = max(1, min(int(limit), MAX_ROWS))
 
+    evidence_inventory = (
+        db.query(Evidence)
+        .filter(Evidence.person_id == person_id)
+        .order_by(Evidence.uploaded_at.desc(), Evidence.id.asc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    evidence_inventory_truncated = len(evidence_inventory) > bounded_limit
+    evidence_inventory = evidence_inventory[:bounded_limit]
+    evidence_without_reporter = sum(
+        1 for row in evidence_inventory
+        if not (getattr(row, "reported_by_label", None)
+                or getattr(row, "reported_by_caregiver_id", None)
+                or getattr(row, "original_author", None))
+    )
+    late_recorded_evidence = sum(
+        1 for row in evidence_inventory
+        if row.occurred_at is not None and row.uploaded_at is not None
+        and row.occurred_at < row.uploaded_at
+    )
+
     assertions = (
         db.query(CareAssertion)
         .filter(CareAssertion.person_id == person_id)
@@ -139,6 +160,31 @@ def build_information_integrity_overview(
         in {"open", "reopened", "partially_resolved"}
     ]
 
+    observations = (
+        db.query(EvidenceObservation)
+        .filter(EvidenceObservation.person_id == person_id)
+        .order_by(EvidenceObservation.recorded_at.desc(), EvidenceObservation.id.asc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    observations_truncated = len(observations) > bounded_limit
+    observations = observations[:bounded_limit]
+    observed_without_observer_or_method = sum(
+        1 for row in observations
+        if str(row.epistemic_status or "").casefold() == "observed"
+        and not (row.observer_label or row.observer_caregiver_id)
+    )
+    observed_without_method = sum(
+        1 for row in observations
+        if str(row.epistemic_status or "").casefold() == "observed"
+        and not row.observation_method
+    )
+    late_recorded_observations = sum(
+        1 for row in observations
+        if row.occurred_at is not None and row.recorded_at is not None
+        and row.occurred_at < row.recorded_at
+    )
+
     dependencies = (
         db.query(EvidenceClaimDependency)
         .filter(EvidenceClaimDependency.person_id == person_id)
@@ -163,6 +209,25 @@ def build_information_integrity_overview(
         if dependency_owner.get(str(edge.claim_id)) != person_id
         or dependency_owner.get(str(edge.depends_on_claim_id)) != person_id
     ]
+
+    dependency_reassessment_ids = []
+    for edge in dependencies:
+        dependent_id = str(edge.claim_id)
+        upstream_id = str(edge.depends_on_claim_id)
+        dependent = next((row for row in assertions if str(row.id) == dependent_id), None)
+        upstream = next((row for row in assertions if str(row.id) == upstream_id), None)
+        if dependent is None or upstream is None:
+            continue
+        upstream_lifecycle = str(upstream.assertion_status or "").casefold()
+        upstream_revision = latest_revision_by_target.get(upstream_id)
+        dependent_revision = latest_revision_by_target.get(dependent_id)
+        upstream_changed = upstream_revision.changed_at if upstream_revision else upstream.recorded_at
+        dependent_changed = dependent_revision.changed_at if dependent_revision else dependent.recorded_at
+        if (
+            upstream_lifecycle in _TERMINAL_ASSERTION_STATES
+            or (upstream_changed is not None and dependent_changed is not None and upstream_changed > dependent_changed)
+        ):
+            dependency_reassessment_ids.append(dependent_id)
 
     source_relationships = (
         db.query(EvidenceSourceRelationship)
@@ -202,6 +267,10 @@ def build_information_integrity_overview(
     )
     revision_truncated = len(revisions) > bounded_limit
     revisions = revisions[:bounded_limit]
+    latest_revision_by_target: dict[str, Any] = {}
+    for revision in revisions:
+        if str(revision.target_type).casefold() in {"care_assertions", "care_assertion"}:
+            latest_revision_by_target.setdefault(str(revision.target_id), revision)
     assertion_revision_ids = {
         str(row.target_id) for row in revisions
         if str(row.target_type).casefold() in {"care_assertions", "care_assertion"}
@@ -237,6 +306,12 @@ def build_information_integrity_overview(
     warnings = []
     if assertions_without_source_anchor or missing_evidence_references:
         warnings.append("Some active assertions lack a resolvable source anchor.")
+    if evidence_without_reporter:
+        warnings.append("Some evidence has no explicit reporter/author attribution; uploader identity is not treated as reporter identity.")
+    if observed_without_observer_or_method or observed_without_method:
+        warnings.append("Some observations marked direct-observed lack an explicit observer or observation method.")
+    if dependency_reassessment_ids:
+        warnings.append("Some dependent claims may require reassessment after an upstream correction, withdrawal, or later revision.")
     if active_conflicts:
         warnings.append("Conflicting information remains unresolved or only partly resolved.")
     if open_gaps:
@@ -247,7 +322,7 @@ def build_information_integrity_overview(
         warnings.append("One or more care-continuity executions have pending or failed stages.")
     if assertions_without_revision:
         warnings.append("Some active assertions have no matching care-state revision in the available revision history.")
-    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated)):
+    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated)):
         warnings.append("One or more integrity collections reached the requested bound; counts are incomplete.")
 
     return {
@@ -265,6 +340,11 @@ def build_information_integrity_overview(
             "revision_rows_examined": len(revisions),
             "active_assertions_without_revision": len(assertions_without_revision),
             "historical_reconstruction": "partial_revision_history_only",
+        },
+        "source_attribution": {
+            "evidence_examined": len(evidence_inventory),
+            "evidence_without_explicit_reporter_or_original_author": evidence_without_reporter,
+            "interpretation_limit": "Uploader identity is not substituted for the person who reported, authored, observed, or collected the information.",
         },
         "assertions": {
             "examined": len(assertions),
@@ -291,10 +371,19 @@ def build_information_integrity_overview(
             "examined": len(gaps),
             "open_or_partial": len(open_gaps),
         },
+        "observations": {
+            "examined": len(observations),
+            "direct_observations_without_observer": observed_without_observer_or_method,
+            "direct_observations_without_method": observed_without_method,
+            "late_recorded_after_event": late_recorded_observations,
+        },
         "dependencies": {
             "examined": len(dependencies),
             "invalid_or_cross_person_edges": len(invalid_dependency_edges),
             "invalid_edge_ids": invalid_dependency_edges[:100],
+            "dependent_claims_potentially_requiring_reassessment": len(set(dependency_reassessment_ids)),
+            "potentially_stale_dependent_claim_ids": sorted(set(dependency_reassessment_ids))[:100],
+            "interpretation_limit": "A dependency edge identifies a relationship, not proof that downstream recomputation occurred. Potentially affected claims are surfaced conservatively.",
         },
         "source_independence": {
             "relationships_examined": len(source_relationships),
@@ -311,6 +400,7 @@ def build_information_integrity_overview(
             "evidence_with_unknown_or_legacy_precision": evidence_time_unknown,
             "care_events_with_unknown_or_legacy_precision": event_time_unknown,
             "observations_with_unknown_or_legacy_precision": observation_time_unknown,
+            "late_recorded_evidence_after_event": late_recorded_evidence,
             "interpretation_limit": "Counts identify declared unknown/approximate/legacy precision; they do not prove that exact timestamps are accurate.",
         },
         "reconciliation": {
@@ -323,5 +413,6 @@ def build_information_integrity_overview(
             "Semantic entailment and clinical truth cannot be established by foreign keys or source linkage.",
             "Historical reconstruction remains partial where source types or write paths do not emit revisions.",
             "Source independence is not inferred from duplicate text, repeated reports, or record count.",
+            "A potentially stale dependent claim is flagged for review; this read-only endpoint does not invalidate or rewrite downstream artifacts.",
         ],
     }
