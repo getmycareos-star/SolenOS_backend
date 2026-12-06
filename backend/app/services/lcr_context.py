@@ -3500,6 +3500,19 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "personal_baseline_understanding": _prompt_safe_personal_baseline_understanding(
                     (context.get("historical_understanding") or {}).get("personal_baseline_understanding")
                 ),
+                "relationships": {
+                    "status": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("status", "unknown"),
+                    "history_complete": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("history_complete", False),
+                    "active_relationship_count": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("active_relationship_count", 0),
+                    "active_relationships": [
+                        {key: item.get(key) for key in (
+                            "relationship_id", "source_type", "source_id", "relationship_type",
+                            "target_type", "target_id", "provenance", "causal_interpretation",
+                        )}
+                        for item in ((context.get("historical_understanding") or {}).get("relationships") or {}).get("active_relationships", [])[:6]
+                    ],
+                    "interpretation_limit": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("interpretation_limit"),
+                },
                 "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
