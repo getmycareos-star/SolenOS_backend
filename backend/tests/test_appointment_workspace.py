@@ -111,6 +111,10 @@ def test_current_care_projection_is_read_only_and_person_scoped(client):
     body = response.json()
     assert body["read_only"] is True
     assert body["projection_type"] == "bounded_evidence_derived_current_care"
+    person_understanding = body["person_understanding"]
+    assert person_understanding["person_id"] == owner["person"]["id"]
+    assert person_understanding["status"] in {"partial", "unknown", "available"}
+    assert "Other person private care detail" not in str(person_understanding)
     assert any(item["id"] == "owner-fact" for item in body["items"])
     assert all(item["id"] != "other-fact" for item in body["items"])
     assert "Other person private care detail" not in response.text
