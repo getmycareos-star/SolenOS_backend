@@ -200,6 +200,8 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             assert profile["change"] == "increased_assistance"
             assert original.id not in profile["evidence_ids"]
             assert foreign.id not in profile["evidence_ids"]
+            assert context["person_understanding"]["dimensions"]["daily_function_independence"]["status"] == "available"
+            assert context["person_understanding"]["dimensions"]["daily_function_independence"]["functional_profile_count"] == 1
             assert pue_functional["profiles"][0]["activity"] == "dressing"
             assert pue_functional["profiles"][0]["baseline"]["provisional"] is True
             assert pue_functional["overall_interpretation"]["unobserved_activities_are_unknown"] is True
