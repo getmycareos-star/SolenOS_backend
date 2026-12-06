@@ -46,6 +46,7 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
+from app.services.safety_incident_lifecycle import list_incidents
 import uuid
 import os
 import hmac
@@ -69,9 +70,29 @@ def get_safety_vulnerability_intelligence(
             detail="Safety intelligence is scoped to the authenticated care record",
         )
     try:
-        return load_safety_vulnerability_intelligence(
+        result = load_safety_vulnerability_intelligence(
             db, authorized_person_id, limit=limit,
         )
+        incidents = list_incidents(db, authorized_person_id, include_closed=True)
+        active_incidents = [
+            item for item in incidents
+            if item["status"] not in {"resolved", "dismissed"}
+        ]
+        result["incident_workflow"] = {
+            "incidents": incidents,
+            "active_incident_count": len(active_incidents),
+            "unresolved_incident_count": sum(
+                1 for item in active_incidents
+                if item["status"] in {"open", "under_review", "action_planned"}
+            ),
+            "monitoring_incident_count": sum(
+                1 for item in active_incidents if item["status"] == "monitoring"
+            ),
+            "resolved_incidents_are_not_erased": True,
+            "reported_hazard_mitigation_is_not_verified": True,
+            "incident_state_is_caregiver_workflow_not_clinical_confirmation": True,
+        }
+        return result
     except Exception:
         # Fail closed: do not turn a retrieval failure into an empty/clear screen.
         import logging
