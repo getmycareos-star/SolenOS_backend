@@ -661,11 +661,13 @@ def assess_change(
         _float(comparison.get("relative_change_percent"))
         if coverage_comparable else None
     )
-    baseline_confidence = comparison.get("baseline_confidence", "moderate")
+    # Missing or malformed baseline confidence is insufficient evidence, not
+    # a reason to assume a moderate-quality personal history.
+    baseline_confidence = comparison.get("baseline_confidence", "insufficient")
     try:
         baseline_conf_enum = BaselineConfidence(baseline_confidence)
     except (TypeError, ValueError):
-        baseline_conf_enum = BaselineConfidence.MODERATE
+        baseline_conf_enum = BaselineConfidence.INSUFFICIENT
 
     baseline_event_count = (baseline.event_count if baseline else 0)
     # Cessation assessments carry prior baseline events as supporting history;
