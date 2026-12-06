@@ -85,6 +85,17 @@ class FeedbackInput(BaseModel):
         if value is not None and value not in WORKFLOWS: raise ValueError("Unsupported workflow")
         return value
 
+def _has_learning_consent(consent: Optional[ConsentRecord]) -> bool:
+    return bool(
+        consent and consent.revoked_at is None
+        and consent.data_improvement_consent is True
+        and consent.medical_disclaimer_acknowledged is True
+        and consent.privacy_model_acknowledged is True
+        and consent.multi_caregiver_acknowledged is True
+        and consent.no_advertising_acknowledged is True
+    )
+
+
 def _scope(request: Request, db: Session):
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
@@ -251,17 +262,17 @@ def _audit_learning_review(db: Session, reviewer_id: str, action: str, target_ty
 def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     consent = db.query(ConsentRecord).filter_by(person_id=person_id, caregiver_id=caregiver_id).first()
-    if not (consent and consent.revoked_at is None and consent.data_improvement_consent is True):
+    if not _has_learning_consent(consent):
         return {"accepted": 0, "duplicates": 0, "skipped": "improvement_consent_not_granted"}
     since = datetime.now(timezone.utc) - timedelta(days=1)
     count = db.query(func.count(ProductUsageEvent.id)).filter(
-        ProductUsageEvent.person_id == person_id, ProductUsageEvent.received_at >= since).scalar() or 0
+        ProductUsageEvent.person_id == person_id, ProductUsageEvent.caregiver_id == caregiver_id, ProductUsageEvent.received_at >= since).scalar() or 0
     if count + len(payload.events) > 1000:
         raise HTTPException(status_code=429, detail="Usage event limit reached. Retry later.")
     accepted = duplicates = 0
     try:
         for item in payload.events:
-            existing = db.query(ProductUsageEvent.id).filter_by(person_id=person_id, idempotency_key=item.idempotency_key).first()
+            existing = db.query(ProductUsageEvent.id).filter_by(person_id=person_id, caregiver_id=caregiver_id, idempotency_key=item.idempotency_key).first()
             if existing:
                 duplicates += 1
                 continue
@@ -294,11 +305,7 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
 def submit_feedback(payload: FeedbackInput, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     consent = db.query(ConsentRecord).filter_by(person_id=person_id, caregiver_id=caregiver_id).first()
-    if not (
-        consent and consent.revoked_at is None and consent.data_improvement_consent is True
-        and consent.medical_disclaimer_acknowledged and consent.privacy_model_acknowledged
-        and consent.multi_caregiver_acknowledged and consent.no_advertising_acknowledged
-    ):
+    if not _has_learning_consent(consent):
         raise HTTPException(status_code=403, detail="Optional improvement feedback requires verified privacy acknowledgements and explicit opt-in.")
     detail = redact_improvement_text(payload.detail or "")[:4000] or None
     row = ProductFeedback(person_id=person_id, caregiver_id=caregiver_id, category=payload.category,
