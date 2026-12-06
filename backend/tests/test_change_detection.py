@@ -1720,6 +1720,10 @@ def test_structured_assertion_transition_is_persisted_idempotently_and_returns_s
         assert first[0].persistence_days is None
         assert "not treated as continuous persistence" in first[0].explanation
         assert first[0].is_persistent is None
+        assert first[0].related_observation_count == 3
+        assert first[0].first_observed_at == now - timedelta(days=10)
+        assert first[0].last_observed_at == now - timedelta(days=1)
+        assert first[0].reported_timing is None
         assert set(first[0].evidence_ids) == set(assertion_ids)
 
         second = detect_assertion_changes(db, person.id, now)
@@ -3071,6 +3075,10 @@ def test_numeric_observation_change_requires_comparable_source_bound_measurement
         assert change.current_state == "12 kg"
         assert change.magnitude == pytest.approx(20.0)
         assert change.confidence is None
+        assert change.related_observation_count == 2
+        assert change.first_observed_at == now - timedelta(days=7)
+        assert change.last_observed_at == now
+        assert change.reported_timing is None
         assert set(change.evidence_ids) == {prior.id, current.id}
         assert "does not establish" in change.explanation
 
