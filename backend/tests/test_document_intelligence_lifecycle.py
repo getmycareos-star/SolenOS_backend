@@ -1185,3 +1185,57 @@ def test_document_medication_assertion_conflicts_with_existing_canonical_medicat
         client.close()
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=engine)
+
+
+def test_document_medication_instruction_comparison_detects_explicit_strength_and_dose_mismatch():
+    conflicts = intelligence_module._medication_document_instruction_conflicts(
+        {
+            "canonical_candidate": {
+                "medication_details": {
+                    "strength": "500 mg per tablet",
+                    "dosage_instructions": "Take 2 mg each morning",
+                }
+            }
+        },
+        {
+            "strength": "250 mg per tablet",
+            "dose": "5 mg once daily",
+        },
+    )
+    assert conflicts == ["strength", "dose"]
+
+
+def test_document_medication_instruction_comparison_avoids_equivalent_format_false_positive():
+    conflicts = intelligence_module._medication_document_instruction_conflicts(
+        {
+            "canonical_candidate": {
+                "medication_details": {
+                    "strength": "250.0 mg per tablet",
+                    "dosage_instructions": "Take 5.00 mg once daily",
+                }
+            }
+        },
+        {
+            "strength": "250 mg",
+            "dose": "5 mg",
+        },
+    )
+    assert conflicts == []
+
+
+def test_document_medication_instruction_comparison_does_not_guess_unit_conversions_or_ambiguous_amounts():
+    conflicts = intelligence_module._medication_document_instruction_conflicts(
+        {
+            "canonical_candidate": {
+                "medication_details": {
+                    "strength": "0.5 g per tablet",
+                    "dosage_instructions": "Take 1 mg or 2 mg as needed",
+                }
+            }
+        },
+        {
+            "strength": "500 mg",
+            "dose": "5 mg",
+        },
+    )
+    assert conflicts == []
