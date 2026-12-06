@@ -173,6 +173,8 @@ class EvidenceClaimLinkInput(BaseModel):
                 raise ValueError("source_passage is required for support, contradiction, and scope-limited links")
         if (self.source_span_start is None) != (self.source_span_end is None):
             raise ValueError("source_span_start and source_span_end must be supplied together")
+        if self.source_span_start is not None and not (self.source_passage or "").strip():
+            raise ValueError("source_passage is required when source span coordinates are supplied")
         if (
             self.source_span_start is not None
             and self.source_span_end is not None
