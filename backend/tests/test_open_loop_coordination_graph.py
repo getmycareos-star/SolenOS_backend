@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
+from app.models.care import Evidence
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
 
 pytestmark = pytest.mark.session_security
@@ -553,3 +554,75 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
         assert lab.outcome_status == "outcome_unknown"
     finally:
         db.close()
+
+
+def test_healthcare_follow_up_surfaces_withdrawn_source_evidence_without_closing_the_action():
+    from app.services.appointment_followup_sync import sync_appointment_followups
+
+    client = TestClient(app)
+    session_response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Healthcare evidence lifecycle", "caregiver_name": "Family caregiver"},
+    )
+    assert session_response.status_code == 201, session_response.text
+    body = session_response.json()
+    person_id = body["person"]["id"]
+    caregiver_id = body["caregiver"]["id"]
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+
+    db = TestSessionLocal()
+    evidence = Evidence(
+        person_id=person_id,
+        type="document",
+        source_text="Laboratory report source.",
+        uploaded_by_caregiver_id=caregiver_id,
+        evidence_status="recorded",
+    )
+    db.add(evidence)
+    db.flush()
+    evidence_id = evidence.id
+    sync_appointment_followups(
+        db,
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        workspace_id="healthcare-source-review-workspace",
+        payload={"healthcareInteraction": {
+            "type": "consultation",
+            "investigations": [{
+                "id": "lab-source-review",
+                "name": "Blood test",
+                "status": "pending",
+                "evidence_ids": [evidence_id],
+            }],
+        }},
+    )
+    db.commit()
+    loop = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+        OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+    ).one()
+    loop_id = loop.id
+    db.close()
+
+    current = client.get("/api/v1/open-loops", headers=headers)
+    assert current.status_code == 200, current.text
+    current_item = next(item for item in current.json()["items"] if item["id"] == loop_id)
+    assert current_item["source_review_state"] == "linked_sources_current"
+    assert current_item["requires_source_review"] is False
+
+    db = TestSessionLocal()
+    db.query(Evidence).filter(Evidence.id == evidence_id).update({"evidence_status": "withdrawn"})
+    db.commit()
+    db.close()
+
+    withdrawn = client.get(f"/api/v1/open-loops/{loop_id}", headers=headers)
+    assert withdrawn.status_code == 200, withdrawn.text
+    item = withdrawn.json()["loop"]
+    assert item["source_review_state"] == "review_required"
+    assert item["requires_source_review"] is True
+    assert item["linked_evidence"] == [{
+        "evidence_id": evidence_id,
+        "state": "retired_or_withdrawn",
+    }]
+    assert item["status"] == "open"
+    assert item["outcome_status"] == "outcome_unknown"
