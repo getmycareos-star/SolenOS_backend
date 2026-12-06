@@ -30,6 +30,8 @@ def test_postgres_subject_coverage_is_scoped_correctable_idempotent_and_append_o
     client = TestClient(app)
     session, headers = _session(client)
     person_id = session["person"]["id"]
+    other_session, other_headers = _session(client)
+    other_person_id = other_session["person"]["id"]
     now = datetime.now(timezone.utc).replace(microsecond=0)
     start = (now - timedelta(days=21)).isoformat()
     end = (now - timedelta(days=7)).isoformat()
@@ -102,6 +104,29 @@ def test_postgres_subject_coverage_is_scoped_correctable_idempotent_and_append_o
     assert domain_result.status_code == 200, domain_result.text
     assert domain_result.json()["coverage_status"] == "covered"
     assert [row["id"] for row in domain_result.json()["records"]] == [domain.json()["id"]]
+
+    foreign_read = client.get(
+        f"/api/v1/change/coverage/{person_id}",
+        headers=other_headers,
+        params={"subject_type": "daily_activity", "subject_id": "dressing", "window_start": start, "window_end": end},
+    )
+    assert foreign_read.status_code in {403, 404}, foreign_read.text
+    foreign_write = client.post(
+        "/api/v1/change/coverage",
+        headers=other_headers,
+        json={
+            "person_id": person_id,
+            "subject_type": "daily_activity",
+            "subject_id": "dressing",
+            "window_start": start,
+            "window_end": end,
+            "coverage_status": "covered",
+            "source_evidence_ids": [],
+            "rationale": "A different caregiver cannot write to this care record.",
+        },
+    )
+    assert foreign_write.status_code in {403, 404}, foreign_write.text
+    assert other_person_id != person_id
 
     db = SessionLocal()
     try:
