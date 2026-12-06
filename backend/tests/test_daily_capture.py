@@ -4451,6 +4451,18 @@ def test_unmatched_medication_report_can_be_explicitly_linked_to_an_exact_name_r
         )
         assert reviewed.status_code == 200, reviewed.text
         assert reviewed.json()["clinical_verification"] == "not_independently_verified"
+        review_replay = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+            headers=headers,
+            json={
+                "confirmed_status": "discontinued",
+                "confirmation_source": "prescriber",
+                "confirmation_details": "The prescriber confirmed discontinuation in the discharge plan.",
+            },
+        )
+        assert review_replay.status_code == 200, review_replay.text
+        assert review_replay.json()["idempotent_replay"] is True
+        assert review_replay.json()["assertion_id"] == reviewed.json()["assertion_id"]
 
         db = TestingSessionLocal()
         try:
