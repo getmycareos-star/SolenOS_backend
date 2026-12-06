@@ -3309,50 +3309,27 @@ def build_lcr_context(
     from app.services.historical_understanding import build_historical_understanding
     result["historical_understanding"] = build_historical_understanding(result, query=query)
 
-    # Reuse the existing structured functional-independence engine rather than
-    # creating a second ADL/ability classifier inside Person Understanding.
-    functional_source = (result.get("sources") or {}).get("evidence_observations") or {}
-    functional_items = functional_source.get("items") if isinstance(functional_source, dict) else []
-    functional_items = functional_items if isinstance(functional_items, list) else []
-    superseded_observation_ids = {
-        str(item.get("supersedes_observation_id"))
-        for item in functional_items
-        if isinstance(item, dict) and item.get("supersedes_observation_id")
-    }
-    functional_rows = [
-        {
-            "id": item.get("id"),
-            "person_id": str(person_id),
-            "evidence_id": item.get("evidence_id"),
-            "epistemic_status": item.get("epistemic_status"),
-            "attribute": item.get("attribute"),
-            "value_text": item.get("value_text"),
-            "normalized_value": item.get("normalized_value"),
-            "context": item.get("context"),
-            "occurred_at": item.get("occurred_at"),
-            "occurred_at_precision": item.get("occurred_at_precision"),
-            "occurred_at_timezone": item.get("occurred_at_timezone"),
-            "observed_at": item.get("observed_at"),
-            "recorded_at": item.get("recorded_at"),
-            "source_passage": item.get("source_passage"),
-            "negated": item.get("negated"),
-            "hedge_marker": item.get("hedge_marker"),
-            "ambiguity_note": item.get("ambiguity_note"),
-            "observer_label": item.get("observer_label"),
-            "observer_caregiver_id": item.get("observer_caregiver_id"),
-            "created_by_caregiver_id": item.get("created_by_caregiver_id"),
-        }
-        for item in functional_items
-        if isinstance(item, dict)
-        and str(item.get("id") or "") not in superseded_observation_ids
-    ]
+    # Reuse the same full-history, person-scoped observation repository as the
+    # dedicated functional-independence API. The ordinary LCR prompt page may
+    # retrieve only a small recent slice; that slice is not a sound basis for
+    # longitudinal ability comparisons.
     from app.services.functional_independence import build_functional_independence_intelligence
-    functional_retrieval_status = str(functional_source.get("status") or "unavailable")
-    functional_truncated = (
-        functional_source.get("has_more", False)
-        or functional_source.get("candidate_scan_complete") is not True
-        or functional_retrieval_status not in {"available", "empty"}
-    )
+    from app.services.functional_independence_retrieval import load_functional_independence_observations
+    try:
+        functional_rows, functional_truncated = load_functional_independence_observations(
+            db,
+            str(person_id),
+            limit=2000,
+        )
+        functional_retrieval_status = (
+            "partial" if functional_truncated
+            else "available" if functional_rows
+            else "empty"
+        )
+    except SQLAlchemyError:
+        functional_rows = []
+        functional_truncated = True
+        functional_retrieval_status = "unavailable"
     result["functional_independence"] = build_functional_independence_intelligence(
         functional_rows,
         person_id=str(person_id),
@@ -3360,11 +3337,11 @@ def build_lcr_context(
     )
     result["functional_independence"]["retrieval_status"] = functional_retrieval_status
     result["functional_independence"]["history_complete"] = not bool(functional_truncated)
-    if functional_retrieval_status not in {"available", "empty"}:
+    if functional_retrieval_status == "unavailable":
         result["functional_independence"]["overall_interpretation"] = {
             **result["functional_independence"].get("overall_interpretation", {}),
             "status": "unavailable",
-            "statement": "Structured activity observations could not be fully checked in this retrieval.",
+            "statement": "Structured activity observations could not be checked in this retrieval.",
             "unobserved_activities_are_unknown": True,
             "causation_assessed": False,
             "clinical_diagnosis_made": False,
