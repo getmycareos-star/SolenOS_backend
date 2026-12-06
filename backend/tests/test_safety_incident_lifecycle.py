@@ -135,3 +135,30 @@ def test_reported_complete_is_not_equivalent_to_verified_complete():
 def test_incident_journal_payload_decoder_rejects_unrelated_event():
     event = SimpleNamespace(subject_type="ordinary_safety_event", description=JOURNAL_PREFIX + "{}")
     assert _decode(event) is None
+
+
+def test_active_safety_incidents_emit_review_candidates_without_changing_support_or_creating_handoffs():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    result = build_incident_downstream_signals([
+        {
+            "id": "fall-1", "category": "fall_or_near_fall",
+            "status": "open", "evidence_ids": ["evidence-1"],
+            "source_review_state": "linked_sources_current",
+        },
+        {
+            "id": "hazard-1", "category": "environmental_hazard",
+            "status": "monitoring", "evidence_ids": [],
+            "source_review_state": "no_linked_source",
+        },
+        {
+            "id": "closed-1", "category": "wandering_or_getting_lost",
+            "status": "resolved", "evidence_ids": ["evidence-2"],
+            "source_review_state": "linked_sources_current",
+        },
+    ])
+    assert [item["incident_id"] for item in result["adaptation_review_candidates"]] == ["fall-1"]
+    assert {item["incident_id"] for item in result["coordination_follow_up_candidates"]} == {"fall-1", "hazard-1"}
+    assert result["automatic_adaptation_changes"] == 0
+    assert result["automatic_handoffs_created"] == 0
+    assert result["adaptation_review_candidates"][0]["support_requirement_changed"] is False
