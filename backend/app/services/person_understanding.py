@@ -53,6 +53,7 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
     return {
         "record_id": str(row.get("record_id") or row.get("baseline_id") or row.get("id") or ""),
         "source_type": source_type,
+        "underlying_source_type": row.get("source_type"),
         "subject_type": row.get("subject_type"),
         "subject_id": row.get("subject_id"),
         "field": row.get("field") or row.get("attribute") or row.get("claim_type") or row.get("category"),
@@ -68,6 +69,21 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "source_record_ids": list(row.get("source_record_ids") or []),
         "information_status": row.get("information_status"),
         "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
+        "person_voice_category": row.get("person_voice_category"),
+        "person_voice_attribution": (
+            {
+                key: value
+                for key, value in row.get("person_voice_attribution", {}).items()
+                if key in {
+                    "category", "source_kind", "contributor_label", "communication_method",
+                    "support_used", "record_kind", "decision_under_consideration",
+                    "decision_context", "participation", "person_expression", "outcome",
+                    "relationship_to_wishes", "rationale", "unresolved_questions",
+                    "assent_inferred", "currentness", "wording_status", "interpretation_limit",
+                }
+            }
+            if isinstance(row.get("person_voice_attribution"), dict) else None
+        ),
         "content": str(
             row.get("content") or row.get("value") or row.get("state_value")
             or row.get("description") or row.get("decision_text") or ""
