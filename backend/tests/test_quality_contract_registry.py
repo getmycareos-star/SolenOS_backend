@@ -32,6 +32,8 @@ def _payload(state: str = "partially_mapped") -> dict:
             "required_failure_modes": ["negative_case"],
             "test_files": ["backend/tests/test_contract_anchor.py"],
             "test_nodeids": ["backend/tests/test_contract_anchor.py::test_anchor"],
+            "failure_mode_coverage": {},
+            "uncovered_failure_modes": ["negative_case"],
             "known_gaps": ["A deliberately unverified fixture gap."],
             "verification_state": state,
         }],
@@ -90,6 +92,10 @@ def test_register_rejects_test_file_without_test_declaration(tmp_path: Path):
 def test_register_accepts_verified_state_with_complete_exact_run_evidence(tmp_path: Path):
     payload = _payload("verified")
     payload["contracts"][0]["known_gaps"] = []
+    payload["contracts"][0]["failure_mode_coverage"] = {
+        "negative_case": ["backend/tests/test_contract_anchor.py::test_anchor"]
+    }
+    payload["contracts"][0]["uncovered_failure_modes"] = []
     payload["contracts"][0]["verification_evidence"] = {
         "commit_sha": "a" * 40,
         "workflow_run_url": "https://github.com/example/repo/actions/runs/123",
@@ -129,3 +135,20 @@ def test_verified_evidence_must_cover_the_contracts_exact_node_ids(tmp_path: Pat
     }
     errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
     assert any("cover exactly the contract test_nodeids" in error for error in errors)
+
+
+def test_register_rejects_failure_mode_missing_from_covered_and_uncovered_sets(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["uncovered_failure_modes"] = []
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("must partition required_failure_modes" in error for error in errors)
+
+
+def test_register_rejects_failure_mode_mapped_to_undeclared_node_id(tmp_path: Path):
+    payload = _payload()
+    payload["contracts"][0]["failure_mode_coverage"] = {
+        "negative_case": ["backend/tests/test_contract_anchor.py::test_missing"]
+    }
+    payload["contracts"][0]["uncovered_failure_modes"] = []
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("references an undeclared test node" in error for error in errors)
