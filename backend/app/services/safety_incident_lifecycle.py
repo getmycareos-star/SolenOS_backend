@@ -106,10 +106,18 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
         if not str(follow_up.get("next_step") or "").strip():
             return None
+        if bool(follow_up.get("assigned_to")) != (follow_up.get("status") == "awaiting_acceptance"):
+            return None
+        if follow_up.get("due_at") and _parse_aware_timestamp(follow_up.get("due_at")) is None:
+            return None
+        if not isinstance(follow_up.get("evidence_ids", []), list):
+            return None
     elif action == "follow_up_status_changed":
         if not isinstance(value.get("follow_up_id"), str) or value.get("status") not in {
             "accepted", "in_progress", "completed", "blocked", "cancelled"
         }:
+            return None
+        if value.get("status") in {"completed", "blocked", "cancelled"} and not str(value.get("status_note") or "").strip():
             return None
     return value
 
@@ -624,7 +632,7 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
 
 FOLLOW_UP_TRANSITIONS = {
     "awaiting_acceptance": {"accepted", "blocked", "cancelled"},
-    "unassigned": set(),
+    "unassigned": {"cancelled"},
     "accepted": {"in_progress", "blocked", "completed", "cancelled"},
     "in_progress": {"blocked", "completed", "cancelled"},
     "blocked": {"in_progress", "cancelled"},
