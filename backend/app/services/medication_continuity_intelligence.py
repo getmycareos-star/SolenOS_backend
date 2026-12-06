@@ -1,0 +1,225 @@
+"""Evidence-bounded medication and treatment continuity assessment.
+
+This module interprets existing LCR assertions and care events. It never writes
+care records, selects a winning prescription, infers medication causality, or
+turns missing administration documentation into a missed dose.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone
+from typing import Any, Iterable
+
+ENGINE_VERSION = "medication-treatment-continuity-v1"
+TERMINAL_ASSERTION_STATES = {"rejected", "superseded", "retracted", "withdrawn"}
+LIVE_ASSERTION_STATES = {"reported", "review_required", "accepted", "caregiver_reviewed"}
+FIELD_ALIASES = {
+    "name": "medication_name",
+    "medication_name": "medication_name",
+    "status": "medication_status",
+    "medication_status": "medication_status",
+    "dose": "dose",
+    "strength": "strength",
+    "formulation": "formulation",
+    "route": "route",
+    "frequency": "frequency",
+    "schedule": "schedule",
+    "administration_time": "schedule",
+    "prescriber": "prescriber",
+    "prescribing_professional": "prescriber",
+    "effective_from": "effective_from",
+    "start_date": "effective_from",
+    "effective_to": "effective_to",
+    "end_date": "effective_to",
+    "pharmacy": "pharmacy",
+}
+REQUIRED_IDENTITY_FIELDS = ("medication_name", "medication_status")
+INSTRUCTION_FIELDS = ("dose", "strength", "formulation", "route", "frequency", "schedule", "prescriber")
+
+
+def _value(row: Any, key: str, default: Any = None) -> Any:
+    if isinstance(row, dict):
+        return row.get(key, default)
+    return getattr(row, key, default)
+
+
+def _normal(value: Any) -> str:
+    return " ".join(str(value or "").casefold().split())
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.isoformat()
+
+
+def assess_medication_continuity(
+    assertions: Iterable[Any],
+    events: Iterable[Any] = (),
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Return explainable discrepancies and information gaps from supplied LCR rows."""
+    now = now or datetime.now(timezone.utc)
+    grouped: dict[str, list[Any]] = defaultdict(list)
+    for row in assertions:
+        if _normal(_value(row, "subject_type")) not in {"medication", "medications"}:
+            continue
+        if _normal(_value(row, "assertion_kind")) != "current_state":
+            continue
+        if _normal(_value(row, "assertion_status")) in TERMINAL_ASSERTION_STATES:
+            continue
+        grouped[str(_value(row, "subject_id") or "")].append(row)
+
+    medications: list[dict[str, Any]] = []
+    discrepancies: list[dict[str, Any]] = []
+    information_gaps: list[dict[str, Any]] = []
+    for subject_id, rows in grouped.items():
+        by_field: dict[str, list[Any]] = defaultdict(list)
+        for row in rows:
+            raw_field = _normal(_value(row, "field"))
+            field = FIELD_ALIASES.get(raw_field, raw_field)
+            if field:
+                by_field[field].append(row)
+
+        conflicts = []
+        resolved_fields: dict[str, Any] = {}
+        for field, claims in by_field.items():
+            live = [r for r in claims if _normal(_value(r, "assertion_status")) in LIVE_ASSERTION_STATES]
+            distinct: dict[str, Any] = {}
+            for claim in live:
+                raw = _value(claim, "asserted_value")
+                if raw is not None and str(raw).strip():
+                    distinct.setdefault(_normal(raw), raw)
+            if len(distinct) > 1:
+                conflict = {
+                    "medication_id": subject_id,
+                    "field": field,
+                    "reported_values": [str(v)[:240] for v in distinct.values()],
+                    "assertion_ids": [str(_value(r, "id")) for r in live],
+                    "status": "unresolved",
+                    "reason": "Different live reports exist for the same medication field. SolenOS does not choose a winner by recency.",
+                }
+                conflicts.append(conflict)
+                discrepancies.append(conflict)
+            elif len(distinct) == 1:
+                resolved_fields[field] = next(iter(distinct.values()))
+
+        name = resolved_fields.get("medication_name")
+        status = resolved_fields.get("medication_status")
+        if not name:
+            information_gaps.append({
+                "medication_id": subject_id, "field": "medication_name",
+                "reason": "Medication identity is not established in the available assertions.",
+            })
+        if not status:
+            information_gaps.append({
+                "medication_id": subject_id, "field": "medication_status",
+                "reason": "No unambiguous medication status is recorded.",
+            })
+        elif _normal(status) == "active":
+            for field in INSTRUCTION_FIELDS:
+                if field not in resolved_fields:
+                    information_gaps.append({
+                        "medication_id": subject_id, "field": field,
+                        "reason": "This instruction detail is not present in the available LCR assertions. Missing information does not mean the prescription lacks the instruction.",
+                    })
+
+        claim_states = {_normal(_value(r, "assertion_status")) for r in rows}
+        review_state = (
+            "caregiver_reviewed_report"
+            if claim_states and claim_states.issubset({"accepted", "caregiver_reviewed"})
+            else "contains_unreviewed_reports"
+        )
+        medications.append({
+            "medication_id": subject_id,
+            "name": str(name)[:240] if name is not None else None,
+            "reported_status": str(status)[:80] if status is not None else None,
+            "reported_instructions": {
+                key: str(value)[:240] for key, value in resolved_fields.items()
+                if key not in {"medication_name", "medication_status"}
+            },
+            "review_state": review_state,
+            "conflict_count": len(conflicts),
+            "assertion_ids": [str(_value(r, "id")) for r in rows],
+            "interpretation_limit": "A caregiver-reviewed report is not independent clinical verification or proof that a medicine was administered.",
+        })
+
+    administration: list[dict[str, Any]] = []
+    missed: list[dict[str, Any]] = []
+    side_effects: list[dict[str, Any]] = []
+    availability: list[dict[str, Any]] = []
+    for event in events:
+        event_type = _normal(_value(event, "event_type"))
+        title = str(_value(event, "title") or "")
+        description = str(_value(event, "description") or "")
+        text = (title + " " + description).strip()
+        text_norm = _normal(text)
+        if not ("medication" in event_type or "medication" in text_norm or "dose" in text_norm):
+            continue
+        item = {
+            "event_id": str(_value(event, "id") or ""),
+            "event_type": event_type,
+            "title": title[:240],
+            "description": description[:800],
+            "occurred_at": _iso(_value(event, "occurred_at")),
+            "recorded_at": _iso(_value(event, "recorded_at")),
+            "evidence_ids": list(_value(event, "evidence_ids") or [])[:20],
+        }
+        administration.append(item)
+        if any(term in event_type or term in text_norm for term in ("missed dose", "missed_dose", "not taken", "dose not given")):
+            missed.append({**item, "classification": "explicitly_reported_missed_or_not_taken"})
+        if any(term in event_type or term in text_norm for term in ("side effect", "adverse effect", "reaction after")):
+            side_effects.append({
+                **item,
+                "classification": "reported_possible_side_effect",
+                "causation_established": False,
+            })
+        if any(term in event_type or term in text_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage")):
+            availability.append({**item, "classification": "reported_availability_issue"})
+
+    return {
+        "engine": ENGINE_VERSION,
+        "as_of": _iso(now),
+        "status": "assessed" if grouped or administration else "insufficient_recorded_information",
+        "medications": sorted(medications, key=lambda x: ((x["name"] or "").casefold(), x["medication_id"])),
+        "discrepancies": discrepancies,
+        "information_gaps": information_gaps,
+        "reported_administration_events": administration,
+        "reported_missed_or_not_taken_doses": missed,
+        "reported_possible_side_effects": side_effects,
+        "reported_availability_issues": availability,
+        "counts": {
+            "medications": len(medications),
+            "discrepancies": len(discrepancies),
+            "information_gaps": len(information_gaps),
+            "administration_events": len(administration),
+            "reported_missed_or_not_taken_doses": len(missed),
+            "reported_possible_side_effects": len(side_effects),
+            "reported_availability_issues": len(availability),
+        },
+        "safety_boundaries": {
+            "prescription_changes_made": False,
+            "dosage_recommendations_made": False,
+            "medication_causality_inferred": False,
+            "missing_administration_record_means_missed_dose": False,
+            "recency_used_to_resolve_conflicts": False,
+            "clinical_verification_implied": False,
+        },
+        "limitations": [
+            "This is a read-only assessment of recorded information, not a medication safety check or clinical reconciliation.",
+            "Caregiver review does not establish that a prescription was independently verified.",
+            "An absent administration event is unknown, not proof that a dose was missed.",
+            "Reported symptoms or side effects are not attributed to a medication.",
+            "A clinician or pharmacist must confirm conflicting or unclear treatment instructions before anyone acts on them.",
+        ],
+    }
