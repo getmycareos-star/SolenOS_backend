@@ -99,6 +99,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
         "Caregiver reports an overnight supervision gap.",
     )
     incident_id = incident["id"]
+    assert incident["created_by_label"] == "Test Caregiver"
 
     supervision = client.patch(
         f"/api/v1/safety/incidents/{incident_id}",
@@ -116,6 +117,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
     assert supervision.status_code == 200, supervision.text
     current = supervision.json()
     assert current["current_supervision_reviews"][0]["coverage_status"] == "gap"
+    assert current["current_supervision_reviews"][0]["reported_by_label"] == "Test Caregiver"
 
     assigned_caregivers = client.get("/api/v1/safety/caregivers/person-1")
     assert assigned_caregivers.status_code == 200, assigned_caregivers.text
