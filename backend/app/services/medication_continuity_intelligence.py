@@ -234,6 +234,7 @@ def assess_medication_continuity(
                 {
                     "assertion_id": str(_value(row, "id")),
                     "field": FIELD_ALIASES.get(_normal(_value(row, "field")), _normal(_value(row, "field"))),
+                    "asserted_value": str(_value(row, "asserted_value") or "")[:240],
                     "source_label": str(_value(row, "source_label") or "Source not labelled")[:120],
                     "source_evidence_ids": [str(value) for value in (_value(row, "evidence_ids") or []) if value][:20],
                     "epistemic_state": str(_value(row, "epistemic_state") or "unknown"),
