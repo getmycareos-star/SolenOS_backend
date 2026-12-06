@@ -516,7 +516,8 @@
         "backend/tests/test_functional_independence_postgres.py::test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr_slice",
         "backend/tests/test_functional_independence.py::test_does_not_compare_assistance_required_with_demonstrated_ability",
         "backend/tests/test_functional_independence.py::test_unspecified_assistance_levels_never_crash_or_create_false_support_gap",
-        "backend/tests/test_functional_independence.py::test_detects_increased_assistance_against_first_observed_reference"
+        "backend/tests/test_functional_independence.py::test_detects_increased_assistance_against_first_observed_reference",
+        "backend/tests/test_person_understanding.py::test_caregiver_decision_support_response_preserves_lifecycle_and_outcome_linkage"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
