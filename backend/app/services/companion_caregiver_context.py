@@ -183,7 +183,10 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
                 "reported_at": _iso_value(burden.occurred_at),
                 "status": (
                     "active" if burden_signal_active
-                    else "recovery_reported" if latest_clearer is not None
+                    else "recovery_reported"
+                    if latest_clearer is not None
+                    and _enum_value(getattr(latest_clearer[2], "event_type", None)) == "recovery_reported"
+                    else "cleared_by_normal_capacity" if latest_clearer is not None
                     else "historical"
                 ),
             }
