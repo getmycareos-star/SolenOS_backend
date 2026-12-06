@@ -1,4 +1,5 @@
 """Compatibility facade: existing route checks now use the central SCAL evaluator."""
+import logging
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.models.caregiver_access import CaregiverAccessGrant
@@ -8,6 +9,8 @@ from app.services.scal_authorization import (
     evaluate_caregiver_grant,
     persist_policy_decision,
 )
+
+logger = logging.getLogger(__name__)
 
 CAREGIVER_PERMISSION_KEYS = frozenset(key for key in SCAL_PERMISSION_KEYS if key not in {"manage_members", "manage_own_privacy_requests"})
 
@@ -106,6 +109,13 @@ def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str,
                 detail="Authorization is temporarily unavailable. Please try again.",
             ) from None
     if not policy.allowed:
+        # Record only the permission and bounded policy reason. Never log
+        # caregiver/person identifiers or care-record content.
+        logger.warning(
+            "SCAL authorization denied permission=%s reason=%s",
+            permission,
+            policy.reason_code,
+        )
         raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
     _set_transaction_identity(db, str(person_id), str(caregiver_id))
     return grant
