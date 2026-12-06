@@ -125,11 +125,10 @@ def validate_dataset(
                     continue
                 if item.get("independent") is True:
                     independent_ids.add(reviewer_id)
-        if case.get("data_class") == "deidentified" and (
-            annotation.get("deidentification_reviewed") is not True
-            or not annotation.get("deidentification_reviewer_id")
-        ):
-            errors.append(f"{prefix} deidentified fixtures require explicit de-identification review")
+        if case.get("data_class") == "deidentified":
+            deid_reviewer = annotation.get("deidentification_reviewer_id")
+            if annotation.get("deidentification_reviewed") is not True or not isinstance(deid_reviewer, str) or not REVIEWER_ID.fullmatch(deid_reviewer):
+                errors.append(f"{prefix} deidentified fixtures require explicit de-identification review by an opaque reviewer ID")
         if annotation.get("status") == "adjudicated":
             if len(independent_ids) < 2:
                 errors.append(f"{prefix} requires two distinct independent human annotators")
