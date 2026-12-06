@@ -836,7 +836,7 @@ async def ask_daily_care_qwen(
                 **{
                     key: pattern.get(key)
                     for key in (
-                        "title", "reason", "pattern_type", "wellbeing_domain",
+                        "title", "reason", "pattern_type", "subject_label", "wellbeing_domain",
                         "wellbeing_domains", "reported_states", "record_count",
                         "first_observed_at", "last_observed_at", "interpretation_limit",
                     )
