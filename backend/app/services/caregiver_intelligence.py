@@ -508,7 +508,10 @@ class CaregiverIntelligenceService:
                     "joint_caregiver_not_confirmed",
                     "joint_caregiver_unavailable",
                 }
-                if any(reason in hard_gaps for reason in reasons):
+                if "owner_needs_clarification" in reasons:
+                    coverage_status = "needs_resolution"
+                    explanation = "The recorded caregiver or responsibility is unclear and needs to be resolved."
+                elif any(reason in hard_gaps for reason in reasons):
                     coverage_status = "open"
                     explanation = "This care task may not have a caregiver who can currently take responsibility."
                 elif any(reason in partial_gaps for reason in reasons):
@@ -535,7 +538,7 @@ class CaregiverIntelligenceService:
                 "assessed_at": now.isoformat(),
             }
             assessments.append(assessment)
-            if coverage_status in {"open", "partially_covered"}:
+            if coverage_status in {"open", "partially_covered", "needs_resolution"}:
                 gaps.append(assessment)
 
         return assessments, gaps
