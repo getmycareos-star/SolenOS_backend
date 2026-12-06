@@ -7,6 +7,14 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/situation-understanding-benchmark.yml"
+      - "backend/quality/**"
+      - "backend/scripts/validate_quality_contracts.py"
+      - "backend/scripts/validate_quality_test_results.py"
+      - "backend/scripts/build_quality_run_evidence.py"
+      - "backend/scripts/quality_pytest_plugin.py"
+      - "backend/tests/test_quality_*.py"
+      - "backend/docs/QUALITY_ENGINE.md"
+      - ".github/workflows/quality-engine-release-certification.yml"
       - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
       - "backend/tests/conftest.py"
       - "backend/tests/test_appointment_workspace.py"
