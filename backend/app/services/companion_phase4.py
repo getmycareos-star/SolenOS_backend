@@ -420,7 +420,6 @@ def extract_person_identity_context_records(
     seen: set[str] = set()
     allowed_sources = {
         "caregiver_observation",
-        "caregiver_interpretation",
         "third_party_report",
         "professional_documented_assessment",
     }
