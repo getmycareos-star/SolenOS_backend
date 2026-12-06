@@ -13,7 +13,7 @@ def _utc(value: datetime) -> datetime:
 
 def assess_observation_coverage(
     db: Session, person_id: str, subject_type: str,
-    window_start: datetime, window_end: datetime,
+    window_start: datetime, window_end: datetime, subject_id: str | None = None,
 ) -> Dict[str, Any]:
     start, end = _utc(window_start), _utc(window_end)
     if end <= start:
@@ -23,6 +23,7 @@ def assess_observation_coverage(
         .filter(
             ObservationCoverage.person_id == person_id,
             ObservationCoverage.subject_type == subject_type,
+            ObservationCoverage.subject_id == subject_id,
             ObservationCoverage.window_start < end,
             ObservationCoverage.window_end > start,
         )
@@ -93,7 +94,7 @@ def assess_observation_coverage(
             "No complete observation-coverage record establishes whether this domain was observed for the entire requested interval; available records do not establish observation status for uncovered or unrecorded intervals."
         ]
     return {
-        "person_id": person_id, "subject_type": subject_type,
+        "person_id": person_id, "subject_type": subject_type, "subject_id": subject_id,
         "window_start": start, "window_end": end, "coverage_status": status,
         "covered_seconds": covered_seconds, "window_seconds": window_seconds,
         "coverage_fraction": fraction, "records": rows, "limitations": limitations,
