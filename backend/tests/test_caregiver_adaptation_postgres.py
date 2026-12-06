@@ -219,3 +219,48 @@ def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
         },
     )
     assert unsupported_source.status_code == 422
+
+
+def test_adaptation_revision_restore_creates_a_new_version_without_rewriting_history():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Restore recipient", "caregiver_name": "Restore caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+
+    first = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={"expected_version": 0, "preferences": {"communication_style": "concise"}},
+    )
+    assert first.status_code == 200, first.text
+    second = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={"expected_version": 1, "preferences": {"communication_style": "detailed"}},
+    )
+    assert second.status_code == 200, second.text
+
+    stale_restore = client.post(
+        "/api/v1/caregiver/adaptation/revisions/1/restore",
+        headers=headers,
+        json={"expected_version": 1},
+    )
+    assert stale_restore.status_code == 409
+
+    restored = client.post(
+        "/api/v1/caregiver/adaptation/revisions/1/restore",
+        headers=headers,
+        json={"expected_version": 2},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["version"] == 3
+    assert restored.json()["preferences"]["communication_style"] == "concise"
+
+    history = client.get("/api/v1/caregiver/adaptation/revisions", headers=headers)
+    assert history.status_code == 200, history.text
+    assert [item["version"] for item in history.json()["items"]] == [3, 2, 1]
+    assert history.json()["items"][0]["change_source"] == "restore"
+    assert history.json()["items"][1]["snapshot"]["preferences"]["communication_style"] == "detailed"
