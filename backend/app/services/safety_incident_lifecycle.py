@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.safety_enums import SafetyEventType
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care import Evidence
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.safety import SafetyEventModel
 
@@ -253,6 +254,32 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             effective_evidence_ids.update(follow_up.get("evidence_ids") or [])
         item["evidence_ids"] = sorted(effective_evidence_ids)
         item["current_supervision_reviews"] = current_reviews
+    assigned_follow_up_owner_ids = {
+        str(follow_up.get("assigned_to"))
+        for item in result for follow_up in (item.get("follow_ups") or [])
+        if follow_up.get("assigned_to")
+    }
+    eligible_follow_up_owner_ids = set()
+    if assigned_follow_up_owner_ids:
+        grants = db.query(CaregiverAccessGrant).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id.in_(sorted(assigned_follow_up_owner_ids)),
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+            CaregiverAccessGrant.access_scope == "full_record",
+        ).all()
+        eligible_follow_up_owner_ids = {
+            str(grant.caregiver_id) for grant in grants
+            if "manage_handoffs" in (grant.permissions or [])
+        }
+    for item in result:
+        for follow_up in item.get("follow_ups") or []:
+            owner_id = follow_up.get("assigned_to")
+            follow_up["owner_access_status"] = (
+                "unassigned" if not owner_id
+                else "active" if str(owner_id) in eligible_follow_up_owner_ids
+                else "inactive_or_ineligible"
+            )
     all_evidence_ids = sorted({
         evidence_id for item in result for evidence_id in item["evidence_ids"]
     })
@@ -597,6 +624,16 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             ),
             "blocked_follow_up_count": sum(
                 1 for item in open_follow_ups if item.get("status") == "blocked"
+            ),
+            "unassigned_follow_up_count": sum(
+                1 for item in open_follow_ups if item.get("owner_access_status") == "unassigned"
+            ),
+            "ineligible_follow_up_owner_count": sum(
+                1 for item in open_follow_ups if item.get("owner_access_status") == "inactive_or_ineligible"
+            ),
+            "follow_up_owner_reassignment_required": any(
+                item.get("owner_access_status") in {"unassigned", "inactive_or_ineligible"}
+                for item in open_follow_ups
             ),
             "follow_up_review_required": True,
             "responsible_person_id": incident.get("assigned_to"),
