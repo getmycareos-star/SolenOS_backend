@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "backend" / "quality" / "accuracy_evaluation_policy.json"
 DATASET_PATH = ROOT / "backend" / "quality" / "accuracy_evaluation_dataset.json"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+REVIEWER_ID = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
 REQUIRED_CASE_FIELDS = {
     "case_id", "domain", "split", "data_class", "fixture_path",
     "fixture_sha256", "expected_behavior", "annotation",
@@ -113,14 +114,22 @@ def validate_dataset(
             errors.append(f"{prefix} model self-grading is prohibited")
 
         annotators = annotation.get("annotators")
-        independent_ids = {
-            item.get("reviewer_id")
-            for item in annotators
-            if isinstance(item, dict)
-            and item.get("independent") is True
-            and isinstance(item.get("reviewer_id"), str)
-            and item.get("reviewer_id").strip()
-        } if isinstance(annotators, list) else set()
+        independent_ids = set()
+        if isinstance(annotators, list):
+            for item in annotators:
+                if not isinstance(item, dict):
+                    continue
+                reviewer_id = item.get("reviewer_id")
+                if not isinstance(reviewer_id, str) or not REVIEWER_ID.fullmatch(reviewer_id):
+                    errors.append(f"{prefix} reviewer IDs must be opaque non-PII identifiers")
+                    continue
+                if item.get("independent") is True:
+                    independent_ids.add(reviewer_id)
+        if case.get("data_class") == "deidentified" and (
+            annotation.get("deidentification_reviewed") is not True
+            or not annotation.get("deidentification_reviewer_id")
+        ):
+            errors.append(f"{prefix} deidentified fixtures require explicit de-identification review")
         if annotation.get("status") == "adjudicated":
             if len(independent_ids) < 2:
                 errors.append(f"{prefix} requires two distinct independent human annotators")
