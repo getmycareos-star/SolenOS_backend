@@ -166,3 +166,47 @@ def test_healthcare_questions_reject_unsupported_status_and_duplicate_ids():
             },
         })
     assert duplicate_error.value.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("collection", "item", "field"),
+    [
+        (
+            "investigations",
+            {
+                "name": "Blood test",
+                "status": "reviewed",
+                "collected_at": "2026-12-07T10:00:00+00:00",
+                "result_received_at": "2026-12-06T10:00:00+00:00",
+            },
+            "result_received_at",
+        ),
+        (
+            "investigations",
+            {
+                "name": "Imaging",
+                "status": "reviewed",
+                "result_received_at": "2026-12-07T10:00:00+00:00",
+                "reviewed_at": "2026-12-06T10:00:00+00:00",
+            },
+            "reviewed_at",
+        ),
+        (
+            "referrals",
+            {
+                "specialty_or_provider": "Memory clinic",
+                "status": "completed",
+                "sent_at": "2026-12-07T10:00:00+00:00",
+                "completed_at": "2026-12-06T10:00:00+00:00",
+            },
+            "completed_at",
+        ),
+    ],
+)
+def test_healthcare_event_timestamps_must_follow_real_world_sequence(collection, item, field):
+    with pytest.raises(HTTPException) as error:
+        validate_healthcare_interaction_payload({
+            "healthcareInteraction": {collection: [item]},
+        })
+    assert error.value.status_code == 422
+    assert field in error.value.detail
