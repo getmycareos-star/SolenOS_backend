@@ -865,8 +865,10 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
                 activity_baselines=baselines,
             )
             profile = next(item for item in projection["profiles"] if item["activity"] == "bathing")
-            assert profile["baseline"]["provisional"] is False
+            assert profile["baseline"]["provisional"] is True
+            assert profile["baseline"]["qualification"] == "provisional_coverage_qualified_historical_reference"
             assert profile["baseline"]["level"] == "independent"
+            assert profile["review_flags"] == []
             assert profile["current"]["assistance_required"] == "verbal_prompting"
             assert profile["change"] == "increased_assistance"
             assert db.query(Baseline).filter(
