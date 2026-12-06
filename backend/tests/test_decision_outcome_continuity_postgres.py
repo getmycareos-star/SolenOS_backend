@@ -402,6 +402,15 @@ def test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation(
             )
             assert fresh_read.status_code == 200, fresh_read.text
             assert any(row["id"] == decision_id for row in fresh_read.json())
+            current_care = refreshed_client.get(
+                "/api/v1/care-continuity/current-care",
+                headers=refreshed_headers,
+            )
+            assert current_care.status_code == 200, current_care.text
+            assert current_care.json()["decision_support"]["status"] == "available"
+            assert current_care.json()["decision_support"]["history_complete"] is True
+            assert current_care.json()["decision_support"]["follow_up_candidates"] == []
+            assert current_care.json()["relationship_understanding"]["history_complete"] is True
             fresh_outcomes = refreshed_client.get(
                 "/api/v1/care-continuity/decision-outcomes",
                 headers=refreshed_headers,
