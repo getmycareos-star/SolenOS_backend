@@ -70,9 +70,11 @@ def assess_medication_continuity(
     events: Iterable[Any] = (),
     *,
     now: datetime | None = None,
+    reviewed_at_by_assertion: dict[str, datetime] | None = None,
 ) -> dict[str, Any]:
     """Return explainable discrepancies and information gaps from supplied LCR rows."""
     now = now or datetime.now(timezone.utc)
+    reviewed_at_by_assertion = reviewed_at_by_assertion or {}
     grouped: dict[str, list[Any]] = defaultdict(list)
     for row in assertions:
         if _normal(_value(row, "subject_type")) not in {"medication", "medications"}:
@@ -96,6 +98,7 @@ def assess_medication_continuity(
 
         conflicts = []
         resolved_fields: dict[str, Any] = {}
+        field_review_states: dict[str, str] = {}
         for field, claims in by_field.items():
             live = [r for r in claims if _normal(_value(r, "assertion_status")) in LIVE_ASSERTION_STATES]
             distinct: dict[str, Any] = {}
@@ -114,8 +117,36 @@ def assess_medication_continuity(
                 }
                 conflicts.append(conflict)
                 discrepancies.append(conflict)
+                field_review_states[field] = "conflicting_reports_need_confirmation"
             elif len(distinct) == 1:
                 resolved_fields[field] = next(iter(distinct.values()))
+                accepted = [
+                    claim for claim in live
+                    if _normal(_value(claim, "assertion_status")) in {"accepted", "caregiver_reviewed"}
+                ]
+                if not accepted:
+                    field_review_states[field] = "reported_not_caregiver_reviewed"
+                else:
+                    review_claim = max(
+                        accepted,
+                        key=lambda claim: (
+                            _iso(reviewed_at_by_assertion.get(str(_value(claim, "id"))))
+                            or _iso(_value(claim, "observed_at"))
+                            or _iso(_value(claim, "recorded_at"))
+                            or ""
+                        ),
+                    )
+                    review_reference = (
+                        reviewed_at_by_assertion.get(str(_value(review_claim, "id")))
+                        or _value(review_claim, "observed_at")
+                        or _value(review_claim, "recorded_at")
+                    )
+                    review_days = _value(review_claim, "review_after_days")
+                    age_days = max(0, (now - review_reference).days) if isinstance(review_reference, datetime) else None
+                    if review_days is None or age_days is None or age_days > int(review_days):
+                        field_review_states[field] = "caregiver_review_expired_needs_confirmation"
+                    else:
+                        field_review_states[field] = "caregiver_reviewed_within_review_window"
 
         name = resolved_fields.get("medication_name")
         status = resolved_fields.get("medication_status")
@@ -138,11 +169,14 @@ def assess_medication_continuity(
                     })
 
         claim_states = {_normal(_value(r, "assertion_status")) for r in rows}
-        review_state = (
-            "caregiver_reviewed_report"
-            if claim_states and claim_states.issubset({"accepted", "caregiver_reviewed"})
-            else "contains_unreviewed_reports"
-        )
+        if conflicts:
+            review_state = "conflicting_instructions_need_confirmation"
+        elif any(value == "caregiver_review_expired_needs_confirmation" for value in field_review_states.values()):
+            review_state = "caregiver_review_expired_needs_confirmation"
+        elif claim_states and claim_states.issubset({"accepted", "caregiver_reviewed"}):
+            review_state = "caregiver_reviewed_report"
+        else:
+            review_state = "contains_unreviewed_reports"
         medications.append({
             "medication_id": subject_id,
             "name": str(name)[:240] if name is not None else None,
@@ -152,6 +186,7 @@ def assess_medication_continuity(
                 if key not in {"medication_name", "medication_status"}
             },
             "review_state": review_state,
+            "field_review_states": field_review_states,
             "conflict_count": len(conflicts),
             "assertion_ids": [str(_value(r, "id")) for r in rows],
             "interpretation_limit": "A caregiver-reviewed report is not independent clinical verification or proof that a medicine was administered.",
