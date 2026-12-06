@@ -258,9 +258,9 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             assert profile["baseline"]["level"] == "independent_with_difficulty"
             assert profile["current"]["assistance_required"] == "partial_physical_assistance"
             assert profile["change"] == "increased_assistance"
-            assert original.id not in profile["evidence_ids"]
-            assert retired.id not in profile["evidence_ids"]
-            assert foreign.id not in profile["evidence_ids"]
+            assert original_evidence.id not in profile["evidence_ids"]
+            assert retired_evidence.id not in profile["evidence_ids"]
+            assert foreign_evidence.id not in profile["evidence_ids"]
             from app.services.functional_independence_retrieval import load_functional_independence_observations
             sampled, sample_truncated = load_functional_independence_observations(
                 db, person_id, limit=2
