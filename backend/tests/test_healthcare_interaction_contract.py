@@ -95,6 +95,12 @@ def test_structured_interaction_is_returned_in_read_only_outcome_with_report_pro
                 "investigations": [{"name": "Blood test", "status": "pending"}],
                 "referrals": [{"specialty_or_provider": "Memory clinic", "status": "issued"}],
                 "discharge_instructions": [{"text": "Arrange the documented follow-up."}],
+            "questions": [{
+                "id": "question-follow-up",
+                "question": "When will the blood test result be available?",
+                "status": "awaiting_response",
+                "intended_answerer_label": "Clinic",
+            }],
             }
         },
         "change_reason": "Record discharge interaction",
@@ -112,6 +118,8 @@ def test_structured_interaction_is_returned_in_read_only_outcome_with_report_pro
     assert interaction["type"] == "hospital_discharge"
     assert interaction["investigations"][0]["status"] == "pending"
     assert interaction["referrals"][0]["status"] == "issued"
+    assert interaction["questions"][0]["status"] == "awaiting_response"
+    assert interaction["questions"][0]["intended_answerer_label"] == "Clinic"
     assert interaction["source_record_id"] == record_id
     assert interaction["source_record_version"] == 1
     assert interaction["epistemic_status"] == "caregiver_reported"
@@ -134,3 +142,27 @@ def test_workspace_write_rejects_invalid_structured_interaction(client):
         "change_reason": "Reject invalid investigation status",
     })
     assert response.status_code == 422, response.text
+
+
+def test_healthcare_questions_reject_unsupported_status_and_duplicate_ids():
+    with pytest.raises(HTTPException) as status_error:
+        validate_healthcare_interaction_payload({
+            "healthcareInteraction": {
+                "questions": [{
+                    "question": "Has the clinic responded?",
+                    "status": "confirmed_by_ai",
+                }],
+            },
+        })
+    assert status_error.value.status_code == 422
+
+    with pytest.raises(HTTPException) as duplicate_error:
+        validate_healthcare_interaction_payload({
+            "healthcareInteraction": {
+                "questions": [
+                    {"id": "same-question", "question": "Question one", "status": "open"},
+                    {"id": "same-question", "question": "Question two", "status": "open"},
+                ],
+            },
+        })
+    assert duplicate_error.value.status_code == 422
