@@ -603,25 +603,45 @@ jobs:
 
   publish-validation-status:
     if: always()
-    needs: [test, postgres-migration]
+    needs: [test, postgres-migration, qwen-image-build]
     runs-on: ubuntu-latest
     steps:
-      - name: Publish combined backend and PostgreSQL validation result
+      - name: Check out the exact candidate commit
+        uses: actions/checkout@v4
+
+      - name: Build exact-SHA quality evidence artifact
+        env:
+          QUALITY_JOB_RESULTS: ${{ toJSON(needs) }}
+        run: python backend/scripts/build_quality_run_evidence.py
+
+      - name: Upload exact-SHA quality evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: solenos-quality-engine-evidence-${{ github.sha }}
+          path: reports/quality-engine-run-evidence.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish combined backend, PostgreSQL and required Qwen validation result
         uses: actions/github-script@v7
         with:
           script: |
             const results = {
               backend: "${{ needs.test.result }}",
               postgres_migration: "${{ needs.postgres-migration.result }}",
+              qwen_image_build: "${{ needs.qwen-image-build.result }}",
             };
-            const success = Object.values(results).every(value => value === "success");
+            const qwenRequired = context.eventName === "push" || context.eventName === "workflow_dispatch";
+            const success = results.backend === "success"
+              && results.postgres_migration === "success"
+              && (!qwenRequired || results.qwen_image_build === "success");
             await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
               sha: context.sha,
               state: success ? "success" : "failure",
               context: "backend-tests-main-validation",
-              description: `backend=${results.backend}; postgres_migration=${results.postgres_migration}`,
+              description: `backend=${results.backend}; postgres_migration=${results.postgres_migration}; qwen=${results.qwen_image_build}; qwen_required=${qwenRequired}`,
               target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
   qwen-image-build:
