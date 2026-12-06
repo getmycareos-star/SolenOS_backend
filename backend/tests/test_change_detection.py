@@ -6257,6 +6257,23 @@ def test_subject_scoped_observation_coverage_api_persists_and_reads_exact_scope(
         assert exact.json()["coverage_status"] == "covered"
         assert exact.json()["subject_id"] == "dressing"
 
+        invalid_scope_correction = client.post(
+            "/api/v1/change/coverage",
+            headers=headers,
+            json={
+                "person_id": person_id,
+                "subject_type": "daily_activity",
+                "subject_id": "mobility",
+                "supersedes_coverage_id": created.json()["id"],
+                "window_start": start,
+                "window_end": end,
+                "coverage_status": "uncovered",
+                "source_evidence_ids": [],
+                "rationale": "A correction cannot change the care subject.",
+            },
+        )
+        assert invalid_scope_correction.status_code == 409, invalid_scope_correction.text
+
         corrected = client.post(
             "/api/v1/change/coverage",
             headers=headers,
