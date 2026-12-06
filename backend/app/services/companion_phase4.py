@@ -14,6 +14,8 @@ from datetime import date, datetime
 from typing import Any
 
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+from app.models.significance import SignificanceAssessmentReviewEvent
+from app.core.evidence_status import latest_unique_rows_by_scope
 from app.models.capture_analysis import DocumentReviewEvent
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.uncertainty import ContradictionResolutionEvent
@@ -754,6 +756,27 @@ def load_relevant_significance_assessments_with_coverage(
         }
     assessment_ids = [str(item.id) for item in assessments]
     assessment_by_id = {str(item.id): item for item in assessments}
+    # Caregiver review is a separate append-only decision, never a mutation of
+    # the generated assessment. Retrieve the newest bounded page so the latest
+    # decision is not lost when an assessment has a long review history.
+    review_rows = (
+        db.query(SignificanceAssessmentReviewEvent)
+        .filter(
+            SignificanceAssessmentReviewEvent.person_id == str(person_id),
+            SignificanceAssessmentReviewEvent.assessment_id.in_(assessment_ids),
+        )
+        .order_by(
+            SignificanceAssessmentReviewEvent.created_at.desc(),
+            SignificanceAssessmentReviewEvent.id.desc(),
+        )
+        .limit(501)
+        .all()
+    )
+    review_history_truncated = len(review_rows) > 500
+    review_rows = review_rows[:500]
+    latest_review_by_assessment, ambiguous_review_scopes = latest_unique_rows_by_scope(
+        review_rows, ("assessment_id",), "created_at",
+    )
     snapshot_records_by_assessment = {
         str(item.id): _assessment_snapshot_source_records(item.source_snapshot)
         for item in assessments
@@ -1093,6 +1116,46 @@ def load_relevant_significance_assessments_with_coverage(
                 "reassessment_reason": str(assessment.reassessment_reason or "")[:120],
                 "assessment_kind": "derived_analysis_not_direct_observation",
                 "currentness": "active_assessment_with_complete_live_source_lineage",
+                "caregiver_review": (
+                    {
+                        "status": "conflicting_review_history",
+                        "interpretation": "More than one caregiver review has the same latest recorded time. SolenOS does not choose between them.",
+                        "history_truncated": review_history_truncated,
+                    }
+                    if (assessment_id,) in ambiguous_review_scopes
+                    else {
+                        "status": (
+                            str(latest_review_by_assessment[(assessment_id,)].action)
+                            if (assessment_id,) in latest_review_by_assessment
+                            else "awaiting_review"
+                        ),
+                        "reviewed_at": (
+                            _iso(latest_review_by_assessment[(assessment_id,)].created_at)
+                            if (assessment_id,) in latest_review_by_assessment else None
+                        ),
+                        "reviewer_caregiver_id": (
+                            str(latest_review_by_assessment[(assessment_id,)].actor_caregiver_id)
+                            if (assessment_id,) in latest_review_by_assessment else None
+                        ),
+                        "reason": (
+                            str(latest_review_by_assessment[(assessment_id,)].reason or "")[:700]
+                            if (assessment_id,) in latest_review_by_assessment else None
+                        ),
+                        "corrected_interpretation": (
+                            str(latest_review_by_assessment[(assessment_id,)].corrected_interpretation or "")[:900]
+                            if (assessment_id,) in latest_review_by_assessment else None
+                        ),
+                        "evidence_ids": (
+                            [
+                                str(value)
+                                for value in (latest_review_by_assessment[(assessment_id,)].evidence_ids or [])
+                                if str(value) in linked_source_ids
+                            ][:20]
+                            if (assessment_id,) in latest_review_by_assessment else []
+                        ),
+                        "history_truncated": review_history_truncated,
+                    }
+                ),
             },
         })
     coverage_status = (
