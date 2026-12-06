@@ -2822,9 +2822,15 @@ def build_lcr_context(
                     ).all()
                 }
 
+            decision_source = sources.get("decisions")
+            decision_items = (
+                decision_source.get("items") or []
+                if isinstance(decision_source, dict) else []
+            )
             all_evidence_ids = {
                 evidence_id
-                for item in outcome_items if isinstance(item, dict)
+                for item in list(outcome_items) + list(decision_items)
+                if isinstance(item, dict)
                 for evidence_id in _reference_ids(item.get("evidence_ids"))
             }
             all_event_ids = {
@@ -2866,6 +2872,17 @@ def build_lcr_context(
                         )
                     ).all()
                 }
+
+            for item in decision_items:
+                if not isinstance(item, dict):
+                    continue
+                evidence_ids = _reference_ids(item.get("evidence_ids"))
+                item["evidence_reference_status"] = (
+                    "not_provided" if not evidence_ids else
+                    "verified_same_person" if evidence_validation_available and set(evidence_ids).issubset(verified_evidence_ids) else
+                    "not_found_or_unavailable"
+                )
+                item["unresolved_evidence_ids"] = sorted(set(evidence_ids) - verified_evidence_ids)
 
             for item in outcome_items:
                 if not isinstance(item, dict):
