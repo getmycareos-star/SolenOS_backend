@@ -306,6 +306,7 @@ def _history_bundle(
     source_type_by_name = {
         "events": "care_event",
         "evidence": "evidence",
+        "evidence_observations": "evidence_observation",
         "facts": "care_fact",
         "assertions": "care_assertion",
         "decisions": "care_decision",
@@ -334,7 +335,8 @@ def _history_bundle(
             if not source_id or (canonical_type, source_id) in existing_keys:
                 continue
             text_value = (
-                item.get("description") or item.get("summary") or item.get("fact_value")
+                item.get("description") or item.get("summary") or item.get("value_text")
+                or item.get("normalized_value") or item.get("fact_value")
                 or item.get("asserted_value") or item.get("decision_text") or item.get("perspective_text")
                 or item.get("question") or item.get("source_text") or item.get("notes")
                 or item.get("reason") or item.get("resolution") or item.get("context")
@@ -367,11 +369,33 @@ def _history_bundle(
                 "status": item.get("status") or item.get("epistemic_status")
                           or item.get("assertion_status") or item.get("decision_status")
                           or item.get("outcome_status") or item.get("acceptance_status"),
-                "evidence_ids": item.get("evidence_ids") or [],
+                "evidence_ids": item.get("evidence_ids") or (
+                    [str(item.get("evidence_id"))] if item.get("evidence_id") else []
+                ),
                 "source_label": item.get("source_label") or item.get("source_type") or source_name,
                 "lcr_context_source": source_name,
                 "lcr_fields": item,
             }
+            if source_name == "evidence_observations":
+                # Keep structured source details available to Daily Care and
+                # companion retrieval. Do not flatten uncertainty, correction
+                # lineage, or source lifecycle into a generic text-only row.
+                row.update({
+                    "id": source_id,
+                    "source": "evidence_observations",
+                    "attribute": item.get("attribute"),
+                    "normalized_value": item.get("normalized_value"),
+                    "units": item.get("units"),
+                    "epistemic_status": item.get("epistemic_status"),
+                    "negated": item.get("negated"),
+                    "hedge_marker": item.get("hedge_marker"),
+                    "ambiguity_note": item.get("ambiguity_note"),
+                    "supersedes_observation_id": item.get("supersedes_observation_id"),
+                    "evidence_status": item.get("evidence_status"),
+                    "source_status": item.get("source_status"),
+                    "source_passage": item.get("source_passage"),
+                    "observer_label": item.get("observer_label"),
+                })
             if query or context_query:
                 search_text = json.dumps(row, ensure_ascii=False, default=str).casefold()
                 terms = _expanded_search_terms(re.findall(r"[A-Za-z0-9_-]{3,}", (context_query or query or "").casefold()))[:24]
