@@ -244,3 +244,29 @@ def test_supervision_gap_emits_review_candidates_not_automatic_care_changes():
     assert signals["coordination_follow_up_candidates"][0]["supervision_coverage_review_required"] is True
     assert signals["automatic_adaptation_changes"] == 0
     assert signals["automatic_handoffs_created"] == 0
+
+
+def test_supervision_review_is_replayed_and_its_sources_remain_linked():
+    rows = [
+        _event("created", payload={
+            "category": "supervision_or_left_alone",
+            "summary": "Caregiver reports difficulty covering overnight supervision",
+            "event_occurred_at": None,
+            "event_time_precision": "unknown",
+            "evidence_ids": [],
+        }, minute=0),
+        _event("supervision_review_recorded", payload={
+            "review": {
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "evidence_ids": ["evidence-supervision-1"],
+                "reported_by_caregiver_id": "caregiver-1",
+                "review_status": "caregiver_report_not_independently_verified",
+            },
+        }, minute=1),
+    ]
+    incident = list_incidents(_DB(rows), "person-1")[0]
+    assert incident["supervision_reviews"][0]["coverage_status"] == "gap"
+    assert incident["evidence_ids"] == ["evidence-supervision-1"]
+    assert incident["source_review_state"] == "review_required"
