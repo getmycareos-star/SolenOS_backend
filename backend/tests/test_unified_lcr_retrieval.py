@@ -3839,6 +3839,7 @@ def test_care_entity_resolution_retrieves_hospital_discharge_and_discharge_instr
             "occurred_at": "2026-12-06T09:00:00+01:00",
             "facility": "Community hospital",
             "provider": "Hospital discharge team",
+            "source_document_id": "discharge-summary-evidence",
             "admission_reason": "A sudden change in mobility was assessed",
             "admitted_at": "2026-12-04T08:00:00+00:00",
             "discharged_at": "2026-12-06T08:00:00+00:00",
@@ -3862,6 +3863,7 @@ def test_care_entity_resolution_retrieves_hospital_discharge_and_discharge_instr
     assert transition_source["healthcare_discharged_at"] == "2026-12-06T08:00:00+00:00"
     assert transition_source["healthcare_discharge_destination"] == "Home with family support"
     assert transition_source["healthcare_provider"] == "Hospital discharge team"
+    assert transition_source["healthcare_source_document_id"] == "discharge-summary-evidence"
     assert instructions["status"] == "resolved"
     assert instructions["domain"] == "clinical_instruction"
     assert "Arrange a follow-up" in instructions["candidates"][0]["label"]
