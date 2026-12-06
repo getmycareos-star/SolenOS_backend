@@ -1199,3 +1199,29 @@ def test_incomplete_outcome_history_does_not_create_a_missing_outcome_conclusion
     assert result["history_complete"] is False
     assert result["decisions"][0]["outcome_status"] == "outcome_not_returned_or_history_incomplete"
     assert result["follow_up_candidate_count"] == 0
+
+
+def test_closed_or_withdrawn_decisions_do_not_create_missing_outcome_followups():
+    result = build_historical_understanding({
+        "sources": {
+            "decisions": {
+                "status": "available",
+                "returned_history_complete": True,
+                "items": [
+                    {"id": "completed", "decision_text": "Completed decision", "decision_status": "completed"},
+                    {"id": "cancelled", "decision_text": "Cancelled decision", "decision_status": "cancelled"},
+                    {"id": "proposed", "decision_text": "Proposed decision", "decision_status": "proposed"},
+                ],
+            },
+            "decision_outcomes": {
+                "status": "empty",
+                "returned_history_complete": True,
+                "items": [],
+            },
+        },
+    })["decision_support"]
+    states = {row["decision_id"]: row["lifecycle_status"] for row in result["decisions"]}
+    assert states["completed"] == "closed"
+    assert states["cancelled"] == "closed"
+    assert states["proposed"] == "proposed_or_unreviewed"
+    assert result["follow_up_candidate_count"] == 0
