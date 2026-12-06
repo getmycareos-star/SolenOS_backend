@@ -1317,13 +1317,16 @@ def add_dependency(loop_id: str, payload: DependencyInput, request: Request, db:
                               prerequisite_id=prerequisite.id, dependent_id=dependent.id, mandatory=payload.mandatory))
     before = _snapshot(dependent)
     dependency_blocked = bool(payload.mandatory and prerequisite.status != "closed" and dependent.status == "open")
+    dependency_managed_block = dependency_blocked or (
+        dependent.status == "blocked" and _last_dependency_engine_transition(db, dependent)
+    )
     if dependency_blocked:
         dependent.status = "blocked"
     _reassess(db, dependent)
     _audit(
         db, dependent, "dependency_added", before, [{"prerequisite_id": prerequisite.id}],
         event_context={
-            "coordination_dependency_managed": dependency_blocked,
+            "coordination_dependency_managed": dependency_managed_block,
             "mandatory": payload.mandatory,
             "prerequisite_status_at_link": prerequisite.status,
         },
