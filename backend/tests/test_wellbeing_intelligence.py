@@ -357,3 +357,12 @@ def test_source_quality_or_reliability_review_blocks_wellbeing_patterns():
         observation("reviewed-2", "appetite", 2, evidence=["source-2"]),
     ]
     assert evaluate_wellbeing_patterns(rows, NOW) == []
+
+
+
+def test_lcr_marked_superseded_observation_cannot_remain_in_wellbeing_pattern():
+    rows = [
+        observation("old", "appetite", 5, superseded_by_observation_ids=["replacement"]),
+        observation("current", "appetite", 2),
+    ]
+    assert evaluate_wellbeing_patterns(rows, NOW) == []
