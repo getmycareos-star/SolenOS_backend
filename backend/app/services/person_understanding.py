@@ -376,6 +376,12 @@ def build_person_understanding_projection(
                 if _personhood_category(row) == "decision_participation"
                 and _belongs_to_person(row, person_id)
             ][:20],
+            "voice_and_choice": [
+                _record_ref(row, "person_voice")
+                for row in _rows(historical.get("evidence"))
+                if isinstance(row.get("person_voice_attribution"), dict)
+                and _belongs_to_person(row, person_id)
+            ][:30],
             "reported_context": [
                 _record_ref(row, str(row.get("source_type") or "caregiver_context"))
                 for row in _rows(historical.get("evidence"))
