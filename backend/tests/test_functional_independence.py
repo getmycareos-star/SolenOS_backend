@@ -35,6 +35,8 @@ def test_detects_increased_assistance_against_first_observed_reference():
     assert profile["change"] == "increased_assistance"
     assert profile["evidence_ids"] == ["e1", "e2"]
     assert profile["baseline"]["provisional"] is True
+    assert profile["current"]["observer_label"] == "Family caregiver"
+    assert profile["current"]["recorded_at"] is not None
 
 
 def test_separates_demonstrated_ability_from_assistance_received():
