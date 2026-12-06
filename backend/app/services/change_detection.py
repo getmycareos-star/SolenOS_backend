@@ -273,24 +273,13 @@ def _assess_change_coverage(
     window_start: datetime,
     window_end: datetime,
 ) -> dict:
-    """Only use a coverage denominator at the scope it actually records.
+    """Assess coverage at the exact care-subject scope being compared.
 
-    ObservationCoverage has person + domain scope, not care-subject scope.
-    Domain coverage therefore cannot validate a rate or absence claim about a
-    narrower subject. Until subject-level coverage is modeled, keep that
-    comparison unknown rather than silently borrowing the domain denominator.
+    Domain-wide rows (subject_id NULL) and subject-specific rows are distinct
+    ledgers. Never borrow a domain denominator for a narrower subject.
     """
-    if subject_id:
-        return {
-            "coverage_status": "unknown",
-            "coverage_fraction": None,
-            "records": [],
-            "limitations": [
-                "Subject-level observation coverage is not recorded. Domain-wide coverage cannot establish observation coverage for this specific subject."
-            ],
-        }
     return assess_observation_coverage(
-        db, person_id, subject_type, window_start, window_end
+        db, person_id, subject_type, window_start, window_end, subject_id
     )
 
 def detect_event_changes(
