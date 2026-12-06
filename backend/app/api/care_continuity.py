@@ -30,7 +30,7 @@ from app.services.claim_provenance import structured_observation_qualifiers_pres
 from app.services.temporal import parse_occurred_at, OCCURRED_AT_PRECISIONS
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
 from app.services.care_attention_intelligence import build_care_attention_assessment, CARE_ATTENTION_POLICY_VERSION
-from app.services.care_continuity import get_freshness
+from app.services.care_continuity import create_assertion, get_freshness
 from app.services.medication_continuity_intelligence import assess_medication_continuity, normalize_medication_assertion_value
 from app.services.medication_appointment_context import project_appointment_medication_context
 from app.models.care import Evidence, Caregiver, CareEvent
@@ -39,7 +39,7 @@ from app.models.collaboration import EvidenceUpload
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.change import Situation as SituationModel, Change, Baseline
 from app.models.significance import SignificanceAssessment
-from app.models.uncertainty import OpenQuestion
+from app.models.uncertainty import OpenQuestion, OpenQuestionAnswerEvent, OpenQuestionReviewEvent
 from app.models.open_loop import OpenLoopRecord
 from app.models.observation_coverage import ObservationCoverage
 from app.schemas.observation_coverage import ObservationCoverageCreate
@@ -2822,6 +2822,249 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
     }
 
 
+
+@router.post("/medications/{subject_id}/change-questions/{question_id}/review")
+def review_medication_change_question(
+    subject_id: str,
+    question_id: str,
+    request: Request,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+):
+    """Record a caregiver's report that a prescriber/pharmacist confirmed a medication change."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+
+    question = db.query(OpenQuestion).filter(
+        OpenQuestion.id == question_id,
+        OpenQuestion.person_id == person_id,
+        OpenQuestion.subject_type == "medication",
+        OpenQuestion.subject_id == subject_id,
+    ).with_for_update().first()
+    if question is None:
+        raise HTTPException(status_code=404, detail="Medication clarification question not found")
+    if question.status not in {"open", "unresolved"}:
+        raise HTTPException(status_code=409, detail="This medication question has already been answered or closed")
+    if not question.claim_id:
+        raise HTTPException(status_code=409, detail="This question is not linked to a current medication record")
+
+    source_claim = db.query(CareAssertion).filter(
+        CareAssertion.id == question.claim_id,
+        CareAssertion.person_id == person_id,
+        CareAssertion.subject_type.in_(("medication", "medications")),
+        CareAssertion.subject_id == subject_id,
+        CareAssertion.field.in_(("medication_status", "status")),
+        CareAssertion.assertion_kind == "current_state",
+        CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+    ).with_for_update().first()
+    if source_claim is None:
+        raise HTTPException(status_code=409, detail="The medication record linked to this question is no longer current")
+
+    confirmed_status = normalize_medication_assertion_value(
+        "medication_status", payload.get("confirmed_status")
+    )
+    allowed_statuses = {"active", "discontinued", "stopped", "held", "paused", "on_hold"}
+    if confirmed_status not in allowed_statuses:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose the status the prescriber or pharmacist confirmed: active, discontinued, stopped, held, or paused",
+        )
+    confirmation_source = str(payload.get("confirmation_source") or "").strip().lower()
+    if confirmation_source not in {"prescriber", "pharmacist"}:
+        raise HTTPException(status_code=422, detail="Confirm whether this came from the prescriber or pharmacist")
+    confirmation_details = str(payload.get("confirmation_details") or "").strip()
+    if len(confirmation_details) < 8 or len(confirmation_details) > 1000:
+        raise HTTPException(status_code=422, detail="Add confirmation details between 8 and 1,000 characters")
+    try:
+        review_days = int(payload.get("review_after_days", 30))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Review interval must be a whole number of days") from exc
+    if review_days < 1 or review_days > 3650:
+        raise HTTPException(status_code=422, detail="Review interval must be between 1 and 3,650 days")
+
+    evidence_ids = list(dict.fromkeys(str(value) for value in (question.evidence_ids or []) if value))
+    if not evidence_ids:
+        raise HTTPException(status_code=409, detail="This medication change has no linked source evidence")
+    evidence_rows = db.query(Evidence).filter(
+        Evidence.person_id == person_id,
+        Evidence.id.in_(evidence_ids),
+        Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+    ).all()
+    if {str(row.id) for row in evidence_rows} != set(evidence_ids):
+        raise HTTPException(status_code=409, detail="Some source evidence is no longer available in this care record")
+
+    live_status_claims = db.query(CareAssertion).filter(
+        CareAssertion.person_id == person_id,
+        CareAssertion.subject_type.in_(("medication", "medications")),
+        CareAssertion.subject_id == subject_id,
+        CareAssertion.field.in_(("medication_status", "status")),
+        CareAssertion.assertion_kind == "current_state",
+        CareAssertion.assertion_status.in_(("reported", "review_required", "accepted", "caregiver_reviewed")),
+    ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).with_for_update().all()
+    if not any(str(row.id) == str(source_claim.id) for row in live_status_claims):
+        raise HTTPException(status_code=409, detail="The current medication status changed before this review")
+
+    now = datetime.now(timezone.utc)
+    previous_defer = db.info.get("defer_document_review_commit")
+    db.info["defer_document_review_commit"] = True
+    try:
+        for row in live_status_claims:
+            review_assertion_status(
+                str(row.id),
+                {
+                    "assertion_status": "superseded",
+                    "expected_assertion_status": str(row.assertion_status),
+                    "expected_asserted_value": str(row.asserted_value or ""),
+                    "reason": (
+                        "Caregiver reports that the prescriber or pharmacist confirmed a newer medication status. "
+                        "The earlier report remains in care history."
+                    ),
+                },
+                request,
+                db,
+            )
+
+        audit_event = CareEvent(
+            person_id=person_id,
+            event_type="medication_change_review",
+            status="recorded",
+            occurred_at=None,
+            occurred_at_precision="unknown",
+            time_provenance="server_recorded_at",
+            title="Caregiver reported professional confirmation of a medication change",
+            description=json.dumps({
+                "medication_id": subject_id,
+                "confirmed_status": confirmed_status,
+                "confirmation_source": confirmation_source,
+                "confirmation_details": confirmation_details,
+                "clarification_question_id": question_id,
+                "source_evidence_ids": evidence_ids,
+                "clinical_verification": "not_independently_verified",
+            }, ensure_ascii=False),
+            evidence_ids=evidence_ids,
+            tags=["medication", "change_review", "caregiver_reported_professional_confirmation"],
+            created_by_caregiver_id=caregiver_id,
+        )
+        db.add(audit_event)
+        db.flush()
+
+        new_assertion = create_assertion(
+            db,
+            CareAssertionCreate(
+                person_id=person_id,
+                subject_type="medication",
+                subject_id=subject_id,
+                field="medication_status",
+                assertion_kind="current_state",
+                asserted_value=confirmed_status,
+                source_label="Caregiver-reported professional confirmation",
+                source_text=(
+                    f"Caregiver reports confirmation with the {confirmation_source}: "
+                    f"{confirmation_details}"
+                ),
+                source_event_id=audit_event.id,
+                evidence_ids=evidence_ids,
+                review_after_days=review_days,
+                epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+                updated_by_caregiver_id=caregiver_id,
+            ),
+            commit=False,
+            source_context={
+                "kind": "caregiver_reported_professional_confirmation",
+                "confirmation_source": confirmation_source,
+                "professional_confirmation_reported": True,
+                "clinical_verification": "not_independently_verified",
+                "clarification_question_id": question_id,
+                "supersedes_assertion_ids": [str(row.id) for row in live_status_claims],
+            },
+            assertion_status="accepted",
+        )
+        db.flush()
+
+        latest_answer_version = db.query(func.max(OpenQuestionAnswerEvent.answer_version)).filter(
+            OpenQuestionAnswerEvent.question_id == question_id,
+            OpenQuestionAnswerEvent.person_id == person_id,
+        ).scalar()
+        answer_version = int(latest_answer_version or 0) + 1
+        answer_provenance = (
+            f"Caregiver reports confirmation with the {confirmation_source}. "
+            "This is a caregiver-reported account, not independent clinical verification."
+        )
+        answer_event = OpenQuestionAnswerEvent(
+            question_id=question_id,
+            person_id=person_id,
+            answer=confirmed_status,
+            answer_provenance=answer_provenance + " " + confirmation_details,
+            evidence_ids=evidence_ids,
+            answer_version=answer_version,
+            answered_by_caregiver_id=caregiver_id,
+        )
+        db.add(answer_event)
+        question.status = "answered"
+        question.answer = confirmed_status
+        question.answer_provenance = answer_provenance
+        question.answered_at = now
+        question.answered_by_caregiver_id = caregiver_id
+        question.closed_at = now
+        question.closed_reason = (
+            "Caregiver reports confirmation with the prescriber or pharmacist. "
+            "SolenOS has not independently verified the clinical instruction."
+        )
+        review_event = OpenQuestionReviewEvent(
+            question_id=question_id,
+            person_id=person_id,
+            answer_event_id=answer_event.id,
+            answer_version=answer_version,
+            decision="accepted",
+            rationale=(
+                "Accepted as a caregiver-reported account of professional confirmation. "
+                "The medication status is not independently clinically verified by SolenOS."
+            ),
+            reviewer_caregiver_id=caregiver_id,
+            resulting_claim_id=new_assertion.id,
+        )
+        db.add(review_event)
+        db.flush()
+
+        execution = execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="medication_change_review",
+            source_assertion_id=new_assertion.id,
+            source_evidence_ids=evidence_ids,
+        )
+        execution["stages"]["reconciliation"] = "committed"
+        review_event.care_continuity_execution = execution
+        db.commit()
+        db.refresh(new_assertion)
+        return {
+            "medication_id": subject_id,
+            "question_id": question_id,
+            "assertion_id": str(new_assertion.id),
+            "confirmed_status": confirmed_status,
+            "superseded_assertion_ids": [str(row.id) for row in live_status_claims],
+            "answer_event_id": str(answer_event.id),
+            "review_event_id": str(review_event.id),
+            "care_continuity_execution": execution,
+            "record_status": "caregiver_reviewed_report",
+            "clinical_verification": "not_independently_verified",
+            "message": "The care record now reflects the status you said the prescriber or pharmacist confirmed. This does not independently verify the prescription.",
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Medication change review could not be committed")
+        raise HTTPException(status_code=503, detail="The medication change review was not saved. The previous record remains unchanged.") from exc
+    finally:
+        if previous_defer is None:
+            db.info.pop("defer_document_review_commit", None)
+        else:
+            db.info["defer_document_review_commit"] = previous_defer
+
+
 def _is_verified_completed_event_correction(
     correction_row: dict[str, Any],
     verified_completed_correction_ids: set[str],
@@ -5583,6 +5826,84 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             db.rollback()
             logger.exception("Care assertion withdrawal could not be persisted")
             raise HTTPException(status_code=503, detail="Care detail could not be withdrawn; the saved record was not changed") from exc
+
+    if requested_status == "superseded":
+        expected = str(payload.get("expected_assertion_status") or "").strip()
+        reason = str(payload.get("reason") or "").strip()
+        if expected != previous.get("assertion_status"):
+            raise HTTPException(status_code=409, detail="This care detail changed after it was displayed. Review the latest version before superseding it")
+        if previous.get("assertion_status") not in {"reported", "review_required", "accepted", "caregiver_reviewed"}:
+            raise HTTPException(status_code=409, detail="Only a live medication report can be superseded")
+        if len(reason) < 8 or len(reason) > 1000:
+            raise HTTPException(status_code=422, detail="Add a reason between 8 and 1,000 characters")
+        if not inspect(db.connection()).has_table("care_assertion_revisions"):
+            raise HTTPException(status_code=503, detail="Care-record history is unavailable; this detail was not superseded")
+        try:
+            revisions = _table(db, "care_assertion_revisions")
+            latest = db.execute(select(func.max(revisions.c.revision_number)).where(
+                revisions.c.person_id == person_id,
+                revisions.c.assertion_id == assertion_id,
+            )).scalar()
+            current_payload = dict(previous)
+            current_payload["assertion_status"] = "superseded"
+            current_payload["updated_by_caregiver_id"] = caregiver_id
+            values = {"assertion_status": "superseded"}
+            if "updated_by_caregiver_id" in assertions.c:
+                values["updated_by_caregiver_id"] = caregiver_id
+            if "updated_at" in assertions.c:
+                values["updated_at"] = datetime.now(timezone.utc)
+            changed = db.execute(update(assertions).where(
+                assertions.c.id == assertion_id,
+                assertions.c.person_id == person_id,
+                assertions.c.assertion_status == expected,
+            ).values(**values))
+            if changed.rowcount != 1:
+                raise HTTPException(status_code=409, detail="This care detail changed while it was being reviewed")
+            db.execute(insert(revisions).values(
+                id=str(uuid.uuid4()),
+                person_id=person_id,
+                assertion_id=assertion_id,
+                revision_number=int(latest or 0) + 1,
+                previous_payload=previous,
+                current_payload=current_payload,
+                revision_reason="Medication change review superseded this earlier report: " + reason,
+                changed_by_caregiver_id=caregiver_id,
+                changed_at=datetime.now(timezone.utc),
+            ))
+            if defer_document_review_commit:
+                updated = db.execute(select(assertions).where(
+                    assertions.c.id == assertion_id,
+                    assertions.c.person_id == person_id,
+                )).mappings().one()
+                response = _jsonable(dict(updated))
+                response["change_intelligence_status"] = "deferred"
+                return response
+            execution = execute_care_continuity_reconciliation(
+                db,
+                person_id,
+                workflow="care_assertion_superseded",
+                source_assertion_id=assertion_id,
+                source_evidence_ids=previous.get("evidence_ids") or [],
+            )
+            db.commit()
+            execution["stages"]["reconciliation"] = "committed"
+            updated = db.execute(select(assertions).where(
+                assertions.c.id == assertion_id,
+                assertions.c.person_id == person_id,
+            )).mappings().one()
+            response = _jsonable(dict(updated))
+            response["change_intelligence_status"] = "available"
+            response["care_continuity_execution"] = execution
+            return response
+        except HTTPException:
+            if not defer_document_review_commit:
+                db.rollback()
+            raise
+        except Exception as exc:
+            if not defer_document_review_commit:
+                db.rollback()
+            logger.exception("Assertion supersession could not be persisted")
+            raise HTTPException(status_code=503, detail="Care detail could not be superseded") from exc
 
     if requested_status != "accepted":
         raise HTTPException(status_code=422, detail="This workflow only records an explicit caregiver review as accepted or withdrawn")
