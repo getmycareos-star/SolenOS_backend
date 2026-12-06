@@ -1295,3 +1295,21 @@ def test_journal_decoder_rejects_residual_risk_review_without_explicit_non_clear
         "risk_automatically_cleared": True,
     }})
     assert _decode(event) is None
+
+
+def test_residual_hazard_review_enriches_one_support_candidate_without_clearing_risk():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+    result = build_incident_downstream_signals([{
+        "id": "hazard-2", "category": "environmental_hazard", "status": "monitoring",
+        "evidence_ids": ["base-evidence"], "source_review_state": "linked_sources_current",
+        "residual_risk_reviews": [{
+            "outcome": "risk_reduced", "review_note": "Threshold remains uneven",
+            "evidence_ids": ["review-evidence"], "risk_automatically_cleared": False,
+        }],
+    }])
+    candidates = [item for item in result["adaptation_review_candidates"] if item["incident_id"] == "hazard-2"]
+    assert len(candidates) == 1
+    assert set(candidates[0]["evidence_ids"]) == {"base-evidence", "review-evidence"}
+    assert candidates[0]["latest_residual_risk_review"]["outcome"] == "risk_reduced"
+    assert candidates[0]["support_requirement_changed"] is False
+    assert result["automatic_adaptation_changes"] == 0
