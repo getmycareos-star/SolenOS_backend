@@ -459,6 +459,7 @@ def _build_relationship_understanding(sources: dict[str, Any]) -> dict[str, Any]
     complete = (
         source_status in {"available", "empty"}
         and source.get("returned_history_complete") is True
+        and not source.get("has_more")
         and not history_truncated
         and not active_truncated
     )
@@ -570,10 +571,12 @@ def _build_decision_outcome_understanding(sources: dict[str, Any]) -> dict[str, 
     decision_history_complete = (
         str(decision_source.get("status") or "") in {"available", "empty"}
         and decision_source.get("returned_history_complete") is True
+        and not decision_source.get("has_more")
     )
     outcome_history_complete = (
         str(outcome_source.get("status") or "") in {"available", "empty"}
         and outcome_source.get("returned_history_complete") is True
+        and not outcome_source.get("has_more")
     )
     decision_and_outcome_history_complete = (
         decision_history_complete and outcome_history_complete
@@ -721,6 +724,7 @@ def _build_caregiver_perspective_understanding(sources: dict[str, Any]) -> dict[
     history_complete = (
         source_status in {"available", "empty"}
         and source.get("returned_history_complete") is True
+        and not source.get("has_more")
         and len(statements) <= 50
     )
     statements.sort(key=lambda item: (item.get("recorded_at") or "", item.get("record_id") or ""), reverse=True)
