@@ -297,6 +297,19 @@ class CausalReasoningEngine:
         analysis: CausalAnalysisResult,
         caregiver_id: Optional[str] = None,
     ) -> CausalHypothesisModel:
+        if analysis.person_id != person_id:
+            raise ValueError("Analysis person_id must match the hypothesis person_id")
+
+        supporting_ids = list(dict.fromkeys(
+            item.id for item in analysis.supporting_evidence if item.id
+        ))
+        contradictory_ids = list(dict.fromkeys(
+            item.id for item in analysis.contradictory_evidence if item.id
+        ))
+        linked_evidence_ids = list(dict.fromkeys(
+            supporting_ids + contradictory_ids
+        ))
+
         db_hyp = CausalHypothesisModel(
             person_id=person_id,
             potential_cause_type=analysis.potential_cause_type,
@@ -311,9 +324,9 @@ class CausalReasoningEngine:
             causal_confidence=analysis.causal_confidence,
              temporal_relationship=analysis.temporal_relationship,
             time_gap_seconds=analysis.time_gap_seconds,
-            supporting_evidence_ids=None,
-            contradictory_evidence_ids=None,
-            evidence_ids=None,
+            supporting_evidence_ids=supporting_ids,
+            contradictory_evidence_ids=contradictory_ids,
+            evidence_ids=linked_evidence_ids,
             first_observed_date=analysis.first_observed_date,
             last_evaluated_date=analysis.last_evaluated_date,
             provenance="causal_analysis",
@@ -874,6 +887,7 @@ class CausalReasoningEngine:
     @staticmethod
     def _evidence_to_summary(ev: CausalEvidenceModel) -> Dict[str, Any]:
         return {
+            "id": ev.id,
             "role": ev.role.value,
             "evidence_type": ev.evidence_type.value,
             "strength": ev.strength.value,
