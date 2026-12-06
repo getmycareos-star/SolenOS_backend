@@ -36,6 +36,29 @@ The projection is person-scoped from the authenticated session and requires `vie
 - An explicitly captured treatment change creates an evidence-linked, idempotent open question for the prescribing professional or pharmacist. The question does not alter medication assertions; its answer must be reviewed and recorded through the governed clarification workflow.
 - Conflicting live values for any medication field block the caregiver review endpoint; the conflict must be resolved before the report can be accepted as current.
 
+## Appointment and discharge context
+
+The medication intelligence response now includes a separate, bounded projection of
+explicitly labelled medication notes from the latest 100 person-scoped appointment
+workspaces. These notes retain the workspace and appointment identifiers, author,
+status, revision number, and update time. They remain caregiver-authored context;
+they are not promoted into current medication instructions and do not overwrite
+medication assertions.
+
+Medication assertions also expose field-level source lineage: source label,
+evidence IDs, epistemic state, assertion status, observed time, recorded time, and
+caregiver author. This allows a discharge-document-derived assertion to remain
+traceable to its source evidence rather than being flattened into an unattributed
+current value. The endpoint marks the assessment partial when the appointment
+workspace cap is reached.
+
+Explicit Daily Care statuses for a medicine being stopped/discontinued, newly
+started, or having its dose/instructions changed create a source-linked question
+for the prescribing professional or pharmacist. A stop/discontinuation report
+uses a distinct question from a generic instruction change. These reports remain
+reported assertions; they do not change the medication's current status. A caregiver
+must not treat a report of discontinuation as permission to change administration.
+
 ## Scope boundaries
 
 This implementation does not calculate drug interactions, recommend doses, prescribe, discontinue, pause, substitute, or schedule medication. It does not claim a prescription is current based only on caregiver review. Medication availability and administration status are reported only when recorded in source events.
