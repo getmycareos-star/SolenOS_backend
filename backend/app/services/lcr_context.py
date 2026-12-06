@@ -3509,6 +3509,26 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             "status": functional.get("status", "unavailable"),
             "history_complete": functional.get("history_complete", False),
             "profiles": functional_profiles,
+            "caregiver_follow_up_candidates": [
+                {
+                    "activity": item.get("activity"),
+                    "question": str(item.get("question") or "")[:280],
+                    "reason": str(item.get("reason") or "")[:180],
+                    "priority": item.get("priority"),
+                    "evidence_ids": item.get("evidence_ids", [])[:4],
+                    "conversation_only": True,
+                    "persisted_question": False,
+                    "creates_task": False,
+                }
+                for item in (functional.get("caregiver_follow_up_candidates") or [])[:3]
+                if isinstance(item, dict)
+            ],
+            "follow_up_policy": {
+                "maximum_questions_per_turn": 1,
+                "existing_necessary_open_questions_take_priority": True,
+                "persisted_questions_created": False,
+                "tasks_created": False,
+            },
             "overall_interpretation": str(functional_interpretation.get("statement") or "")[:320],
             "unobserved_activities_are_unknown": functional_interpretation.get("unobserved_activities_are_unknown", True),
             "causation_assessed": False,

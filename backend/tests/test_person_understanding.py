@@ -1045,3 +1045,50 @@ def test_person_understanding_preserves_explicit_person_voice_and_choice_attribu
     assert voice["person_voice_attribution"]["unresolved_questions"] == [
         "Whether the person wanted a longer call."
     ]
+
+
+
+def test_person_understanding_preserves_functional_follow_up_as_conversation_only():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "evidence": [],
+            "changes": [],
+            "patterns": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        functional_independence={
+            "person_id": "person-1",
+            "retrieval_status": "available",
+            "history_complete": True,
+            "truncated": False,
+            "profiles": [],
+            "caregiver_follow_up_candidates": [{
+                "activity": "bathing",
+                "question": "Were these reports about the same occasion?",
+                "reason": "Two source reports differ.",
+                "priority": "important",
+                "evidence_ids": ["e1", "e2"],
+                "conversation_only": True,
+                "persisted_question": False,
+                "creates_task": False,
+            }],
+            "overall_interpretation": {
+                "status": "evidence_available",
+                "statement": "Explicit activity reports are available.",
+                "unobserved_activities_are_unknown": True,
+                "causation_assessed": False,
+            },
+        },
+    )
+    functional = result["functional_ability_intelligence"]
+    assert functional["caregiver_follow_up_candidates"][0]["question"] == "Were these reports about the same occasion?"
+    assert functional["caregiver_follow_up_candidates"][0]["persisted_question"] is False
+    assert functional["follow_up_policy"]["maximum_questions_per_turn"] == 1

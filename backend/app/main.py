@@ -1874,6 +1874,8 @@ async def generate_lcr_orientation(
         "If it contains an immediate safety concern, put its safety action first; do not delay it with questions, baseline checks, or further AI analysis, and never soften or contradict it. "
         "For professional-review findings, explain the dated supporting observations and the recommended review without claiming a cause. "
         "For clarification findings, ask at most one necessary, plain-English question. "
+        "FUNCTIONAL INDEPENDENCE: keep help needed, ability shown, and help received as separate measures. Never infer a change by comparing unlike measures, never turn missing observations into decline, and never treat a provisional first observation as a verified usual baseline. "
+        "Optional functional follow-up suggestions are conversation-only and source-linked; they are not saved questions or tasks. Ask no more than one, only when it is relevant to the caregiver's message, and prefer an existing necessary open question when one is available. Never claim that a suggested question was saved. "
         "For positive change, describe the observed improvement but never call it recovery. "
         "A later outcome is a reported sequence, not proof that an earlier action caused it. "
         "If CIDE context is unavailable or its source scan is partial, do not imply that no concern exists or that every care record was reviewed. A no_current_decisions status means no current CIDE decision is recorded, not that the person is well. "

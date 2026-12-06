@@ -413,6 +413,27 @@ def build_person_understanding_projection(
             "history_complete": functional.get("history_complete", False),
             "truncated": functional.get("truncated", True),
             "profiles": functional_profiles[:20],
+            "caregiver_follow_up_candidates": [
+                {
+                    "activity": item.get("activity"),
+                    "question": str(item.get("question") or "")[:280],
+                    "reason": str(item.get("reason") or "")[:200],
+                    "priority": item.get("priority"),
+                    "evidence_ids": [str(value) for value in item.get("evidence_ids", [])[:4]],
+                    "conversation_only": True,
+                    "persisted_question": False,
+                    "creates_task": False,
+                }
+                for item in (functional.get("caregiver_follow_up_candidates") or [])[:5]
+                if isinstance(item, dict)
+            ],
+            "follow_up_policy": {
+                "maximum_questions_per_turn": 1,
+                "conversation_only": True,
+                "existing_necessary_open_questions_take_priority": True,
+                "persisted_questions_created": False,
+                "tasks_created": False,
+            },
             "preserved_abilities": _rows(functional.get("preserved_abilities"))[:20],
             "support_implications": (
                 functional.get("support_implications")
