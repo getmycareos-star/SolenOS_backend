@@ -1314,7 +1314,7 @@ def _functional_independence_candidates_legacy(
                 evidence_assessment={
                     "supporting_evidence_count": len(conflict_evidence_ids_all),
                     "distinct_source_count": len(conflict_evidence_ids_all),
-                    "source_scan_truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated,
+                    "source_scan_truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated or conflict_provenance.get("source_records_truncated") is True,
                     "limitations": [
                         "Different reports are not proof that either reporter is wrong.",
                         "The system has not established whether the reports describe the same occasion.",
@@ -1450,8 +1450,8 @@ def _functional_independence_candidates_legacy(
             "distinct_source_count": profile.get("distinct_source_count"),
             "potential_support_gap": support_gap,
             "review_flags": flags,
-            "source_evidence_ids": evidence_ids,
-            "truncated": intelligence.get("truncated") is True,
+            **source_provenance,
+            "truncated": intelligence.get("truncated") is True or source_provenance.get("source_records_truncated") is True,
         }
         candidates.append(_make_candidate(
             person_id,
@@ -1463,7 +1463,7 @@ def _functional_independence_candidates_legacy(
             action,
             "functional_independence",
             activity,
-            evidence_ids,
+            source_provenance.get("source_evidence_ids") or evidence_ids,
             [],
             snapshot,
             severity="not_clinically_scored",
@@ -1482,7 +1482,7 @@ def _functional_independence_candidates_legacy(
             evidence_assessment={
                 "supporting_evidence_count": profile.get("evidence_ids_total_count", len(evidence_ids)),
                 "distinct_source_count": profile.get("evidence_ids_total_count", profile.get("distinct_source_count", 0)),
-                "source_scan_truncated": intelligence.get("truncated") is True or profile.get("evidence_ids_total_count", 0) > 50,
+                "source_scan_truncated": intelligence.get("truncated") is True or profile.get("evidence_ids_total_count", 0) > 50 or source_provenance.get("source_records_truncated") is True,
                 "limitations": [
                     "This is a projection of reported or observed evidence, not direct observation.",
                     "The earliest available observation is not proof of usual or premorbid ability.",
@@ -1533,7 +1533,8 @@ def _functional_source_provenance(
     return {
         "source_evidence_ids": eligible_ids[:50],
         "source_evidence_ids_total_count": len(eligible_ids),
-        "source_evidence_ids_truncated": len(eligible_ids) > 50,
+        "source_evidence_ids_truncated": len(eligible_ids) > 50 or total_count > len(requested),
+        "source_ids_reference_count": total_count,
         "retired_source_ids": retired_ids[:50],
         "retired_source_ids_total_count": len(retired_ids),
         "unresolved_source_ids": unresolved_ids[:50],
