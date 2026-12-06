@@ -3323,14 +3323,7 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                 "distinct_reporters": activity.get("distinct_reporters", 0),
                 "is_observation_coverage": False,
             },
-            "personal_baselines": compact(row.get("personal_baselines")),
-            "caregiver_designated_baselines": compact(row.get("caregiver_designated_baselines")),
-            "baseline_candidates_pending_review": compact(row.get("baseline_candidates_pending_review")),
-            "changes": compact(row.get("changes")),
-            "patterns": compact(row.get("patterns")),
-            "conflicts": compact(row.get("conflicts")),
-            "missing_information": compact(row.get("missing_information")),
-            "interpretation_limit": str(row.get("interpretation_limit") or "")[:320],
+            "interpretation_limit": str(row.get("interpretation_limit") or "")[:240],
         }
 
     personhood = value.get("personhood") if isinstance(value.get("personhood"), dict) else {}
@@ -3349,9 +3342,12 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             )
         },
         "relationships": {
-            "suspected_context_associations": compact(
-                relationships.get("suspected_context_associations"), limit=2
-            ),
+            "suspected_context_association_count": len(
+                relationships.get("suspected_context_associations", [])
+            ) if isinstance(relationships.get("suspected_context_associations"), list) else 0,
+            "source_relationship_count": len(
+                relationships.get("source_relationships", [])
+            ) if isinstance(relationships.get("source_relationships"), list) else 0,
             "causation_established": False,
         },
         "quality": {
