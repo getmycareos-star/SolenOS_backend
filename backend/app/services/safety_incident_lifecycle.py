@@ -82,6 +82,13 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             "no_concern_reported", "concern_reported", "unsafe_situation_reported", "unknown"
         }:
             return None
+        start_raw, end_raw = review.get("coverage_window_start"), review.get("coverage_window_end")
+        if bool(start_raw) != bool(end_raw):
+            return None
+        if start_raw:
+            start, end = _parse_aware_timestamp(start_raw), _parse_aware_timestamp(end_raw)
+            if start is None or end is None or end <= start or (end - start).total_seconds() > 31 * 24 * 60 * 60:
+                return None
     elif action == "assignment_changed":
         assigned_to = value.get("assigned_to")
         if assigned_to is not None and not isinstance(assigned_to, str):
