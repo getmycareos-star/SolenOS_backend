@@ -203,7 +203,7 @@ def assess_medication_continuity(
     uncertain_administration: list[dict[str, Any]] = []
     scheduled_doses: list[dict[str, Any]] = []
     other_medication_reports: list[dict[str, Any]] = []
-    side_effects: list[dict[str, Any]] =
+    side_effects: list[dict[str, Any]] = []
     availability: list[dict[str, Any]] = []
     treatment_changes: list[dict[str, Any]] = []
     known_subjects_by_name: dict[str, set[str]] = defaultdict(set)
