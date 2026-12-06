@@ -10,7 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,46 @@ VoiceCommunicationMethod = Literal[
     "other",
     "not_recorded",
 ]
+
+
+class PersonVoiceDecisionRecord(BaseModel):
+    decision_under_consideration: str = Field(min_length=3, max_length=1000)
+    decision_context: str | None = Field(default=None, max_length=2000)
+    source_kind: VoiceSource
+    contributor_label: str | None = Field(default=None, max_length=160)
+    participation: Literal[
+        "expressed_choice", "asked_questions", "shared_preference",
+        "declined", "no_response", "not_involved", "unable_to_determine",
+    ]
+    person_expression: str | None = Field(default=None, max_length=2000)
+    communication_method: VoiceCommunicationMethod | None = None
+    support_provided: str | None = Field(default=None, max_length=1000)
+    outcome: Literal["considering", "decided", "deferred", "not_recorded"]
+    relationship_to_wishes: Literal[
+        "consistent", "partly_consistent", "not_consistent", "not_assessed", "unknown",
+    ] = "not_assessed"
+    rationale: str | None = Field(default=None, max_length=2000)
+    unresolved_questions: str | None = Field(default=None, max_length=2000)
+    event_time_text: str | None = Field(default=None, max_length=80)
+
+    @model_validator(mode="after")
+    def validate_participation_evidence(self):
+        expression = (self.person_expression or "").strip()
+        if expression and self.source_kind != "direct_expression":
+            raise ValueError("A person's own expression must be attributed as a direct expression.")
+        if self.participation in {"no_response", "not_involved", "unable_to_determine"} and expression:
+            raise ValueError("Do not record quoted or attributed words when no expression was established.")
+        if self.source_kind == "direct_expression" and not expression and self.participation in {
+            "expressed_choice", "asked_questions", "shared_preference", "declined",
+        }:
+            raise ValueError("Record what the person communicated, or choose an observation/report source.")
+        if self.source_kind != "direct_expression" and (
+            self.communication_method not in (None, "not_recorded") or (self.support_provided or "").strip()
+        ):
+            raise ValueError("Communication method and support details require a direct expression.")
+        if self.participation == "no_response" and self.outcome == "decided" and self.relationship_to_wishes == "consistent":
+            raise ValueError("A decision outcome cannot be described as reflecting the person's wishes when no response was recorded.")
+        return self
 
 
 class PersonVoiceCorrection(BaseModel):
@@ -113,6 +153,110 @@ def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, pr
         and str(existing.event_time_text or "") == str(payload.event_time_text or "")
         and str(context.get("correction_reason") or "") == payload.correction_reason.strip()
     )
+
+
+@router.post("/decisions", status_code=201)
+def create_person_voice_decision_record(
+    payload: PersonVoiceDecisionRecord,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Persist the person's participation in a care decision as an attributed LCR assertion."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    try:
+        decision_summary = (
+            f"Decision considered: {payload.decision_under_consideration.strip()}\n"
+            f"Participation recorded: {payload.participation.replace('_', ' ')}\n"
+            f"Outcome: {payload.outcome.replace('_', ' ')}"
+        )
+        source_context = {
+            "kind": "persons_voice",
+            "category": "decision_participation",
+            "record_kind": "care_decision_participation",
+            "source_kind": payload.source_kind,
+            "contributor_label": (payload.contributor_label or "").strip() or None,
+            "decision_under_consideration": payload.decision_under_consideration.strip(),
+            "decision_context": (payload.decision_context or "").strip() or None,
+            "participation": payload.participation,
+            "person_expression": (payload.person_expression or "").strip() or None,
+            "communication_method": (
+                payload.communication_method
+                if payload.source_kind == "direct_expression" and payload.communication_method != "not_recorded"
+                else None
+            ),
+            "support_provided": (
+                (payload.support_provided or "").strip() or None
+                if payload.source_kind == "direct_expression" else None
+            ),
+            "outcome": payload.outcome,
+            "relationship_to_wishes": payload.relationship_to_wishes,
+            "rationale": (payload.rationale or "").strip() or None,
+            "unresolved_questions": (payload.unresolved_questions or "").strip() or None,
+            "decision_record_version": "person-voice-decision.v1",
+            "assent_inferred": False,
+        }
+        source_text = "\n".join(
+            value for value in (
+                decision_summary,
+                f"Context: {payload.decision_context.strip()}" if payload.decision_context and payload.decision_context.strip() else "",
+                f"Person's expression: {payload.person_expression.strip()}" if payload.person_expression and payload.person_expression.strip() else "",
+                f"Support provided: {payload.support_provided.strip()}" if payload.support_provided and payload.support_provided.strip() else "",
+                f"Rationale: {payload.rationale.strip()}" if payload.rationale and payload.rationale.strip() else "",
+                f"Unresolved: {payload.unresolved_questions.strip()}" if payload.unresolved_questions and payload.unresolved_questions.strip() else "",
+            ) if value
+        )
+        assertion = create_assertion(
+            db,
+            CareAssertionCreate(
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="persons_voice.decision_participation",
+                assertion_kind="event",
+                epistemic_state=(
+                    "uncertain"
+                    if payload.source_kind == "caregiver_interpretation"
+                    or payload.participation == "unable_to_determine"
+                    else "reported"
+                ),
+                asserted_value=decision_summary,
+                source_label="Person's Voice — decision participation",
+                source_text=source_text,
+                event_time_text=payload.event_time_text,
+                created_by_caregiver_id=caregiver_id,
+            ),
+            commit=False,
+            source_context=source_context,
+            assertion_status="reported",
+        )
+        execution = execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="person_voice_decision",
+            source_caregiver_id=caregiver_id,
+            source_assertion_id=str(assertion.id),
+        )
+        db.commit()
+        db.refresh(assertion)
+        return {
+            "assertion": _serialize(assertion),
+            "care_continuity_execution": execution,
+            "interpretation_limit": (
+                "This is an attributed record of participation, not proof of consent, "
+                "agreement, decision-making capacity, or that the outcome reflects the person's wishes."
+            ),
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Person's Voice decision participation could not be saved")
+        raise HTTPException(
+            status_code=503,
+            detail="The decision participation record could not be saved. No partial record was retained.",
+        ) from exc
 
 
 @router.post("/{assertion_id}/corrections", status_code=201)
