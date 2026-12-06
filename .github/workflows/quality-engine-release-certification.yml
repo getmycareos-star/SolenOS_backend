@@ -1,5 +1,7 @@
 name: Quality Engine — exact-main backend system certification
 
+# Changes to this gate also trigger the two expensive exact-SHA evidence workflows.
+
 on:
   workflow_run:
     workflows:
