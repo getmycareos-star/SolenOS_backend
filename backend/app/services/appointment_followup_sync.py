@@ -18,6 +18,136 @@ from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurren
 SOURCE_TYPE = "appointment_workspace_follow_up"
 
 
+def _healthcare_followups(payload: dict) -> list[dict]:
+    """Derive actionable, source-linked follow-ups from structured healthcare notes.
+
+    These are coordination prompts, not clinical conclusions. A caregiver-
+    reported status never verifies that a test was interpreted or an action
+    completed. Stable item IDs keep the same Open Loop across revisions.
+    """
+    interaction = payload.get("healthcareInteraction")
+    if not isinstance(interaction, dict):
+        return []
+
+    derived: list[dict] = []
+    definitions = (
+        (
+            "investigations",
+            "name",
+            {
+                "recommended": "Confirm whether the investigation was ordered",
+                "ordered": "Check whether the investigation has been scheduled",
+                "scheduled": "Check whether the investigation took place",
+                "collected": "Check whether the investigation result is available",
+                "pending": "Check whether the investigation result is available",
+                "result_available": "Review the available investigation result with the care team",
+                "unknown": "Clarify the investigation status",
+            },
+            {"cancelled"},
+        ),
+        (
+            "referrals",
+            "specialty_or_provider",
+            {
+                "recommended": "Confirm whether the referral was issued",
+                "issued": "Confirm whether the referral was sent",
+                "sent": "Confirm that the receiving provider received the referral",
+                "receipt_confirmed": "Arrange the referral appointment",
+                "scheduled": "Confirm the referral appointment took place",
+                "declined": "Clarify the next step after the referral was declined",
+                "cancelled": "Clarify the next step after the referral was cancelled",
+                "unknown": "Clarify the referral status",
+            },
+            {"completed"},
+        ),
+    )
+
+    for collection, label_key, action_by_status, terminal_statuses in definitions:
+        items = interaction.get(collection)
+        if not isinstance(items, list):
+            continue
+        for index, item in enumerate(items):
+            if not isinstance(item, dict):
+                continue
+            label = item.get(label_key)
+            if not isinstance(label, str) or not label.strip():
+                continue
+            status_value = item.get("status", "unknown")
+            status = status_value.strip().casefold() if isinstance(status_value, str) else "unknown"
+            explicit_action = item.get("next_action")
+            if status in terminal_statuses and not (isinstance(explicit_action, str) and explicit_action.strip()):
+                continue
+            if collection == "investigations" and status in {"reviewed", "action_documented"} and not (
+                isinstance(explicit_action, str) and explicit_action.strip()
+            ):
+                continue
+            action = explicit_action.strip() if isinstance(explicit_action, str) and explicit_action.strip() else (
+                action_by_status.get(status, f"Clarify the status of {label.strip()}")
+            )
+            if not (isinstance(explicit_action, str) and explicit_action.strip()):
+                action = f"{action}: {label.strip()}"
+            raw_id = item.get("id")
+            if isinstance(raw_id, str) and raw_id.strip():
+                stable_id = raw_id.strip()
+            else:
+                material = f"{collection}:{label.strip().casefold()}"
+                stable_id = hashlib.sha256(material.encode("utf-8")).hexdigest()[:24]
+            evidence_ids = item.get("evidence_ids") or []
+            if isinstance(evidence_ids, str):
+                evidence_ids = [evidence_ids]
+            if not isinstance(evidence_ids, list):
+                evidence_ids = []
+            derived.append({
+                "id": f"healthcare-{collection}-{stable_id}",
+                "action": action[:4000],
+                "owner": item.get("owner"),
+                "owner_role": item.get("owner_role"),
+                "due": item.get("due_at"),
+                "timezone": item.get("timezone"),
+                "status": "open",
+                "evidence_ids": evidence_ids,
+                "healthcare_source_category": collection,
+                "healthcare_source_status": status,
+            })
+
+    # Narrative recommendations and discharge instructions do not become
+    # actions by default. Require an explicit follow-up flag and a concrete
+    # next action to avoid generating caregiver task noise.
+    for collection in ("recommendations", "discharge_instructions"):
+        items = interaction.get(collection)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or item.get("follow_up_required") is not True:
+                continue
+            action = item.get("next_action")
+            if not isinstance(action, str) or not action.strip():
+                continue
+            label = item.get("text") or item.get("label") or collection
+            raw_id = item.get("id")
+            stable_id = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else hashlib.sha256(
+                f"{collection}:{str(label).casefold()}".encode("utf-8")
+            ).hexdigest()[:24]
+            evidence_ids = item.get("evidence_ids") or []
+            if isinstance(evidence_ids, str):
+                evidence_ids = [evidence_ids]
+            if not isinstance(evidence_ids, list):
+                evidence_ids = []
+            derived.append({
+                "id": f"healthcare-{collection}-{stable_id}",
+                "action": action.strip()[:4000],
+                "owner": item.get("owner"),
+                "owner_role": item.get("owner_role"),
+                "due": item.get("due_at"),
+                "timezone": item.get("timezone"),
+                "status": "open",
+                "evidence_ids": evidence_ids,
+                "healthcare_source_category": collection,
+                "healthcare_source_status": "follow_up_required",
+            })
+    return derived
+
+
 def _aware_due(value):
     if not isinstance(value, str) or not value.strip():
         return None
@@ -82,6 +212,9 @@ def sync_appointment_followups(
     raw = payload.get("followUps", payload.get("follow_ups", []))
     if not isinstance(raw, list):
         raw = []
+    # Merge derived healthcare follow-through into the existing source-linked
+    # Open Loop workflow. No second task store or direct LCR assertion is created.
+    raw = list(raw) + _healthcare_followups(payload)
     current_source_ids: set[str] = set()
     seen_client_ids: set[str] = set()
     created = updated = cancelled = 0
