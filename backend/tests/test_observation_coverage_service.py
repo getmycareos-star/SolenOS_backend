@@ -61,6 +61,7 @@ def test_coverage_correction_supersedes_prior_declaration_without_erasing_histor
         result = assess_observation_coverage(db, person.id, "daily_activity", start, end, "dressing")
         assert result["coverage_status"] == "uncovered"
         assert [row.id for row in result["records"]] == ["coverage-correction"]
+        assert [row.id for row in result["history_records"]] == ["coverage-original"]
         assert db.query(ObservationCoverage).filter_by(person_id=person.id).count() == 2
     finally:
         db.close()
