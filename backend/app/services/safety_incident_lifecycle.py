@@ -275,12 +275,31 @@ def append_incident_event(
     evidence_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     encoded = JOURNAL_PREFIX + json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    timestamp = datetime.now(timezone.utc)
+    latest_timestamp = (
+        db.query(SafetyEventModel.timestamp)
+        .filter(
+            SafetyEventModel.person_id == person_id,
+            SafetyEventModel.subject_type == "safety_incident",
+            SafetyEventModel.subject_id == incident_id,
+        )
+        .order_by(SafetyEventModel.timestamp.desc(), SafetyEventModel.id.desc())
+        .first()
+    )
+    if latest_timestamp and latest_timestamp[0]:
+        previous = latest_timestamp[0]
+        if previous.tzinfo is None:
+            previous = previous.replace(tzinfo=timezone.utc)
+        else:
+            previous = previous.astimezone(timezone.utc)
+        if timestamp <= previous:
+            timestamp = previous + timedelta(microseconds=1)
     row = SafetyEventModel(
         id=str(uuid.uuid4()), event_type=event_type, person_id=person_id,
         subject_type="safety_incident", subject_id=incident_id,
         description=encoded, evidence_ids=evidence_ids or [],
         input_claims=[], violations=[], policy_references=["safety-incident-lifecycle.v1"],
-        timestamp=datetime.now(timezone.utc), created_by_caregiver_id=caregiver_id,
+        timestamp=timestamp, created_by_caregiver_id=caregiver_id,
     )
     db.add(row)
     db.flush()
