@@ -609,4 +609,4 @@ def save_persisted_care_profile_state(
         change_source="care_profile_update",
     ))
     db.commit()
-    return {"version": next_version, "care_profile_state": care_profile_state}
+    return {"version": next_version, "care_profile_version": row.care_profile_version, "preference_version": row.version, "revision_version": row.revision_version, "care_profile_state": care_profile_state}
