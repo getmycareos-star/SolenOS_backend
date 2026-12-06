@@ -64,12 +64,11 @@ jobs:
               }
             }
 
+            const pendingStates = ["missing", "pending", "queued", "in_progress", "unknown"];
             const failed = results.filter(item =>
-              ["failure", "cancelled", "timed_out", "action_required", "startup_failure"].includes(item.result)
+              item.result !== "success" && !pendingStates.includes(item.result)
             );
-            const pending = results.filter(item =>
-              ["missing", "pending", "queued", "in_progress", "unknown"].includes(item.result)
-            );
+            const pending = results.filter(item => pendingStates.includes(item.result));
             const state = failed.length ? "failure" : pending.length ? "pending" : "success";
             const summary = results
               .map(item => item.name + ": " + item.result)
