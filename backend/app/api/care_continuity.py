@@ -37,6 +37,7 @@ from app.models.collaboration import EvidenceUpload
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.change import Situation as SituationModel, Change, Baseline
 from app.models.significance import SignificanceAssessment
+from app.models.uncertainty import OpenQuestion
 from app.models.open_loop import OpenLoopRecord
 from app.models.observation_coverage import ObservationCoverage
 from app.schemas.observation_coverage import ObservationCoverageCreate
@@ -2422,6 +2423,30 @@ def medication_treatment_continuity_intelligence(
         medication_events,
         reviewed_at_by_assertion=reviewed_at_by_assertion,
     )
+    unresolved_questions = (
+        db.query(OpenQuestion)
+        .filter(
+            OpenQuestion.person_id == person_id,
+            OpenQuestion.subject_type.in_(("medication", "medication_report")),
+            OpenQuestion.status.in_(("open", "unresolved")),
+        )
+        .order_by(desc(OpenQuestion.asked_at), desc(OpenQuestion.id))
+        .limit(100)
+        .all()
+    )
+    result["unresolved_treatment_questions"] = [
+        {
+            "question_id": str(question.id),
+            "question": str(question.question),
+            "intended_answerer_label": question.intended_answerer_label,
+            "priority": str(getattr(question.priority, "value", question.priority)),
+            "asked_at": _iso(question.asked_at),
+            "status": question.status,
+            "evidence_ids": list(question.evidence_ids or [])[:20],
+        }
+        for question in unresolved_questions
+    ]
+    result["counts"]["unresolved_treatment_questions"] = len(unresolved_questions)
     result["source_coverage"] = {
         "assertions_returned": len(assertion_rows),
         "assertions_limit": 2000,
