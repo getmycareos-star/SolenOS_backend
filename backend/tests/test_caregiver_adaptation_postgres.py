@@ -782,25 +782,29 @@ def test_duration_baseline_is_opt_in_and_persisted():
         db.commit()
     saved = client.post("/api/v1/caregiver/adaptation/duration-baselines", headers=headers, json=payload)
     assert saved.status_code == 201, saved.text
-    with Session() as db:
-        now = datetime.now(timezone.utc)
-        for index, seconds in enumerate((120, 100, 110)):
-            task_instance = "baseline-instance-" + str(index).zfill(4)
-            start = now - timedelta(minutes=15 - index * 4)
-            for event_name, suffix, at in (
-                ("workflow_started", "start", start),
-                ("workflow_completed", "complete", start + timedelta(seconds=seconds)),
-            ):
-                db.add(ProductUsageEvent(
-                    id=str(uuid.uuid4()), person_id=data["person"]["id"],
-                    caregiver_id=data["caregiver"]["id"],
-                    idempotency_key="baseline-" + str(index) + "-" + suffix,
-                    event_name=event_name, workflow="daily_care",
-                    outcome="success" if suffix == "complete" else "neutral",
-                    properties={"task_key": "record_daily_update", "task_instance_id": task_instance},
-                    occurred_at=at,
-                ))
-        db.commit()
+    now = datetime.now(timezone.utc)
+    measured_events = []
+    for index, seconds in enumerate((120, 100, 110)):
+        task_instance = "baseline-instance-" + str(index).zfill(4)
+        start = now - timedelta(minutes=15 - index * 4)
+        for event_name, suffix, at in (
+            ("workflow_started", "start", start),
+            ("workflow_completed", "complete", start + timedelta(seconds=seconds)),
+        ):
+            measured_events.append({
+                "idempotency_key": "baseline-" + str(index) + "-" + suffix + "-event",
+                "event_name": event_name,
+                "workflow": "daily_care",
+                "outcome": "success" if suffix == "complete" else "neutral",
+                "properties": {"task_key": "record_daily_update", "task_instance_id": task_instance},
+                "occurred_at": at.isoformat(),
+            })
+    ingested = client.post(
+        "/api/v1/learning/usage-events", headers=headers,
+        json={"events": measured_events},
+    )
+    assert ingested.status_code == 200, ingested.text
+    assert ingested.json()["accepted"] == 6
     outcome = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
     assert outcome.status_code == 200, outcome.text
     comparison = outcome.json()["duration_comparisons"][0]
