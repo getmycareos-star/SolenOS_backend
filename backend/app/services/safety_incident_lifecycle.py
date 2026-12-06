@@ -565,6 +565,72 @@ def validate_status_change(current: str, payload: dict[str, Any]) -> dict[str, A
     return {"action": "status_changed", "status": target, "resolution_note": note}
 
 
+def build_incident_recurrence(incidents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Summarize caregiver incident reports without using recorded time as event time."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for incident in incidents:
+        category = incident.get("category")
+        if category not in VALID_CATEGORIES:
+            continue
+        precision = incident.get("event_time_precision") or "unknown"
+        raw_event_time = incident.get("event_occurred_at")
+        event_date = None
+        if precision == "date_only" and raw_event_time:
+            try:
+                event_date = datetime.strptime(str(raw_event_time), "%Y-%m-%d").date().isoformat()
+            except ValueError:
+                event_date = None
+        elif precision == "exact" and raw_event_time:
+            occurred = _parse_aware_timestamp(raw_event_time)
+            event_date = occurred.date().isoformat() if occurred else None
+        grouped.setdefault(category, []).append({
+            "incident_id": incident["id"],
+            "summary": incident.get("summary"),
+            "event_date": event_date,
+            "event_time_precision": precision,
+            "status": incident.get("status"),
+            "source_review_state": incident.get("source_review_state", "unknown"),
+            "journal_integrity_status": incident.get("journal_integrity_status", "unknown"),
+        })
+
+    patterns = []
+    for category, records in sorted(grouped.items()):
+        records.sort(key=lambda item: (
+            item["event_date"] is None,
+            item["event_date"] or "",
+            item["incident_id"],
+        ))
+        event_days = sorted({item["event_date"] for item in records if item["event_date"]})
+        active_count = sum(item["status"] not in {"resolved", "dismissed"} for item in records)
+        patterns.append({
+            "category": category,
+            "incident_count": len(records),
+            "active_incident_count": active_count,
+            "unresolved_incident_count": sum(
+                item["status"] in {"open", "under_review", "action_planned"}
+                for item in records
+            ),
+            "distinct_event_days": len(event_days),
+            "first_event_date": event_days[0] if event_days else None,
+            "latest_event_date": event_days[-1] if event_days else None,
+            "event_date_unknown_count": sum(item["event_date"] is None for item in records),
+            "recurrence_status": (
+                "repeated_on_distinct_days" if len(event_days) >= 2
+                else "single_observed_day" if len(event_days) == 1
+                else "event_time_unknown"
+            ),
+            "caregiver_review_required": any(
+                item["source_review_state"] != "linked_sources_current"
+                or item["journal_integrity_status"] != "current"
+                for item in records
+            ),
+            "records": records[-100:],
+            "records_truncated": len(records) > 100,
+            "recorded_time_used_as_event_time": False,
+        })
+    return patterns
+
+
 def incident_follow_up_resolution_block_reason(incident: dict[str, Any]) -> str | None:
     open_follow_ups = [
         item for item in (incident.get("follow_ups") or [])
