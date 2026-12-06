@@ -268,7 +268,7 @@ EVENT_DATA_ALLOWED = {
     "burden_source_reported": {"source", "intensity"},
     "support_changed": {"change", "support_available"},
     "responsibility_changed": {"responsibility", "change"},
-    "adaptation_feedback": {"usefulness", "reason_code"},
+    "adaptation_feedback": {"usefulness", "reason_code", "effort_change", "workflow"},
     "recovery_reported": {"capacity", "reason_code"},
     "profile_corrected": {"field", "reason_code"},
 }
@@ -293,6 +293,8 @@ EVENT_VALUE_ALLOWLIST = {
     "usefulness": {"helpful", "not_helpful", "uncertain"},
     "reason_code": {"too_many_steps", "too_many_questions", "wrong_priority", "less_relevant", "more_support_needed", "circumstances_improved", "other"},
     "field": {"capacity", "support", "responsibilities", "preferences"},
+    "effort_change": {"much_less", "a_little_less", "about_the_same", "a_little_more", "much_more", "not_sure"},
+    "workflow": {"daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"},
 }
 
 
