@@ -155,10 +155,10 @@ def test_does_not_compare_assistance_required_with_demonstrated_ability():
     ]
     result = build_functional_independence_intelligence(rows, person_id="person-1")
     profile = result["profiles"][0]
-    assert profile["change"] == "not_comparable_measure_changed"
-    assert profile["change_basis"] == "not_comparable"
-    assert profile["baseline"]["measure"] == "assistance_required"
-    assert profile["current"]["measure"] == "demonstrated_ability"
+    assert profile["change"] == "insufficient_history"
+    assert profile["change_basis"] == "insufficient_distinct_occasions"
+    assert profile["measure_profiles"]["assistance_required"]["change"] == "insufficient_history"
+    assert profile["measure_profiles"]["demonstrated_ability"]["change"] == "insufficient_history"
 
 
 def test_unspecified_assistance_levels_never_crash_or_create_false_support_gap():
@@ -236,7 +236,9 @@ def test_same_day_distinct_source_spans_are_not_collapsed_as_duplicate_observati
     result = build_functional_independence_intelligence(rows, person_id="person-1")
     profile = result["profiles"][0]
     assert profile["observation_count"] == 2
-    assert profile["change"] == "increased_assistance"
+    assert profile["change"] == "conflicting_reports"
+    assert profile["current"] is None
+    assert profile["same_time_disagreements"][0]["conflict_type"] == "same_time_reports_differ"
 
 
 

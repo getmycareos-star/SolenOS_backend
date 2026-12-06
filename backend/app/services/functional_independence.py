@@ -475,7 +475,7 @@ def build_functional_independence_intelligence(
             candidates = [
                 item for item in (required_rows if primary_measure == "assistance_required" else ability_rows)
                 if item["evidence_id"] in current_ids and (
-                    item["occurred_at"][:10] == str(current_at)[:10]
+                    (item["occurred_at"] == current_at if primary["current"].get("occurred_at_precision") == "exact" else item["occurred_at"][:10] == str(current_at)[:10])
                 )
             ]
             if candidates:
@@ -631,7 +631,7 @@ def build_functional_independence_intelligence(
             ),
             "activities_with_help_received_but_no_ability_measure": sum(
                 1 for profile in profiles
-                if profile["latest_help_received"] is not None and profile["current"] is None
+                if profile["latest_help_received"] is not None and "demonstrated_ability" not in profile["measure_profiles"]
             ),
             "caregiver_burden_measured": False,
             "interpretation": "These are recorded support requirements, not a measurement of caregiver burden or proof that support was unavailable.",
@@ -639,11 +639,15 @@ def build_functional_independence_intelligence(
         "preserved_abilities": [
             {
                 "activity": profile["activity"],
-                "demonstrated_ability": profile["current"]["demonstrated_ability"],
-                "evidence_ids": profile["current"]["evidence_ids"],
+                "demonstrated_ability": profile["measure_profiles"]["demonstrated_ability"]["current"]["level"],
+                "evidence_ids": profile["measure_profiles"]["demonstrated_ability"]["current"]["evidence_ids"],
             }
             for profile in profiles
-            if profile["current"] and profile["preserved_ability_observed"]
+            if (
+                profile["measure_profiles"].get("demonstrated_ability")
+                and profile["measure_profiles"]["demonstrated_ability"].get("current")
+                and profile["measure_profiles"]["demonstrated_ability"]["current"]["level"] == "independent"
+            )
         ],
         "overall_interpretation": {
             "status": "evidence_available" if profiles else "insufficient_evidence",
