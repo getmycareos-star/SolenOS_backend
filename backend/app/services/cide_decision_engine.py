@@ -1548,6 +1548,7 @@ def _functional_source_provenance(
 
 def _functional_independence_candidates(
     intelligence: dict[str, Any], now: datetime,
+    source_lookup: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Create separate CIDE candidates for help-needed and ability timelines.
 
