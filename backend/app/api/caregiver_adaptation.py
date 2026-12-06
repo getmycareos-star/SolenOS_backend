@@ -154,7 +154,7 @@ def _validate_care_profile_state(value: dict[str, Any]) -> dict[str, Any]:
         confidence = entry["confidence"]
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
             raise HTTPException(status_code=422, detail="A caregiver profile confidence value is not valid.")
-        if not isinstance(entry["reason"], str) or len(entry["reason"]) > 240:
+        if not isinstance(entry["reason"], str) or len(entry["reason"]) > 1000:
             raise HTTPException(status_code=422, detail="A caregiver profile history reason is not valid.")
 
     conflicts = value["pendingConflicts"]
