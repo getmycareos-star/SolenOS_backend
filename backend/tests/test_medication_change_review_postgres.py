@@ -181,15 +181,30 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert medication["conflict_count"] == 0
             assert body["counts"]["unresolved_treatment_questions"] == 0
 
-            assert client.post(
+            exact_retry = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
                 headers=headers,
                 json={
                     "confirmed_status": "discontinued",
                     "confirmation_source": "prescriber",
                     "confirmation_details": "The prescriber confirmed this medicine was discontinued.",
+                    "review_after_days": 30,
                 },
-            ).status_code == 409
+            )
+            assert exact_retry.status_code == 200, exact_retry.text
+            assert exact_retry.json()["idempotent_replay"] is True
+            assert exact_retry.json()["assertion_id"] == result["assertion_id"]
+
+            changed_retry = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "active",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "A different status was reported after the first review.",
+                },
+            )
+            assert changed_retry.status_code == 409, changed_retry.text
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
