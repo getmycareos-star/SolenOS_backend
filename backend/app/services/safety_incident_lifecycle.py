@@ -219,14 +219,37 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
         .all()
     )
     projections: dict[str, dict[str, Any]] = {}
+    integrity_warnings: dict[str, list[dict[str, Any]]] = {}
     for event in rows:
+        incident_id = str(event.subject_id or "")
+        if not incident_id:
+            continue
         payload = _decode(event)
         if not payload:
+            integrity_warnings.setdefault(incident_id, []).append({
+                "action": "journal_integrity_warning",
+                "at": event.timestamp.isoformat() if event.timestamp else None,
+                "caregiver_id": None,
+                "details": {
+                    "event_id": str(event.id),
+                    "event_type": str(event.event_type),
+                    "reason": "event_payload_or_type_failed_validation",
+                },
+            })
             continue
-        incident_id = str(event.subject_id)
         projection = projections.get(incident_id)
         if payload.get("action") == "created":
             if projection is not None:
+                integrity_warnings.setdefault(incident_id, []).append({
+                    "action": "journal_integrity_warning",
+                    "at": event.timestamp.isoformat() if event.timestamp else None,
+                    "caregiver_id": event.created_by_caregiver_id,
+                    "details": {
+                        "event_id": str(event.id),
+                        "event_type": str(event.event_type),
+                        "reason": "duplicate_incident_creation_event",
+                    },
+                })
                 continue
             projection = {
                 "id": incident_id, "person_id": person_id,
@@ -248,7 +271,16 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             }
             projections[incident_id] = projection
         elif projection is None:
-            # Ignore orphan updates rather than synthesizing an incident.
+            integrity_warnings.setdefault(incident_id, []).append({
+                "action": "journal_integrity_warning",
+                "at": event.timestamp.isoformat() if event.timestamp else None,
+                "caregiver_id": event.created_by_caregiver_id,
+                "details": {
+                    "event_id": str(event.id),
+                    "event_type": str(event.event_type),
+                    "reason": "orphan_update_without_valid_creation_event",
+                },
+            })
             continue
         if projection is None:
             continue
@@ -294,8 +326,46 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             "caregiver_id": event.created_by_caregiver_id,
             "details": {k: v for k, v in payload.items() if k != "action"},
         })
+    for incident_id, warnings in integrity_warnings.items():
+        projection = projections.get(incident_id)
+        if projection is None:
+            ordered_warnings = sorted(warnings, key=lambda item: item.get("at") or "")
+            projections[incident_id] = {
+                "id": incident_id,
+                "person_id": person_id,
+                "category": "unknown",
+                "summary": "A safety record could not be fully read. Review its history before relying on it.",
+                "event_occurred_at": None,
+                "event_time_precision": "unknown",
+                "base_evidence_ids": [],
+                "manual_evidence_ids": [],
+                "evidence_ids": [],
+                "status": "under_review",
+                "resolution_note": None,
+                "hazard_mitigation": None,
+                "assigned_to": None,
+                "assignment_note": None,
+                "supervision_reviews": [],
+                "follow_ups": [],
+                "created_at": ordered_warnings[0].get("at"),
+                "updated_at": ordered_warnings[-1].get("at"),
+                "created_by_caregiver_id": None,
+                "history": ordered_warnings,
+                "journal_integrity_status": "review_required",
+                "journal_integrity_warning_count": len(ordered_warnings),
+            }
+        else:
+            projection["journal_integrity_status"] = "review_required"
+            projection["journal_integrity_warning_count"] = len(warnings)
+            projection["history"].extend(warnings)
+            latest_warning_at = max((item.get("at") or "" for item in warnings), default="")
+            if latest_warning_at > (projection.get("updated_at") or ""):
+                projection["updated_at"] = latest_warning_at
+
     result = list(projections.values())
     for item in result:
+        item.setdefault("journal_integrity_status", "current")
+        item.setdefault("journal_integrity_warning_count", 0)
         reviews = list(item.get("supervision_reviews") or [])
         superseded_review_ids = {
             review.get("supersedes_review_id")
