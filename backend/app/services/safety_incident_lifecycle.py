@@ -366,6 +366,12 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
     for item in result:
         item.setdefault("journal_integrity_status", "current")
         item.setdefault("journal_integrity_warning_count", 0)
+        item["history"].sort(
+            key=lambda entry: (
+                entry.get("at") or "",
+                str((entry.get("details") or {}).get("event_id") or ""),
+            )
+        )
         reviews = list(item.get("supervision_reviews") or [])
         superseded_review_ids = {
             review.get("supersedes_review_id")
@@ -753,6 +759,8 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             "incident_id": incident["id"],
             "category": incident["category"],
             "incident_status": incident["status"],
+            "journal_integrity_status": incident.get("journal_integrity_status", "current"),
+            "journal_integrity_warning_count": incident.get("journal_integrity_warning_count", 0),
             "evidence_ids": evidence_ids,
             "source_review_state": source_review_state,
             "follow_ups": follow_ups,
