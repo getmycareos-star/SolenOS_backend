@@ -49,10 +49,22 @@ def upgrade():
             sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         )
-    # Defense in depth: enforce both care-record and caregiver ownership in
+    if not inspector.has_table("caregiver_adaptation_revisions"):
+        op.create_table(
+            "caregiver_adaptation_revisions",
+            sa.Column("id", sa.String(36), primary_key=True, nullable=False),
+            sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("version", sa.Integer(), nullable=False),
+            sa.Column("snapshot", sa.JSON(), nullable=False),
+            sa.Column("change_source", sa.String(32), nullable=False, server_default="explicit_preference"),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
+        )
+\n    # Defense in depth: enforce both care-record and caregiver ownership in
     # PostgreSQL. The API still performs grant/permission checks; RLS is not a
     # substitute for the application authorization boundary.
-    for table in ("caregiver_adaptation_profiles", "caregiver_adaptation_events"):
+    for table in ("caregiver_adaptation_profiles", "caregiver_adaptation_events", "caregiver_adaptation_revisions"):
         bind.execute(sa.text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
         bind.execute(sa.text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
         policy = table + "_scope_policy"
@@ -87,11 +99,28 @@ def upgrade():
         BEFORE UPDATE ON caregiver_adaptation_events
         FOR EACH ROW EXECUTE FUNCTION reject_caregiver_adaptation_event_update()
     """))
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION reject_caregiver_adaptation_revision_update()
+        RETURNS trigger AS $revision$
+        BEGIN
+            RAISE EXCEPTION 'caregiver adaptation revisions are append-only';
+        END;
+        $revision$ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text("""
+        DROP TRIGGER IF EXISTS trg_caregiver_adaptation_revision_no_update
+        ON caregiver_adaptation_revisions
+    """))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_caregiver_adaptation_revision_no_update
+        BEFORE UPDATE ON caregiver_adaptation_revisions
+        FOR EACH ROW EXECUTE FUNCTION reject_caregiver_adaptation_revision_update()
+    """))
     inspector = sa.inspect(bind)
     for name, table, columns in [
         ("ix_caregiver_adaptation_person_updated", "caregiver_adaptation_profiles", ["person_id", "updated_at"]),
         ("ix_caregiver_adaptation_events_scope_time", "caregiver_adaptation_events", ["person_id", "caregiver_id", "occurred_at"]),
-        ("ix_caregiver_adaptation_events_type_time", "caregiver_adaptation_events", ["person_id", "event_type", "occurred_at"]),
+        ("ix_caregiver_adaptation_events_type_time", "caregiver_adaptation_events", ["person_id", "event_type", "occurred_at"]),\n        ("ix_caregiver_adaptation_revisions_scope_time", "caregiver_adaptation_revisions", ["person_id", "caregiver_id", "created_at"]),
     ]:
         indexes = {item["name"] for item in inspector.get_indexes(table)}
         if name not in indexes:
