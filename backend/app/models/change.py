@@ -62,6 +62,14 @@ class Change(Base):
     comparison_window_end = Column(DateTime(timezone=True), nullable=True)
     persistence_days = Column(Integer, nullable=True)
     is_persistent = Column(Boolean, nullable=True)
+    # Temporal facts are persisted separately from prose. These dates describe
+    # eligible source observations, not the unobserved onset or continuous duration.
+    related_observation_count = Column(Integer, nullable=True)
+    first_observed_at = Column(DateTime(timezone=True), nullable=True)
+    last_observed_at = Column(DateTime(timezone=True), nullable=True)
+    # Only populated when a source explicitly reports timing; never inferred from
+    # sparse report spacing or a single recorded event.
+    reported_timing = Column(String(24), nullable=True)
     confidence = Column(Float, nullable=True, default=None)
     # Explicit coverage provenance is persisted independently of explanatory prose.
     baseline_coverage_status = Column(String(16), nullable=True)
