@@ -34,7 +34,8 @@ from app.services.care_continuity import create_assertion, get_freshness
 from app.services.medication_continuity_intelligence import assess_medication_continuity, normalize_medication_assertion_value
 from app.services.medication_appointment_context import project_appointment_medication_context
 from app.models.care import Evidence, Caregiver, CareEvent
-from app.models.appointment_workspace import AppointmentWorkspaceRecord
+from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
+from app.models.time_location import Appointment
 from app.models.collaboration import EvidenceUpload
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.change import Situation as SituationModel, Change, Baseline
@@ -2460,15 +2461,54 @@ def medication_treatment_continuity_intelligence(
         .limit(100)
         .all()
     )
-    appointment_context = project_appointment_medication_context(appointment_workspace_rows)
+    workspace_ids = [str(row.id) for row in appointment_workspace_rows]
+    appointment_ids = list({
+        str(row.appointment_id) for row in appointment_workspace_rows if row.appointment_id
+    })
+    appointment_rows = (
+        db.query(Appointment)
+        .filter(Appointment.person_id == person_id)
+        .order_by(desc(Appointment.updated_at), desc(Appointment.id))
+        .limit(201)
+        .all()
+    )
+    appointment_rows_truncated = len(appointment_rows) > 200
+    appointment_rows = appointment_rows[:200]
+    revision_rows = (
+        db.query(AppointmentWorkspaceRevision)
+        .filter(
+            AppointmentWorkspaceRevision.person_id == person_id,
+            AppointmentWorkspaceRevision.record_id.in_(workspace_ids),
+        )
+        .order_by(desc(AppointmentWorkspaceRevision.changed_at), desc(AppointmentWorkspaceRevision.revision_number))
+        .limit(501)
+        .all()
+    ) if workspace_ids else []
+    revision_rows_truncated = len(revision_rows) > 500
+    revision_rows = revision_rows[:500]
+    appointment_context = project_appointment_medication_context(
+        appointment_workspace_rows,
+        appointment_rows=appointment_rows,
+        revision_rows=revision_rows,
+        medication_assertions=assertion_rows,
+    )
     result["appointment_medication_context"] = appointment_context
     result["source_coverage"]["appointment_workspaces_returned"] = len(appointment_workspace_rows)
     result["source_coverage"]["appointment_workspaces_limit"] = 100
     result["source_coverage"]["appointment_workspaces_may_be_truncated"] = len(appointment_workspace_rows) == 100
-    if len(appointment_workspace_rows) == 100:
+    result["source_coverage"]["appointment_records_returned"] = len(appointment_rows)
+    result["source_coverage"]["appointment_records_limit"] = 200
+    result["source_coverage"]["appointment_records_may_be_truncated"] = appointment_rows_truncated
+    result["source_coverage"]["appointment_workspace_revisions_returned"] = len(revision_rows)
+    result["source_coverage"]["appointment_workspace_revisions_limit"] = 500
+    result["source_coverage"]["appointment_workspace_revisions_may_be_truncated"] = revision_rows_truncated
+    if (
+        len(appointment_workspace_rows) == 100 or appointment_rows_truncated
+        or revision_rows_truncated or appointment_context["source_coverage"]["records_may_be_truncated"]
+    ):
         result["status"] = "partial"
         result["limitations"].append(
-            "Appointment medication context reached its retrieval limit. Older appointment notes may not be shown."
+            "Appointment medication history reached a retrieval limit. Some current or earlier appointment notes may not be shown."
         )
     reporter_ids = {
         str(item.get("reported_by_caregiver_id"))
