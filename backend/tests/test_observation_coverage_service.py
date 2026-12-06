@@ -36,6 +36,41 @@ def _add_source_evidence(db, person, caregiver, evidence_id):
     ))
 
 
+def test_subject_coverage_never_borrows_domain_coverage_and_is_independently_assessed():
+    db, person, caregiver = _db()
+    try:
+        end = datetime(2026, 10, 29, tzinfo=timezone.utc)
+        start = end - timedelta(days=14)
+        db.add(ObservationCoverage(
+            id="domain-coverage", person_id=person.id, subject_type="daily_activity",
+            subject_id=None, window_start=start, window_end=end,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="The caregiver recorded broad daily activity observation.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.add(ObservationCoverage(
+            id="subject-coverage", person_id=person.id, subject_type="daily_activity",
+            subject_id="dressing", window_start=start, window_end=end,
+            coverage_status="partial", source_evidence_ids=[],
+            rationale="Dressing was only observed on some days.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        broad = assess_observation_coverage(db, person.id, "daily_activity", start, end)
+        dressing = assess_observation_coverage(db, person.id, "daily_activity", start, end, "dressing")
+        unknown_subject = assess_observation_coverage(db, person.id, "daily_activity", start, end, "bathing")
+        assert broad["coverage_status"] == "covered"
+        assert broad["records"][0].subject_id is None
+        assert dressing["coverage_status"] == "partial"
+        assert dressing["records"][0].subject_id == "dressing"
+        assert unknown_subject["coverage_status"] == "unknown"
+        assert unknown_subject["records"] == []
+        assert dressing["records"][0].id != broad["records"][0].id
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
 def test_missing_coverage_is_unknown_not_no_events():
     db, person, _ = _db()
     try:
