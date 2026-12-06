@@ -16,7 +16,8 @@ The three tables use PostgreSQL row-level security with both `app.current_person
 
 ## API
 
-- `GET /api/v1/caregiver/adaptation`: current private profile.\n- `GET /api/v1/caregiver/adaptation/care-profile` and `PUT /api/v1/caregiver/adaptation/care-profile`: restore/save the existing inference-based Care Profile Layer state under the authenticated caregiver scope. Client-supplied user IDs are discarded and replaced with a server-owned scoped marker.
+- `GET /api/v1/caregiver/adaptation`: current private profile.
+- `GET /api/v1/caregiver/adaptation/care-profile` and `PUT /api/v1/caregiver/adaptation/care-profile`: restore/save the existing inference-based Care Profile Layer state under the authenticated caregiver scope. Client-supplied user IDs are discarded and replaced with a server-owned scoped marker.
 - `PUT /api/v1/caregiver/adaptation`: optimistic-version update; validates every preference and capacity value; writes a new immutable revision in the same transaction.
 - `POST /api/v1/caregiver/adaptation/events`: append a bounded, allow-listed caregiver report. Raw conversation text is not accepted.
 - `GET /api/v1/caregiver/adaptation/events`: bounded event history for the authenticated caregiver.
@@ -43,7 +44,8 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 
 ## Current integrations
 
-- The existing Care Profile Layer now bootstraps from and persists to the caregiver-scoped PostgreSQL record; the in-memory Map is only a same-session cache for identified telemetry users. Anonymous processing does not use a shared process-global profile key.\n- Workspace Settings: optional support preferences, caregiver capacity check-in, burden source report, family capacity summary, usefulness feedback, and revision restore.
+- The existing Care Profile Layer now bootstraps from and persists to the caregiver-scoped PostgreSQL record; the in-memory Map is only a same-session cache for identified telemetry users. Anonymous processing does not use a shared process-global profile key.
+- Workspace Settings: optional support preferences, caregiver capacity check-in, burden source report, family capacity summary, usefulness feedback, and revision restore.
 - Daily Care: reduces optional capture choices and hides optional structured-entry prompts when the caregiver has reported limited capacity.
 - Companion: receives allow-listed caregiver-selected preferences and a recent explicit capacity report. Prompt constraints request shorter, lower-demand responses while preserving safety, uncertainty, and source attribution.
 
