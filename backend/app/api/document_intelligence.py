@@ -583,6 +583,41 @@ def _match_exact_medication_record(
     return (matches[0] if len(matches) == 1 else None), len(matches)
 
 
+def _explicit_medication_frequency(value: Any) -> str | None:
+    text_value = str(value or "").casefold()
+    patterns = (
+        ("once_daily", r"\b(?:once|one time)\s+(?:a|per)\s+day\b|\bonce daily\b"),
+        ("twice_daily", r"\b(?:twice|two times)\s+(?:a|per)\s+day\b|\btwice daily\b"),
+        ("three_times_daily", r"\b(?:three times|thrice)\s+(?:a|per)\s+day\b"),
+        ("four_times_daily", r"\b(?:four times)\s+(?:a|per)\s+day\b"),
+        ("weekly", r"\bonce weekly\b|\bone time a week\b|\bweekly\b"),
+        ("as_needed", r"\b(?:as needed|when needed|prn)\b"),
+        ("at_bedtime", r"\b(?:at bedtime|every night|nightly)\b"),
+    )
+    found = [label for label, pattern in patterns if re.search(pattern, text_value)]
+    every_hours = re.findall(r"\bevery\s+(\d{1,3})\s+hours?\b", text_value)
+    if len(every_hours) == 1:
+        found.append("every_" + every_hours[0] + "_hours")
+    return found[0] if len(found) == 1 else None
+
+
+def _explicit_medication_route(value: Any) -> str | None:
+    text_value = str(value or "").casefold()
+    patterns = (
+        ("oral", r"\b(?:by mouth|orally|oral)\b"),
+        ("topical", r"\b(?:topical|apply to skin|on the skin)\b"),
+        ("intravenous", r"\b(?:intravenous|into a vein|i\.v\.)\b"),
+        ("subcutaneous", r"\b(?:subcutaneous|under the skin)\b"),
+        ("inhaled", r"\b(?:inhaled|by inhalation|inhale)\b"),
+        ("rectal", r"\brectal\b"),
+        ("ophthalmic", r"\b(?:ophthalmic|into the eye|eye drops)\b"),
+        ("otic", r"\b(?:otic|into the ear|ear drops)\b"),
+        ("sublingual", r"\b(?:sublingual|under the tongue)\b"),
+    )
+    found = [label for label, pattern in patterns if re.search(pattern, text_value)]
+    return found[0] if len(found) == 1 else None
+
+
 def _medication_document_instruction_conflicts(
     candidate: dict[str, Any],
     active_medication: dict[str, Any],
@@ -611,7 +646,28 @@ def _medication_document_instruction_conflicts(
             and source_signature[0] != current_signature[0]
         ):
             conflicts.append(field)
-    return conflicts
+    # Compare only explicit schedule/route markers. Do not infer a regimen from
+    # abbreviations, tablet counts, or a partial instruction string.
+    current_instructions = active_medication.get("instructions")
+    current_instructions = current_instructions if isinstance(current_instructions, dict) else {}
+    source_dose_text = details.get("dosage_instructions")
+    current_dose_text = " ".join(str(value) for value in (
+        active_medication.get("dose"),
+        current_instructions.get("frequency"),
+        current_instructions.get("schedule"),
+    ) if value)
+    source_frequency = _explicit_medication_frequency(source_dose_text)
+    current_frequency = _explicit_medication_frequency(current_dose_text)
+    if source_frequency and current_frequency and source_frequency != current_frequency:
+        conflicts.append("dose")
+
+    source_route = _explicit_medication_route(source_dose_text)
+    current_route = _explicit_medication_route(" ".join(str(value) for value in (
+        active_medication.get("route"), current_instructions.get("route"), current_dose_text
+    ) if value))
+    if source_route and current_route and source_route != current_route:
+        conflicts.append("route")
+    return list(dict.fromkeys(conflicts))
 
 
 def _persist_medication_document_conflict_question(
