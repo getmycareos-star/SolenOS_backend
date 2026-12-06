@@ -5753,9 +5753,9 @@ def list_person_assertion_freshness(person_id: str, request: Request, limit: int
                 age_days = max(0, int((now - parsed.astimezone(timezone.utc)).total_seconds() // 86400))
             except (TypeError, ValueError):
                 age_days = None
-        if status in {"retracted", "superseded", "withdrawn"}:
+        if status in {"rejected", "retracted", "superseded", "withdrawn"}:
             freshness_status = "historical"
-            explanation = "This assertion is explicitly marked as retracted or superseded in the persisted record."
+            explanation = "This detail is not part of the current care information."
         elif kind == "time_bound_observation":
             freshness_status = "time_bound_observation"
             explanation = "This is a time-bound observation, not a claim of current state."
