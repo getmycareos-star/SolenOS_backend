@@ -37,6 +37,11 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
                 ProductUsageEvent.occurred_at <= aggregate.window_end,
             ).one()
         distinct_people = int(distinct_people or 0)
+        next_event_count = int(event_count or 0)
+        changed = (
+            next_event_count != aggregate.event_count
+            or distinct_people != aggregate.distinct_people
+        )
         if distinct_people < MIN_DISTINCT_PEOPLE:
             db.query(LearningImprovement).filter(
                 LearningImprovement.aggregate_id == aggregate.id
@@ -44,7 +49,15 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
             db.delete(aggregate)
             removed += 1
         else:
-            aggregate.event_count = int(event_count or 0)
+            if changed:
+                # A consent withdrawal changes the evidence population. Existing
+                # proposals and verification results were derived from the old
+                # population and must not survive as if still evidence-backed.
+                db.query(LearningImprovement).filter(
+                    LearningImprovement.aggregate_id == aggregate.id
+                ).delete(synchronize_session=False)
+                aggregate.status = "needs_review"
+            aggregate.event_count = next_event_count
             aggregate.distinct_people = distinct_people
             aggregate.minimum_subject_threshold = MIN_DISTINCT_PEOPLE
             updated += 1
