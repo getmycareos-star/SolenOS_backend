@@ -607,6 +607,17 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
                 }
                 for index in range(8)
             ],
+            "voice_and_choice": [{
+                "record_id": "voice-api",
+                "content": "The person pointed to a photograph.",
+                "person_voice_category": "choice_and_expression",
+                "person_voice_attribution": {
+                    "category": "choice_and_expression",
+                    "communication_method": "pointing",
+                    "support_used": "familiar photographs",
+                    "assent_inferred": False,
+                },
+            }],
         },
         "quality": {
             "retrieval_complete": False,
@@ -630,6 +641,8 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert len(projection["personhood"]["identity_and_individuality"][0]["content"]) == 320
     assert projection["personhood"]["identity_and_individuality"][0]["information_visibility"] == "private"
     assert projection["personhood"]["identity_and_individuality"][1]["information_visibility"] == "shared"
+    assert projection["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["communication_method"] == "pointing"
+    assert projection["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["assent_inferred"] is False
     functional = projection["functional_ability_intelligence"]
     assert functional["status"] == "partial"
     assert functional["history_complete"] is False
