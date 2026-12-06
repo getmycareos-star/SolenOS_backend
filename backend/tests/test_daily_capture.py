@@ -4017,6 +4017,7 @@ def test_daily_care_structured_medicine_supply_report_reaches_continuity_intelli
         assert issue["medication_id"] == medication_id
         assert issue["medication_name"] == "Example medicine"
         assert issue["reported_status"] == "out_of_stock"
+        assert issue["reported_by"] and issue["reported_by"] != "caregiver-daily-test"
         assert issue["medication_link_status"] == "linked_to_same_person_medication_assertion"
     finally:
         teardown_db()
