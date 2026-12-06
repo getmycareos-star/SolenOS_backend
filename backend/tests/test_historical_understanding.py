@@ -984,6 +984,8 @@ def test_relationship_projection_uses_latest_version_and_preserves_retraction_hi
                         "target_type": "situation", "target_id": "s2",
                         "source_endpoint_status": "verified_same_person",
                         "target_endpoint_status": "verified_same_person",
+                        "source_endpoint": {"id": "event-a", "label": "Evening walk", "description": "Caregiver recorded a walk."},
+                        "target_endpoint": {"id": "event-b", "label": "Mobility support", "description": "Help was needed after the walk."},
                         "created_at": "2026-12-01T10:00:00+00:00",
                     },
                     {
@@ -1041,6 +1043,8 @@ def test_active_relationship_requires_both_same_person_endpoints_and_never_estab
     assert relationships["active_relationship_count"] == 1
     assert relationships["active_relationships"][0]["relationship_id"] == "verified-link"
     assert relationships["active_relationships"][0]["causal_interpretation"] == "not_established"
+    assert relationships["active_relationships"][0]["source_endpoint"]["label"] == "Evening walk"
+    assert relationships["active_relationships"][0]["target_endpoint"]["label"] == "Mobility support"
     foreign = next(row for row in relationships["history"] if row["relationship_id"] == "foreign-link")
     assert foreign["lifecycle_status"] == "endpoint_unverified"
 
