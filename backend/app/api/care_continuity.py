@@ -2429,7 +2429,7 @@ def medication_treatment_continuity_intelligence(
         if isinstance(item, dict) and item.get("reported_by_caregiver_id")
     }
     reporter_names = {
-        str(row.id): str(row.name or "Caregiver")
+        str(row.id): str(row.preferred_name or row.name or "Caregiver")
         for row in db.query(Caregiver).filter(
             Caregiver.person_id == person_id,
             Caregiver.id.in_(reporter_ids),
