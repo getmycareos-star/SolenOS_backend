@@ -305,7 +305,14 @@ def build_functional_independence_intelligence(
                 "evidence_ids": [latest["evidence_id"]],
             } if latest else None,
             "change": change,
-            "change_basis": "ordered_assistance_scale" if change in {"increased_assistance", "reduced_assistance", "no_change_observed"} else "not_comparable",
+            "change_basis": (
+                "same_measure_observation_sequence"
+                if change in {"increased_assistance", "reduced_assistance", "no_change_observed", "variable_assistance"}
+                else "not_comparable"
+                if change in {"not_comparable_measure_changed", "not_comparable_levels"}
+                else "insufficient_evidence"
+            ),
+            "observations_compared": observations_compared,
             "evidence_ids": list(dict.fromkeys(item["evidence_id"] for item in rows)),
             "reporters": list(dict.fromkeys(
                 item["observer_label"] or item["observer_caregiver_id"]
