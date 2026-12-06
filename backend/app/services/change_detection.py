@@ -352,6 +352,8 @@ def detect_event_changes(
     comparison["current_coverage_fraction"] = current_coverage["coverage_fraction"]
     comparison["baseline_coverage_has_records"] = bool(baseline_coverage["records"])
     comparison["current_coverage_has_records"] = bool(current_coverage["records"])
+    comparison["baseline_coverage_limitations"] = list(baseline_coverage.get("limitations") or [])
+    comparison["current_coverage_limitations"] = list(current_coverage.get("limitations") or [])
     # A rate comparison is defensible only when both windows are explicitly
     # covered. Missing coverage is unknown, not a measured zero and not proof
     # that reporting opportunities were equivalent.
