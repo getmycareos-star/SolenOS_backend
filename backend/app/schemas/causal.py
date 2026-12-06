@@ -175,6 +175,7 @@ class TemporalAssociation(BaseModel):
 
 
 class CausalEvidenceSummary(BaseModel):
+    id: str
     role: str
     evidence_type: str
     strength: str
