@@ -2017,7 +2017,7 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
     if any(candidate.get("field") == "medication_information" for candidate in candidates):
         try:
             from app.api.care_continuity import current_medication_records
-            active_medication_matches = current_medication_records(request, db).get("medications", [])
+            active_medication_matches = current_medication_records(request, db, include_inactive=True).get("medications", [])
         except Exception:
             logger.exception("Current medication projection unavailable during appointment reconciliation")
             active_medication_matches = []
@@ -2048,7 +2048,12 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
         ]
         if len(matches) == 1:
             match = matches[0]
-            candidate["medication_match_status"] = "unique_current_medication_match"
+            candidate["medication_match_status"] = (
+                "unique_current_medication_match"
+                if str(match.get("status") or "").casefold() == "active"
+                else "unique_existing_medication_record_match"
+            )
+            candidate["matched_lcr_medication_status"] = str(match.get("status") or "unknown")
             candidate["matched_lcr_medication_id"] = str(match.get("medication_id") or "")
             candidate["matched_lcr_medication_name"] = str(match.get("name") or "")
             candidate["matched_lcr_medication_status_assertion_id"] = (
@@ -2056,9 +2061,9 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
                 if isinstance(match.get("assertion_refs"), dict) else None
             )
         elif len(matches) > 1:
-            candidate["medication_match_status"] = "ambiguous_current_medication_match"
+            candidate["medication_match_status"] = "ambiguous_existing_medication_record_match"
         else:
-            candidate["medication_match_status"] = "no_exact_current_medication_match"
+            candidate["medication_match_status"] = "no_exact_reviewed_medication_record_match"
 
     created = []
     for candidate in candidates:
@@ -2087,6 +2092,7 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
                     "medication_match_status": candidate.get("medication_match_status"),
                     "matched_lcr_medication_id": candidate.get("matched_lcr_medication_id"),
                     "matched_lcr_medication_name": candidate.get("matched_lcr_medication_name"),
+                    "matched_lcr_medication_status": candidate.get("matched_lcr_medication_status"),
                     "matched_lcr_medication_status_assertion_id": candidate.get("matched_lcr_medication_status_assertion_id"),
                     "change_language_detected": candidate.get("change_language_detected", False),
                     "reported_change_fields": candidate.get("reported_change_fields", []),
@@ -2368,7 +2374,10 @@ def review_appointment_outcome_proposal(
         if (
             original.get("field") == "medication_information"
             and original.get("change_language_detected") is True
-            and original.get("medication_match_status") == "unique_current_medication_match"
+            and original.get("medication_match_status") in {
+                "unique_current_medication_match",
+                "unique_existing_medication_record_match",
+            }
             and original.get("matched_lcr_medication_id")
         ):
             medication_id = str(original["matched_lcr_medication_id"])
@@ -2381,7 +2390,7 @@ def review_appointment_outcome_proposal(
                 CareAssertion.field.in_(("status", "medication_status")),
                 CareAssertion.assertion_kind == "current_state",
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
-                CareAssertion.asserted_value.ilike("active"),
+                CareAssertion.asserted_value.ilike(str(original.get("matched_lcr_medication_status") or "active")),
             ).with_for_update().first() if status_assertion_id else None
             source_evidence = db.query(Evidence).filter(
                 Evidence.person_id == person_id,
@@ -2395,6 +2404,7 @@ def review_appointment_outcome_proposal(
                     "source_proposal_id": proposal.id,
                     "source_evidence_id": source_evidence.id,
                     "medication_name": original.get("matched_lcr_medication_name"),
+                    "existing_medication_status": original.get("matched_lcr_medication_status") or "unknown",
                     "source_quote": source_quote,
                     "reported_change_fields": list(original.get("reported_change_fields") or []),
                     "interpretation": "caregiver_reported_appointment_change_requires_professional_confirmation",
