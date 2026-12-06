@@ -36,7 +36,6 @@ class AdaptationProfileUpdate(BaseModel):
     expected_version: int = Field(ge=0)
     preferences: dict[str, Any] = Field(default_factory=dict, max_length=12)
     capacity_state: dict[str, Any] | None = None
-    care_profile_state: dict[str, Any] | None = None
 
 
 class AdaptationEventCreate(BaseModel):
@@ -273,10 +272,6 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
     if payload.capacity_state is not None:
         _validate_small_json(payload.capacity_state)
         _validate_capacity_state(payload.capacity_state)
-    care_profile_state = (
-        _validate_care_profile_state(payload.care_profile_state)
-        if payload.care_profile_state is not None else None
-    )
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:scope_key, 0))"), {"scope_key": f"{person_id}:{caregiver_id}"})
     row = db.query(CaregiverAdaptationProfile).filter_by(
@@ -290,14 +285,14 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
             version=1, care_profile_version=0, revision_version=1,
             preferences=payload.preferences,
             capacity_state=payload.capacity_state or {}, adaptation_state={},
-            care_profile_state=care_profile_state,
+            care_profile_state=None,
         )
         db.add(row)
         db.flush()
         db.add(CaregiverAdaptationRevision(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
             version=row.revision_version,
-            snapshot={"preferences": payload.preferences, "capacity_state": payload.capacity_state or {}, "care_profile_state": care_profile_state},
+            snapshot={"preferences": payload.preferences, "capacity_state": payload.capacity_state or {}, "care_profile_state": None},
             change_source="explicit_preference",
         ))
     else:
@@ -308,8 +303,6 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
             # Capacity values are caregiver-reported or explicitly reviewed; no
             # model-generated estimate is accepted through this settings endpoint.
             row.capacity_state = payload.capacity_state
-        if care_profile_state is not None:
-            row.care_profile_state = care_profile_state
         row.version += 1
         row.revision_version += 1
         db.add(CaregiverAdaptationRevision(
