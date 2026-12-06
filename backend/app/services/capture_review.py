@@ -436,24 +436,33 @@ def normalize_source_grounded_wellbeing_detail(
         return None
 
     hedge = _source_hedge_for_observation(source, observation)
-    negated = bool(re.search(
-        r"\b(?:no|not|never|denies?|denied|without|did not|didn't|does not|doesn't|has not|hasn't)\b",
-        text,
-    ))
+    # Negation is domain-specific. “Not eating”, “not drinking much”, and
+    # “not sleeping well” describe a reported difficulty; “not constipated”
+    # and “no pain” negate the corresponding concern.
+    negative_patterns = {
+        "nutrition": r"\b(?:no appetite problem|not refusing (?:food|meals?)|did not refuse (?:food|meals?))\b",
+        "eating_difficulty": r"\b(?:no difficulty (?:chewing|swallowing|eating)|not choking)\b",
+        "hydration": r"\b(?:no difficulty drinking|not thirsty)\b",
+        "sleep": r"\b(?:no sleep problem|sleeping normally|not waking at night)\b",
+        "energy_fatigue": r"\b(?:not tired|not fatigued|no fatigue|energy is normal)\b",
+        "bowel_discomfort": r"\b(?:not constipated|no constipation|bowels are normal)\b",
+        "physical_discomfort": r"\b(?:no pain|not in pain|no discomfort|denies? pain)\b",
+    }
+    negated = bool(re.search(negative_patterns.get(attribute, r"(?!)"), text))
     # Categorical labels are emitted only for explicit everyday descriptions.
     # They preserve reported wording and are not clinical severity grades.
     if normalized_value is None and not negated:
         state_rules = {
             "nutrition": (
-                ("reduced_appetite_or_intake", r"\b(?:poor appetite|reduced appetite|eating less|ate less|ate very little|hardly ate|skipped (?:a )?meal|refused (?:food|a meal|meals))\b"),
+                ("reduced_appetite_or_intake", r"\b(?:poor appetite|reduced appetite|eating less|ate less|ate very little|hardly ate|not eating|skipped (?:a )?meal|refused (?:food|a meal|meals))\b"),
                 ("usual_or_good_appetite", r"\b(?:good appetite|eating normally|ate (?:her|his|their) usual amount|usual appetite)\b"),
             ),
             "hydration": (
-                ("reduced_drinking", r"\b(?:drinking less|drank less|less fluid|less water|refused fluids|not drinking much)\b"),
+                ("reduced_drinking", r"\b(?:drinking less|drank less|less fluid|less water|refused fluids|not drinking(?: much)?)\b"),
                 ("usual_or_good_drinking", r"\b(?:drinking well|drank plenty|usual fluid intake)\b"),
             ),
             "sleep": (
-                ("disrupted_sleep", r"\b(?:waking repeatedly|kept waking|poor sleep|slept poorly|awake most of the night|sleep was disturbed)\b"),
+                ("disrupted_sleep", r"\b(?:waking repeatedly|kept waking|poor sleep|slept poorly|not sleeping well|awake most of the night|sleep was disturbed)\b"),
                 ("reported_sleep_well", r"\b(?:slept well|good night's sleep|good night of sleep)\b"),
             ),
             "energy_fatigue": (
