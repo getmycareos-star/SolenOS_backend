@@ -270,3 +270,60 @@ def test_supervision_review_is_replayed_and_its_sources_remain_linked():
     assert incident["supervision_reviews"][0]["coverage_status"] == "gap"
     assert incident["evidence_ids"] == ["evidence-supervision-1"]
     assert incident["source_review_state"] == "review_required"
+
+
+def test_same_window_supervision_disagreement_is_preserved_without_selecting_a_winner():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "supervision-conflict",
+        "category": "supervision_or_left_alone",
+        "status": "under_review",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {
+                "supervision_need": "continuous_presence",
+                "coverage_status": "gap",
+                "left_alone_outcome": "unsafe_situation_reported",
+                "reported_by_caregiver_id": "caregiver-a",
+                "event_occurred_at": "2026-12-01T20:00:00+00:00",
+                "event_time_precision": "exact",
+            },
+            {
+                "supervision_need": "periodic_check_ins",
+                "coverage_status": "confirmed",
+                "left_alone_outcome": "no_concern_reported",
+                "reported_by_caregiver_id": "caregiver-b",
+                "event_occurred_at": "2026-12-01T21:00:00+01:00",
+                "event_time_precision": "exact",
+            },
+        ],
+    }])
+    assert len(signals["supervision_report_variances"]) == 1
+    variance = signals["supervision_report_variances"][0]
+    assert variance["status"] == "caregiver_reports_differ_review_required"
+    assert variance["automatic_winner_selected"] is False
+    assert variance["care_plan_changed"] is False
+    assert set(variance["differences"]) == {
+        "supervision_need", "coverage_status", "left_alone_outcome",
+    }
+
+
+def test_supervision_reports_without_comparable_event_time_are_not_declared_conflicting():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "unknown-time",
+        "category": "supervision_or_left_alone",
+        "status": "open",
+        "evidence_ids": [],
+        "supervision_reviews": [
+            {"supervision_need": "continuous_presence", "coverage_status": "gap",
+             "left_alone_outcome": "unsafe_situation_reported", "reported_by_caregiver_id": "a",
+             "event_occurred_at": None, "event_time_precision": "unknown"},
+            {"supervision_need": "periodic_check_ins", "coverage_status": "confirmed",
+             "left_alone_outcome": "no_concern_reported", "reported_by_caregiver_id": "b",
+             "event_occurred_at": None, "event_time_precision": "unknown"},
+        ],
+    }])
+    assert signals["supervision_report_variances"] == []
