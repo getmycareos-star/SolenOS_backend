@@ -3973,6 +3973,26 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     ],
                     "interpretation_limit": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("interpretation_limit"),
                 },
+                "caregiver_perspectives": {
+                    "status": ((context.get("historical_understanding") or {}).get("caregiver_perspectives") or {}).get("status", "unknown"),
+                    "history_complete": ((context.get("historical_understanding") or {}).get("caregiver_perspectives") or {}).get("history_complete", False),
+                    "different_perspective_count": ((context.get("historical_understanding") or {}).get("caregiver_perspectives") or {}).get("different_perspective_count", 0),
+                    "differences": [
+                        {
+                            "claim_type": item.get("claim_type"),
+                            "status": item.get("status"),
+                            "statements": [
+                                {key: statement.get(key) for key in ("record_id", "content", "caregiver_id", "recorded_at", "context")}
+                                for statement in item.get("statements", [])[:4]
+                                if isinstance(statement, dict)
+                            ],
+                            "interpretation_limit": item.get("interpretation_limit"),
+                        }
+                        for item in ((context.get("historical_understanding") or {}).get("caregiver_perspectives") or {}).get("differences", [])[:2]
+                        if isinstance(item, dict)
+                    ],
+                    "interpretation_limit": ((context.get("historical_understanding") or {}).get("caregiver_perspectives") or {}).get("interpretation_limit"),
+                },
                 "decision_support": {
                     "status": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("status", "unknown"),
                     "history_complete": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("history_complete", False),
@@ -4039,6 +4059,16 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             }
             baseline_payload["historical_baselines"] = baseline_payload.get("historical_baselines", [])[:3]
             baseline_payload["limitations"] = baseline_payload.get("limitations", [])[:3]
+        perspective_payload = historical_payload.get("caregiver_perspectives")
+        if isinstance(perspective_payload, dict):
+            perspective_payload["differences"] = [
+                {
+                    **item,
+                    "statements": item.get("statements", [])[:3],
+                }
+                for item in perspective_payload.get("differences", [])[:2]
+                if isinstance(item, dict)
+            ]
         historical_payload["missing_information"] = historical_payload.get("missing_information", [])[:2]
         historical_payload["limitations"] = historical_payload.get("limitations", [])[:3]
         coverage_payload = historical_payload.get("coverage")
