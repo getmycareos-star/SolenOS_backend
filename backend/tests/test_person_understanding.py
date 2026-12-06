@@ -327,3 +327,34 @@ def test_dimension_reporting_activity_is_not_misrepresented_as_observation_cover
     assert activity["distinct_reporters"] == 2
     assert activity["is_observation_coverage"] is False
     assert result["dimensions"]["mobility"]["baseline_status"] == "unknown"
+
+
+
+def test_personhood_category_can_be_explicitly_carried_by_assertion_kind_or_field():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [
+                {
+                    "record_id": "identity-assertion",
+                    "source_type": "assertions",
+                    "assertion_kind": "identity_individuality",
+                    "field": "person_profile.identity_individuality",
+                    "content": "Enjoys gardening and jazz.",
+                }
+            ],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+    )
+    assert result["personhood"]["identity_and_individuality"][0]["record_id"] == "identity-assertion"
