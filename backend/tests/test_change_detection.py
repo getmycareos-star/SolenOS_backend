@@ -6257,6 +6257,50 @@ def test_subject_scoped_observation_coverage_api_persists_and_reads_exact_scope(
         assert exact.json()["coverage_status"] == "covered"
         assert exact.json()["subject_id"] == "dressing"
 
+        corrected = client.post(
+            "/api/v1/change/coverage",
+            headers=headers,
+            json={
+                "person_id": person_id,
+                "subject_type": "daily_activity",
+                "subject_id": "dressing",
+                "supersedes_coverage_id": created.json()["id"],
+                "window_start": start,
+                "window_end": end,
+                "coverage_status": "uncovered",
+                "source_evidence_ids": [],
+                "rationale": "Correction: dressing was not observed throughout this period.",
+            },
+        )
+        assert corrected.status_code == 201, corrected.text
+        assert corrected.json()["supersedes_coverage_id"] == created.json()["id"]
+
+        exact_after_correction = client.get(
+            f"/api/v1/change/coverage/{person_id}",
+            headers=headers,
+            params={"subject_type": "daily_activity", "subject_id": "dressing", "window_start": start, "window_end": end},
+        )
+        assert exact_after_correction.status_code == 200, exact_after_correction.text
+        assert exact_after_correction.json()["coverage_status"] == "uncovered"
+        assert [item["id"] for item in exact_after_correction.json()["records"]] == [corrected.json()["id"]]
+
+        duplicate_correction = client.post(
+            "/api/v1/change/coverage",
+            headers=headers,
+            json={
+                "person_id": person_id,
+                "subject_type": "daily_activity",
+                "subject_id": "dressing",
+                "supersedes_coverage_id": created.json()["id"],
+                "window_start": start,
+                "window_end": end,
+                "coverage_status": "partial",
+                "source_evidence_ids": [],
+                "rationale": "A second correction to the same original is not allowed.",
+            },
+        )
+        assert duplicate_correction.status_code == 409, duplicate_correction.text
+
         domain = client.get(
             f"/api/v1/change/coverage/{person_id}",
             headers=headers,
