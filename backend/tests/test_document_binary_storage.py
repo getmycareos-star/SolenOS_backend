@@ -346,7 +346,10 @@ def test_s3_storage_key_is_bound_to_evidence_and_expected_person(monkeypatch):
         stored["storage_key"],
         expected_person_id="person-owner",
     )
-    assert client.delete_calls == [("solenos-care-documents", stored["storage_key"])]
+    assert client.delete_calls == [{
+        "Bucket": "solenos-care-documents",
+        "Key": stored["storage_key"],
+    }]
 
     row.storage_key = "care-records/person-owner/documents/different-evidence"
     with pytest.raises(RuntimeError, match="evidence identifier"):
