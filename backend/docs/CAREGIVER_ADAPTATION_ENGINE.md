@@ -12,7 +12,7 @@ All adaptation state is scoped by both `person_id` and `caregiver_id`. Preferenc
 - `caregiver_adaptation_events`: append-only, structured reports with separate event and recorded timestamps.
 - `caregiver_adaptation_revisions`: append-only snapshots of preference changes and restores.
 
-The three tables use PostgreSQL row-level security with both `app.current_person_id` and `app.current_caregiver_id`. API routes also resolve the authenticated grant and require `view_lcr`. RLS is defense in depth, not a replacement for authorization. Runtime-role bypass/RLS posture still requires the separate database-role verification.
+The three tables use PostgreSQL row-level security with both `app.current_person_id` and `app.current_caregiver_id`. Migration `20261206_09_caregiver_adaptation_profile_state` adds the durable Care Profile state and independent concurrency counters as a forward-only extension, including backfill of the global revision counter. API routes also resolve the authenticated grant and require `view_lcr`. RLS is defense in depth, not a replacement for authorization. Runtime-role bypass/RLS posture still requires the separate database-role verification.
 
 ## API
 
