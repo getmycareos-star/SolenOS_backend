@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from app.core.database import get_db
 from app.models.care import Evidence, Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
+from app.models.care_continuity import CareAssertion
 from app.api.care_delta import _scoped_identity
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.schemas.safety import (
@@ -836,14 +837,31 @@ def update_safety_incident(
                         status_code=404,
                         detail="One or more verification records were not found in this care record",
                     )
-                if mitigation["mitigation"]["status"] == "verified_complete" and any(
-                    str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
-                    for row in verification_rows
-                ):
-                    raise HTTPException(
-                        status_code=422,
-                        detail="Withdrawn or retired evidence cannot verify hazard mitigation",
-                    )
+                if mitigation["mitigation"]["status"] == "verified_complete":
+                    if any(
+                        str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+                        for row in verification_rows
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Withdrawn or retired evidence cannot verify hazard mitigation",
+                        )
+                    accepted_assertion_rows = db.query(CareAssertion.evidence_ids).filter(
+                        CareAssertion.person_id == authorized_person_id,
+                        CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                        CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+                    ).all()
+                    accepted_evidence_ids = {
+                        str(evidence_id)
+                        for row in accepted_assertion_rows
+                        for evidence_id in (row[0] or [])
+                        if evidence_id
+                    }
+                    if not set(verification_ids).issubset(accepted_evidence_ids):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Hazard verification must link to evidence already accepted into this Care Record",
+                        )
             mitigation["mitigation"]["verified_by_caregiver_id"] = (
                 caregiver_id if mitigation["mitigation"]["status"] == "verified_complete" else None
             )
