@@ -49,6 +49,28 @@ def upgrade() -> None:
             )
         """))
 
+    op.execute(sa.text("""
+        UPDATE caregiver_adaptation_profiles AS profile
+        SET revision_version = GREATEST(
+            profile.revision_version,
+            COALESCE(
+                (
+                    SELECT MAX(revision.version)
+                    FROM caregiver_adaptation_revisions AS revision
+                    WHERE revision.person_id = profile.person_id
+                      AND revision.caregiver_id = profile.caregiver_id
+                ),
+                profile.version,
+                0
+            )
+        )
+    """))
+    op.execute(sa.text("""
+        UPDATE caregiver_adaptation_profiles
+        SET care_profile_version = 1
+        WHERE care_profile_state IS NOT NULL AND care_profile_version = 0
+    """))
+
     check_names = {
         item["name"] for item in sa.inspect(bind).get_check_constraints("caregiver_adaptation_profiles")
     }
