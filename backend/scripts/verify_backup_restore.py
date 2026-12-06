@@ -213,10 +213,14 @@ def _seed_fixture(database_url: str, ids: dict[str, str], document: bytes) -> No
     except Exception:
         if stored_binary["storage_backend"] == "s3":
             try:
-                delete_document_binary(SimpleNamespace(
-                    storage_backend="s3",
-                    storage_key=stored_binary["storage_key"],
-                ))
+                delete_document_binary(
+                    SimpleNamespace(
+                        evidence_id=ids["evidence"],
+                        storage_backend="s3",
+                        storage_key=stored_binary["storage_key"],
+                    ),
+                    expected_person_id=ids["person"],
+                )
             except Exception:
                 pass
         raise
@@ -229,11 +233,17 @@ def _delete_source_object_for_restore_test(database_url: str, evidence_id: str) 
     try:
         with engine.connect() as connection:
             row = connection.execute(text("""
-                SELECT evidence_id, storage_backend, storage_key
-                FROM evidence_uploads WHERE evidence_id = :evidence_id
+                SELECT upload.evidence_id, upload.storage_backend, upload.storage_key,
+                       evidence.person_id
+                FROM evidence_uploads AS upload
+                JOIN evidence ON evidence.id = upload.evidence_id
+                WHERE upload.evidence_id = :evidence_id
             """), {"evidence_id": evidence_id}).mappings().first()
         if row and row["storage_backend"] == "s3":
-            delete_document_binary(SimpleNamespace(**dict(row)))
+            delete_document_binary(
+                SimpleNamespace(**dict(row)),
+                expected_person_id=row["person_id"],
+            )
     finally:
         engine.dispose()
 
@@ -243,13 +253,19 @@ def _restore_source_document_object(database_url: str, evidence_id: str) -> None
     try:
         with engine.connect() as connection:
             row = connection.execute(text("""
-                SELECT evidence_id, filename, mime_type, content, storage_backend,
-                       storage_key, size_bytes, sha256
-                FROM evidence_uploads WHERE evidence_id = :evidence_id
+                SELECT upload.evidence_id, upload.filename, upload.mime_type,
+                       upload.content, upload.storage_backend, upload.storage_key,
+                       upload.size_bytes, upload.sha256, evidence.person_id
+                FROM evidence_uploads AS upload
+                JOIN evidence ON evidence.id = upload.evidence_id
+                WHERE upload.evidence_id = :evidence_id
             """), {"evidence_id": evidence_id}).mappings().first()
         if row is None:
             return
-        restore_document_binary_from_database(SimpleNamespace(**dict(row)))
+        restore_document_binary_from_database(
+            SimpleNamespace(**dict(row)),
+            expected_person_id=row["person_id"],
+        )
     finally:
         engine.dispose()
 
@@ -305,12 +321,18 @@ def _assert_restored(database_url: str, ids: dict[str, str], document: bytes) ->
             assert ids["evidence"] in (event["evidence_ids"] or [])
 
             upload = connection.execute(text("""
-                SELECT evidence_id, filename, mime_type, content, storage_backend,
-                       storage_key, size_bytes, sha256
-                FROM evidence_uploads WHERE evidence_id = :id
+                SELECT upload.evidence_id, upload.filename, upload.mime_type,
+                       upload.content, upload.storage_backend, upload.storage_key,
+                       upload.size_bytes, upload.sha256
+                FROM evidence_uploads AS upload
+                JOIN evidence ON evidence.id = upload.evidence_id
+                WHERE upload.evidence_id = :id
             """), {"id": ids["evidence"]}).mappings().one()
             upload_record = SimpleNamespace(**dict(upload))
-            restored_binary = restore_document_binary_from_database(upload_record)
+            restored_binary = restore_document_binary_from_database(
+                upload_record,
+                expected_person_id=ids["person"],
+            )
             assert restored_binary == document
             assert upload["size_bytes"] == len(document)
             assert upload["sha256"] == hashlib.sha256(document).hexdigest()
