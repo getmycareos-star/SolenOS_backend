@@ -1811,6 +1811,16 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
             db, person_id, limit=2000,
         )
         functional_observations_scanned = len(functional_rows)
+        functional_source_ids = sorted({
+            str(row.get("evidence_id"))
+            for row in functional_rows
+            if row.get("evidence_id")
+        })
+        functional_source_refs_truncated = len(functional_source_ids) > 5000
+        if functional_source_ids:
+            source_lookup.update(_load_source_record_lookup(
+                db, person_id, functional_source_ids[:5000],
+            ))
         functional_baselines = load_functional_independence_baselines(
             db, person_id, as_of=now, source_rows=functional_rows,
             history_truncated=functional_scan_truncated,
@@ -1867,13 +1877,13 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "contradictions_scanned": min(len(contradictions), 500),
         "information_gaps_scanned": min(len(gaps), 500),
         "open_questions_scanned": min(len(questions), 500),
-        "source_references_scanned": min(len(raw_source_ids), 5000),
+        "source_references_scanned": min(len(set(raw_source_ids) | set(functional_source_ids)), 5000),
         "functional_observations_scanned": functional_observations_scanned,
     }
     source_scan_truncated = any((
         changes_truncated, situations_truncated, contradictions_truncated,
         gaps_truncated, questions_truncated, emergency_truncated, source_refs_truncated,
-        functional_scan_truncated,
+        functional_scan_truncated, functional_source_refs_truncated,
     ))
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
     limitations = [
