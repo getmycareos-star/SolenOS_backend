@@ -224,12 +224,40 @@ def build_person_understanding_projection(
         "health_and_treatment": dimensions["treatment_health"],
         "behavioural_understanding": dimensions["mood_behaviour"],
         "relationships": {
-            "suspected_context_associations": _rows(behavioural.get("suspected_context_associations"))[:30],
-            "possible_physical_or_medical_contributors": _rows(behavioural.get("possible_physical_or_medical_contributors"))[:20],
+            "source_relationships": _rows(historical.get("relationships"))[:40],
+            "suspected_context_associations": [
+                row for row in _rows(behavioural.get("suspected_context_associations"))
+                if _belongs_to_person(row, person_id)
+            ][:30],
+            "possible_physical_or_medical_contributors": [
+                row for row in _rows(behavioural.get("possible_physical_or_medical_contributors"))
+                if _belongs_to_person(row, person_id)
+            ][:20],
             "causation_established": False,
             "interpretation_limit": "These are possible relationships for review, not established triggers, mechanisms, or causes.",
         },
         "care_support_considerations": {
+            "decision_support_status": (
+                historical.get("decision_support", {}).get("status", "unavailable")
+                if isinstance(historical.get("decision_support"), dict) else "unavailable"
+            ),
+            "recorded_decisions": _rows(
+                (historical.get("decision_support") or {}).get("decisions")
+                if isinstance(historical.get("decision_support"), dict) else []
+            )[:30],
+            "reported_outcomes": _rows(
+                (historical.get("decision_support") or {}).get("outcomes")
+                if isinstance(historical.get("decision_support"), dict) else []
+            )[:40],
+            "follow_up_candidates": _rows(
+                (historical.get("decision_support") or {}).get("follow_up_candidates")
+                if isinstance(historical.get("decision_support"), dict) else []
+            )[:20],
+            "decision_outcome_interpretation_limit": (
+                (historical.get("decision_support") or {}).get("interpretation_limit")
+                if isinstance(historical.get("decision_support"), dict) else
+                "Decision and outcome history was not available in this retrieval."
+            ),
             "unresolved_information": [
                 _record_ref(row, "missing_information")
                 for row in _rows(historical.get("missing_information"))[:30]
