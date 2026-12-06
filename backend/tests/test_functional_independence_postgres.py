@@ -9,8 +9,13 @@ from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Evidence, Person
 from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.change import Baseline
+from app.core.change_enums import BaselineConfidence, BaselineType
 from app.services.functional_independence import build_functional_independence_intelligence
-from app.services.functional_independence_retrieval import load_functional_independence_observations
+from app.services.functional_independence_retrieval import (
+    load_functional_independence_observations,
+    load_functional_independence_baselines,
+)
 from app.services.lcr_context import build_lcr_context
 
 
@@ -654,5 +659,81 @@ def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_se
                 f"functional-conflict-evidence-b-{suffix}",
             }
             assert set(profile["reporters"]) == {"Caregiver A", "Caregiver B"}
+    finally:
+        engine.dispose()
+
+
+
+def test_postgres_only_returns_qualified_activity_specific_baselines():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"functional-baseline-person-{suffix}"
+    caregiver_id = f"functional-baseline-caregiver-{suffix}"
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    evidence_id = f"functional-baseline-evidence-{suffix}"
+    valid_id = f"functional-baseline-valid-{suffix}"
+    wrong_scope_id = f"functional-baseline-wrong-scope-{suffix}"
+    incomplete_id = f"functional-baseline-incomplete-{suffix}"
+    retired_id = f"functional-baseline-retired-{suffix}"
+    try:
+        with SessionLocal() as db:
+            person = Person(id=person_id, name="Functional baseline recipient")
+            caregiver = Caregiver(
+                id=caregiver_id, name="Functional baseline caregiver",
+                relationship="family", person_id=person_id,
+            )
+            evidence = Evidence(
+                id=evidence_id, person_id=person_id, type="assessment",
+                source_text="A reviewed historical functional baseline.",
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="active",
+            )
+            db.add_all([person, caregiver, evidence])
+            db.flush()
+            common = {
+                "person_id": person_id,
+                "baseline_type": BaselineType.PERSONAL_HISTORICAL,
+                "window_start": now - timedelta(days=60),
+                "window_end": now - timedelta(days=30),
+                "event_count": 8,
+                "state_value": "independent",
+                "confidence": BaselineConfidence.HIGH,
+                "is_stable": True,
+                "observation_density": 0.8,
+                "coverage_status": "covered",
+                "history_completeness": "complete",
+                "analysis_version": "functional-activity-baseline-test-v1",
+                "documentation_bias_flag": False,
+                "evidence_ids": [evidence_id],
+                "is_active": True,
+            }
+            valid = Baseline(
+                id=valid_id, subject_type="functional_activity",
+                subject_id="bathing:assistance_required", **common,
+            )
+            wrong_scope = Baseline(
+                id=wrong_scope_id, subject_type="daily_function_independence",
+                subject_id="person", **common,
+            )
+            incomplete = Baseline(
+                id=incomplete_id, subject_type="functional_activity",
+                subject_id="dressing:assistance_required",
+                **{**common, "coverage_status": "partial"},
+            )
+            db.add_all([valid, wrong_scope, incomplete])
+            db.commit()
+
+        with SessionLocal() as db:
+            baselines = load_functional_independence_baselines(
+                db, person_id, as_of=now,
+            )
+            assert len(baselines) == 1
+            assert baselines[0]["baseline_id"] == valid_id
+            assert baselines[0]["activity"] == "bathing"
+            assert baselines[0]["measure"] == "assistance_required"
+            assert baselines[0]["level"] == "independent"
+            assert baselines[0]["qualification"] == "coverage_qualified_personal_historical_baseline"
     finally:
         engine.dispose()

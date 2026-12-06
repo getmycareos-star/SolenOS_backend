@@ -456,3 +456,68 @@ def test_single_increased_assistance_change_offers_temporal_question_without_cla
     assert "suddenly" in question["question"].lower()
     assert "cause" not in question["question"].lower()
     assert question["creates_task"] is False
+
+
+
+def test_qualified_activity_baseline_replaces_first_observation_as_comparison_anchor():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    baseline_end = start + timedelta(days=30)
+    rows = [
+        _row(obs_id="before-baseline", evidence_id="e-before", occurred=start,
+             value="fully dependent"),
+        _row(obs_id="after-one", evidence_id="e-after-one", occurred=baseline_end + timedelta(days=1),
+             value="verbal prompting"),
+        _row(obs_id="after-two", evidence_id="e-after-two", occurred=baseline_end + timedelta(days=15),
+             value="partial physical assistance"),
+    ]
+    baseline = {
+        "baseline_id": "qualified-bathing-baseline",
+        "activity": "bathing",
+        "measure": "assistance_required",
+        "level": "independent",
+        "window_start": start,
+        "window_end": baseline_end,
+        "event_count": 8,
+        "evidence_ids": ["baseline-evidence"],
+        "qualification": "coverage_qualified_personal_historical_baseline",
+    }
+    result = build_functional_independence_intelligence(
+        rows, person_id="person-1", activity_baselines=[baseline],
+    )
+    profile = result["profiles"][0]
+    track = profile["measure_profiles"]["assistance_required"]
+    assert profile["baseline"]["level"] == "independent"
+    assert profile["baseline"]["provisional"] is False
+    assert profile["baseline"]["baseline_id"] == "qualified-bathing-baseline"
+    assert profile["current"]["assistance_required"] == "partial_physical_assistance"
+    assert profile["change"] == "increased_assistance"
+    assert track["baseline_qualification"] == "coverage_qualified_personal_historical_baseline"
+    assert track["observations_compared"] == 3
+    assert "e-before" not in profile["current"]["evidence_ids"]
+
+
+def test_qualified_activity_baseline_is_never_reused_for_another_activity_or_measure():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="bathing", evidence_id="e1", attribute="bathing.assistance_level",
+             value="partial physical assistance", occurred=start + timedelta(days=30)),
+        _row(obs_id="dressing", evidence_id="e2", attribute="dressing.assistance_level",
+             value="partial physical assistance", occurred=start + timedelta(days=30)),
+    ]
+    baseline = {
+        "baseline_id": "bathing-only",
+        "activity": "bathing",
+        "measure": "assistance_required",
+        "level": "independent",
+        "window_end": start,
+        "event_count": 5,
+        "evidence_ids": ["baseline-evidence"],
+        "qualification": "coverage_qualified_personal_historical_baseline",
+    }
+    result = build_functional_independence_intelligence(
+        rows, person_id="person-1", activity_baselines=[baseline],
+    )
+    bathing = next(item for item in result["profiles"] if item["activity"] == "bathing")
+    dressing = next(item for item in result["profiles"] if item["activity"] == "dressing")
+    assert bathing["baseline"]["provisional"] is False
+    assert dressing["baseline"]["provisional"] is True
