@@ -284,3 +284,28 @@ def test_adaptation_revision_restore_creates_a_new_version_without_rewriting_his
     assert [item["version"] for item in history.json()["items"]] == [3, 2, 1]
     assert history.json()["items"][0]["change_source"] == "restore"
     assert history.json()["items"][1]["snapshot"]["preferences"]["communication_style"] == "detailed"
+
+
+def test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causality():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Outcome recipient", "caregiver_name": "Outcome caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    feedback = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=headers,
+        json={
+            "event_type": "adaptation_feedback",
+            "source": "caregiver_report",
+            "event_data": {"usefulness": "helpful"},
+        },
+    )
+    assert feedback.status_code == 201, feedback.text
+    summary = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["caregiver_reported_feedback_count"] == 1
+    assert summary.json()["caregiver_reported_helpful"] == 1
+    assert "do not prove" in summary.json()["interpretation"]
