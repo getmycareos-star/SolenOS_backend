@@ -1283,3 +1283,54 @@ def test_document_medication_matching_requires_one_exact_name_and_never_picks_be
     )
     assert count == 0
     assert near_match is None
+
+
+def test_document_medication_comparison_detects_explicit_frequency_and_route_changes():
+    frequency_conflicts = intelligence_module._medication_document_instruction_conflicts(
+        {
+            "canonical_candidate": {
+                "medication_details": {
+                    "strength": "250 mg",
+                    "dosage_instructions": "Take 5 mg twice daily by mouth",
+                }
+            }
+        },
+        {
+            "strength": "250 mg",
+            "dose": "5 mg once daily",
+            "instructions": {"route": "oral"},
+        },
+    )
+    assert frequency_conflicts == ["dose"]
+
+    route_conflicts = intelligence_module._medication_document_instruction_conflicts(
+        {
+            "canonical_candidate": {
+                "medication_details": {
+                    "strength": "250 mg",
+                    "dosage_instructions": "Apply 5 mg once daily to the skin",
+                }
+            }
+        },
+        {
+            "strength": "250 mg",
+            "dose": "5 mg once daily",
+            "instructions": {"route": "oral"},
+        },
+    )
+    assert route_conflicts == ["route"]
+
+
+def test_document_medication_comparison_does_not_infer_missing_frequency_or_route():
+    conflicts = intelligence_module._medication_document_instruction_conflicts(
+        {
+            "canonical_candidate": {
+                "medication_details": {
+                    "strength": "250 mg",
+                    "dosage_instructions": "Take 5 mg once daily",
+                }
+            }
+        },
+        {"strength": "250 mg", "dose": "5 mg"},
+    )
+    assert conflicts == []
