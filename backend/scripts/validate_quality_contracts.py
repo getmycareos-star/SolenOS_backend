@@ -23,7 +23,7 @@ TEST_DECLARATION = re.compile(
 )
 REQUIRED_FIELDS = {
     "id", "domain", "severity", "invariant", "authoritative_boundary",
-    "required_failure_modes", "test_files", "verification_state",
+    "required_failure_modes", "test_files", "test_nodeids", "known_gaps", "verification_state",
 }
 
 
@@ -133,10 +133,46 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
             if not TEST_DECLARATION.search(source):
                 errors.append(f"{prefix} test anchor contains no discoverable test declaration: {relative}")
 
+        nodeids = contract.get("test_nodeids")
+        if not isinstance(nodeids, list) or not nodeids:
+            errors.append(f"{prefix}.test_nodeids must contain exact pytest node IDs")
+            nodeids = []
+        elif len(nodeids) != len(set(nodeids)):
+            errors.append(f"{prefix}.test_nodeids contains duplicates")
+        for nodeid in nodeids:
+            if not isinstance(nodeid, str) or "::" not in nodeid:
+                errors.append(f"{prefix} has an invalid test node ID: {nodeid!r}")
+                continue
+            relative, symbol = nodeid.split("::", 1)
+            if relative not in test_files:
+                errors.append(f"{prefix} node ID is not backed by a declared test file: {nodeid}")
+                continue
+            candidate = (root / relative).resolve()
+            if not _inside(root, candidate) or not candidate.is_file():
+                continue
+            try:
+                source = candidate.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            declaration = re.compile(
+                r"^\s*(?:async\s+)?def\s+" + re.escape(symbol) + r"\s*\(",
+                re.MULTILINE,
+            )
+            if not declaration.search(source):
+                errors.append(f"{prefix} references a missing test function: {nodeid}")
+
+        known_gaps = contract.get("known_gaps")
+        if not isinstance(known_gaps, list) or any(
+            not isinstance(gap, str) or not gap.strip() for gap in known_gaps
+        ):
+            errors.append(f"{prefix}.known_gaps must be a string array")
+
         state = contract.get("verification_state")
         if state not in {"mapped_unverified", "partially_mapped", "verified"}:
             errors.append(f"{prefix}.verification_state is unsupported: {state!r}")
         if state == "verified":
+            if known_gaps:
+                errors.append(f"{prefix} cannot be verified while known_gaps remain")
             evidence = contract.get("verification_evidence")
             if not isinstance(evidence, dict):
                 errors.append(f"{prefix} verified state requires verification_evidence")
