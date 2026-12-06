@@ -420,16 +420,52 @@ def build_functional_independence_intelligence(
                 for item in occasions if item["conflicting"]
             ]
             usable_occasions = [item for item in occasions if not item["conflicting"]]
-            baseline_event = usable_occasions[0] if usable_occasions else None
-            current_event = usable_occasions[-1] if usable_occasions else None
-            levels_by_occasion = [LEVELS[item["level"]] for item in usable_occasions]
+            qualified_baseline = qualified_baseline_by_scope.get(f"{activity}:{measure}")
+            baseline_end = _utc(qualified_baseline.get("window_end")) if qualified_baseline else None
+            if qualified_baseline and baseline_end:
+                post_baseline_occasions = [
+                    item for item in usable_occasions
+                    if _utc(item["occurred_at"]) is not None and _utc(item["occurred_at"]) > baseline_end
+                ]
+                trend_conflicts = [
+                    item for item in conflicts
+                    if _utc(item["occurred_at"]) is not None and _utc(item["occurred_at"]) > baseline_end
+                ]
+                baseline_event = {
+                    "level": qualified_baseline["level"],
+                    "occurred_at": baseline_end.isoformat(),
+                    "occurred_at_precision": "baseline_window",
+                    "evidence_ids": list(qualified_baseline.get("evidence_ids") or []),
+                    "reporters": ["Qualified personal historical baseline"],
+                    "report_count": int(qualified_baseline.get("event_count") or 0),
+                    "baseline_id": qualified_baseline.get("baseline_id"),
+                    "baseline_qualification": qualified_baseline.get("qualification"),
+                    "baseline_provisional": False,
+                }
+                current_event = post_baseline_occasions[-1] if post_baseline_occasions else None
+                comparison_events = post_baseline_occasions
+                levels_by_occasion = [LEVELS[qualified_baseline["level"]]] + [
+                    LEVELS[item["level"]] for item in post_baseline_occasions
+                ]
+                baseline_qualification = "coverage_qualified_personal_historical_baseline"
+            else:
+                trend_conflicts = conflicts
+                baseline_event = usable_occasions[0] if usable_occasions else None
+                current_event = usable_occasions[-1] if usable_occasions else None
+                comparison_events = usable_occasions[1:] if usable_occasions else []
+                levels_by_occasion = [LEVELS[item["level"]] for item in usable_occasions]
+                baseline_qualification = (
+                    "provisional_incomplete_history" if baseline_event and truncated
+                    else "provisional_first_recorded_observation" if baseline_event
+                    else "not_established"
+                )
             deltas = [
                 right - left
                 for left, right in zip(levels_by_occasion, levels_by_occasion[1:])
             ]
-            if conflicts:
+            if trend_conflicts:
                 change = "conflicting_reports"
-            elif len(usable_occasions) < 2:
+            elif len(levels_by_occasion) < 2:
                 change = "insufficient_history"
             elif any(delta > 0 for delta in deltas) and any(delta < 0 for delta in deltas):
                 change = "variable_assistance"
