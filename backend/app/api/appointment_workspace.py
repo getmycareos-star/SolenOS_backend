@@ -1971,7 +1971,7 @@ def get_appointment_outcome_draft(record_id: str, request: Request, db: Session 
     raw_interaction = payload.get("healthcareInteraction")
     healthcare_interaction = None
     if isinstance(raw_interaction, dict):
-        list_fields = ("recommendations", "investigations", "referrals", "discharge_instructions")
+        list_fields = ("recommendations", "investigations", "referrals", "discharge_instructions", "questions")
         healthcare_interaction = {
             key: raw_interaction.get(key, [])
             for key in list_fields
