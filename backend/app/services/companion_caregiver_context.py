@@ -106,21 +106,18 @@ def _open_loop_context(row) -> dict:
 
 
 def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | None:
-    """Reconcile recent explicit reports without letting an unknown answer erase recovery.
+    """Resolve the latest explicit capacity state while preserving burden history.
 
-    Callers may pass one event (legacy behavior) or the bounded event history.
-    A normal-capacity/recovery report clears older burden. A later unknown answer
-    reports uncertainty but does not reactivate burden that was already cleared.
-    Conversely, unknown never clears a still-current burden report.
+    The event history must be pre-bounded by the caller. Event time determines
+    current state; recorded time is a deterministic tie-breaker for equal event
+    timestamps. An unknown check-in is not recovery, but it is also not evidence
+    that an older burden report remains current.
     """
-    if event is None:
-        return None
+    prior_burden = None
     if isinstance(event, (list, tuple)):
         instant = now or datetime.now(timezone.utc)
         if instant.tzinfo is None:
             instant = instant.replace(tzinfo=timezone.utc)
-        cutoff = instant - timedelta(days=21)
-        future_limit = instant + timedelta(days=1)
         eligible = []
         for item in event:
             if _enum_value(getattr(item, "source", None)) != "caregiver_report":
@@ -130,40 +127,47 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
                 continue
             if occurred.tzinfo is None:
                 occurred = occurred.replace(tzinfo=timezone.utc)
-            if cutoff <= occurred <= future_limit:
-                eligible.append((occurred, item))
+            if occurred > instant + timedelta(minutes=5):
+                continue
+            event_type = _enum_value(getattr(item, "event_type", None))
+            data = getattr(item, "event_data", None)
+            if event_type == "burden_source_reported":
+                if not isinstance(data, dict) or data.get("intensity") not in {"moderate", "high"}:
+                    continue
+            elif event_type in {"capacity_check_in", "recovery_reported"}:
+                if not isinstance(data, dict) or data.get("capacity") not in {"very_limited", "limited", "normal", "unknown"}:
+                    continue
+            else:
+                continue
+            recorded = getattr(item, "recorded_at", None)
+            if not isinstance(recorded, datetime):
+                recorded = occurred
+            elif recorded.tzinfo is None:
+                recorded = recorded.replace(tzinfo=timezone.utc)
+            eligible.append((occurred, recorded, item))
         if not eligible:
             return None
-        eligible.sort(key=lambda pair: pair[0])
-        burdens = [
-            pair for pair in eligible
-            if _enum_value(getattr(pair[1], "event_type", None)) == "burden_source_reported"
-            and isinstance(getattr(pair[1], "event_data", None), dict)
-            and pair[1].event_data.get("intensity") in {"moderate", "high"}
+        eligible.sort(key=lambda item: (item[0], item[1], str(getattr(item[2], "id", ""))))
+        latest = eligible[-1][2]
+        prior_burdens = [
+            item for item in eligible[:-1]
+            if _enum_value(getattr(item[2], "event_type", None)) == "burden_source_reported"
         ]
-        clearers = [
-            pair for pair in eligible
-            if _enum_value(getattr(pair[1], "event_type", None)) == "recovery_reported"
-            or (
-                _enum_value(getattr(pair[1], "event_type", None)) == "capacity_check_in"
-                and isinstance(getattr(pair[1], "event_data", None), dict)
-                and pair[1].event_data.get("capacity") == "normal"
-            )
-        ]
-        latest_burden = burdens[-1] if burdens else None
-        latest_clearer = clearers[-1] if clearers else None
-        if latest_burden and (latest_clearer is None or latest_burden[0] > latest_clearer[0]):
-            event = latest_burden[1]
-        else:
-            # Unknown/limited/very-limited reports are not clearing events, but
-            # the newest one is still the most accurate current self-report.
-            capacity_events = [
-                pair for pair in eligible
-                if _enum_value(getattr(pair[1], "event_type", None)) in {"capacity_check_in", "recovery_reported"}
-            ]
-            event = capacity_events[-1][1] if capacity_events else (latest_clearer[1] if latest_clearer else None)
-            if event is None and latest_burden:
-                event = latest_burden[1]
+        if prior_burdens:
+            burden = prior_burdens[-1][2]
+            latest_type = _enum_value(getattr(latest, "event_type", None))
+            latest_capacity = getattr(latest, "event_data", {}).get("capacity")
+            prior_burden = {
+                "intensity": burden.event_data.get("intensity"),
+                "burden_source": burden.event_data.get("source"),
+                "reported_at": _iso_value(burden.occurred_at),
+                "status": (
+                    "recovery_reported" if latest_capacity == "normal"
+                    else "not_currently_confirmed" if latest_capacity == "unknown"
+                    else "historical"
+                ),
+            }
+        event = latest
     if event is None or _enum_value(getattr(event, "source", None)) != "caregiver_report":
         return None
     data = getattr(event, "event_data", None)
@@ -186,19 +190,19 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
     capacity = data.get("capacity")
     available_time = data.get("available_time")
     if capacity not in {"very_limited", "limited", "normal", "unknown"}:
-        if event_type == "recovery_reported":
-            capacity = "normal"
-        else:
-            return None
+        return None
     if available_time is not None and available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
         return None
-    return {
+    result = {
         "kind": "capacity_report",
         "capacity": capacity,
         "available_time": available_time,
         "reported_at": occurred_at,
         "source": "caregiver_report",
     }
+    if prior_burden is not None:
+        result["prior_burden"] = prior_burden
+    return result
 
 
 def _safe_adaptation_preferences(value) -> dict:
