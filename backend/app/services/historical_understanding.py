@@ -389,6 +389,8 @@ def _build_relationship_understanding(sources: dict[str, Any]) -> dict[str, Any]
             "provenance": str(row.get("provenance") or "")[:1000] or None,
             "source_endpoint_status": source_state,
             "target_endpoint_status": target_state,
+            "source_endpoint": row.get("source_endpoint") if isinstance(row.get("source_endpoint"), dict) else None,
+            "target_endpoint": row.get("target_endpoint") if isinstance(row.get("target_endpoint"), dict) else None,
             "lifecycle_status": lifecycle,
             "causal_interpretation": "not_established",
             "interpretation_limit": (
