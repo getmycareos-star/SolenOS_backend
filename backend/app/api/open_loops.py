@@ -371,9 +371,9 @@ def _reassess(db, loop, *, now: datetime | None = None):
     if loop.missing_information:
         reasons.append("Required information is still missing")
     if loop.status == "blocked":
-        reasons.append("A mandatory prerequisite is unresolved")
+        reasons.append("Another care step needs to be completed first")
     if loop.dependency_review_required:
-        reasons.append("A prerequisite changed after this was marked complete; review the outcome")
+        reasons.append("A care step this depended on changed; check whether this is still complete")
     if loop.consequence_of_delay == "critical" and loop.status not in TERMINAL_STATES:
         reasons.append("Critical consequence of delay was explicitly recorded")
     if loop.status == "review_abandoned":
