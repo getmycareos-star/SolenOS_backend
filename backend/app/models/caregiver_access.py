@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, JSON, String, UniqueConstraint, text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, JSON, String, Text, UniqueConstraint, Index, text
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -73,6 +73,15 @@ class CaregiverResponsibilityTransfer(Base):
     completed_at = Column(DateTime(timezone=True), nullable=True)
     completed_by_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
     completion_evidence = Column(String(2000), nullable=True)
+    # Snapshot of the source responsibility at proposal time. Acceptance must
+    # not silently transfer a materially changed responsibility.
+    source_snapshot = Column(JSON, nullable=True)
+    source_fingerprint = Column(String(64), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    rejected_at = Column(DateTime(timezone=True), nullable=True)
+    rejected_by_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
+    stale_reason = Column(Text, nullable=True)
+    stale_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class CaregiverPrimaryTransfer(Base):
