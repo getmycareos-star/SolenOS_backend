@@ -183,3 +183,83 @@ def test_integrity_overview_flags_dependents_of_withdrawn_upstream_claim():
         assert result["dependencies"]["potentially_stale_dependent_claim_ids"] == [dependent.id]
     finally:
         db.close()
+
+
+def test_integrity_dependency_monitor_respects_supersession_and_alternative_support_edges():
+    db = _session()
+    try:
+        person = Person(id="integrity-edge-person", name="Test person")
+        caregiver = Caregiver(
+            id="integrity-edge-caregiver", name="Reviewer",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        claims = [
+            CareAssertion(
+                id="integrity-old-claim", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="mobility",
+                asserted_value="walks unaided", source_label="Caregiver report",
+                assertion_status="withdrawn", epistemic_state="reported",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            CareAssertion(
+                id="integrity-replacement-claim", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="mobility",
+                asserted_value="uses a walking frame", source_label="Caregiver report",
+                assertion_status="accepted", epistemic_state="reported",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            CareAssertion(
+                id="integrity-support-a", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="care_plan",
+                asserted_value="support source A", source_label="Caregiver report",
+                assertion_status="withdrawn", epistemic_state="reported",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            CareAssertion(
+                id="integrity-support-b", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="care_plan",
+                asserted_value="support source B", source_label="Caregiver report",
+                assertion_status="accepted", epistemic_state="reported",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            CareAssertion(
+                id="integrity-multi-supported", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="care_plan_summary",
+                asserted_value="supported summary", source_label="Derived assessment",
+                assertion_status="accepted", epistemic_state="inferred",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ]
+        db.add_all(claims)
+        db.flush()
+        db.add_all([
+            EvidenceClaimDependency(
+                id="integrity-supersedes-edge", person_id=person.id,
+                claim_id="integrity-replacement-claim",
+                depends_on_claim_id="integrity-old-claim",
+                dependency_type="supersedes", rationale="Replacement history only.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceClaimDependency(
+                id="integrity-support-edge-a", person_id=person.id,
+                claim_id="integrity-multi-supported",
+                depends_on_claim_id="integrity-support-a",
+                dependency_type="supports", rationale="Alternative support A.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceClaimDependency(
+                id="integrity-support-edge-b", person_id=person.id,
+                claim_id="integrity-multi-supported",
+                depends_on_claim_id="integrity-support-b",
+                dependency_type="supports", rationale="Alternative support B.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ])
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 0
+    finally:
+        db.close()
