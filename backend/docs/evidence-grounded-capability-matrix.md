@@ -282,3 +282,16 @@ record and its structured source reference. Missing dependency-currentness
 metadata is treated as unknown for assertions, not silently as current. The
 Qwen instruction contract explicitly prevents blocked/unknown dependencies or
 historical assertions from being presented as current facts.
+
+
+### Downstream currentness enforcement
+
+The canonical assertion-currentness predicate now requires explicit
+`dependency_currentness=current`, rejects terminal lifecycle states, and fails
+closed for blocked/unknown/historical information status. Document and capture
+review retrieval-verification stages use this predicate rather than treating
+mere row presence as current retrieval. Appointment workspace assertion
+projections carry the canonical dependency/currentness state and interpretation
+limit. Daily Care preserves those fields in its retrieved records and structured
+source references, and its Qwen instruction contract prohibits blocked or
+unknown dependencies from being presented as current facts.
