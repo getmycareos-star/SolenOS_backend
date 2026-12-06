@@ -168,11 +168,14 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
             continue
         # Evidence lifecycle is independent of observation lifecycle. A valid
         # looking observation must not survive a withdrawn/deleted source.
-        if _key(item.get("evidence_status") or item.get("source_status")) in {
+        evidence_status = _key(item.get("evidence_status"))
+        review_status = _key(item.get("source_status"))
+        retired_source_states = {
             "deleted_by_caregiver", "withdrawn", "superseded", "retracted",
             "archived", "historical", "historical_only", "blocked",
             "missing_source", "source_status_unknown", "source_review_blocked",
-        }:
+        }
+        if evidence_status in retired_source_states or review_status in retired_source_states:
             continue
         attribute = (
             item.get("attribute") or item.get("observation_category")
