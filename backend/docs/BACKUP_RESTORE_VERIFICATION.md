@@ -82,7 +82,7 @@ Treat the `Backup and recovery verification` workflow as a required main-branch 
 
 - `DOCUMENT_STORAGE_BACKEND=postgres` keeps the original binary in PostgreSQL, matching the existing production behavior.
 - `DOCUMENT_STORAGE_BACKEND=s3` writes the original binary to the configured S3-compatible bucket and retains a PostgreSQL recovery copy. API reads use the object-store copy and verify its size and SHA-256 checksum.
-- `python scripts/verify_document_binary_storage.py` checks every document through the same storage adapter used by the API.
+- `python scripts/verify_document_binary_storage.py` is a read-only, bounded-page audit. In PostgreSQL mode it verifies the stored binary. In S3 mode it verifies the primary object-store bytes **and independently verifies the PostgreSQL recovery copy** against the same persisted size and SHA-256. A valid S3 object must not conceal a missing or corrupt recovery copy, and a valid recovery copy must not conceal a missing or corrupt primary object. The report distinguishes the two storage layers.
 - When S3 is enabled, `python scripts/verify_backup_restore.py` simulates loss of the synthetic object after the PostgreSQL dump and rebuilds it from the restored database copy before verifying the checksum.
 - This is not proof of independent bucket backup, versioning, retention, or cross-region replication. Those controls remain unverified until a separate backup target and provider recovery test exist.
 
