@@ -1,6 +1,6 @@
 """Auditable observation coverage for longitudinal care comparisons."""
 import uuid
-from sqlalchemy import Column, DateTime, ForeignKey, String, Text, event
+from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text, event
 from sqlalchemy.sql import func
 from app.core.database import Base
 from app.core.types import JSONList
@@ -21,6 +21,10 @@ class ObservationCoverage(Base):
     rationale = Column(Text, nullable=False)
     recorded_by_caregiver_id = Column(String, ForeignKey("caregivers.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_observation_coverage_subject_scope", "person_id", "subject_type", "subject_id", "window_start", "window_end"),
+    )
 
 
 
