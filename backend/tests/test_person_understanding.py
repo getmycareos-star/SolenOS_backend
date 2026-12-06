@@ -461,16 +461,28 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
                     "distinct_reporters": 0,
                     "is_observation_coverage": False,
                 },
-                "evidence": [],
-                "personal_baselines": [],
+                "evidence": [
+                    {"record_id": f"evidence-{index}", "content": "e" * 1000}
+                    for index in range(8)
+                ],
+                "personal_baselines": [
+                    {"record_id": f"baseline-{index}", "content": "b" * 1000}
+                    for index in range(8)
+                ],
                 "caregiver_designated_baselines": [],
                 "baseline_candidates_pending_review": [],
-                "changes": [],
-                "patterns": [],
+                "changes": [{"record_id": "change-1", "content": "change"}],
+                "patterns": [{"record_id": "pattern-1", "content": "pattern"}],
                 "behavioural_findings": [],
                 "preferences": [],
-                "conflicts": [],
-                "missing_information": [],
+                "conflicts": [
+                    {"record_id": f"conflict-{index}", "content": "c"}
+                    for index in range(5)
+                ],
+                "missing_information": [
+                    {"record_id": f"missing-{index}", "content": "m"}
+                    for index in range(5)
+                ],
                 "interpretation_limit": "No supported mobility information was retrieved.",
             },
         },
@@ -492,6 +504,12 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert projection["dimensions"]["mobility"]["status"] == "unknown"
     assert projection["dimensions"]["mobility"]["baseline_status"] == "unknown"
     assert projection["dimensions"]["mobility"]["reporting_activity"]["is_observation_coverage"] is False
+    assert len(projection["dimensions"]["mobility"]["evidence"]) == 1
+    assert len(projection["dimensions"]["mobility"]["personal_baselines"]) == 1
+    assert len(projection["dimensions"]["mobility"]["personal_baselines"][0]["content"]) == 240
+    assert projection["dimensions"]["mobility"]["changes"] == []
+    assert len(projection["dimensions"]["mobility"]["conflicts"]) == 2
+    assert len(projection["dimensions"]["mobility"]["missing_information"]) == 2
     assert len(projection["personhood"]["identity_and_individuality"]) == 5
     assert len(projection["personhood"]["identity_and_individuality"][0]["content"]) == 320
     assert "source_snapshot_sha256" not in projection
