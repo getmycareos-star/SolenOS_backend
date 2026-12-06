@@ -23,7 +23,7 @@ TEST_DECLARATION = re.compile(
 )
 REQUIRED_FIELDS = {
     "id", "domain", "severity", "invariant", "authoritative_boundary",
-    "required_failure_modes", "test_files", "test_nodeids", "known_gaps", "verification_state",
+    "required_failure_modes", "test_files", "test_nodeids", "failure_mode_coverage", "uncovered_failure_modes", "known_gaps", "verification_state",
 }
 
 
@@ -164,6 +164,34 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
             if not declaration.search(source):
                 errors.append(f"{prefix} references a missing test function: {nodeid}")
 
+        required_modes = contract.get("required_failure_modes")
+        coverage = contract.get("failure_mode_coverage")
+        uncovered = contract.get("uncovered_failure_modes")
+        if not isinstance(coverage, dict):
+            errors.append(f"{prefix}.failure_mode_coverage must be an object")
+            coverage = {}
+        if not isinstance(uncovered, list) or any(
+            not isinstance(mode, str) or not mode.strip() for mode in uncovered
+        ):
+            errors.append(f"{prefix}.uncovered_failure_modes must be a string array")
+            uncovered = []
+        covered_modes = set(coverage)
+        uncovered_modes = set(uncovered)
+        required_mode_set = set(required_modes) if isinstance(required_modes, list) and all(
+            isinstance(mode, str) for mode in required_modes
+        ) else set()
+        if covered_modes & uncovered_modes:
+            errors.append(f"{prefix} failure modes cannot be both covered and uncovered")
+        if covered_modes | uncovered_modes != required_mode_set:
+            errors.append(f"{prefix} covered and uncovered modes must partition required_failure_modes")
+        for mode, references in coverage.items():
+            if not isinstance(references, list) or not references:
+                errors.append(f"{prefix} covered failure mode {mode!r} requires test node IDs")
+                continue
+            for reference in references:
+                if reference not in nodeids:
+                    errors.append(f"{prefix} failure mode {mode!r} references an undeclared test node: {reference!r}")
+
         known_gaps = contract.get("known_gaps")
         if not isinstance(known_gaps, list) or any(
             not isinstance(gap, str) or not gap.strip() for gap in known_gaps
@@ -176,8 +204,8 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         if isinstance(known_gaps, list) and known_gaps and state != "partially_mapped":
             errors.append(f"{prefix} with known_gaps must remain partially_mapped")
         if state == "verified":
-            if known_gaps:
-                errors.append(f"{prefix} cannot be verified while known_gaps remain")
+            if known_gaps or uncovered:
+                errors.append(f"{prefix} cannot be verified while known_gaps or uncovered failure modes remain")
             evidence = contract.get("verification_evidence")
             if not isinstance(evidence, dict):
                 errors.append(f"{prefix} verified state requires verification_evidence")
