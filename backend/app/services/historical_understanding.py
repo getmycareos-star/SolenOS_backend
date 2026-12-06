@@ -14,6 +14,7 @@ from app.services.individual_care_understanding import (
 RETIRED = {"historical_event", "historical_observation", "historical_evidence", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
 UNACCEPTED_REVIEW_STATES = {"pending", "pending_review", "proposed", "draft", "unreviewed", "awaiting_review", "declined"}
+DECISION_CLOSED_STATES = {"completed", "closed", "resolved", "cancelled", "canceled"}
 HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v2"
 
 
@@ -467,6 +468,8 @@ def _build_decision_outcome_understanding(sources: dict[str, Any]) -> dict[str, 
             lifecycle = "withdrawn"
         elif status in UNACCEPTED_REVIEW_STATES:
             lifecycle = "proposed_or_unreviewed"
+        elif status in DECISION_CLOSED_STATES:
+            lifecycle = "closed"
         else:
             lifecycle = "recorded"
         decisions_by_id[decision_id] = {
