@@ -11,6 +11,7 @@ import re
 import hashlib
 import uuid
 from app.core.database import get_db
+from app.core.uncertainty_enums import Priority
 from app.core.care_taxonomy import QUICK_CHECK_IN_CARE_AREAS, QUICK_CHECK_IN_COMPLETED_CARE_AREAS
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.daily_capture_status import daily_capture_extraction_status
@@ -29,6 +30,7 @@ from app.services.temporal import parse_occurred_at
 from app.services.caregiver_permissions import require_request_caregiver_permission
 from app.models.anonymous_session import AnonymousSession
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
+from app.models.uncertainty import OpenQuestion
 from app.models.capture_analysis import CaptureAnalysis as CaptureAnalysisModel
 from app.models.qwen_background_job import QwenBackgroundJob, QwenJobEvent
 from app.models.collaboration import ConsentRecord, EvidenceUpload
@@ -635,6 +637,184 @@ def list_evidence(
         item["extra_metadata"]["source_integrity"] = integrity
         response.append(item)
     return response
+
+
+def _persist_structured_medication_treatment_questions(
+    db: Session,
+    *,
+    person_id: str,
+    caregiver_id: str,
+    event: CareEventModel,
+    detail: dict,
+) -> int:
+    """Persist an evidence-linked professional clarification for explicit treatment-change reports."""
+    medications = detail.get("medications")
+    if not isinstance(medications, list) or not event.evidence_ids:
+        return 0
+    evidence_ids = list(dict.fromkeys(str(value) for value in event.evidence_ids if value))
+    owned_evidence_ids = {
+        str(row[0]) for row in db.query(EvidenceModel.id).filter(
+            EvidenceModel.person_id == person_id,
+            EvidenceModel.id.in_(evidence_ids),
+        ).all()
+    }
+    if owned_evidence_ids != set(evidence_ids):
+        return 0
+
+    from app.services.care_continuity import _open_question_state, _record_open_question_revision
+
+    created_or_updated = 0
+    live_assertion_states = ("reported", "review_required", "accepted", "caregiver_reviewed")
+
+    def normalize(value: Any) -> str:
+        return re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
+
+    for index, raw in enumerate(medications[:12]):
+        if not isinstance(raw, dict) or str(raw.get("status") or "").casefold() != "treatment_changed":
+            continue
+        medication_name = str(raw.get("medication_name") or raw.get("name") or "").strip()
+        selected_id = str(raw.get("medication_id") or "").strip()
+        medication_claims = []
+        if selected_id:
+            medication_claims = db.query(CareAssertion).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type.in_(("medication", "medications")),
+                CareAssertion.subject_id == selected_id,
+                CareAssertion.assertion_kind == "current_state",
+                CareAssertion.assertion_status.in_(live_assertion_states),
+            ).all()
+            if not medication_claims:
+                selected_id = ""
+        if not selected_id and medication_name:
+            name_rows = db.query(CareAssertion).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type.in_(("medication", "medications")),
+                CareAssertion.field.in_(("medication_name", "name")),
+                CareAssertion.assertion_kind == "current_state",
+                CareAssertion.assertion_status.in_(live_assertion_states),
+            ).all()
+            matching_ids = {
+                str(row.subject_id) for row in name_rows
+                if normalize(row.asserted_value) == normalize(medication_name)
+            }
+            if len(matching_ids) == 1:
+                selected_id = next(iter(matching_ids))
+                medication_claims = [row for row in name_rows if str(row.subject_id) == selected_id]
+        if selected_id:
+            name_claim = next(
+                (row for row in medication_claims if str(row.field).casefold() in {"medication_name", "name"}),
+                None,
+            )
+            if name_claim and medication_name and normalize(name_claim.asserted_value) != normalize(medication_name):
+                selected_id = ""
+            elif not medication_name and name_claim:
+                medication_name = str(name_claim.asserted_value or "").strip()
+        subject_type = "medication" if selected_id else "medication_report"
+        subject_id = selected_id or f"{event.id}:{index}"
+        label = medication_name or "this medicine"
+        question_text = f"What are the current instructions for {label} after the reported treatment change?"
+        rationale = (
+            "A caregiver explicitly reported that medication treatment instructions changed. "
+            "The current instruction must be confirmed before relying on the medication record."
+        )
+        dependency = (
+            "Medication administration decisions depend on confirming the current instructions "
+            "with the prescribing healthcare professional or pharmacist. This caregiver report "
+            "does not itself establish a new prescription."
+        )
+        context_item = {
+            "source_kind": "daily_capture_extraction",
+            "source_id": str(event.id),
+            "source_field": "treatment_change",
+            "medication_entry_index": index,
+            "source_record_refs": [
+                {"record_type": "care_event", "record_id": str(event.id)},
+                *({"record_type": "evidence", "record_id": value} for value in evidence_ids),
+            ],
+            "necessity_assessment": {
+                "necessity": "necessary",
+                "necessity_rationale": rationale,
+                "decision_dependency": dependency,
+                "evidence_ids": evidence_ids,
+            },
+        }
+        existing_rows = db.query(OpenQuestion).filter(
+            OpenQuestion.person_id == person_id,
+            OpenQuestion.subject_type == subject_type,
+            OpenQuestion.subject_id == subject_id,
+            OpenQuestion.question == question_text,
+            OpenQuestion.status.in_(("open", "unresolved")),
+        ).order_by(OpenQuestion.asked_at.desc()).all()
+        existing = next((
+            row for row in existing_rows
+            if any(
+                isinstance(item, dict)
+                and item.get("source_id") == str(event.id)
+                and item.get("medication_entry_index") == index
+                for item in (row.context or [])
+            )
+        ), None)
+        if existing is not None:
+            continue
+
+        claim_id = None
+        if selected_id:
+            status_claim = next((
+                row for row in medication_claims
+                if str(row.field).casefold() in {"medication_status", "status"}
+                and str(row.asserted_value or "").casefold() == "active"
+            ), None)
+            claim_id = str(status_claim.id) if status_claim else None
+
+        if existing_rows:
+            existing = existing_rows[0]
+            before_state = _open_question_state(existing)
+            manual = db.info.setdefault("manual_care_state_revision_objects", set())
+            manual.add(id(existing))
+            try:
+                existing.evidence_ids = list(dict.fromkeys(list(existing.evidence_ids or []) + evidence_ids))
+                existing.context = list(existing.context or []) + [context_item]
+                existing.intended_answerer_role = "professional"
+                existing.intended_answerer_label = "Prescribing healthcare professional or pharmacist"
+                existing.priority = Priority.HIGH
+                _record_open_question_revision(
+                    db, existing, before_state=before_state, change_kind="source_added",
+                    actor="structured_daily_capture", changed_by_caregiver_id=caregiver_id,
+                )
+            finally:
+                manual.discard(id(existing))
+            created_or_updated += 1
+            continue
+
+        question = OpenQuestion(
+            person_id=person_id,
+            question=question_text,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            claim_id=claim_id,
+            intended_answerer_role="professional",
+            intended_answerer_label="Prescribing healthcare professional or pharmacist",
+            necessity="necessary",
+            necessity_rationale=rationale,
+            status="open",
+            priority=Priority.HIGH,
+            evidence_ids=evidence_ids,
+            context=[context_item],
+            created_by_caregiver_id=caregiver_id,
+        )
+        manual = db.info.setdefault("manual_care_state_revision_objects", set())
+        manual.add(id(question))
+        try:
+            db.add(question)
+            db.flush()
+            _record_open_question_revision(
+                db, question, before_state=None, change_kind="created",
+                actor="structured_daily_capture", changed_by_caregiver_id=caregiver_id,
+            )
+        finally:
+            manual.discard(id(question))
+        created_or_updated += 1
+    return created_or_updated
 
 
 def _save_daily_capture_event(payload: dict, event_type: str, title: str, request: Request, db: Session):
