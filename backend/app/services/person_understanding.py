@@ -288,6 +288,16 @@ def build_person_understanding_projection(
         elif not retrieval_complete:
             projection["status"] = "partial"
 
+    if functional_profiles:
+        daily_function = dimensions["daily_function_independence"]
+        daily_function["status"] = (
+            "available" if functional.get("history_complete") is True else "partial"
+        )
+        daily_function["functional_profile_count"] = len(functional_profiles)
+        daily_function["interpretation_limit"] = (
+            "Structured activity profiles are based on explicitly recorded observations. "
+            "The earliest observation is provisional and unobserved activities remain unknown."
+        )
     any_dimension_data = any_dimension_data or bool(functional_profiles)
     source_snapshot = historical.get("reproducibility")
     if not isinstance(source_snapshot, dict):
