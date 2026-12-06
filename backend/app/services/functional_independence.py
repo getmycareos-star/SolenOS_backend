@@ -214,9 +214,16 @@ def build_functional_independence_intelligence(
         change = "unknown"
         previous_level = baseline.get(baseline_field) if baseline else None
         current_level = latest.get(current_field) if latest else None
-        if baseline and latest and baseline["observation_id"] != latest["observation_id"] and previous_level and current_level:
-            delta = LEVELS[current_level] - LEVELS[previous_level]
-            change = "increased_assistance" if delta > 0 else "reduced_assistance" if delta < 0 else "no_change_observed"
+        if baseline and latest and baseline["observation_id"] != latest["observation_id"]:
+            if baseline_field != current_field:
+                # Assistance required, help received and demonstrated ability
+                # are distinct measures. Never compare one against another.
+                change = "not_comparable_measure_changed"
+            elif previous_level in LEVELS and current_level in LEVELS:
+                delta = LEVELS[current_level] - LEVELS[previous_level]
+                change = "increased_assistance" if delta > 0 else "reduced_assistance" if delta < 0 else "no_change_observed"
+            else:
+                change = "not_comparable_levels"
         elif len(explicit) == 1:
             change = "insufficient_history"
         elif not explicit:
@@ -226,11 +233,17 @@ def build_functional_independence_intelligence(
         # or usual ability. It remains provisional until richer history exists.
         support_gap = None
         if latest and latest["assistance_required"] and latest["assistance_received"]:
-            support_gap = (
-                "potential_support_gap"
-                if LEVELS[latest["assistance_received"]] < LEVELS[latest["assistance_required"]]
-                else "no_gap_identified_from_recorded_levels"
-            )
+            if (
+                latest["assistance_required"] in LEVELS
+                and latest["assistance_received"] in LEVELS
+            ):
+                support_gap = (
+                    "potential_support_gap"
+                    if LEVELS[latest["assistance_received"]] < LEVELS[latest["assistance_required"]]
+                    else "no_gap_identified_from_recorded_levels"
+                )
+            else:
+                support_gap = "not_assessable_from_recorded_levels"
         preserved_ability = (
             latest["demonstrated_ability"] == "independent"
             or latest["assistance_required"] in {"independent", "independent_with_difficulty"}
