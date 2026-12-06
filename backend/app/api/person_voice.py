@@ -106,6 +106,39 @@ class PersonVoiceCorrection(BaseModel):
         "reported", "review_required", "accepted", "caregiver_reviewed"
     ]
     expected_asserted_value: str = Field(min_length=1, max_length=4000)
+    decision_under_consideration: str | None = Field(default=None, max_length=1000)
+    decision_context: str | None = Field(default=None, max_length=2000)
+    participation: Literal[
+        "expressed_choice", "asked_questions", "shared_preference",
+        "declined", "no_response", "not_involved", "unable_to_determine",
+    ] | None = None
+    person_expression: str | None = Field(default=None, max_length=2000)
+    outcome: Literal["considering", "decided", "deferred", "not_recorded"] | None = None
+    relationship_to_wishes: Literal[
+        "consistent", "partly_consistent", "not_consistent", "not_assessed", "unknown",
+    ] | None = None
+    rationale: str | None = Field(default=None, max_length=2000)
+    unresolved_questions: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_decision_correction(self):
+        decision_fields = (
+            self.decision_under_consideration, self.participation, self.outcome,
+            self.person_expression, self.decision_context, self.relationship_to_wishes,
+            self.rationale, self.unresolved_questions,
+        )
+        if self.category == "decision_participation":
+            if not self.decision_under_consideration or not self.participation or not self.outcome:
+                raise ValueError("Correcting a decision participation entry requires its decision, participation and outcome details.")
+            if self.person_expression and self.source_kind != "direct_expression":
+                raise ValueError("A person's own expression must be attributed as a direct expression.")
+            if self.participation in {"no_response", "not_involved", "unable_to_determine"} and self.person_expression:
+                raise ValueError("Do not record attributed words when no expression was established.")
+            if self.participation == "no_response" and self.outcome == "decided" and self.relationship_to_wishes == "consistent":
+                raise ValueError("A decision cannot be described as reflecting the person's wishes when no response was recorded.")
+        elif any(value is not None for value in decision_fields):
+            raise ValueError("Decision participation details can only be attached to a decision participation entry.")
+        return self
 
 
 def _voice_context(assertion: CareAssertion) -> dict:
@@ -405,6 +438,19 @@ def correct_person_voice_entry(
             "supersedes_assertion_id": str(previous.id),
             "correction_reason": payload.correction_reason.strip(),
             "previous_source_kind": previous_context.get("source_kind"),
+            **({
+                "record_kind": "care_decision_participation",
+                "decision_under_consideration": payload.decision_under_consideration.strip(),
+                "decision_context": (payload.decision_context or "").strip() or None,
+                "participation": payload.participation,
+                "person_expression": (payload.person_expression or "").strip() or None,
+                "outcome": payload.outcome,
+                "relationship_to_wishes": payload.relationship_to_wishes or "not_assessed",
+                "rationale": (payload.rationale or "").strip() or None,
+                "unresolved_questions": (payload.unresolved_questions or "").strip() or None,
+                "decision_record_version": "person-voice-decision.v1",
+                "assent_inferred": False,
+            } if payload.category == "decision_participation" else {}),
         }
         new_assertion = create_assertion(
             db,
