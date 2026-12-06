@@ -745,7 +745,7 @@ def _persist_medication_document_conflict_question(
         ),
         subject_type="medication",
         subject_id=medication_id,
-        claim_id=active_status_claim.id,
+        claim_id=current_status_claim.id,
         intended_answerer_role="professional",
         intended_answerer_label="Prescribing professional or pharmacist",
         necessity="necessary",
