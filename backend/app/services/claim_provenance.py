@@ -220,6 +220,20 @@ def context_lines_to_source_records(lines: list[str]) -> list[dict[str, Any]]:
                         or record_payload.get("uploaded_at")
                         or record_payload.get("created_at")
                     )
+                    # Structured observation qualifiers are authoritative
+                    # constraints on a wording match. Preserve them separately
+                    # from free text so a model cannot drop them while quoting.
+                    for key in (
+                        "source_passage", "source_span_start", "source_span_end",
+                        "negated", "hedge_marker", "ambiguity_note",
+                        "observation_kind", "subject_label", "attribute",
+                        "value_text", "normalized_value", "units",
+                        "observer_label", "observer_caregiver_id",
+                        "source_observation_id", "extraction_method", "extraction_version",
+                    ):
+                        value = record_payload.get(key)
+                        if value is not None:
+                            record_metadata[key] = value
         except (ValueError, TypeError, json.JSONDecodeError):
             pass
         if not record_id:
@@ -452,6 +466,16 @@ def _claim_preserves_source_qualifiers(statement: str, source: dict[str, Any], m
     if attribution_required and not _CLAIM_ATTRIBUTION_RE.search(statement):
         return False
 
+    # Structured observation metadata must not be weakened by a matching
+    # free-text quotation. A negated, hedged, or ambiguous extraction remains
+    # so in every material claim that relies on it.
+    if source.get("negated") is True and not _CLAIM_NEGATION_RE.search(qualifier_text):
+        return False
+    if str(source.get("hedge_marker") or "").strip() and not _CLAIM_UNCERTAINTY_RE.search(qualifier_text):
+        return False
+    if str(source.get("ambiguity_note") or "").strip() and not _CLAIM_UNCERTAINTY_RE.search(qualifier_text):
+        return False
+
     normalized_source = _normalise(source_text)
     normalized_claim = _normalise(matched_text if matched_text is not None else statement)
     qualifier_text = matched_text if matched_text is not None else statement
@@ -641,6 +665,22 @@ def build_claim_provenance(
                         "record_status": source.get("record_status"),
                         "epistemic_status": source.get("epistemic_status"),
                         "source_lifecycle_status": source.get("source_lifecycle_status"),
+                        "source_passage": source.get("source_passage"),
+                        "source_span_start": source.get("source_span_start"),
+                        "source_span_end": source.get("source_span_end"),
+                        "negated": source.get("negated"),
+                        "hedge_marker": source.get("hedge_marker"),
+                        "ambiguity_note": source.get("ambiguity_note"),
+                        "observation_frame": {
+                            key: source.get(key)
+                            for key in (
+                                "observation_kind", "subject_label", "attribute",
+                                "value_text", "normalized_value", "units",
+                                "observer_label", "observer_caregiver_id",
+                                "source_observation_id", "extraction_method", "extraction_version",
+                            )
+                            if source.get(key) is not None
+                        },
                         "claim_assessment_id": source.get("claim_assessment_id"),
                         "claim_assessment_version": source.get("claim_assessment_version"),
                         "claim_assessment_status": source.get("claim_assessment_status"),
