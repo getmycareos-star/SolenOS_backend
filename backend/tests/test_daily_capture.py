@@ -4432,6 +4432,13 @@ def test_unmatched_medication_report_can_be_explicitly_linked_to_an_exact_name_r
         )
         assert linked.status_code == 200, linked.text
         assert linked.json()["status"] == "linked_pending_professional_confirmation"
+        replay = client.post(
+            f"/api/v1/care-continuity/medication-reports/{question_id}/link",
+            headers=headers,
+            json={"medication_id": medication_id},
+        )
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["idempotent_replay"] is True
 
         reviewed = client.post(
             f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
