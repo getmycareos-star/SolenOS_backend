@@ -72,7 +72,7 @@ from app.services.continuous_learning import refresh_learning_aggregates
 from app.models.learning_system import ProductFeedback, ProductUsageEvent, LearningSignal
 from app.models.memory import LearningEvent as LearningEventModel
 from app.models.notifications import CareNotification, CareNotificationPreference, CarePushDelivery
-from app.models.caregiver_adaptation import CaregiverAdaptationProfile
+from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
 from app.models.uncertainty import (
     OpenQuestion,
@@ -9949,6 +9949,12 @@ async def companion_message(
     adaptation_profile = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
+    recent_capacity_report = db.query(CaregiverAdaptationEvent).filter(
+        CaregiverAdaptationEvent.person_id == person_id,
+        CaregiverAdaptationEvent.caregiver_id == caregiver_id,
+        CaregiverAdaptationEvent.event_type.in_(("capacity_check_in", "recovery_reported")),
+        CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
+    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).first()
     context_now = datetime.now(timezone.utc)
     active_roles = []
     active_roles_truncated = False
@@ -10036,6 +10042,7 @@ async def companion_message(
         ),
         notification_preferences=notification_preference,
         adaptation_profile=adaptation_profile,
+        adaptation_capacity=recent_capacity_report,
         caregiver_profile=caregiver_profile,
         active_roles=active_roles,
         active_roles_truncated=active_roles_truncated,
