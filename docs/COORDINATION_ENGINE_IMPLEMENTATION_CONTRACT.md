@@ -61,6 +61,22 @@ Freshness is evaluated when the inbox, outbox, or summary is read and when accep
 
 Appointment follow-up reconciliation preserves stable source identities and does not infer completion from removal. A follow-up that reappears after source removal is rechecked against its mandatory prerequisites. A source clarification block and a dependency block remain distinct.
 
+## Responsibility coverage assessment
+
+The multi-caregiver summary now evaluates explicitly declared caregiver responsibilities against the persisted caregiver profile and responsibility state.
+
+It distinguishes:
+- Covered responsibilities with an active, explicitly accepting caregiver and reported availability.
+- Open gaps where the recorded owner is missing, inactive, unavailable, declined, or the responsibility period ended.
+- Partially covered responsibilities where availability is limited or joint support is not confirmed.
+- Responsibilities needing confirmation where acceptance or availability is unknown.
+- Responsibilities needing resolution where the recorded owner or responsibility is ambiguous or conflicting.
+- Future responsibilities that are scheduled but not yet active.
+
+The assessment is read-only and does not invent care duties from missing records. It is exposed through the multi-caregiver summary and care-network state, and the caregiver workspace displays the reasons in plain language.
+
+A dedicated caregiver-controlled acceptance/reconfirmation action for legacy or imported responsibilities that remain unconfirmed is still required. Creating a responsibility for oneself already records explicit acceptance; transfers use the separate proposal/acceptance lifecycle.
+
 ## AI boundary
 
 AI may identify a possible unresolved matter, dependency, handoff omission, or change requiring review. It may not silently assign responsibility, accept a transfer, verify completion, clear a dependency review, or write a care fact directly into the LCR. Consequential transitions remain caregiver-controlled and auditable.
@@ -86,6 +102,7 @@ The PostgreSQL migration and integration workflows, backend test workflow, Open 
 ## Known limitations and release gates
 
 - Existing pending responsibility transfers without fingerprints become stale at acceptance; they need to be proposed again.
+- Legacy or imported responsibilities with unknown acceptance remain visible as needing confirmation; there is not yet a dedicated acceptance/reconfirmation action for those records.
 - Existing handoffs with source IDs but no fingerprints are not treated as current and cannot be newly accepted.
 - Source freshness is checked on inbox/outbox/summary access and acceptance; proactive background notification on source mutation remains future work.
 - The exact-main CI runs must complete successfully, including PostgreSQL migration validation and the new integration tests.
