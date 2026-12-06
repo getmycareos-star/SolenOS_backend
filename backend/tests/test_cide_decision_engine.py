@@ -5,6 +5,9 @@ from app.services.cide_decision_engine import (
     detect_emergency_phrases,
     _change_candidate,
     _situation_candidate,
+    _contradiction_candidate,
+    _information_gap_candidate,
+    _open_question_candidate,
 )
 
 
@@ -69,3 +72,42 @@ def test_insufficient_baseline_does_not_become_a_deterioration_claim():
     assert candidate["classification"] == "clarification_required"
     assert candidate["urgency"] == "unknown"
     assert "not established" in candidate["missing_information"][0]
+
+
+def test_unresolved_contradiction_becomes_conflicting_evidence_not_a_guessed_resolution():
+    item = SimpleNamespace(
+        id="conflict-1", person_id="person-1", resolution_status="unresolved",
+        evidence_ids=["e1", "e2"], event_id="event-1", subject_type="mobility",
+        subject_id="person-1", field="walking_assistance",
+        description="Two caregivers reported different assistance needs.",
+        resolution_notes=None, unresolved_remainder=None, effective_from=None,
+        effective_to=None, source_assertion_ids=["a1", "a2"],
+    )
+    candidate = _contradiction_candidate(item)
+    assert candidate["classification"] == "conflicting_evidence"
+    assert candidate["evidence_ids"] == ["e1", "e2"]
+    assert "keep both reports visible" in candidate["recommended_action"].lower()
+    assert _contradiction_candidate(SimpleNamespace(**{**item.__dict__, "resolution_status": "resolved"})) is None
+
+
+def test_open_information_gap_and_question_are_clarification_candidates():
+    gap = SimpleNamespace(
+        id="gap-1", person_id="person-1", lifecycle_status="open",
+        epistemic_state="unknown", gap_reason="not_provided", priority="medium",
+        evidence_ids=[], subject_type="nutrition", subject_id="person-1",
+        field="appetite_frequency", description="How often has appetite been reduced?",
+        expected_by=None, context=[], created_at=None,
+    )
+    question = SimpleNamespace(
+        id="question-1", person_id="person-1", status="open", answered_at=None,
+        evidence_ids=["e1"], subject_type="nutrition", subject_id="person-1",
+        question="Has the reduced appetite happened more than once?",
+        necessity="necessary", priority="medium", intended_answerer_role="caregiver",
+        intended_answerer_label=None, asked_at=None,
+    )
+    gap_candidate = _information_gap_candidate(gap)
+    question_candidate = _open_question_candidate(question)
+    assert gap_candidate["classification"] == "clarification_required"
+    assert question_candidate["classification"] == "clarification_required"
+    assert "leave it unanswered" in gap_candidate["recommended_action"].lower()
+    assert "leave it open" in question_candidate["recommended_action"].lower()

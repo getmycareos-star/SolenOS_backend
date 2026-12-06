@@ -104,6 +104,11 @@ def reconcile_person_change_intelligence(
     # work; the guard must validate the pending row, not a pre-flush snapshot.
     db.flush()
     assert_source_assertions_preserved("start")
+    # Screen explicit safety phrases before baseline, trend and pattern work.
+    # This path is deterministic and does not call Qwen or any AI service.
+    from app.services.cide_decision_engine import screen_cide_emergency_safety
+    screen_cide_emergency_safety(db, person_id, reference_time)
+    assert_source_assertions_preserved("cide_emergency_safety_screen")
     # Reconcile every event category that has ever produced a persisted
     # baseline or change record for this person, not only categories still
     # present in CareEvent. A hard-deleted/import-replaced final event must not
@@ -164,7 +169,7 @@ def reconcile_person_change_intelligence(
     # their source-linked reconciliation, in this same caller-owned transaction.
     # It writes only immutable decision snapshots, never accepted LCR facts.
     from app.services.cide_decision_engine import evaluate_cide_for_person
-    evaluate_cide_for_person(db, person_id, reference_time)
+    evaluate_cide_for_person(db, person_id, reference_time, include_emergency=False)
     assert_source_assertions_preserved("cide_decision_engine")
     db.flush()
     # Communication is downstream of reconciliation. Keep notification writes

@@ -13,13 +13,15 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import MetaData, Table, func, insert, select
+from sqlalchemy import MetaData, Table, func, insert, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import EvidenceObservation
 from app.models.change import Baseline, Change, Pattern, Situation
+from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 
 ENGINE_VERSION = "cide.deterministic.v1"
 
@@ -122,6 +124,17 @@ def _fingerprint(candidate: dict[str, Any]) -> str:
         "scope": candidate["decision_scope_key"],
         "classification": candidate["classification"],
         "urgency": candidate["urgency"],
+        "severity": candidate["severity"],
+        "confidence": candidate["confidence"],
+        "baseline_comparison": candidate["baseline_comparison"],
+        "evidence_assessment": candidate["evidence_assessment"],
+        "temporal_assessment": candidate["temporal_assessment"],
+        "contextual_factors": candidate["contextual_factors"],
+        "known_information": candidate["known_information"],
+        "missing_information": candidate["missing_information"],
+        "conflicting_information": candidate["conflicting_information"],
+        "recommended_action": candidate["recommended_action"],
+        "escalation_reason": candidate["escalation_reason"],
         "source_snapshot": candidate["source_snapshot"],
         "evidence_ids": sorted(candidate["evidence_ids"]),
     }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -433,11 +446,130 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
     return candidates
 
 
-def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime) -> tuple[str, bool]:
-    bind = db.get_bind()
-    metadata = MetaData()
-    decisions = Table("care_decisions", metadata, autoload_with=bind)
+
+def _contradiction_candidate(item: Contradiction) -> dict[str, Any] | None:
+    status = _value(item.resolution_status)
+    if status in {"resolved", "closed", "dismissed", "withdrawn", "superseded"}:
+        return None
+    evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    event_ids = [str(item.event_id)] if item.event_id else []
+    snapshot = {
+        "source_type": "contradiction", "source_id": str(item.id),
+        "subject_type": item.subject_type, "subject_id": item.subject_id,
+        "field": item.field, "description": item.description,
+        "resolution_status": status, "resolution_notes": item.resolution_notes,
+        "unresolved_remainder": item.unresolved_remainder,
+        "effective_from": _iso(item.effective_from), "effective_to": _iso(item.effective_to),
+        "evidence_ids": evidence_ids, "source_assertion_ids": item.source_assertion_ids or [],
+    }
+    return _make_candidate(
+        str(item.person_id), f"contradiction:{item.id}", "conflicting_evidence", "unknown",
+        f"Conflicting information about {str(item.field or 'a care detail').replace('_', ' ')}",
+        item.description or "The care record contains information that does not agree.",
+        "Review the original reports and clarify what each person observed and when. Keep both reports visible until the difference is understood.",
+        "contradiction", str(item.id), evidence_ids, event_ids, snapshot,
+        escalation_reason="An unresolved conflict exists in the person's care information.",
+        evidence_assessment={"evidence_count": len(evidence_ids), "resolution_status": status},
+        temporal_assessment={"effective_from": _iso(item.effective_from), "effective_to": _iso(item.effective_to)},
+        known_information=[item.description] if item.description else [],
+        missing_information=["Which report applies to the same time period and care detail?"],
+        conflicting_information=[item.description] if item.description else ["The reports disagree."],
+    )
+
+
+def _information_gap_candidate(item: InformationGap) -> dict[str, Any] | None:
+    status = _value(item.lifecycle_status)
+    if status not in {"open", "partially_resolved", "reopened"}:
+        return None
+    reason = _value(item.gap_reason)
+    classification = "conflicting_evidence" if reason == "conflicting" else "clarification_required"
+    evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    question = item.description or f"More information is needed about {item.field.replace('_', ' ')}."
+    snapshot = {
+        "source_type": "information_gap", "source_id": str(item.id),
+        "subject_type": item.subject_type, "subject_id": item.subject_id,
+        "field": item.field, "epistemic_state": _value(item.epistemic_state),
+        "gap_reason": reason, "priority": _value(item.priority),
+        "lifecycle_status": status, "description": item.description,
+        "expected_by": _iso(item.expected_by), "evidence_ids": evidence_ids,
+        "context": item.context or [],
+    }
+    return _make_candidate(
+        str(item.person_id), f"information_gap:{item.id}", classification, "unknown",
+        f"More information needed about {str(item.field or 'care').replace('_', ' ')}",
+        question,
+        "Answer this only if you know. If you are unsure, leave it unanswered; SolenOS will keep the information marked as unknown.",
+        "information_gap", str(item.id), evidence_ids, [], snapshot,
+        evidence_assessment={"epistemic_state": _value(item.epistemic_state), "gap_reason": reason},
+        temporal_assessment={"expected_by": _iso(item.expected_by), "created_at": _iso(item.created_at)},
+        known_information=[item.description] if item.description else [],
+        missing_information=[question],
+        conflicting_information=[question] if classification == "conflicting_evidence" else [],
+    )
+
+
+def _open_question_candidate(item: OpenQuestion) -> dict[str, Any] | None:
+    status = _value(item.status)
+    if status not in {"open", "pending", "asked", "awaiting_answer"} or item.answered_at is not None:
+        return None
+    evidence_ids = [str(x) for x in (item.evidence_ids or []) if x]
+    snapshot = {
+        "source_type": "open_question", "source_id": str(item.id),
+        "subject_type": item.subject_type, "subject_id": item.subject_id,
+        "question": item.question, "necessity": _value(item.necessity),
+        "priority": _value(item.priority), "status": status,
+        "intended_answerer_role": item.intended_answerer_role,
+        "intended_answerer_label": item.intended_answerer_label,
+        "asked_at": _iso(item.asked_at), "evidence_ids": evidence_ids,
+    }
+    return _make_candidate(
+        str(item.person_id), f"open_question:{item.id}", "clarification_required", "unknown",
+        "A care detail still needs clarification", item.question,
+        "Answer only if you know. If you are unsure, leave it open rather than guessing.",
+        "open_question", str(item.id), evidence_ids, [], snapshot,
+        evidence_assessment={"necessity": _value(item.necessity), "priority": _value(item.priority)},
+        temporal_assessment={"asked_at": _iso(item.asked_at)},
+        missing_information=[item.question],
+    )
+
+
+def _persist_candidates(db: Session, candidates: list[dict[str, Any]], now: datetime) -> tuple[list[str], list[str]]:
+    created_ids: list[str] = []
+    existing_ids: list[str] = []
+    if not candidates:
+        return created_ids, existing_ids
+    decisions = Table("care_decisions", MetaData(), autoload_with=db.get_bind())
+    for candidate in candidates:
+        decision_id, created = _persist_candidate(db, candidate, now, decisions)
+        (created_ids if created else existing_ids).append(decision_id)
+    db.flush()
+    return created_ids, existing_ids
+
+
+def screen_cide_emergency_safety(
+    db: Session, person_id: str, reference_time: datetime | None = None,
+) -> dict[str, Any]:
+    """Run the deterministic safety phrase screen before ordinary change analysis."""
+    now = reference_time or datetime.now(timezone.utc)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("CIDE reference_time must be timezone-aware")
+    candidates = _collect_emergency_candidates(db, person_id, now)
+    created, existing = _persist_candidates(db, candidates, now)
+    return {
+        "candidate_count": len(candidates),
+        "created_count": len(created),
+        "decision_ids": created + existing,
+        "automatic_actions_taken": [],
+        "care_record_writes": 0,
+    }
+
+
+def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, decisions: Table) -> tuple[str, bool]:
     fingerprint = candidate["decision_fingerprint"]
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"), {
+            "lock_key": "cide-decision:" + candidate["person_id"] + ":" + candidate["decision_scope_key"],
+        })
     existing = db.execute(select(decisions.c.id).where(
         decisions.c.person_id == candidate["person_id"],
         decisions.c.decision_fingerprint == fingerprint,
@@ -482,11 +614,23 @@ def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime) ->
         "supersedes_decision_id": str(previous[0]) if previous else None,
     }
     allowed = set(decisions.c.keys())
-    db.execute(insert(decisions).values(**{key: value for key, value in values.items() if key in allowed}))
-    return values["id"], True
+    try:
+        # A savepoint keeps a concurrent idempotency collision from aborting
+        # the caller's larger LCR transaction.
+        with db.begin_nested():
+            db.execute(insert(decisions).values(**{key: value for key, value in values.items() if key in allowed}))
+        return values["id"], True
+    except IntegrityError:
+        existing = db.execute(select(decisions.c.id).where(
+            decisions.c.person_id == candidate["person_id"],
+            decisions.c.decision_fingerprint == fingerprint,
+        )).first()
+        if existing:
+            return str(existing[0]), False
+        raise
 
 
-def evaluate_cide_for_person(db: Session, person_id: str, reference_time: datetime | None = None) -> dict[str, Any]:
+def evaluate_cide_for_person(db: Session, person_id: str, reference_time: datetime | None = None, *, include_emergency: bool = True) -> dict[str, Any]:
     """Evaluate current persisted findings for one person in the caller's transaction."""
     now = reference_time or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
@@ -507,14 +651,28 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         candidate = _situation_candidate(situation, now)
         if candidate:
             candidates.append(candidate)
-    candidates.extend(_collect_emergency_candidates(db, person_id, now))
+    if include_emergency:
+        candidates.extend(_collect_emergency_candidates(db, person_id, now))
+    for contradiction in db.query(Contradiction).filter(
+        Contradiction.person_id == person_id,
+    ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).limit(500).all():
+        candidate = _contradiction_candidate(contradiction)
+        if candidate:
+            candidates.append(candidate)
+    for gap in db.query(InformationGap).filter(
+        InformationGap.person_id == person_id,
+    ).order_by(InformationGap.created_at.asc(), InformationGap.id.asc()).limit(500).all():
+        candidate = _information_gap_candidate(gap)
+        if candidate:
+            candidates.append(candidate)
+    for question in db.query(OpenQuestion).filter(
+        OpenQuestion.person_id == person_id,
+    ).order_by(OpenQuestion.asked_at.asc(), OpenQuestion.id.asc()).limit(500).all():
+        candidate = _open_question_candidate(question)
+        if candidate:
+            candidates.append(candidate)
 
-    created_ids: list[str] = []
-    existing_ids: list[str] = []
-    for candidate in candidates:
-        decision_id, created = _persist_candidate(db, candidate, now)
-        (created_ids if created else existing_ids).append(decision_id)
-    db.flush()
+    created_ids, existing_ids = _persist_candidates(db, candidates, now)
     return {
         "person_id": str(person_id),
         "engine_version": ENGINE_VERSION,
