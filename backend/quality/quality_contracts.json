@@ -490,7 +490,12 @@
         "report_count_misrepresented_as_observation_coverage",
         "association_misrepresented_as_causation",
         "pending_baseline_promoted_without_review",
-        "unbounded_projection_payload"
+        "unbounded_projection_payload",
+        "person_voice_private_data_leaks_across_caregivers",
+        "inferred_assent_misrepresented_as_confirmed_agreement",
+        "assistance_required_compared_with_demonstrated_ability",
+        "functional_history_truncation_hidden",
+        "decision_outcome_causation_inferred_from_timing"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
