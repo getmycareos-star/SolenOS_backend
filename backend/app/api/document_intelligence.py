@@ -2129,6 +2129,34 @@ def review_document_candidate(
             )
             replay_changed = False
             if active_assertion:
+                try:
+                    # Idempotent acceptance can also repair a historical
+                    # partial projection from before structured wellbeing
+                    # observations were added. The persistence helper is
+                    # exact-span and idempotent, and still applies person scope.
+                    wellbeing_observation_id = persist_document_wellbeing_observation(
+                        db,
+                        person_id=person_id,
+                        caregiver_id=caregiver_id,
+                        evidence_id=evidence_id,
+                        source_text=analysis.source_text or "",
+                        candidate=candidate,
+                        reported_at=datetime.now(timezone.utc),
+                        occurred_at=_explicit_document_event_datetime(
+                            candidate, str(candidate.get("source_quote") or "")
+                        ),
+                        duplicate_source=bool(_duplicate_of(evidence)),
+                    )
+                    if wellbeing_observation_id and candidate.get("accepted_wellbeing_observation_id") != wellbeing_observation_id:
+                        candidate["accepted_wellbeing_observation_id"] = wellbeing_observation_id
+                        replay_changed = True
+                except Exception as exc:
+                    db.rollback()
+                    logger.exception("Idempotent document wellbeing projection repair failed for assertion %s", accepted_assertion.id)
+                    raise HTTPException(
+                        status_code=503,
+                        detail="The accepted document could not be fully restored to the care record. Retry the review.",
+                    ) from exc
                 if (
                     candidate.get("delta_reconciliation_status") != "completed"
                     or not candidate.get("delta_run_id")
