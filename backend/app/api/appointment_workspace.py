@@ -1960,9 +1960,35 @@ def get_appointment_outcome_draft(record_id: str, request: Request, db: Session 
                     "epistemic_status": "caregiver_reported",
                 })
     sections["follow_ups"] = follow_ups
-    has_information = any(sections[key] for key in fields) or bool(follow_ups)
+
+    # Structured encounter details remain caregiver-reported. This projection
+    # makes investigations, referrals and discharge instructions visible in
+    # the same read-only outcome without promoting them to clinical facts.
+    raw_interaction = payload.get("healthcareInteraction")
+    healthcare_interaction = None
+    if isinstance(raw_interaction, dict):
+        list_fields = ("recommendations", "investigations", "referrals", "discharge_instructions")
+        healthcare_interaction = {
+            key: raw_interaction.get(key, [])
+            for key in list_fields
+            if isinstance(raw_interaction.get(key, []), list)
+        }
+        healthcare_interaction.update({
+            key: raw_interaction.get(key)
+            for key in ("type", "occurred_at", "provider", "facility", "reason", "summary")
+            if isinstance(raw_interaction.get(key), str)
+        })
+        healthcare_interaction.update({
+            "source_type": "caregiver_recorded",
+            "source_record_id": row.id,
+            "source_record_version": row.version_number,
+            "epistemic_status": "caregiver_reported",
+            "independently_verified": False,
+        })
+    has_information = any(sections[key] for key in fields) or bool(follow_ups) or bool(healthcare_interaction)
     return {
         "record_id": row.id, "appointment_id": row.appointment_id,
+        "healthcare_interaction": healthcare_interaction,
         "record_version": row.version_number, "workspace_status": row.status,
         "attendance_status": payload.get("attendanceStatus") or "not_recorded",
         "actual_visit_date": payload.get("actualVisitDate") or None,
