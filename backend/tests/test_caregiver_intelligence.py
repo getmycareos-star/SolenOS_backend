@@ -10,7 +10,8 @@ import app.main as main_module
 from app.main import app
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care import Person, Caregiver
+from app.models.care_continuity import EvidenceObservation
+from app.models.care import Person, Caregiver, Evidence
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
@@ -1427,3 +1428,63 @@ def test_responsibility_coverage_assessment_distinguishes_gaps_from_unknowns():
         db.close()
         teardown_db()
 
+
+
+
+def test_functional_independence_api_is_authenticated_and_returns_separate_measures():
+    setup_db()
+    try:
+        db = TestingSessionLocal()
+        person, sarah, _ = create_test_person_and_caregivers(db)
+        evidence = Evidence(
+            id="functional-api-evidence",
+            person_id="person-1",
+            type="caregiver_report",
+            source_text="Sarah reports Mum needs verbal prompting while bathing.",
+            uploaded_by_caregiver_id="caregiver-sarah",
+            reported_by_caregiver_id="caregiver-sarah",
+            evidence_status="active",
+        )
+        db.add(evidence)
+        db.flush()
+        observation = EvidenceObservation(
+            id="functional-api-observation",
+            person_id="person-1",
+            evidence_id=evidence.id,
+            observation_kind="caregiver_report",
+            epistemic_status="reported",
+            subject_label="Mum",
+            attribute="bathing.assistance_level",
+            normalized_value="verbal prompting",
+            context={"demonstrated_ability": "independent"},
+            occurred_at=datetime(2026, 12, 1, 9, tzinfo=timezone.utc),
+            occurred_at_precision="exact",
+            observer_label="Sarah",
+            observer_caregiver_id="caregiver-sarah",
+            source_passage="Mum needs verbal prompting while bathing.",
+            source_span_start=0,
+            source_span_end=48,
+            extraction_method="structured_daily_capture",
+            extraction_version="functional-api-test-v1",
+            created_by_caregiver_id="caregiver-sarah",
+        )
+        db.add(observation)
+        db.commit()
+        db.close()
+
+        client = get_test_client()
+        response = client.get("/api/v1/change/functional-independence/person-1")
+        assert response.status_code == 200, response.text
+        profile = response.json()["profiles"][0]
+        assert profile["activity"] == "bathing"
+        assert "assistance_required" in profile["measure_profiles"]
+        assert "demonstrated_ability" in profile["measure_profiles"]
+        assert profile["measure_profiles"]["assistance_required"]["change"] == "insufficient_history"
+        assert response.json()["follow_up_policy"]["maximum_questions_per_companion_turn"] == 1
+
+        unauthenticated = TestClient(app).get(
+            "/api/v1/change/functional-independence/person-1"
+        )
+        assert unauthenticated.status_code in {401, 403}
+    finally:
+        teardown_db()
