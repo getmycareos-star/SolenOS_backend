@@ -92,11 +92,17 @@ def _time(value: Any) -> datetime | None:
 
 
 def _source_ids(item: dict[str, Any]) -> list[str]:
+    """Resolve source lineage without mistaking duplicate projections for corroboration."""
     values = item.get("evidence_ids")
     if isinstance(values, list):
         linked = sorted({str(value) for value in values if value})
         if linked:
             return linked
+    # SQLAlchemy EvidenceObservation rows carry one evidence_id. Some LCR
+    # projections expose evidence_ids instead; accept both persisted shapes.
+    singular = item.get("evidence_id") or item.get("source_evidence_id")
+    if singular:
+        return [str(singular)]
     if item.get("source") == "caregiver_observations" and item.get("id"):
         return [str(item["id"])]
     return []
@@ -149,6 +155,17 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
             continue
         if _key(item.get("status") or item.get("lifecycle_status")) in _CLOSED:
             continue
+        if _key(item.get("assertion_status")) in {
+            "rejected", "superseded", "retracted", "withdrawn", "blocked",
+        }:
+            continue
+        # Evidence lifecycle is independent of observation lifecycle. A valid
+        # looking observation must not survive a withdrawn/deleted source.
+        if _key(item.get("evidence_status") or item.get("source_status")) in {
+            "deleted_by_caregiver", "withdrawn", "superseded", "retracted",
+            "archived", "historical", "historical_only", "blocked",
+        }:
+            continue
         attribute = (
             item.get("attribute") or item.get("observation_category")
             or item.get("event_type") or item.get("fact_type")
@@ -157,12 +174,29 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
         subject = str(item.get("person_id") or item.get("subject_id") or "").strip()
         occurred = _time(item.get("occurred_at") or item.get("observed_at") or item.get("effective_at"))
         source_ids = _source_ids(item)
+        precision = _key(item.get("occurred_at_precision") or item.get("time_precision"))
+        if precision in {"unknown", "legacy_unverified", "unspecified", "approximate_unbounded"}:
+            continue
         if not domain or not subject or not occurred or not source_ids:
             continue
         if occurred > now or occurred < now - timedelta(days=_MAX_WINDOW_DAYS):
             continue
         result.append((subject, domain, occurred, item, source_ids))
     return result
+
+
+def _domain_label(domain: str) -> str:
+    """Plain-language labels for caregiver-visible review prompts."""
+    return {
+        "nutrition": "eating or appetite",
+        "eating_difficulty": "eating, chewing or swallowing",
+        "hydration": "drinking and fluids",
+        "weight": "body weight",
+        "sleep": "sleep",
+        "energy_fatigue": "energy or tiredness",
+        "bowel_discomfort": "bowel movements or constipation",
+        "physical_discomfort": "physical discomfort or pain",
+    }.get(domain, "physical wellbeing")
 
 
 def _weight_kg(item: dict[str, Any]) -> Decimal | None:
@@ -215,10 +249,10 @@ def evaluate_wellbeing_patterns(
                 "category": "important_to_address",
                 "title": f"Repeated {domain.replace('_', ' ')} observations",
                 "reason": (
-                    f"Separate source-linked {domain.replace('_', ' ')} observations were recorded "
-                    "on more than one day. Review them together and compare with the person's "
-                    "known routine. Repetition alone does not establish deterioration, cause, "
-                    "or clinical significance."
+                    f"More than one report about {_domain_label(domain)} was recorded on "
+                    "different days. Review the original notes together and compare them with "
+                    "what is usual for the person. Repeated reports do not by themselves show "
+                    "that the person's health is getting worse or explain why a change happened."
                 ),
                 "pattern_type": "wellbeing_domain_recurrence",
                 "wellbeing_domain": domain,
