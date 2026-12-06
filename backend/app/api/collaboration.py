@@ -9956,17 +9956,18 @@ async def companion_message(
         CaregiverAdaptationEvent.event_type.in_(("capacity_check_in", "recovery_reported")),
         CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
     ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).first()
-    latest_burden_report = db.query(CaregiverAdaptationEvent).filter(
+    recent_burden_reports = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == person_id,
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
         CaregiverAdaptationEvent.event_type == "burden_source_reported",
         CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
-    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).first()
-    latest_burden_data = latest_burden_report.event_data if latest_burden_report is not None else {}
-    burden_is_material = (
-        isinstance(latest_burden_data, dict)
-        and latest_burden_data.get("intensity") in {"moderate", "high"}
-    )
+    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).limit(20).all()
+    latest_burden_report = next((
+        event for event in recent_burden_reports
+        if isinstance(event.event_data, dict)
+        and event.event_data.get("intensity") in {"moderate", "high"}
+    ), None)
+    burden_is_material = latest_burden_report is not None
     recent_capacity_report = (
         latest_burden_report
         if burden_is_material and (
