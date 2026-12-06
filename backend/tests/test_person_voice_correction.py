@@ -528,6 +528,7 @@ def test_postgres_person_voice_decision_correction_preserves_decision_context_an
     assert body["superseded_assertion"]["assertion_status"] == "superseded"
     replacement = body["replacement_assertion"]
     assert replacement["source_context"]["record_kind"] == "care_decision_participation"
+    assert replacement["assertion_kind"] == "event"
     assert replacement["source_context"]["person_expression"] == "I prefer the current routine."
     assert replacement["source_context"]["participation"] == "shared_preference"
     assert replacement["source_context"]["assent_inferred"] is False
