@@ -9446,3 +9446,30 @@ def list_evidence_completeness_assessments(subject_type: str, subject_id: str, r
         "limit": 500,
         "interpretation_limit": "Assessment history is append-only and purpose-specific; linked source presence does not prove semantic sufficiency.",
     }
+
+
+@router.get("/information-integrity/overview")
+def get_information_integrity_overview(
+    request: Request,
+    limit: int = Query(default=1000, ge=1, le=5000),
+    db: Session = Depends(get_db),
+):
+    """Return a read-only integrity overview for the authenticated care record.
+
+    This endpoint never accepts a person selector from the caller. It does not
+    resolve conflicts, promote assertions, or claim complete historical coverage.
+    """
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    from app.services.information_integrity import build_information_integrity_overview
+
+    try:
+        return build_information_integrity_overview(db, person_id, limit=limit)
+    except Exception:
+        logger.exception(
+            "Information integrity overview failed for authenticated care record"
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="The care-record integrity assessment is temporarily unavailable. No complete or healthy status can be inferred.",
+        )
