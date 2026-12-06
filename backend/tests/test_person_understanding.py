@@ -568,6 +568,11 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
                     "change": "increased_assistance",
                     "preserved_ability_observed": False,
                     "potential_support_gap": None,
+                    "review_flags": [{
+                        "type": "material_functional_change",
+                        "clinical_urgency": "not_assessed",
+                        "message": "A substantial increase in help was recorded.",
+                    }],
                     "evidence_ids": ["evidence-old", "evidence-current"],
                     "limitations": ["Earliest observation is provisional."],
                 }
@@ -616,6 +621,7 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert functional["history_complete"] is False
     assert functional["profiles"][0]["baseline"]["provisional"] is True
     assert functional["profiles"][0]["change"] == "increased_assistance"
+    assert functional["profiles"][0]["review_flags"][0]["clinical_urgency"] == "not_assessed"
     assert functional["profiles"][0]["current"]["observer_label"] == "Daughter"
     assert functional["profiles"][0]["current"]["recorded_at"] == "2026-12-01T09:15:00+00:00"
     assert functional["unobserved_activities_are_unknown"] is True
