@@ -61,7 +61,8 @@ def upgrade():
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
         )
-\n    # Defense in depth: enforce both care-record and caregiver ownership in
+
+    # Defense in depth: enforce both care-record and caregiver ownership in
     # PostgreSQL. The API still performs grant/permission checks; RLS is not a
     # substitute for the application authorization boundary.
     for table in ("caregiver_adaptation_profiles", "caregiver_adaptation_events", "caregiver_adaptation_revisions"):
@@ -120,7 +121,8 @@ def upgrade():
     for name, table, columns in [
         ("ix_caregiver_adaptation_person_updated", "caregiver_adaptation_profiles", ["person_id", "updated_at"]),
         ("ix_caregiver_adaptation_events_scope_time", "caregiver_adaptation_events", ["person_id", "caregiver_id", "occurred_at"]),
-        ("ix_caregiver_adaptation_events_type_time", "caregiver_adaptation_events", ["person_id", "event_type", "occurred_at"]),\n        ("ix_caregiver_adaptation_revisions_scope_time", "caregiver_adaptation_revisions", ["person_id", "caregiver_id", "created_at"]),
+        ("ix_caregiver_adaptation_events_type_time", "caregiver_adaptation_events", ["person_id", "event_type", "occurred_at"]),
+        ("ix_caregiver_adaptation_revisions_scope_time", "caregiver_adaptation_revisions", ["person_id", "caregiver_id", "created_at"]),
     ]:
         indexes = {item["name"] for item in inspector.get_indexes(table)}
         if name not in indexes:
