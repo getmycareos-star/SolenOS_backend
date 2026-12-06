@@ -1638,7 +1638,7 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
         existing_source_question = None
         for question in db.query(OpenQuestion).filter(
             OpenQuestion.person_id == person_id,
-            OpenQuestion.subject_type == "medication",
+            OpenQuestion.subject_type.in_(("medication", "medication_report")),
             OpenQuestion.intended_answerer_role == "professional",
             OpenQuestion.status == "open",
         ).all():
@@ -1652,13 +1652,33 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
                     item for item in context_items
                     if isinstance(item, dict) and item.get("source_sha256") == upload.sha256
                 )
-                candidate["matched_lcr_medication_id"] = str(question.subject_id)
-                candidate["matched_lcr_medication_name"] = question_context.get("existing_medication_name")
-                candidate["matched_lcr_medication_review_after_days"] = question_context.get("existing_medication_review_after_days")
+                if question.subject_type == "medication":
+                    candidate["matched_lcr_medication_id"] = str(question.subject_id)
+                    candidate["matched_lcr_medication_name"] = question_context.get("existing_medication_name")
+                    candidate["matched_lcr_medication_review_after_days"] = question_context.get("existing_medication_review_after_days")
+                else:
+                    candidate["unmatched_medication_report_question_id"] = str(question.id)
+                    candidate["medication_match_status"] = question_context.get("matching_status", "unmatched")
                 candidate["professional_confirmation_question_id"] = str(question.id)
                 break
         if matching_medication is None and existing_source_question is None:
-            continue
+            matching_status = "multiple_exact_name_matches" if exact_match_count > 1 else "no_exact_name_match"
+            question_id = _persist_unmatched_document_medication_question(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                evidence_id=evidence_id,
+                analysis_id=analysis.id,
+                upload=upload,
+                candidate=candidate,
+                matching_status=matching_status,
+            )
+            if question_id:
+                candidate["unmatched_medication_report_question_id"] = question_id
+                candidate["professional_confirmation_question_id"] = question_id
+                candidate["medication_match_status"] = matching_status
+            else:
+                continue
         if matching_medication is not None:
             candidate["matched_lcr_medication_id"] = str(matching_medication.get("medication_id"))
             candidate["matched_lcr_medication_name"] = matching_medication.get("name")
@@ -1675,10 +1695,15 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
             )
             if question_id:
                 candidate["professional_confirmation_question_id"] = question_id
-        if candidate.get("professional_confirmation_question_id"):
+        if candidate.get("unmatched_medication_report_question_id"):
+            candidate.setdefault("warnings", []).append(
+                "This document reports a medication change that is not linked to one saved medicine record. Choose the correct record before professional confirmation; SolenOS has not changed any medication instructions."
+            )
+        elif candidate.get("professional_confirmation_question_id"):
             candidate.setdefault("warnings", []).append(
                 "This document appears to conflict with the current medication record. The instruction is unconfirmed; a prescribing professional or pharmacist must confirm it before any medication decision."
             )
+        if candidate.get("professional_confirmation_question_id"):
             candidate["canonical_candidate"]["warnings"] = list(candidate["warnings"])
 
     metadata = copy.deepcopy(metadata)
