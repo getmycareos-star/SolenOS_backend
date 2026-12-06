@@ -618,7 +618,7 @@ def _responsibility_transfer_source_snapshot(source: CaregiverResponsibility) ->
         "id", "person_id", "caregiver_id", "responsibility_type", "scope",
         "effective_start", "effective_end", "status", "acceptance_status",
         "assignment_source", "is_joint", "joint_with_caregiver_id",
-        "schedule_pattern", "provenance",
+        "schedule_pattern", "provenance", "version", "updated_at",
     )
     return {field: normalized(getattr(source, field, None)) for field in fields}
 
