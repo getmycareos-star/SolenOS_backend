@@ -441,6 +441,163 @@ def _build_relationship_understanding(sources: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _build_decision_outcome_understanding(sources: dict[str, Any]) -> dict[str, Any]:
+    """Keep decisions, intended outcomes and reported outcomes distinct."""
+    decision_source = sources.get("decisions") if isinstance(sources.get("decisions"), dict) else {}
+    outcome_source = sources.get("decision_outcomes") if isinstance(sources.get("decision_outcomes"), dict) else {}
+    decision_rows = [
+        row for row in (decision_source.get("items") or [])
+        if isinstance(row, dict)
+    ]
+    outcome_rows = [
+        row for row in (outcome_source.get("items") or [])
+        if isinstance(row, dict)
+    ]
+
+    decisions_by_id: dict[str, dict[str, Any]] = {}
+    for row in decision_rows:
+        decision_id = str(row.get("id") or "").strip()
+        if not decision_id:
+            continue
+        status = str(row.get("decision_status") or "unknown").casefold()
+        if status in WITHDRAWN:
+            lifecycle = "withdrawn"
+        elif status in UNACCEPTED_REVIEW_STATES:
+            lifecycle = "proposed_or_unreviewed"
+        else:
+            lifecycle = "recorded"
+        decisions_by_id[decision_id] = {
+            "decision_id": decision_id,
+            "title": str(row.get("title") or "")[:240] or None,
+            "decision_text": str(row.get("decision_text") or "")[:2000] or None,
+            "decision_status": status,
+            "lifecycle_status": lifecycle,
+            "decided_at": _iso(row.get("decided_at")),
+            "recorded_at": _iso(row.get("recorded_at") or row.get("created_at")),
+            "recorded_by": row.get("created_by_caregiver_id"),
+            "evidence_ids": list(row.get("evidence_ids") or []) if isinstance(row.get("evidence_ids"), list) else [],
+            "evidence_reference_status": row.get("evidence_reference_status") or "not_checked",
+            "unresolved_evidence_ids": list(row.get("unresolved_evidence_ids") or []),
+            "context": str(row.get("context") or "")[:1000] or None,
+            "outcome_status": "outcome_not_returned_or_history_incomplete",
+            "outcome_ids": [],
+            "interpretation_limit": (
+                "A recorded decision shows what was recorded as decided. It does not prove "
+                "that the planned action happened or that a later event was caused by it."
+            ),
+        }
+
+    outcomes: list[dict[str, Any]] = []
+    unlinked_outcome_count = 0
+    for row in outcome_rows:
+        decision_id = str(row.get("decision_id") or "").strip()
+        link_status = str(row.get("decision_link_status") or "decision_link_unverified")
+        linked = bool(decision_id and link_status == "verified_same_person")
+        if not linked:
+            unlinked_outcome_count += 1
+        outcome_id = str(row.get("id") or "")
+        evidence_ids = list(row.get("evidence_ids") or []) if isinstance(row.get("evidence_ids"), list) else []
+        event_ids = list(row.get("source_event_ids") or []) if isinstance(row.get("source_event_ids"), list) else []
+        outcome = {
+            "outcome_id": outcome_id,
+            "decision_id": decision_id or None,
+            "decision_link_status": link_status,
+            "outcome_status": str(row.get("outcome_status") or "unknown"),
+            "description": str(row.get("description") or "")[:1600] or None,
+            "observed_at": _iso(row.get("observed_at")),
+            "recorded_at": _iso(row.get("created_at") or row.get("recorded_at")),
+            "is_intended_outcome": row.get("is_intended_outcome"),
+            "evidence_ids": evidence_ids[:20],
+            "evidence_reference_status": row.get("evidence_reference_status") or "not_checked",
+            "unresolved_evidence_ids": list(row.get("unresolved_evidence_ids") or []),
+            "source_event_ids": event_ids[:20],
+            "source_event_reference_status": row.get("source_event_reference_status") or "not_checked",
+            "unresolved_source_event_ids": list(row.get("unresolved_source_event_ids") or []),
+            "interpretation_limit": (
+                "This is a recorded report of an outcome. It does not by itself prove that "
+                "the decision caused the result, that the intended result was achieved, or "
+                "that the result is clinically verified."
+            ),
+        }
+        outcomes.append(outcome)
+        if linked and decision_id in decisions_by_id:
+            decisions_by_id[decision_id]["outcome_ids"].append(outcome_id)
+
+    outcome_history_complete = (
+        str(outcome_source.get("status") or "") in {"available", "empty"}
+        and outcome_source.get("returned_history_complete") is True
+    )
+    linked_outcomes_by_decision: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for outcome in outcomes:
+        decision_id = outcome.get("decision_id")
+        if outcome.get("decision_link_status") == "verified_same_person" and decision_id:
+            linked_outcomes_by_decision[str(decision_id)].append(outcome)
+
+    follow_up_candidates: list[dict[str, Any]] = []
+    for decision_id, decision in decisions_by_id.items():
+        linked = linked_outcomes_by_decision.get(decision_id, [])
+        if linked:
+            decision["outcome_status"] = "outcome_recorded"
+        elif outcome_history_complete:
+            decision["outcome_status"] = "no_outcome_recorded_in_complete_retrieval"
+            if decision["lifecycle_status"] == "recorded":
+                follow_up_candidates.append({
+                    "decision_id": decision_id,
+                    "title": decision["title"],
+                    "reason": "No outcome was found in the complete retrieved outcome history.",
+                    "caregiver_action": "Check whether an outcome needs to be recorded.",
+                })
+        else:
+            decision["outcome_status"] = "outcome_not_returned_or_history_incomplete"
+
+    decisions = sorted(
+        decisions_by_id.values(),
+        key=lambda item: (item.get("decided_at") or item.get("recorded_at") or "", item["decision_id"]),
+        reverse=True,
+    )
+    outcomes.sort(
+        key=lambda item: (item.get("observed_at") or item.get("recorded_at") or "", item["outcome_id"]),
+        reverse=True,
+    )
+    decision_source_status = str(decision_source.get("status") or "unavailable")
+    outcome_source_status = str(outcome_source.get("status") or "unavailable")
+    local_truncation = len(decisions) > 40 or len(outcomes) > 80
+    complete = (
+        decision_source_status in {"available", "empty"}
+        and outcome_source_status in {"available", "empty"}
+        and decision_source.get("returned_history_complete") is True
+        and outcome_history_complete
+        and not local_truncation
+    )
+    partial = (
+        decision_source_status in {"partial", "unavailable", "failed", "unavailable_schema"}
+        or outcome_source_status in {"partial", "unavailable", "failed", "unavailable_schema"}
+        or local_truncation
+    )
+    return {
+        "status": "available" if complete else "partial" if partial or decisions or outcomes else "unknown",
+        "history_complete": complete,
+        "decision_count": len(decisions),
+        "outcome_count": len(outcomes),
+        "unlinked_outcome_count": unlinked_outcome_count,
+        "follow_up_candidate_count": len(follow_up_candidates),
+        "decisions": decisions[:40],
+        "outcomes": outcomes[:80],
+        "follow_up_candidates": follow_up_candidates[:20],
+        "source_coverage": {
+            "decisions": decision_source_status,
+            "decision_outcomes": outcome_source_status,
+            "outcome_history_complete": outcome_history_complete,
+        },
+        "interpretation_limit": (
+            "A decision, an intended result, an action and an observed outcome are separate. "
+            "Only outcomes linked to a decision inside the same care record are attached. "
+            "Missing or incomplete outcome history is not evidence that an action failed or "
+            "that no outcome occurred. Timing does not establish causation."
+        ),
+    }
+
+
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
@@ -980,6 +1137,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "preferences": preferences[:projection_limits["preferences"]],
         "personal_baseline_understanding": _build_personal_baseline_understanding(sources),
         "relationships": _build_relationship_understanding(sources),
+        "decision_support": _build_decision_outcome_understanding(sources),
         "changes": changes[:projection_limits["changes"]],
         "conflicts": conflicts[:projection_limits["conflicts"]],
         "corrections": corrections[:projection_limits["corrections"]],
