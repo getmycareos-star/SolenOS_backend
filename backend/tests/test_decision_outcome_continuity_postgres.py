@@ -663,6 +663,68 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                 headers=headers, json=current_span_payload,
             )
             assert current_source.status_code == 201, current_source.text
+
+            cross_old_evidence_id = str(uuid.uuid4())
+            cross_correction_evidence_id = str(uuid.uuid4())
+            cross_claim_id = str(uuid.uuid4())
+            cross_old_observation_id = str(uuid.uuid4())
+            cross_correction_observation_id = str(uuid.uuid4())
+            cross_old_passage = "Sarah reported that Mum may have fallen."
+            cross_correction_passage = "Sarah clarified that Mum did not fall."
+            with Session(engine) as db:
+                db.add_all([
+                    Evidence(
+                        id=cross_old_evidence_id, person_id=person_id, type="note",
+                        evidence_kind="caregiver_report", epistemic_status="reported",
+                        source_text=cross_old_passage, uploaded_by_caregiver_id=caregiver_id,
+                        reported_by_caregiver_id=caregiver_id, collected_by_caregiver_id=caregiver_id,
+                        reported_by_label="Sarah", source_type="caregiver_report",
+                    ),
+                    Evidence(
+                        id=cross_correction_evidence_id, person_id=person_id, type="note",
+                        evidence_kind="caregiver_report", epistemic_status="reported",
+                        source_text=cross_correction_passage, uploaded_by_caregiver_id=caregiver_id,
+                        reported_by_caregiver_id=caregiver_id, collected_by_caregiver_id=caregiver_id,
+                        reported_by_label="Sarah", source_type="caregiver_report",
+                    ),
+                ])
+                db.flush()
+                db.add(CareAssertion(
+                    id=cross_claim_id, person_id=person_id, subject_type="person",
+                    subject_id=person_id, field="fall", assertion_kind="reported_observation",
+                    asserted_value="Mum may have fallen.", source_label="Sarah",
+                    source_text=cross_old_passage, evidence_ids=[cross_old_evidence_id],
+                    assertion_status="reported", epistemic_state="reported",
+                    created_by_caregiver_id=caregiver_id,
+                ))
+                db.add_all([
+                    EvidenceObservation(
+                        id=cross_old_observation_id, person_id=person_id, evidence_id=cross_old_evidence_id,
+                        observation_kind="caregiver_report", epistemic_status="reported",
+                        subject_label="Mum", attribute="fall", value_text="may have fallen",
+                        source_passage=cross_old_passage, source_span_start=0,
+                        source_span_end=len(cross_old_passage), negated=False, hedge_marker="may",
+                        extraction_method="postgresql_regression", extraction_version="test-v1",
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                    EvidenceObservation(
+                        id=cross_correction_observation_id, person_id=person_id, evidence_id=cross_correction_evidence_id,
+                        observation_kind="caregiver_report", epistemic_status="reported",
+                        subject_label="Mum", attribute="fall", value_text="did not fall",
+                        source_passage=cross_correction_passage, source_span_start=0,
+                        source_span_end=len(cross_correction_passage), negated=True,
+                        supersedes_observation_id=cross_old_observation_id,
+                        extraction_method="postgresql_regression", extraction_version="test-v1",
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                ])
+                db.commit()
+            cross_evidence_stale_claim = client.post(
+                f"/api/v1/care-continuity/claims/{cross_claim_id}/assessments",
+                headers=headers,
+                json=assessment_payload(cross_old_evidence_id, cross_old_passage),
+            )
+            assert cross_evidence_stale_claim.status_code == 422, cross_evidence_stale_claim.text
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
