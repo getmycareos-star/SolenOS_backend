@@ -417,6 +417,10 @@ def sync_appointment_followups(
             "due": due_text,
             "timezone": item.get("timezone"),
             "status": source_status,
+            "healthcare_source_category": item.get("healthcare_source_category"),
+            "healthcare_source_status": item.get("healthcare_source_status"),
+            "intended_answerer_role": item.get("intended_answerer_role"),
+            "intended_answerer_label": item.get("intended_answerer_label"),
             "evidence_ids": sorted(clarification_evidence_ids),
             "clarification_assessment": evidence[0].get("clarification_assessment"),
         }
