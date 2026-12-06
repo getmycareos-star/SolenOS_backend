@@ -32,21 +32,16 @@ def _count(query: Any) -> int:
     return int(query.scalar() or 0)
 
 
-def _grouped_counts(db: Any, model: Any, person_id: str, field: Any) -> dict[str, int]:
-    rows = (
-        db.query(field, func.count(model.id))
-        .filter(model.person_id == person_id)
-        .group_by(field)
-        .all()
-    )
-    return {str(key or "unclassified"): int(value) for key, value in rows}
+def _utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def build_information_integrity_overview(
     db: Any,
     person_id: str,
     *,
-    as_of: datetime | None = None,
     limit: int = 1000,
 ) -> dict[str, Any]:
     """Assess integrity signals without promoting reports or hiding missing data.
@@ -55,11 +50,7 @@ def build_information_integrity_overview(
     queries are constrained by the authenticated person's ID supplied by the
     API boundary. Counts are labelled as sampled where the bound is reached.
     """
-    reference = as_of or datetime.now(timezone.utc)
-    if reference.tzinfo is None:
-        reference = reference.replace(tzinfo=timezone.utc)
-    else:
-        reference = reference.astimezone(timezone.utc)
+    reference = datetime.now(timezone.utc)
     bounded_limit = max(1, min(int(limit), MAX_ROWS))
 
     evidence_inventory = (
@@ -92,7 +83,6 @@ def build_information_integrity_overview(
     )
     truncated = len(assertions) > bounded_limit
     assertions = assertions[:bounded_limit]
-    assertion_ids = {str(row.id) for row in assertions}
     epistemic = Counter(str(row.epistemic_state or "unclassified") for row in assertions)
     lifecycle = Counter(str(row.assertion_status or "unclassified") for row in assertions)
     active_assertions = [
@@ -222,8 +212,8 @@ def build_information_integrity_overview(
         upstream_lifecycle = str(upstream.assertion_status or "").casefold()
         upstream_revision = latest_revision_by_target.get(upstream_id)
         dependent_revision = latest_revision_by_target.get(dependent_id)
-        upstream_changed = upstream_revision.changed_at if upstream_revision else upstream.recorded_at
-        dependent_changed = dependent_revision.changed_at if dependent_revision else dependent.recorded_at
+        upstream_changed = _utc(upstream_revision.changed_at if upstream_revision else upstream.recorded_at)
+        dependent_changed = _utc(dependent_revision.changed_at if dependent_revision else dependent.recorded_at)
         if (
             upstream_lifecycle in _TERMINAL_ASSERTION_STATES
             or (upstream_changed is not None and dependent_changed is not None and upstream_changed > dependent_changed)
@@ -256,7 +246,7 @@ def build_information_integrity_overview(
     )
     latest_freshness: dict[str, Any] = {}
     for row in freshness:
-        latest_freshness.setdefault(str(row.evidence_id), row)
+        latest_freshness.setdefault((str(row.evidence_id), str(row.policy_id)), row)
     freshness_counts = Counter(str(row.freshness_status or "unclassified") for row in latest_freshness.values())
 
     revisions = (
@@ -329,7 +319,7 @@ def build_information_integrity_overview(
     return {
         "policy_version": POLICY_VERSION,
         "person_id": person_id,
-        "as_of": reference.isoformat(),
+        "assessed_at": reference.isoformat(),
         "assessment_kind": "read_only_integrity_overview",
         "status": "attention_required" if warnings else "no_detected_blocker_with_partial_coverage",
         "is_clinical_assessment": False,
@@ -393,7 +383,7 @@ def build_information_integrity_overview(
             "interpretation_limit": "A recorded relationship is not proof of independent corroboration; unlinked sources have not been evaluated by this count.",
         },
         "freshness": {
-            "latest_assessments_by_evidence": len(latest_freshness),
+            "latest_assessments_by_evidence_policy": len(latest_freshness),
             "latest_status_counts": dict(freshness_counts),
             "policy_limit": "Freshness is reported only where an explicit policy assessment exists. No global age threshold is inferred.",
         },
