@@ -1086,6 +1086,27 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
                 "support_requirement_changed": False,
                 "automatic_support_change_applied": False,
             })
+        residual_reviews = list(incident.get("residual_risk_reviews") or [])
+        latest_residual_review = residual_reviews[-1] if residual_reviews else None
+        residual_review_evidence_ids = sorted({
+            str(evidence_id)
+            for review in residual_reviews
+            for evidence_id in (review.get("evidence_ids") or [])
+            if evidence_id
+        })
+        if latest_residual_review and incident.get("category") == "environmental_hazard":
+            support_reviews.append({
+                "incident_id": incident["id"],
+                "category": incident["category"],
+                "incident_status": incident["status"],
+                "reason": "A caregiver has recorded a residual-risk reassessment after mitigation; review the observation and current evidence before changing support.",
+                "evidence_ids": residual_review_evidence_ids,
+                "source_review_state": source_review_state,
+                "latest_residual_risk_review": latest_residual_review,
+                "review_required": True,
+                "support_requirement_changed": False,
+                "automatic_support_change_applied": False,
+            })
         follow_ups = list(incident.get("follow_ups") or [])
         open_follow_ups = [
             item for item in follow_ups
