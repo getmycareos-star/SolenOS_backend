@@ -6362,3 +6362,76 @@ def test_subject_scoped_observation_coverage_api_persists_and_reads_exact_scope(
         assert domain.json()["records"] == []
     finally:
         teardown_db()
+
+
+def test_same_time_conflicting_caregiver_reports_are_not_averaged_into_a_change():
+    setup_db()
+    try:
+        from app.services.change_detection import detect_assertion_changes
+
+        db = TestingSessionLocal()
+        person = Person(id="assertion-conflict-person", name="Assertion Conflict Person")
+        caregiver_a = Caregiver(
+            id="assertion-conflict-caregiver-a",
+            name="Caregiver A",
+            email="conflict-a@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        caregiver_b = Caregiver(
+            id="assertion-conflict-caregiver-b",
+            name="Caregiver B",
+            email="conflict-b@example.com",
+            relationship="Family",
+            person_id=person.id,
+        )
+        db.add_all([person, caregiver_a, caregiver_b])
+        db.flush()
+        now = datetime.now(timezone.utc)
+        source_rows = [
+            (caregiver_a, "conflict-prior", "Walked independently", now - timedelta(days=14)),
+            (caregiver_a, "conflict-current-a", "Needs help walking", now - timedelta(days=1)),
+            (caregiver_b, "conflict-current-b", "Walked independently", now - timedelta(days=1)),
+        ]
+        for caregiver, event_id, value, observed_at in source_rows:
+            event = CareEvent(
+                id=event_id,
+                person_id=person.id,
+                event_type="mobility_observation",
+                status="recorded",
+                occurred_at=observed_at,
+                occurred_at_precision="exact",
+                title="Caregiver mobility observation",
+                created_by_caregiver_id=caregiver.id,
+            )
+            db.add(event)
+            db.flush()
+            db.add(CareAssertion(
+                id=f"assertion-{event_id}",
+                person_id=person.id,
+                subject_type="person",
+                subject_id=person.id,
+                field="mobility",
+                assertion_kind="time_bound_observation",
+                asserted_value=value,
+                source_event_id=event.id,
+                source_label="Caregiver report",
+                source_text=value,
+                evidence_ids=[],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=observed_at,
+                created_by_caregiver_id=caregiver.id,
+            ))
+        db.commit()
+
+        changes = detect_assertion_changes(db, person.id, now)
+        db.flush()
+        assert changes == []
+        assert db.query(CareAssertion).filter(
+            CareAssertion.person_id == person.id,
+        ).count() == 3
+        db.close()
+    finally:
+        teardown_db()
+
