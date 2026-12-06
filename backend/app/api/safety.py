@@ -52,6 +52,7 @@ from app.services.safety_vulnerability_intelligence import load_safety_vulnerabi
 from app.services.safety_incident_lifecycle import (
     list_incidents,
     build_incident_downstream_signals,
+    build_incident_recurrence,
     validate_supervision_review,
     hazard_resolution_block_reason,
     incident_follow_up_resolution_block_reason,
@@ -104,6 +105,7 @@ def get_safety_vulnerability_intelligence(
             "reported_hazard_mitigation_is_not_verified": True,
             "incident_state_is_caregiver_workflow_not_clinical_confirmation": True,
         }
+        result["incident_patterns"] = build_incident_recurrence(incidents)
         result["downstream_review_signals"] = build_incident_downstream_signals(incidents)
         return result
     except Exception:
