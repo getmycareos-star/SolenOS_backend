@@ -2447,6 +2447,16 @@ def medication_treatment_continuity_intelligence(
         for question in unresolved_questions
     ]
     result["counts"]["unresolved_treatment_questions"] = len(unresolved_questions)
+    result["question_coverage"] = {
+        "returned": len(unresolved_questions),
+        "limit": 100,
+        "may_be_truncated": len(unresolved_questions) == 100,
+    }
+    if len(unresolved_questions) == 100:
+        result["status"] = "partial"
+        result["limitations"].append(
+            "The unresolved medication question list reached its retrieval limit. Older open questions may not be shown."
+        )
     result["source_coverage"] = {
         "assertions_returned": len(assertion_rows),
         "assertions_limit": 2000,
