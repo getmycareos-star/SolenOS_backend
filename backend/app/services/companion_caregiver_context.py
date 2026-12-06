@@ -112,14 +112,28 @@ def _safe_adaptation_capacity(event) -> dict | None:
     data = getattr(event, "event_data", None)
     if not isinstance(data, dict):
         return None
+    event_type = _enum_value(getattr(event, "event_type", None))
+    occurred_at = _iso_value(getattr(event, "occurred_at", None))
+    if event_type == "burden_source_reported":
+        intensity = data.get("intensity")
+        burden_source = data.get("source")
+        if intensity not in {"moderate", "high"} or not isinstance(burden_source, str):
+            return None
+        return {
+            "kind": "burden_report",
+            "intensity": intensity,
+            "burden_source": burden_source,
+            "reported_at": occurred_at,
+            "source": "caregiver_report",
+        }
     capacity = data.get("capacity")
     available_time = data.get("available_time")
     if capacity not in {"very_limited", "limited", "normal", "unknown"}:
         return None
     if available_time is not None and available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
         return None
-    occurred_at = _iso_value(getattr(event, "occurred_at", None))
     return {
+        "kind": "capacity_report",
         "capacity": capacity,
         "available_time": available_time,
         "reported_at": occurred_at,
