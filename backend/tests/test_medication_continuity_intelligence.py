@@ -340,3 +340,17 @@ def test_medication_review_freshness_discloses_recorded_time_fallback():
     ])
     sources = result["medications"][0]["field_review_timestamp_sources"]
     assert sources["dose"] == "recorded_at_fallback"
+
+
+def test_same_name_active_medication_records_are_flagged_without_merging():
+    result = assess_medication_continuity([
+        assertion("medication_name", "Example medicine", subject="med-1"),
+        assertion("medication_status", "active", subject="med-1"),
+        assertion("medication_name", "Example medicine", subject="med-2"),
+        assertion("medication_status", "active", subject="med-2"),
+    ])
+    assert result["counts"]["possible_duplicate_medication_records"] == 1
+    duplicate = result["possible_duplicate_medication_records"][0]
+    assert set(duplicate["medication_ids"]) == {"med-1", "med-2"}
+    assert duplicate["requires_confirmation"] is True
+    assert len(result["medications"]) == 2
