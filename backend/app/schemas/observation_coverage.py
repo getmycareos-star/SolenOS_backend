@@ -9,6 +9,7 @@ CoverageStatus = Literal["covered", "partial", "uncovered", "unknown"]
 class ObservationCoverageCreate(BaseModel):
     person_id: str = Field(min_length=1, max_length=128)
     subject_type: str = Field(min_length=1, max_length=120)
+    subject_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     window_start: datetime
     window_end: datetime
     coverage_status: CoverageStatus
@@ -37,6 +38,7 @@ class ObservationCoverageRecord(BaseModel):
     id: str
     person_id: str
     subject_type: str
+    subject_id: Optional[str] = None
     window_start: datetime
     window_end: datetime
     coverage_status: CoverageStatus
