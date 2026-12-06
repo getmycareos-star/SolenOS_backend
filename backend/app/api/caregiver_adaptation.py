@@ -863,21 +863,28 @@ def get_caregiver_adaptation_outcomes(
             ProductUsageEvent.occurred_at >= since,
             ProductUsageEvent.event_name.in_(["workflow_started", "workflow_completed"]),
         ).order_by(ProductUsageEvent.occurred_at.asc()).limit(2001).all()
-        starts: dict[tuple[str, str, str], datetime] = {}
-        durations: dict[tuple[str, str], list[int]] = {}
+        starts: dict[tuple[str, str, str], tuple[datetime, int]] = {}
+        durations: dict[tuple[str, str, int], list[int]] = {}
         for usage in usage_events[:2000]:
             properties = usage.properties if isinstance(usage.properties, dict) else {}
             task_key = properties.get("task_key")
             instance_id = properties.get("task_instance_id")
-            if not isinstance(task_key, str) or not isinstance(instance_id, str):
+            adaptation_version = properties.get("adaptation_version")
+            if (
+                not isinstance(task_key, str) or not isinstance(instance_id, str)
+                or isinstance(adaptation_version, bool) or not isinstance(adaptation_version, int)
+            ):
                 continue
             instance_key = (usage.workflow, task_key, instance_id)
             if usage.event_name == "workflow_started":
-                starts[instance_key] = usage.occurred_at
+                starts[instance_key] = (usage.occurred_at, adaptation_version)
             elif instance_key in starts:
-                seconds = int((usage.occurred_at - starts.pop(instance_key)).total_seconds())
+                started_at, started_version = starts.pop(instance_key)
+                if started_version != adaptation_version:
+                    continue
+                seconds = int((usage.occurred_at - started_at).total_seconds())
                 if 5 <= seconds <= 14400:
-                    durations.setdefault((usage.workflow, task_key), []).append(seconds)
+                    durations.setdefault((usage.workflow, task_key, adaptation_version), []).append(seconds)
 
         baselines = db.query(CaregiverWorkflowBaseline).filter(
             CaregiverWorkflowBaseline.person_id == person_id,
@@ -887,21 +894,27 @@ def get_caregiver_adaptation_outcomes(
         for baseline in baselines:
             latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
         for key, baseline in latest_baselines.items():
-            samples = sorted(durations.get(key, []))
-            if len(samples) < 3 or (baseline.baseline_method == "timed_observation" and baseline.sample_count < 3):
-                continue
-            median = samples[len(samples) // 2] if len(samples) % 2 else int((samples[len(samples) // 2 - 1] + samples[len(samples) // 2]) / 2)
-            duration_comparisons.append({
-                "workflow": baseline.workflow,
-                "task_key": baseline.task_key,
-                "baseline_seconds": baseline.baseline_seconds,
-                "baseline_method": baseline.baseline_method,
-                "baseline_sample_count": baseline.sample_count,
-                "observed_median_seconds": median,
-                "observed_sample_count": len(samples),
-                "difference_seconds": baseline.baseline_seconds - median,
-                "interpretation": "descriptive_comparison_not_causal_time_saved",
-            })
+            versioned_samples = [
+                (version, sorted(samples))
+                for (workflow, task_key, version), samples in durations.items()
+                if (workflow, task_key) == key
+            ]
+            for adaptation_version, samples in versioned_samples:
+                if len(samples) < 3 or (baseline.baseline_method == "timed_observation" and baseline.sample_count < 3):
+                    continue
+                median = samples[len(samples) // 2] if len(samples) % 2 else int((samples[len(samples) // 2 - 1] + samples[len(samples) // 2]) / 2)
+                duration_comparisons.append({
+                    "workflow": baseline.workflow,
+                    "task_key": baseline.task_key,
+                    "adaptation_version": adaptation_version,
+                    "baseline_seconds": baseline.baseline_seconds,
+                    "baseline_method": baseline.baseline_method,
+                    "baseline_sample_count": baseline.sample_count,
+                    "observed_median_seconds": median,
+                    "observed_sample_count": len(samples),
+                    "difference_seconds": baseline.baseline_seconds - median,
+                    "interpretation": "descriptive_comparison_not_causal_time_saved",
+                })
 
     effort_since = datetime.now(timezone.utc) - timedelta(days=90)
     effort_rows = db.query(CaregiverAdaptationEvent).filter(
