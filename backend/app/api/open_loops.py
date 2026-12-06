@@ -1542,9 +1542,20 @@ def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     _lock_dependency_graph(db, person_id)
-    loops = db.query(OpenLoopRecord).filter(
-        OpenLoopRecord.person_id == person_id, OpenLoopRecord.caregiver_id == caregiver_id,
-        OpenLoopRecord.status.notin_(TERMINAL_STATES)).limit(500).all()
+    # Coordination belongs to the care record, not to the caregiver who
+    # originally created an item. Include items created by other authorized
+    # caregivers, assigned items, and appointment-derived commitments.
+    # Stable ordering plus row locks prevents concurrent reassessments from
+    # evaluating stale dependency state or taking locks in inconsistent order.
+    loop_query = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+        OpenLoopRecord.status.notin_(TERMINAL_STATES),
+    ).order_by(OpenLoopRecord.id.asc())
+    if db.get_bind().dialect.name == "postgresql":
+        loop_query = loop_query.with_for_update().populate_existing()
+    loops = loop_query.limit(501).all()
+    has_more = len(loops) > 500
+    loops = loops[:500]
     changed = []
     for loop in loops:
         before = _snapshot(loop)
@@ -1604,6 +1615,8 @@ def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
         "scanned": len(loops),
         "changed_ids": changed,
         "audited_count": len(loops),
+        "has_more": has_more,
+        "scope": "all_nonterminal_open_loops_for_person",
         "as_of": datetime.now(timezone.utc),
     }
 

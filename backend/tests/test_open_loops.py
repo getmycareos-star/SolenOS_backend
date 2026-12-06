@@ -12,7 +12,7 @@ import app.api.open_loops as open_loop_api
 from app.api.care_continuity import _build_situation_understanding_assessment
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import Evidence
+from app.models.care import Caregiver, Evidence
 from app.models.change import Change
 from app.core.change_enums import ChangeType
 
@@ -1595,3 +1595,71 @@ def test_stale_versions_are_rejected_for_response_action_and_outcome_updates():
             },
         )
         assert response.status_code == 409, response.text
+
+
+def test_system_reassessment_covers_open_loops_created_by_other_caregivers_on_same_person():
+    client = TestClient(app)
+    person, headers = session(client, "Shared coordination recipient")
+    own_loop = create_loop(
+        client, headers, "follow_up", title="First caregiver follow-up",
+        deadline_at=(datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(),
+        deadline_source="explicit_user",
+    )
+
+    db = TestSessionLocal()
+    try:
+        other_caregiver = Caregiver(
+            name="Second caregiver",
+            relationship="family",
+            person_id=person["person"]["id"],
+        )
+        db.add(other_caregiver)
+        db.flush()
+        shared_loop = open_loop_api.OpenLoopRecord(
+            person_id=person["person"]["id"],
+            caregiver_id=other_caregiver.id,
+            assigned_caregiver_id=other_caregiver.id,
+            loop_type="follow_up",
+            title="Second caregiver follow-up",
+            description="A separately recorded commitment in the same care record.",
+            status="open",
+            outcome_status="outcome_unknown",
+            source_fingerprint="b" * 64,
+            evidence=[],
+            missing_information=[],
+            options=[],
+            priority="normal",
+            priority_reasons=[],
+            deadline_at=datetime.now(timezone.utc) - timedelta(hours=3),
+            deadline_source="explicit_user",
+        )
+        db.add(shared_loop)
+        db.commit()
+        shared_loop_id = shared_loop.id
+    finally:
+        db.close()
+
+    response = client.post("/api/v1/open-loops/reassess", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["scope"] == "all_nonterminal_open_loops_for_person"
+    assert body["has_more"] is False
+    assert body["audited_count"] >= 2
+
+    db = TestSessionLocal()
+    try:
+        event = db.query(open_loop_api.OpenLoopEvent).filter(
+            open_loop_api.OpenLoopEvent.loop_id == shared_loop_id,
+            open_loop_api.OpenLoopEvent.event_type == "reassessed",
+        ).one()
+        refreshed = db.query(open_loop_api.OpenLoopRecord).filter_by(id=shared_loop_id).one()
+        assert refreshed.priority == "high"
+        assert event.after_state["person_id"] == person["person"]["id"]
+    finally:
+        db.close()
+
+    own_history = client.get(
+        f"/api/v1/open-loops/{own_loop['id']}/history", headers=headers
+    )
+    assert own_history.status_code == 200, own_history.text
+    assert any(item["event_type"] == "reassessed" for item in own_history.json())
