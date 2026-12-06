@@ -41,7 +41,14 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 relationship="family",
                 person_id=person_id,
             )
-            db.add_all([person, foreign_person, caregiver])
+            foreign_caregiver_id = f"pue-functional-foreign-caregiver-{suffix}"
+            foreign_caregiver = Caregiver(
+                id=foreign_caregiver_id,
+                name="Foreign functional caregiver",
+                relationship="family",
+                person_id=foreign_person_id,
+            )
+            db.add_all([person, foreign_person, caregiver, foreign_caregiver])
             db.flush()
 
             original_evidence = Evidence(
@@ -76,6 +83,8 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 person_id=foreign_person_id,
                 type="note",
                 source_text=passage,
+                uploaded_by_caregiver_id=foreign_caregiver_id,
+                reported_by_caregiver_id=foreign_caregiver_id,
                 evidence_status="active",
             )
             db.add_all([original_evidence, corrected_evidence, later_evidence, foreign_evidence])
@@ -87,6 +96,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 evidence_id=original_evidence.id,
                 observation_kind="caregiver_report",
                 epistemic_status="reported",
+                subject_label="Person",
                 attribute="dressing.assistance_level",
                 normalized_value="independent",
                 context={},
@@ -154,11 +164,13 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 occurred_at=now - timedelta(days=1),
                 occurred_at_precision="exact",
                 observer_label="Other caregiver",
+                observer_caregiver_id=foreign_caregiver_id,
                 source_passage=passage,
                 source_span_start=0,
                 source_span_end=len(passage),
                 extraction_method="caregiver_recorded",
                 extraction_version="pue-functional-test-v1",
+                created_by_caregiver_id=foreign_caregiver_id,
             )
             db.add_all([original, corrected, later, foreign])
             db.flush()
