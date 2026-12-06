@@ -2223,6 +2223,22 @@ def current_care_projection(
         limit_per_source=limit_per_source,
         only_sources={source} if source else None,
     )
+    # Decision/outcome follow-up must not infer absence from the small recent
+    # page used by the current-care card. Run a separate bounded full-history
+    # projection for these two sources only; >200 records remains explicitly
+    # partial and cannot produce "no outcome recorded" conclusions.
+    if source is None:
+        decision_context = build_lcr_context(
+            db,
+            person_id,
+            caregiver_id=caregiver_id,
+            limit_per_source=200,
+            include_all_history=True,
+            only_sources={"decisions", "decision_outcomes"},
+        )
+        context["decision_support_projection"] = (
+            decision_context.get("historical_understanding") or {}
+        ).get("decision_support") or {}
     sources = context.get("sources") or {}
     candidate_evidence_ids: set[str] = set()
     for source_name, source_value in sources.items():
@@ -2773,12 +2789,12 @@ def current_care_projection(
             }
         ][:50],
         "decision_support": {
-            "status": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("status", "unknown"),
-            "history_complete": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("history_complete", False),
-            "decision_count": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("decision_count", 0),
-            "outcome_count": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("outcome_count", 0),
-            "follow_up_candidates": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("follow_up_candidates", [])[:3],
-            "interpretation_limit": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("interpretation_limit"),
+            "status": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("status", "unknown"),
+            "history_complete": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("history_complete", False),
+            "decision_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("decision_count", 0),
+            "outcome_count": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("outcome_count", 0),
+            "follow_up_candidates": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("follow_up_candidates", [])[:3],
+            "interpretation_limit": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("interpretation_limit"),
         },
         "relationship_understanding": {
             "status": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("status", "unknown"),
