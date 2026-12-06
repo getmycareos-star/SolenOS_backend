@@ -152,6 +152,62 @@ def test_postgres_appointment_medication_change_opens_professional_question_with
             assert updated_medication["conflict_count"] == 0
             assert after_review.json()["counts"]["unresolved_treatment_questions"] == 0
 
+            # A later appointment must still match a reviewed discontinued
+            # medication record when the report says it was restarted.
+            restart_workspace = client.post(
+                "/api/v1/appointment-workspaces",
+                headers=headers,
+                json={
+                    "status": "outcome_pending",
+                    "payload": {
+                        "visitPurpose": "Synthetic restart follow-up",
+                        "medicationReconciliation": (
+                            f"The prescriber restarted {medication_name}. Please confirm the new instructions."
+                        ),
+                    },
+                    "change_reason": "Synthetic appointment restart fixture",
+                    "idempotency_key": "appt-restart-" + suffix,
+                },
+            )
+            assert restart_workspace.status_code == 201, restart_workspace.text
+            restart_record_id = restart_workspace.json()["id"]
+            restart_proposals = client.post(
+                f"/api/v1/appointment-workspaces/{restart_record_id}/outcome-proposals",
+                headers=headers,
+            )
+            assert restart_proposals.status_code == 200, restart_proposals.text
+            restart_proposal = next(
+                item for item in restart_proposals.json()["items"]
+                if item["proposed_change"].get("field") == "medication_information"
+            )
+            assert restart_proposal["proposed_change"]["medication_match_status"] == "unique_existing_medication_record_match"
+            assert restart_proposal["proposed_change"]["matched_lcr_medication_status"] == "discontinued"
+            restart_accepted = client.post(
+                f"/api/v1/appointment-workspaces/{restart_record_id}/outcome-proposals/{restart_proposal['id']}/review",
+                headers=headers,
+                json={"decision": "accept"},
+            )
+            assert restart_accepted.status_code == 200, restart_accepted.text
+            restart_intelligence = client.get(
+                "/api/v1/care-continuity/medications/intelligence",
+                headers=headers,
+            )
+            restart_question = next(
+                item for item in restart_intelligence.json()["unresolved_treatment_questions"]
+                if item["subject_id"] == medication_id
+            )
+            restart_review = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{restart_question['question_id']}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "active",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed this medicine was restarted.",
+                },
+            )
+            assert restart_review.status_code == 200, restart_review.text
+            assert restart_review.json()["confirmed_status"] == "active"
+
             dose_medication_name = "Synthetic dose-change medicine " + suffix
             dose_medication = client.post(
                 "/api/v1/care-continuity/medications",
