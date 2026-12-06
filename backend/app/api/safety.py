@@ -152,7 +152,10 @@ def _sanitize_client_review_flags(
         ).all()
         persisted = {row.id: row for row in rows}
         if len(persisted) != len(evidence_ids):
-            raise HTTPException(status_code=404, detail="One or more evidence records were not found in this care record")
+            raise HTTPException(
+                status_code=404,
+                detail="One or more evidence records were not found in this care record",
+            )
 
     evidence = []
     for item in supplied:
@@ -761,7 +764,10 @@ def create_safety_incident(
         raise HTTPException(status_code=503, detail="The incident could not be saved. No incident was recorded.")
     created = next((item for item in list_incidents(db, authorized_person_id) if item["id"] == incident_id), None)
     if created is None:
-        raise HTTPException(status_code=503, detail="The incident was saved but could not be read back; retry the review.")
+        raise HTTPException(
+            status_code=503,
+            detail="The incident was saved but could not be read back; retry the review.",
+        )
     return created
 
 
@@ -790,7 +796,10 @@ def update_safety_incident(
             if incident["category"] == "environmental_hazard" and event_payload["status"] == "resolved":
                 block_reason = hazard_resolution_block_reason(incident)
                 if block_reason:
-                    raise ValueError(block_reason + "; keep it in monitoring or provide a documented dismissal rationale when appropriate")
+                    raise ValueError(
+                        block_reason
+                        + "; keep it in monitoring or provide a documented dismissal rationale when appropriate"
+                    )
             event_type = (
                 SafetyEventType.ESCALATION_RESOLVED
                 if event_payload["status"] in {"resolved", "dismissed"}
@@ -808,12 +817,18 @@ def update_safety_incident(
                     Evidence.id.in_(verification_ids),
                 ).all()
                 if len(verification_rows) != len(verification_ids):
-                    raise HTTPException(status_code=404, detail="One or more verification records were not found in this care record")
+                    raise HTTPException(
+                        status_code=404,
+                        detail="One or more verification records were not found in this care record",
+                    )
                 if mitigation["mitigation"]["status"] == "verified_complete" and any(
                     str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
                     for row in verification_rows
                 ):
-                    raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot verify hazard mitigation")
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Withdrawn or retired evidence cannot verify hazard mitigation",
+                    )
             mitigation["mitigation"]["verified_by_caregiver_id"] = (
                 caregiver_id if mitigation["mitigation"]["status"] == "verified_complete" else None
             )
@@ -829,7 +844,10 @@ def update_safety_incident(
                     Caregiver.person_id == authorized_person_id,
                 ).first()
                 if target is None:
-                    raise HTTPException(status_code=404, detail="The selected caregiver is not part of this care record")
+                    raise HTTPException(
+                        status_code=404,
+                        detail="The selected caregiver is not part of this care record",
+                    )
             event_payload = assignment
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = incident["evidence_ids"]
@@ -846,7 +864,10 @@ def update_safety_incident(
                     supersedes_review_id in already_superseded_ids
                     or not any(item.get("review_id") == supersedes_review_id for item in existing_reviews)
                 ):
-                    raise HTTPException(status_code=409, detail="Only the current supervision report can be corrected; refresh the incident history before trying again")
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Only the current supervision report can be corrected; refresh the incident history before trying again",
+                    )
             review_ids = review_payload["review"]["evidence_ids"]
             if review_ids:
                 review_rows = db.query(Evidence).filter(
@@ -854,12 +875,18 @@ def update_safety_incident(
                     Evidence.id.in_(review_ids),
                 ).all()
                 if len(review_rows) != len(review_ids):
-                    raise HTTPException(status_code=404, detail="One or more supervision evidence records were not found in this care record")
+                    raise HTTPException(
+                        status_code=404,
+                        detail="One or more supervision evidence records were not found in this care record",
+                    )
                 if any(
                     str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
                     for row in review_rows
                 ):
-                    raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot support a current supervision review")
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Withdrawn or retired evidence cannot support a current supervision review",
+                    )
             event_payload = review_payload
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(review_ids))
@@ -879,9 +906,15 @@ def update_safety_incident(
                     CaregiverAccessGrant.access_scope == "full_record",
                 ).first()
                 if owner is None:
-                    raise HTTPException(status_code=404, detail="The selected follow-up owner does not have active access to this care record")
+                    raise HTTPException(
+                        status_code=404,
+                        detail="The selected follow-up owner does not have active access to this care record",
+                    )
                 if "manage_handoffs" not in (owner.permissions or []):
-                    raise HTTPException(status_code=403, detail="The selected caregiver cannot accept or update safety follow-ups")
+                    raise HTTPException(
+                        status_code=403,
+                        detail="The selected caregiver cannot accept or update safety follow-ups",
+                    )
             follow_up_evidence_ids = follow_up["evidence_ids"]
             if follow_up_evidence_ids:
                 evidence_rows = db.query(Evidence).filter(
@@ -889,12 +922,18 @@ def update_safety_incident(
                     Evidence.id.in_(follow_up_evidence_ids),
                 ).all()
                 if len(evidence_rows) != len(follow_up_evidence_ids):
-                    raise HTTPException(status_code=404, detail="One or more follow-up evidence records were not found in this care record")
+                    raise HTTPException(
+                        status_code=404,
+                        detail="One or more follow-up evidence records were not found in this care record",
+                    )
                 if any(
                     str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
                     for row in evidence_rows
                 ):
-                    raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot support a new follow-up")
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Withdrawn or retired evidence cannot support a new follow-up",
+                    )
             event_payload = follow_up_payload
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(follow_up_evidence_ids))
@@ -934,9 +973,15 @@ def update_safety_incident(
                 CaregiverAccessGrant.access_scope == "full_record",
             ).first()
             if new_owner is None:
-                raise HTTPException(status_code=404, detail="The new caregiver does not have active access to this care record")
+                raise HTTPException(
+                    status_code=404,
+                    detail="The new caregiver does not have active access to this care record",
+                )
             if "manage_handoffs" not in (new_owner.permissions or []):
-                raise HTTPException(status_code=403, detail="The new caregiver cannot accept or update safety follow-ups")
+                raise HTTPException(
+                    status_code=403,
+                    detail="The new caregiver cannot accept or update safety follow-ups",
+                )
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(follow_up.get("evidence_ids") or []))
         elif action == "link_evidence":
@@ -970,7 +1015,10 @@ def update_safety_incident(
         db.commit()
     except Exception:
         db.rollback()
-        raise HTTPException(status_code=503, detail="The incident update could not be saved. The previous incident state remains unchanged.")
+        raise HTTPException(
+            status_code=503,
+            detail="The incident update could not be saved. The previous incident state remains unchanged.",
+        )
     updated = next((item for item in list_incidents(db, authorized_person_id) if item["id"] == incident_id), None)
     if updated is None:
         raise HTTPException(status_code=503, detail="The incident update was saved but could not be read back.")
