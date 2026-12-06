@@ -740,6 +740,7 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                         "healthcare_workspace_version": item.get("version_number"),
                         "healthcare_provider": interaction.get("provider"),
                         "healthcare_facility": interaction.get("facility"),
+                        "healthcare_source_document_id": interaction.get("source_document_id"),
                         "healthcare_interaction_occurred_at": interaction.get("occurred_at"),
                         "healthcare_admission_reason": interaction.get("admission_reason"),
                         "healthcare_admitted_at": interaction.get("admitted_at"),
