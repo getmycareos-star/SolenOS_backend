@@ -469,7 +469,9 @@ def build_functional_independence_intelligence(
                 "distinct_observation_days": len(event_days),
                 "observation_span_days": span_days,
                 "repeated_increase_days": repeated_increase_days,
-                "same_time_disagreements": conflicts,
+                "conflict_count": len(conflicts),
+                "conflicts_truncated": len(conflicts) > 20,
+                "same_time_disagreements": conflicts[:20],
                 "evidence_ids": list(dict.fromkeys(
                     str(item["evidence_id"]) for item in measured_rows if item.get("evidence_id")
                 )),
@@ -514,7 +516,12 @@ def build_functional_independence_intelligence(
                     "persistence_established": False,
                     "clinical_significance_assessed": False,
                 },
-                "occasions": occasions,
+                "occasion_count": len(occasions),
+                "occasions_truncated": len(occasions) > 50,
+                "occasions": (
+                    occasions if len(occasions) <= 50
+                    else occasions[:25] + occasions[-25:]
+                ),
             }
 
         # Backwards-compatible primary view: prefer help needed, otherwise
@@ -634,7 +641,9 @@ def build_functional_independence_intelligence(
             } if latest_received else None,
             "current": current,
             "change": primary.get("change") if primary else "insufficient_structured_assistance_evidence",
-            "same_time_disagreements": all_conflicts,
+            "same_time_disagreements": all_conflicts[:20],
+            "conflict_count": len(all_conflicts),
+            "conflicts_truncated": len(all_conflicts) > 20,
             "has_unresolved_same_time_disagreement": bool(all_conflicts),
             "change_basis": primary.get("change_basis") if primary else "insufficient_evidence",
             "observations_compared": primary.get("observations_compared", 0) if primary else 0,

@@ -1291,7 +1291,7 @@ def _functional_independence_candidates_legacy(
                 evidence_assessment={
                     "supporting_evidence_count": len(conflict_evidence_ids),
                     "distinct_source_count": len(conflict_evidence_ids),
-                    "source_scan_truncated": intelligence.get("truncated") is True,
+                    "source_scan_truncated": intelligence.get("truncated") is True or projection.get("evidence_ids_total_count", 0) > 50,
                     "limitations": [
                         "Different reports are not proof that either reporter is wrong.",
                         "The system has not established whether the reports describe the same occasion.",
@@ -1536,8 +1536,9 @@ def _functional_independence_candidates(
                 "change": track.get("change") or "unknown",
                 "change_basis": track.get("change_basis"),
                 "observations_compared": track.get("observations_compared", 0),
-                "same_time_disagreements": track.get("same_time_disagreements") or [],
-                "evidence_ids": track.get("evidence_ids") or [],
+                "same_time_disagreements": (track.get("same_time_disagreements") or [])[:10],
+                "evidence_ids": (track.get("evidence_ids") or [])[:50],
+                "evidence_ids_total_count": len(track.get("evidence_ids") or []),
                 "review_flags": original.get("review_flags") or [] if measure == "assistance_required" else [],
                 "potential_support_gap": original.get("potential_support_gap") if measure == "assistance_required" else None,
                 "decision_measure": measure,
@@ -1554,7 +1555,22 @@ def _functional_independence_candidates(
                 if isinstance(snapshot, dict):
                     snapshot["measure"] = measure
                     snapshot["measure_label"] = track.get("measure_label")
-                    snapshot["measure_profile"] = track
+                    snapshot["measure_summary"] = {
+                        "change": track.get("change"),
+                        "change_basis": track.get("change_basis"),
+                        "baseline_qualification": track.get("baseline_qualification"),
+                        "observations_compared": track.get("observations_compared", 0),
+                        "observation_count": track.get("observation_count", 0),
+                        "distinct_observation_days": track.get("distinct_observation_days", 0),
+                        "observation_span_days": track.get("observation_span_days", 0),
+                        "coverage": track.get("coverage"),
+                        "trend_assessment": track.get("trend_assessment"),
+                        "conflict_count": track.get("conflict_count", len(track.get("same_time_disagreements") or [])),
+                        "conflicts_truncated": track.get("conflicts_truncated", False),
+                        "same_time_disagreements": (track.get("same_time_disagreements") or [])[:5],
+                        "occasion_count": track.get("occasion_count", 0),
+                        "occasions_truncated": track.get("occasions_truncated", False),
+                    }
                 if measure == "demonstrated_ability":
                     activity_label = str(original.get("activity") or "activity").replace("_", " ")
                     candidate["title"] = "Change reported in ability during " + activity_label
