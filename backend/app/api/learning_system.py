@@ -30,7 +30,7 @@ EVENTS = {
     "appointment_created", "handoff_shared", "navigation_repeated", "api_write_succeeded", "api_write_failed",
 }
 FAILURES = {"validation_failed", "save_failed", "retrieval_empty", "document_extraction_failed", "document_review_corrected", "ai_suggestion_corrected", "ai_suggestion_rejected", "api_write_failed"}
-PROPERTIES = {"stage", "attempt_count", "duration_bucket", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point"}
+PROPERTIES = {"stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point"}
 
 class UsageEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -279,10 +279,22 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             now = datetime.now(timezone.utc)
             if occurred < now - timedelta(days=30) or occurred > now + timedelta(minutes=5):
                 raise HTTPException(status_code=422, detail="Usage event timestamp is outside the accepted window.")
+            properties = _properties(item.properties)
+            has_task_key = "task_key" in properties
+            has_task_instance = "task_instance_id" in properties
+            if has_task_key != has_task_instance:
+                raise HTTPException(status_code=422, detail="Measured task events need both a task type and task reference.")
+            if has_task_instance and item.event_name not in {"workflow_started", "workflow_completed"}:
+                raise HTTPException(status_code=422, detail="Task timing references are only valid on workflow start and completion.")
+            if has_task_instance and (
+                not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", str(properties["task_key"]))
+                or not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", str(properties["task_instance_id"]))
+            ):
+                raise HTTPException(status_code=422, detail="The measured task reference is not valid.")
             event = ProductUsageEvent(
                 person_id=person_id, caregiver_id=caregiver_id, idempotency_key=item.idempotency_key,
                 event_name=item.event_name, workflow=item.workflow, outcome=item.outcome,
-                properties=_properties(item.properties),
+                properties=properties,
                 occurred_at=occurred)
             db.add(event)
             db.flush()
