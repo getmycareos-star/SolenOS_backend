@@ -1175,9 +1175,9 @@ def test_functional_extraction_does_not_infer_assistance_severity_from_generic_h
         observation_text="I helped her bathe this morning.",
     )
     assert result is not None
-    assert result["attribute"] == "bathing.assistance_level"
+    assert result["attribute"] == "bathing.assistance_received"
     assert result["normalized_value"] == "assistance_unspecified"
-    assert "assistance_required" in json.loads(result["context"])
+    assert "assistance_received" in json.loads(result["context"])
     assert "assistance_required" not in json.loads(result["context"])
 
 
