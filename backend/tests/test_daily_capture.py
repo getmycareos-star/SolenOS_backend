@@ -3921,6 +3921,8 @@ def test_current_medication_projection_keeps_strength_separate_from_dose():
             ("medication_name", "Example tablet"),
             ("medication_status", "active"),
             ("strength", "250 mg per tablet"),
+            ("route", "by mouth"),
+            ("frequency", "once daily"),
         ):
             db.add(CareAssertion(
                 person_id="person-daily-test",
@@ -3947,5 +3949,6 @@ def test_current_medication_projection_keeps_strength_separate_from_dose():
         item = next(row for row in response.json()["medications"] if row["medication_id"] == "med-strength-separate")
         assert item["dose"] is None
         assert item["strength"] == "250 mg per tablet"
+        assert item["instructions"] == {"route": "by mouth", "frequency": "once daily"}
     finally:
         teardown_db()
