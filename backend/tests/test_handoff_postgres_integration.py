@@ -786,3 +786,51 @@ def test_postgres_handoff_freshness_ignores_unreviewed_daily_extraction_but_dete
     finally:
         db.rollback()
         db.close()
+
+def test_handoff_source_freshness_detects_changed_and_missing_records():
+    from app.api.handoffs import (
+        _capture_handoff_source_fingerprints,
+        _handoff_summary_source_freshness,
+    )
+    from app.models.care import Evidence
+
+    client = TestClient(app)
+    owner = _create_session(client, "Source freshness caregiver")
+    source_id = str(uuid.uuid4())
+    db = SessionLocal()
+    try:
+        db.add(Evidence(
+            id=source_id,
+            person_id=owner["person"]["id"],
+            type="caregiver_observation",
+            source_text="The person ate half of lunch.",
+            uploaded_by_caregiver_id=owner["caregiver"]["id"],
+        ))
+        db.commit()
+        source_tables = {source_id: ["evidence"]}
+        fingerprints = _capture_handoff_source_fingerprints(
+            db, owner["person"]["id"], source_tables,
+        )
+        snapshot = {
+            "source_record_ids": [source_id],
+            "source_record_tables": source_tables,
+            "source_record_fingerprints": fingerprints,
+        }
+        assert _handoff_summary_source_freshness(db, owner["person"]["id"], snapshot)["status"] == "current"
+
+        source = db.query(Evidence).filter_by(id=source_id).one()
+        source.source_text = "The person ate almost all of lunch."
+        db.commit()
+        changed = _handoff_summary_source_freshness(db, owner["person"]["id"], snapshot)
+        assert changed["status"] == "stale"
+        assert changed["changed_source_ids"] == [source_id]
+        assert changed["missing_source_ids"] == []
+
+        db.delete(source)
+        db.commit()
+        missing = _handoff_summary_source_freshness(db, owner["person"]["id"], snapshot)
+        assert missing["status"] == "stale"
+        assert missing["missing_source_ids"] == [source_id]
+    finally:
+        db.close()
+
