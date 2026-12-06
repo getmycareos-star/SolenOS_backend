@@ -100,6 +100,14 @@ def _float(value: Any) -> Optional[float]:
     return f
 
 
+def _baseline_confidence(value: Any) -> BaselineConfidence:
+    """Missing or malformed confidence must never be upgraded to moderate."""
+    try:
+        return BaselineConfidence(value)
+    except (TypeError, ValueError):
+        return BaselineConfidence.INSUFFICIENT
+
+
 def _baseline_confidence_score(conf: BaselineConfidence) -> float:
     return {
         BaselineConfidence.HIGH: 1.0,
@@ -661,13 +669,9 @@ def assess_change(
         _float(comparison.get("relative_change_percent"))
         if coverage_comparable else None
     )
-    # Missing or malformed baseline confidence is insufficient evidence, not
-    # a reason to assume a moderate-quality personal history.
-    baseline_confidence = comparison.get("baseline_confidence", "insufficient")
-    try:
-        baseline_conf_enum = BaselineConfidence(baseline_confidence)
-    except (TypeError, ValueError):
-        baseline_conf_enum = BaselineConfidence.INSUFFICIENT
+    baseline_conf_enum = _baseline_confidence(
+        comparison.get("baseline_confidence", "insufficient")
+    )
 
     baseline_event_count = (baseline.event_count if baseline else 0)
     # Cessation assessments carry prior baseline events as supporting history;
