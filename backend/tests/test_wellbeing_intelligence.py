@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from app.services.wellbeing_intelligence import (
+    build_wellbeing_assessment,
     evaluate_wellbeing_patterns,
     wellbeing_domain_for_attribute,
 )
