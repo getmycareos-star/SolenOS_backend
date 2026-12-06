@@ -1469,7 +1469,7 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
 
         from app.api.care_continuity import current_medication_records
         with Session() as db:
-            projection = current_medication_records(_request(person_id, caregiver_id), db)
+            projection = current_medication_records(_request(person_id, caregiver_id), db, include_inactive=True)
             assert any(item.get("medication_id") == medication_id for item in projection.get("medications", []))
 
         with Session() as db:
