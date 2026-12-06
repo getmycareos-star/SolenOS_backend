@@ -479,3 +479,20 @@ def test_sleep_measurement_sequence_excludes_overlapping_same_day_intervals():
         item["pattern_type"] == "wellbeing_sleep_duration_measurement_sequence"
         for item in result
     )
+
+
+
+def test_shared_assessment_preserves_single_eligible_observation_without_inventing_a_pattern():
+    row = observation("single", "fluid_intake", 2, value="250", units="ml", evidence=["source-1"])
+    result = build_wellbeing_assessment({
+        "status": "available",
+        "items": [row],
+        "candidate_scan_complete": True,
+        "returned_history_complete": True,
+        "has_more": False,
+    }, NOW)
+    assert result["patterns"] == []
+    assert result["eligible_observations_count"] == 1
+    assert result["observations"][0]["record_id"] == "single"
+    assert result["observations"][0]["evidence_ids"] == ["source-1"]
+    assert result["observations"][0]["value"] == "250"
