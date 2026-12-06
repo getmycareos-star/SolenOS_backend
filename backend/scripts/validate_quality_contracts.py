@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Validate critical quality-contract traceability without pretending to certify behavior.
+
+This gate checks that critical invariants have real test-file anchors and that any
+claimed verification carries exact-commit workflow evidence. It deliberately does
+not infer correctness, accuracy, clinical validity, or runtime health from mappings.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_REGISTRY = ROOT / "backend" / "quality" / "quality_contracts.json"
+CONTRACT_ID = re.compile(r"^QG-[A-Z0-9-]+$")
+SHA = re.compile(r"^[0-9a-f]{40}$")
+TEST_DECLARATION = re.compile(
+    r"^\s*(?:async\s+)?def\s+test_[A-Za-z0-9_]+\s*\(|\bit\s*\(|\btest\s*\(",
+    re.MULTILINE,
+)
+REQUIRED_FIELDS = {
+    "id", "domain", "severity", "invariant", "authoritative_boundary",
+    "required_failure_modes", "test_files", "verification_state",
+}
+
+
+def _inside(root: Path, candidate: Path) -> bool:
+    try:
+        candidate.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY) -> list[str]:
+    """Return structural/traceability errors; an empty list is not a behavior certificate."""
+    errors: list[str] = []
+    root = root.resolve()
+    registry_path = registry_path.resolve()
+    if not _inside(root, registry_path):
+        return ["registry path escapes repository root"]
+    if not registry_path.is_file():
+        return [f"quality contract register is missing: {registry_path}"]
+
+    try:
+        payload: Any = json.loads(registry_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"quality contract register cannot be read as JSON: {exc}"]
+
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        return ["quality contract register must be an object with schema_version=1"]
+    policy = payload.get("evidence_policy")
+    if not isinstance(policy, dict):
+        errors.append("evidence_policy must be an object")
+    else:
+        allowed_states = {"mapped_unverified", "partially_mapped", "verified"}
+        if set(policy.get("allowed_states", [])) != allowed_states:
+            errors.append("evidence_policy.allowed_states must define the three supported states")
+        if policy.get("no_aggregate_accuracy_score") is not True:
+            errors.append("quality policy must prohibit an unvalidated aggregate accuracy score")
+        required_evidence = {
+            "commit_sha", "workflow_run_url", "workflow_run_id", "conclusion", "test_nodeids"
+        }
+        if set(policy.get("verified_requires", [])) != required_evidence:
+            errors.append("verified_requires must require exact SHA, workflow run and test node IDs")
+
+    contracts = payload.get("contracts") if isinstance(payload, dict) else None
+    if not isinstance(contracts, list) or not contracts:
+        return errors + ["contracts must be a non-empty array"]
+
+    seen: set[str] = set()
+    for index, contract in enumerate(contracts):
+        prefix = f"contracts[{index}]"
+        if not isinstance(contract, dict):
+            errors.append(f"{prefix} must be an object")
+            continue
+        missing = REQUIRED_FIELDS - set(contract)
+        if missing:
+            errors.append(f"{prefix} missing fields: {', '.join(sorted(missing))}")
+            continue
+
+        contract_id = contract.get("id")
+        if not isinstance(contract_id, str) or not CONTRACT_ID.fullmatch(contract_id):
+            errors.append(f"{prefix}.id is invalid")
+        elif contract_id in seen:
+            errors.append(f"duplicate quality contract id: {contract_id}")
+        else:
+            seen.add(contract_id)
+
+        if contract.get("severity") not in {"critical", "high", "medium"}:
+            errors.append(f"{prefix}.severity must be critical, high or medium")
+        for field in ("domain", "invariant", "authoritative_boundary"):
+            if not isinstance(contract.get(field), str) or not contract[field].strip():
+                errors.append(f"{prefix}.{field} must be non-empty text")
+
+        failure_modes = contract.get("required_failure_modes")
+        if not isinstance(failure_modes, list) or not failure_modes or any(
+            not isinstance(mode, str) or not mode.strip() for mode in failure_modes
+        ):
+            errors.append(f"{prefix}.required_failure_modes must be a non-empty string array")
+
+        test_files = contract.get("test_files")
+        if not isinstance(test_files, list) or not test_files:
+            errors.append(f"{prefix}.test_files must be a non-empty array")
+            test_files = []
+        elif len(test_files) != len(set(test_files)):
+            errors.append(f"{prefix}.test_files contains duplicates")
+
+        for relative in test_files:
+            if not isinstance(relative, str) or not relative.startswith("backend/tests/"):
+                errors.append(f"{prefix} test anchor must be under backend/tests/: {relative!r}")
+                continue
+            candidate = (root / relative).resolve()
+            if not _inside(root, candidate):
+                errors.append(f"{prefix} test anchor escapes repository root: {relative}")
+                continue
+            if not candidate.is_file():
+                errors.append(f"{prefix} test anchor does not exist: {relative}")
+                continue
+            try:
+                source = candidate.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                errors.append(f"{prefix} test anchor cannot be read: {relative}: {exc}")
+                continue
+            if not TEST_DECLARATION.search(source):
+                errors.append(f"{prefix} test anchor contains no discoverable test declaration: {relative}")
+
+        state = contract.get("verification_state")
+        if state not in {"mapped_unverified", "partially_mapped", "verified"}:
+            errors.append(f"{prefix}.verification_state is unsupported: {state!r}")
+        if state == "verified":
+            evidence = contract.get("verification_evidence")
+            if not isinstance(evidence, dict):
+                errors.append(f"{prefix} verified state requires verification_evidence")
+                continue
+            sha = evidence.get("commit_sha")
+            if not isinstance(sha, str) or not SHA.fullmatch(sha):
+                errors.append(f"{prefix} verified evidence requires a full 40-character commit SHA")
+            if not isinstance(evidence.get("workflow_run_url"), str) or not evidence["workflow_run_url"].startswith("https://"):
+                errors.append(f"{prefix} verified evidence requires an HTTPS workflow_run_url")
+            if not isinstance(evidence.get("workflow_run_id"), int) or evidence["workflow_run_id"] <= 0:
+                errors.append(f"{prefix} verified evidence requires a positive workflow_run_id")
+            if evidence.get("conclusion") != "success":
+                errors.append(f"{prefix} verified evidence requires conclusion=success")
+            nodeids = evidence.get("test_nodeids")
+            if not isinstance(nodeids, list) or not nodeids or any(
+                not isinstance(nodeid, str) or not nodeid.strip() for nodeid in nodeids
+            ):
+                errors.append(f"{prefix} verified evidence requires non-empty test_nodeids")
+    return errors
+
+
+def main() -> int:
+    errors = validate_registry()
+    if errors:
+        for error in errors:
+            print(f"QUALITY CONTRACT REGISTER INVALID: {error}", file=sys.stderr)
+        return 1
+    payload = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+    critical = sum(item["severity"] == "critical" for item in payload["contracts"])
+    print(
+        f"PASS: {len(payload['contracts'])} quality contracts have valid test-file anchors "
+        f"({critical} critical). This validates traceability structure only; "
+        "it does not certify test execution or application behavior."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
