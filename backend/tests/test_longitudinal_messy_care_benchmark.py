@@ -2702,3 +2702,48 @@ def test_postgres_wellbeing_fluid_and_sleep_measurements_use_persisted_units():
         assert sleep["latest_duration_minutes"] == "300.00"
     finally:
         db.close()
+
+
+def test_postgres_daily_capture_persists_source_grounded_wellbeing_measurement():
+    from app.services.capture_review import persist_source_grounded_daily_observations
+
+    source_text = "Mum drank 500 ml of water this morning."
+    with TestingSessionLocal() as db:
+        person, caregiver = make_person(db, "wellbeing-daily-capture")
+        evidence_id = "wellbeing-source-" + hashlib.sha256(person.id.encode()).hexdigest()[:16]
+        event = add_event(
+            db, person, caregiver, "daily_care_note", 1,
+            "Daily Care wellbeing extraction", [evidence_id],
+        )
+        source = db.query(Evidence).filter(Evidence.id == evidence_id).one()
+        source.source_text = source_text
+        created = persist_source_grounded_daily_observations(
+            db,
+            person_id=person.id,
+            caregiver_id=caregiver.id,
+            evidence_id=evidence_id,
+            source_event_id=event.id,
+            source_text=source_text,
+            candidates={
+                "observations": [{
+                    "subject": "Mum",
+                    "observation": "Mum drank 500 ml of water this morning",
+                    "source_quote": source_text,
+                }]
+            },
+            reported_at=NOW,
+        )
+        db.commit()
+        assert created == 1
+        saved = db.query(EvidenceObservation).filter(
+            EvidenceObservation.person_id == person.id,
+            EvidenceObservation.evidence_id == evidence_id,
+        ).one()
+        assert saved.attribute == "fluid_intake"
+        assert saved.normalized_value == "500"
+        assert saved.units == "ml"
+        assert saved.epistemic_status == "reported"
+        # Relative wording is preserved in the source; it is not fabricated
+        # into a calendar timestamp by the extraction layer.
+        assert saved.occurred_at is None
+        assert "this morning" in saved.source_passage
