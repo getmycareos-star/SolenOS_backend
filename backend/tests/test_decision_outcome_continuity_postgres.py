@@ -412,6 +412,11 @@ def test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation(
             assert current_care.json()["decision_support"]["history_complete"] is True
             assert current_care.json()["decision_support"]["follow_up_candidates"] == []
             assert current_care.json()["relationship_understanding"]["history_complete"] is True
+            assert any(
+                item.get("decision_id") == decision_id
+                and item.get("decision_link_status") == "verified_same_person"
+                for item in current_care.json()["outcomes"]
+            )
             fresh_outcomes = refreshed_client.get(
                 "/api/v1/care-continuity/decision-outcomes",
                 headers=refreshed_headers,
