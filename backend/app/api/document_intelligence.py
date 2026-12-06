@@ -572,16 +572,22 @@ def _match_exact_medication_record(
     candidate_subject: Any,
     medication_records: list[dict[str, Any]],
 ) -> tuple[dict[str, Any] | None, int]:
-    """Match only one exact normalized name; return ambiguity count instead of guessing."""
-    normalized_subject = " ".join(str(candidate_subject or "").casefold().split())
+    """Match one complete normalized medicine name; preserve strength and ambiguity."""
+    import unicodedata
+
+    def tokens(value: Any) -> tuple[str, ...]:
+        normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+        return tuple(re.findall(r"[a-z0-9]+", normalized))
+
+    normalized_subject = tokens(candidate_subject)
     if not normalized_subject:
         return None, 0
     matches = [
         item for item in medication_records
-        if normalized_subject == " ".join(str(item.get("name") or "").casefold().split())
+        if isinstance(item, dict)
+        and normalized_subject == tokens(item.get("name"))
     ]
     return (matches[0] if len(matches) == 1 else None), len(matches)
-
 
 def _explicit_medication_frequency(value: Any) -> str | None:
     text_value = str(value or "").casefold()
@@ -689,14 +695,8 @@ def _persist_unmatched_document_medication_question(
     observation = str(candidate.get("observation") or "").strip()
     if not subject or not quote:
         return None
-    change_language = re.search(
-        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|"
-        r"dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|"
-        r"strength changed|new strength|new formulation|route changed|frequency changed|"
-        r"schedule changed|new instructions|new prescription|new medication|newly prescribed|"
-        r"started|start|restart|restarted|resume|resumed)\b",
-        (quote + " " + observation).casefold(),
-    )
+    reported_change_kind = _reported_medication_change_kind(quote + " " + observation)
+    change_language = reported_change_kind is not None
     if not change_language:
         return None
 
@@ -774,7 +774,7 @@ def _persist_unmatched_document_medication_question(
             "reported_medication_name": subject,
             "candidate_observation": observation,
             "source_quote": quote,
-            "reported_change_kind": "document_reported_medication_change",
+            "reported_change_kind": reported_change_kind,
             "matching_status": matching_status,
             "candidate_medication_details": (
                 (candidate.get("canonical_candidate") or {}).get("medication_details")
