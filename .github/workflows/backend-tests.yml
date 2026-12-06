@@ -113,7 +113,23 @@ jobs:
         run: docker build -f ci/Dockerfile.backend-tests -t solenos-backend-ci-tests .
 
       - name: Run backend tests and measured benchmarks
-        run: docker run --rm --network host --env TEST_POSTGRES_URL="$TEST_POSTGRES_URL" --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace solenos-backend-ci-tests bash /workspace/ci/run-backend-tests.sh
+        run: |
+          docker run --rm --network host \
+            --env TEST_POSTGRES_URL="$TEST_POSTGRES_URL" \
+            --env GITHUB_SHA="$GITHUB_SHA" \
+            --env GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace solenos-backend-ci-tests \
+            bash /workspace/ci/run-backend-tests.sh
+
+      - name: Upload exact per-contract test outcomes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: solenos-quality-contract-tests-${{ github.sha }}
+          path: reports/quality-test-results.json
+          if-no-files-found: warn
+          retention-days: 90
 
   postgres-migration:
     needs: validation-start
@@ -611,7 +627,16 @@ jobs:
       - name: Check out the exact candidate commit
         uses: actions/checkout@v4
 
+      - name: Download exact per-contract test outcomes
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          name: solenos-quality-contract-tests-${{ github.sha }}
+          path: reports
+        continue-on-error: true
+
       - name: Build exact-SHA quality evidence artifact
+        id: quality_evidence
         env:
           QUALITY_JOB_RESULTS: ${{ toJSON(needs) }}
         run: python backend/scripts/build_quality_run_evidence.py
@@ -634,8 +659,10 @@ jobs:
               qwen_image_build: "${{ needs.qwen-image-build.result }}",
             };
             const qwenRequired = context.eventName === "push" || context.eventName === "workflow_dispatch";
+            const qualityTestResult = "${{ steps.quality_evidence.outputs.quality_test_result }}";
             const success = results.backend === "success"
               && results.postgres_migration === "success"
+              && qualityTestResult === "passed"
               && (!qwenRequired || results.qwen_image_build === "success");
             await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
@@ -643,7 +670,7 @@ jobs:
               sha: context.sha,
               state: success ? "success" : "failure",
               context: "backend-tests-main-validation",
-              description: `backend=${results.backend}; postgres_migration=${results.postgres_migration}; qwen=${results.qwen_image_build}; qwen_required=${qwenRequired}`,
+              description: `backend=${results.backend}; postgres_migration=${results.postgres_migration}; quality_tests=${qualityTestResult}; qwen=${results.qwen_image_build}; qwen_required=${qwenRequired}`,
               target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
   qwen-image-build:
