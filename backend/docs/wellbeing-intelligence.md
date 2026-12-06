@@ -93,3 +93,10 @@ This is not a validated nutritional, hydration, sleep, frailty, or clinical dete
 
 
 Meal-completion percentages are per-meal source statements, not daily calorie or nutrition totals. Simple fractions are normalized only when the source explicitly states a named meal. The system does not infer portion size, calories, nutritional adequacy, or whether the meal was clinically sufficient.
+
+
+## Unified LCR and Companion projection
+
+Wellbeing assessment is now built from the shared LCR evidence-observation source rather than only inside the Daily Care endpoint. The same bounded assessment is exposed in the LCR response, attached to the physical-condition dimension in person understanding, and passed through the bounded Companion person-understanding context. Daily Care uses the same assessment builder. A missing or failed source is unavailable; a partial source remains partial even if its returned rows contain no pattern. Only a complete available/empty source scan can be described as a complete observation-history review.
+
+The Companion projection receives a bounded set of pattern descriptions, dates, source record references, and evidence IDs. It does not receive unreviewed extraction candidates as accepted facts. The LCR remains authoritative; this projection is read-only and cannot create or change care facts.
