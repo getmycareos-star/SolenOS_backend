@@ -45,7 +45,7 @@ from app.api.document_intelligence import (
 from app.models.care import Caregiver, Person, Evidence
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care_continuity import CareAssertion, CareDeltaRun, CareStateRevision, EvidenceObservation
+from app.models.care_continuity import CareAssertion, CareDeltaRun, CareStateRevision, EvidenceObservation, EvidenceReviewRecord
 from app.models.qwen_background_job import QwenBackgroundJob
 from app.models.uncertainty import OpenQuestion
 from app.models.collaboration import EvidenceUpload
@@ -1784,6 +1784,29 @@ def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_obse
             projected_row = next(item for item in projected if item["id"] == observation_id)
             assert projected_row["evidence_status"] is None
             assert projected_row["information_status"] != "observation_source_currentness_unknown"
+            db.add(EvidenceReviewRecord(
+                id=f"wellbeing-review-{suffix}",
+                evidence_id=evidence_id,
+                person_id=person_id,
+                review_type="quality",
+                outcome="insufficient",
+                rationale="The source is incomplete for current assessment.",
+                criteria=[],
+                policy_version="wellbeing-test-v1",
+                source_attribution_snapshot="document source test",
+                reviewed_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+
+        with Session() as db:
+            projection = build_lcr_context(
+                db, person_id, caregiver_id=caregiver_id,
+                limit_per_source=50, only_sources={"evidence_observations"},
+            )
+            projected = projection["sources"]["evidence_observations"]["items"]
+            projected_row = next(item for item in projected if item["id"] == observation_id)
+            assert projected_row["source_status"] == "source_review_blocked"
+            assert projected_row["information_status"] == "observation_source_review_blocked"
             source = db.query(Evidence).filter(Evidence.id == evidence_id).one()
             source.evidence_status = "deleted_by_caregiver"
             db.commit()
@@ -1833,6 +1856,9 @@ def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_obse
         with Session() as db:
             db.query(EvidenceObservation).filter(
                 EvidenceObservation.person_id == person_id
+            ).delete(synchronize_session=False)
+            db.query(EvidenceReviewRecord).filter(
+                EvidenceReviewRecord.evidence_id == evidence_id
             ).delete(synchronize_session=False)
             db.query(Evidence).filter(Evidence.id == evidence_id).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
