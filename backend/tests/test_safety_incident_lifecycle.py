@@ -1212,6 +1212,20 @@ def test_follow_up_with_withdrawn_or_blocked_evidence_cannot_be_accepted_or_comp
         "source_review_state": "review_required",
     }
     assert "needs review" in follow_up_source_block_reason(stale)
+    stale_for_transition = {
+        **stale,
+        "created_by_caregiver_id": "caregiver-a",
+    }
+    with pytest.raises(ValueError, match="needs review"):
+        validate_follow_up_status_change(
+            stale_for_transition, {"status": "accepted"}, "caregiver-b",
+        )
+    with pytest.raises(ValueError, match="needs review"):
+        validate_follow_up_status_change(
+            {**stale_for_transition, "status": "in_progress"},
+            {"status": "completed", "note": "Tried to finish"},
+            "caregiver-b",
+        )
     assert follow_up_source_block_reason({
         "follow_up_id": "follow-no-source",
         "status": "awaiting_acceptance",
