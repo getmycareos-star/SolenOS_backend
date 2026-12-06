@@ -592,11 +592,13 @@ class ResponsibilityTransferCreate(BaseModel):
 
 
 class ResponsibilityTransferReject(BaseModel):
-    reason: str = Field(min_length=3, max_length=1000)
+    reason: str | None = Field(default=None, min_length=3, max_length=1000)
 
     @field_validator("reason")
     @classmethod
-    def nonblank_reason(cls, value: str) -> str:
+    def nonblank_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         cleaned = " ".join(value.split())
         if len(cleaned) < 3:
             raise ValueError("A short reason is required")
