@@ -20,6 +20,7 @@ from app.services.capture_review import (
     normalize_source_grounded_care_detail,
     normalize_source_grounded_functional_detail,
     persist_source_grounded_daily_observations,
+    structured_daily_capture_validation_error,
 )
 from app.models.uncertainty import OpenQuestion
 
@@ -1242,3 +1243,23 @@ def test_functional_extraction_understands_common_adl_assessment_terms():
         )
         assert result is not None, statement
         assert result["normalized_value"] == expected, statement
+
+
+@pytest.mark.parametrize("status", [
+    "withheld",
+    "running_low",
+    "out_of_stock",
+    "refill_requested",
+    "pharmacy_unavailable",
+])
+def test_structured_daily_capture_accepts_distinct_medication_supply_and_withheld_statuses(status):
+    detail = {
+        "capture_kind": "medicine",
+        "medications": [{
+            "medication_name": "Example medicine",
+            "status": status,
+            "note": "Caregiver report.",
+        }],
+        "vitals": [],
+    }
+    assert structured_daily_capture_validation_error(detail) is None
