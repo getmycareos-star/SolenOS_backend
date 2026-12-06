@@ -7,6 +7,7 @@ removes superseded observations before the deterministic projection runs.
 from __future__ import annotations
 
 from typing import Any
+from datetime import datetime, timedelta, timezone
 import json
 
 from sqlalchemy import func
@@ -18,6 +19,8 @@ from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.change import Baseline
 from app.core.change_enums import BaselineConfidence, BaselineType
 from app.services.capture_review import normalize_source_grounded_functional_detail
+from app.services.observation_coverage import assess_observation_coverage
+from app.services.baseline import _baseline_confidence_for_history
 
 
 MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS = 2000
@@ -28,7 +31,9 @@ def load_functional_independence_baselines(
     db: Session,
     person_id: str,
     *,
-    as_of=None,
+    as_of: datetime | None = None,
+    source_rows: list[dict[str, Any]] | None = None,
+    history_truncated: bool = False,
 ) -> list[dict[str, Any]]:
     """Load only explicitly qualified, activity-and-measure-specific baselines.
 
@@ -123,7 +128,93 @@ def load_functional_independence_baselines(
             "evidence_ids": evidence_ids,
             "qualification": "coverage_qualified_personal_historical_baseline",
         })
+    # If no persisted activity-level baseline is available, derive a read-only
+    # reference only from stable accepted observations and exact subject-level
+    # observation coverage. A domain-wide declaration is never borrowed.
+    if source_rows and not history_truncated:
+        from app.services.functional_independence import build_functional_independence_intelligence
+
+        projection = build_functional_independence_intelligence(
+            source_rows, person_id=person_id, as_of=reference, truncated=False,
+            include_full_occasions=True,
+        )
+        persisted_scopes = {f"{item['activity']}:{item['measure']}" for item in eligible}
+        baseline_cutoff = reference - timedelta(days=42)
+        for profile in projection.get("profiles") or []:
+            activity = str(profile.get("activity") or "")
+            if not activity:
+                continue
+            for measure in ("assistance_required", "demonstrated_ability"):
+                scope = f"{activity}:{measure}"
+                if scope in persisted_scopes:
+                    continue
+                track = (profile.get("measure_profiles") or {}).get(measure) or {}
+                occasions = track.get("occasions") or []
+                if not occasions or track.get("occasions_truncated"):
+                    continue
+                historical = [
+                    item for item in occasions
+                    if item.get("occurred_at") and _baseline_utc(item["occurred_at"]) < baseline_cutoff
+                ]
+                if not historical or any(item.get("conflicting") for item in historical):
+                    continue
+                levels = {item.get("level") for item in historical}
+                if len(levels) != 1:
+                    continue
+                level = next(iter(levels))
+                if not level:
+                    continue
+                days = {_baseline_utc(item["occurred_at"]).date() for item in historical}
+                confidence = _baseline_confidence_for_history(
+                    coverage_complete=True, history_truncated=False,
+                    event_count=len(historical), distinct_observation_days=len(days),
+                )
+                if confidence != BaselineConfidence.HIGH:
+                    continue
+                window_start = min(_baseline_utc(item["occurred_at"]) for item in historical)
+                window_end = baseline_cutoff
+                if window_end <= window_start:
+                    continue
+                coverage = assess_observation_coverage(
+                    db, person_id, "functional_activity", window_start, window_end, scope,
+                )
+                if coverage.get("coverage_status") != "covered" or coverage.get("coverage_fraction") != 1.0:
+                    continue
+                baseline_evidence_ids = sorted({
+                    str(evidence_id) for item in historical
+                    for evidence_id in (item.get("evidence_ids") or []) if evidence_id
+                })
+                if not baseline_evidence_ids:
+                    continue
+                eligible.append({
+                    "baseline_id": None,
+                    "activity": activity,
+                    "measure": measure,
+                    "level": level,
+                    "window_start": window_start,
+                    "window_end": window_end,
+                    "event_count": len(historical),
+                    "distinct_observation_days": len(days),
+                    "confidence": confidence.value,
+                    "coverage_status": "covered",
+                    "coverage_fraction": 1.0,
+                    "history_completeness": "complete",
+                    "documentation_bias_flag": False,
+                    "evidence_ids": baseline_evidence_ids,
+                    "qualification": "coverage_qualified_personal_historical_baseline",
+                    "baseline_source": "derived_read_only_from_accepted_lcr_observations",
+                })
     return eligible
+
+
+def _baseline_utc(value: datetime | str) -> datetime:
+    if isinstance(value, str):
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    else:
+        parsed = value
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 
