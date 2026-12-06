@@ -777,6 +777,9 @@ def _persist_structured_medication_treatment_questions(
                 existing.context = list(existing.context or []) + [context_item]
                 existing.intended_answerer_role = "professional"
                 existing.intended_answerer_label = "Prescribing healthcare professional or pharmacist"
+                existing.claim_id = existing.claim_id or claim_id
+                existing.necessity = "necessary"
+                existing.necessity_rationale = rationale
                 existing.priority = Priority.HIGH
                 _record_open_question_revision(
                     db, existing, before_state=before_state, change_kind="source_added",
