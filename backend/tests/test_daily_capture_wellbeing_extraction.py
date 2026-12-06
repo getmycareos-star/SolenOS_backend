@@ -149,3 +149,17 @@ def test_daily_capture_distinguishes_chewing_swallowing_and_eating_assistance():
     assert chewing["normalized_value"] == "chewing_difficulty_reported"
     assert swallowing["normalized_value"] == "swallowing_difficulty_reported"
     assert assistance["normalized_value"] == "eating_assistance_reported"
+
+
+
+def test_daily_capture_normalizes_fluid_ounce_and_decimal_sleep_units_without_rounding():
+    fluid = normalize_source_grounded_wellbeing_detail(
+        source_text="He drank 8 fl oz of water.",
+        observation_text="He drank 8 fl oz of water",
+    )
+    sleep = normalize_source_grounded_wellbeing_detail(
+        source_text="She slept for 1.5 hours.",
+        observation_text="She slept for 1.5 hours",
+    )
+    assert (fluid["attribute"], fluid["normalized_value"], fluid["units"]) == ("fluid_intake", "8", "fl_oz")
+    assert (sleep["attribute"], sleep["normalized_value"], sleep["units"]) == ("sleep_duration", "1.5", "hours")
