@@ -437,7 +437,15 @@ def _conversation_context(
 _ENTITY_DOMAIN_PATTERNS = {
     "medication": re.compile(r"\b(?:medication|medicine|medicines|drug|drugs|dose|dosage|prescription|tablet|pill)\b", re.I),
     "clinical_instruction": re.compile(r"\b(?:discharge instructions?|follow[- ]up instructions?|clinical recommendations?|recommendations?)\b", re.I),
-    "clinical_question": re.compile(r"\b(?:unanswered questions?|open questions?|questions? still (?:open|unanswered)|awaiting an answer|awaiting response)\b", re.I),
+    "clinical_question": re.compile(
+        r"\b(?:unanswered|open|outstanding|unresolved) questions?\b"
+        r"|\bquestions? still (?:open|unanswered|unresolved|outstanding)\b"
+        r"|\bawaiting (?:an )?answer\b|\bawaiting response\b"
+        r"|\bconsultation questions?\b"
+        r"|\bquestions? from (?:the )?(?:visit|appointment|consultation)\b"
+        r"|\bquestions? to ask (?:the )?(?:doctor|clinic|provider)\b",
+        re.I,
+    ),
     "investigation": re.compile(r"\b(?:investigation|investigations|test|tests|lab|laboratory|blood work|imaging|scan|result|results)\b", re.I),
     "referral": re.compile(r"\b(?:referral|referrals|referred|specialist|specialty)\b", re.I),
     "hospital_transition": re.compile(r"\b(?:hospital admission|hospital discharge|admitted|discharged|hospital stay)\b", re.I),
