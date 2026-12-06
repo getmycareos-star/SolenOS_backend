@@ -1021,3 +1021,22 @@ def test_incident_journal_decoder_rejects_unhashable_supervision_supersession_re
         },
     })
     assert _decode(event) is None
+
+
+def test_superseded_supervision_gap_does_not_block_resolution_when_current_review_set_is_empty():
+    incident = {
+        "id": "incident-corrected",
+        "category": "supervision_or_left_alone",
+        "status": "monitoring",
+        "source_review_state": "linked_sources_current",
+        "journal_integrity_status": "current",
+        "supervision_reviews": [{
+            "review_id": "old-gap",
+            "supervision_need": "continuous_presence",
+            "coverage_status": "gap",
+            "left_alone_outcome": "unsafe_situation_reported",
+        }],
+        "current_supervision_reviews": [],
+        "follow_ups": [],
+    }
+    assert incident_resolution_block_reason(incident) is None
