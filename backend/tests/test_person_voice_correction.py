@@ -478,3 +478,65 @@ def test_postgres_person_voice_decision_rejects_assent_inference_from_no_respons
         },
     )
     assert response.status_code == 422, response.text
+
+
+
+def test_postgres_person_voice_decision_correction_preserves_decision_context_and_history():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice decision correction")
+    created = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "Whether to change the morning routine",
+            "decision_context": "A family discussion was held.",
+            "source_kind": "caregiver_observation",
+            "participation": "unable_to_determine",
+            "outcome": "deferred",
+            "relationship_to_wishes": "unknown",
+        },
+    )
+    assert created.status_code == 201, created.text
+    original = created.json()["assertion"]
+
+    corrected = client.post(
+        f"/api/v1/care-continuity/person-voice/{original['id']}/corrections",
+        headers=headers,
+        json={
+            "asserted_value": "Decision considered: whether to change the morning routine. Participation: shared preference. Outcome: deferred.",
+            "category": "decision_participation",
+            "source_kind": "direct_expression",
+            "contributor_label": "Family caregiver",
+            "communication_method": "supported_communication",
+            "support_used": "Picture choices and extra time.",
+            "event_time_text": "2026-12-06",
+            "correction_reason": "The first entry missed the person's expressed preference.",
+            "expected_assertion_status": "reported",
+            "expected_asserted_value": original["asserted_value"],
+            "decision_under_consideration": "Whether to change the morning routine",
+            "decision_context": "The person was offered picture choices.",
+            "participation": "shared_preference",
+            "person_expression": "I prefer the current routine.",
+            "outcome": "deferred",
+            "relationship_to_wishes": "not_assessed",
+            "rationale": "The family agreed to revisit the question.",
+            "unresolved_questions": "Whether the preference changes at other times.",
+        },
+    )
+    assert corrected.status_code == 201, corrected.text
+    body = corrected.json()
+    assert body["superseded_assertion"]["assertion_status"] == "superseded"
+    replacement = body["replacement_assertion"]
+    assert replacement["source_context"]["record_kind"] == "care_decision_participation"
+    assert replacement["source_context"]["person_expression"] == "I prefer the current routine."
+    assert replacement["source_context"]["participation"] == "shared_preference"
+    assert replacement["source_context"]["assent_inferred"] is False
+
+    db = SessionLocal()
+    try:
+        old = db.query(CareAssertion).filter_by(id=original["id"]).one()
+        new = db.query(CareAssertion).filter_by(id=replacement["id"]).one()
+        assert old.assertion_status == "superseded"
+        assert new.source_context["decision_under_consideration"] == "Whether to change the morning routine"
+    finally:
+        db.close()
