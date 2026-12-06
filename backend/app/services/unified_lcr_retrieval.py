@@ -790,6 +790,12 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                             str(value).strip() for value in (
                                 entry_label, status_text, result_summary,
                                 entry.get("next_action"),
+                                (f"Provider: {interaction.get('provider').strip()}"
+                                 if isinstance(interaction.get("provider"), str) and interaction.get("provider").strip() else None),
+                                (f"Facility: {interaction.get('facility').strip()}"
+                                 if isinstance(interaction.get("facility"), str) and interaction.get("facility").strip() else None),
+                                (f"Visit: {interaction.get('occurred_at').strip()}"
+                                 if isinstance(interaction.get("occurred_at"), str) and interaction.get("occurred_at").strip() else None),
                                 (f"Follow-up owner: {entry.get('owner').strip()}"
                                  if isinstance(entry.get("owner"), str) and entry.get("owner").strip() else None),
                                 (f"Expected answer from: {entry.get('intended_answerer_label').strip()}"
@@ -814,6 +820,10 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                             "healthcare_intended_answerer_label": entry.get("intended_answerer_label"),
                             "healthcare_intended_answerer_role": entry.get("intended_answerer_role"),
                             "healthcare_item_due_at": entry.get("due_at"),
+                            "healthcare_provider": interaction.get("provider"),
+                            "healthcare_facility": interaction.get("facility"),
+                            "healthcare_interaction_type": interaction.get("type"),
+                            "healthcare_interaction_occurred_at": interaction.get("occurred_at"),
                             "workspace_information_status": workspace_information_status,
                             "workspace_freshness_status": freshness_status,
                             "epistemic_status": "caregiver_reported",
