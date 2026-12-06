@@ -525,7 +525,7 @@ def withdraw_family_availability(request: Request, db: Session = Depends(get_db)
 @router.get("/caregiver/adaptation/family-availability")
 def list_family_availability(request: Request, db: Session = Depends(get_db)):
     """Show latest explicit team reports; expired and withdrawn reports are not current."""
-    person_id, _caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     now = datetime.now(timezone.utc)
     rows = db.query(CaregiverAvailabilityReport).filter(
         CaregiverAvailabilityReport.person_id == person_id,
@@ -550,6 +550,7 @@ def list_family_availability(request: Request, db: Session = Depends(get_db)):
         ).first()
         current.append({
             "caregiver_id": row.caregiver_id,
+            "is_mine": str(row.caregiver_id) == str(caregiver_id),
             "caregiver_label": profile.name if profile is not None else "Caregiver",
             "availability_status": row.availability_status if active else "unknown",
             "willingness_status": row.willingness_status if active else "unknown",
