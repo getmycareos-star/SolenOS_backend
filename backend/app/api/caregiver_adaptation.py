@@ -274,6 +274,31 @@ def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
             raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
 
 
+def _capacity_event_data(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(value, dict) or value.get("self_reported") is not True:
+        return None
+    available_time = value.get("available_time")
+    if available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
+        return None
+    capacity = (
+        "very_limited" if available_time == "very_limited"
+        else "limited" if available_time == "limited"
+        else "unknown" if available_time == "unknown"
+        else "normal"
+    )
+    event_data: dict[str, Any] = {
+        "capacity": capacity,
+        "available_time": available_time,
+    }
+    sleep = value.get("sleep")
+    support = value.get("support_available")
+    if sleep in EVENT_VALUE_ALLOWLIST["sleep"]:
+        event_data["sleep"] = sleep
+    if support in EVENT_VALUE_ALLOWLIST["support_available"]:
+        event_data["support_available"] = support
+    return event_data
+
+
 def _profile_json(row: CaregiverAdaptationProfile) -> dict:
     return {
         "version": row.version,
@@ -310,6 +335,9 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
     row = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id
     ).with_for_update().first()
+    previous_capacity_state = (
+        dict(row.capacity_state or {}) if row is not None else {}
+    )
     if row is None:
         if payload.expected_version != 0:
             raise HTTPException(status_code=409, detail="Your settings changed. Refresh and try again.")
@@ -344,6 +372,14 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
             snapshot={"preferences": row.preferences or {}, "capacity_state": row.capacity_state or {}, "care_profile_state": row.care_profile_state},
             change_source="explicit_preference",
         ))
+    if payload.capacity_state is not None and payload.capacity_state != previous_capacity_state:
+        capacity_event_data = _capacity_event_data(payload.capacity_state)
+        if capacity_event_data is not None:
+            db.add(CaregiverAdaptationEvent(
+                id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+                event_type="capacity_check_in", source="caregiver_report",
+                event_data=capacity_event_data, occurred_at=datetime.now(timezone.utc),
+            ))
     db.commit()
     db.refresh(row)
     return _profile_json(row)
