@@ -7,7 +7,7 @@ from datetime import timezone
 from app.core.database import Base
 from app.main import app  # register the complete ORM metadata before create_all
 from app.models.care import Person, Caregiver, Evidence, Correction
-from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency
+from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency, EvidenceReviewRecord
 from app.models.uncertainty import Contradiction, InformationGap
 from app.core.uncertainty_enums import EpistemicState, GapReason, Priority, GapLifecycleStatus
 from app.services.information_integrity import build_information_integrity_overview, reconstruct_revision_backed_history_as_of
@@ -139,10 +139,20 @@ def test_integrity_overview_detects_cross_person_evidence_reference_without_expo
             evidence_ids=["foreign-evidence-id"],
             created_by_caregiver_id=reporter.id,
         ))
+        db.add(EvidenceReviewRecord(
+            id="cross-person-review", evidence_id="foreign-evidence-id",
+            person_id=first.id, review_type="source_confidence",
+            outcome="verified", rationale="Invalid cross-person review fixture.",
+            criteria=["source_identity"], policy_version="test.v1",
+            source_attribution_snapshot="{}",
+            reviewed_by_caregiver_id=reporter.id,
+        ))
         db.commit()
 
         result = build_information_integrity_overview(db, first.id)
         assert result["assertions"]["missing_or_cross_person_evidence_references"] == 1
+        assert result["evidence_reference_integrity"]["unresolvable_references_by_source_family"]["evidence_reviews"] == 1
+        assert result["evidence_reviews"]["latest_reviews_by_evidence_and_type"] == 0
         assert "foreign-evidence-id" not in str(result)
     finally:
         db.close()
