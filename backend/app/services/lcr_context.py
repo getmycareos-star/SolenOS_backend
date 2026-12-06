@@ -3433,12 +3433,17 @@ def build_lcr_context(
             "clinical_diagnosis_made": False,
         }
 
+    from app.services.wellbeing_intelligence import build_wellbeing_assessment
+    wellbeing_source = (result.get("sources") or {}).get("evidence_observations")
+    result["wellbeing_intelligence"] = build_wellbeing_assessment(wellbeing_source)
+
     from app.services.person_understanding import build_person_understanding_projection
     result["person_understanding"] = build_person_understanding_projection(
         person_id=str(person_id),
         historical_understanding=result["historical_understanding"],
         behavioral_intelligence=result.get("behavioral_intelligence"),
         functional_independence=result.get("functional_independence"),
+        wellbeing_intelligence=result.get("wellbeing_intelligence"),
     )
     return result
 
