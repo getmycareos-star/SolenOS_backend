@@ -1,0 +1,111 @@
+from app.services.person_understanding import build_person_understanding_projection
+
+
+def test_person_understanding_composes_seven_dimensions_without_guessing_unknown_subjects():
+    historical = {
+        "retrieval_status": "available",
+        "reproducibility": {"source_snapshot_sha256": "a" * 64},
+        "coverage": {
+            "history_coverage": "complete",
+            "retrieval_scan_complete": True,
+            "retrieval_projection_complete": True,
+            "historical_projection_complete": True,
+        },
+        "personal_baseline_understanding": {
+            "status": "available",
+            "historical_baselines": [{
+                "baseline_id": "baseline-dressing",
+                "subject_type": "daily_activity",
+                "subject_id": "dressing",
+                "baseline_state": "established",
+                "source_record_ids": ["event-1", "event-2"],
+                "interpretation_limit": "Coverage-qualified baseline.",
+            }],
+            "caregiver_designated": {
+                "established": [{
+                    "record_id": "baseline-sleep",
+                    "source_type": "assertions",
+                    "subject_type": "person",
+                    "subject_id": "person-1",
+                    "field": "dementia_profile.usual_sleep",
+                    "content": "Usually sleeps through the night",
+                    "person_id": "person-1",
+                }],
+                "pending_review": [{
+                    "record_id": "baseline-candidate",
+                    "source_type": "evidence_observations",
+                    "subject_type": "daily_activity",
+                    "subject_id": "bathing",
+                    "field": "bathing",
+                    "content": "Needs help bathing",
+                }],
+            },
+        },
+        "changes": [
+            {"record_id": "fall-change", "subject_type": "fall", "subject_id": "fall-risk"},
+            {"record_id": "unknown-change", "subject_type": "unmapped_custom_domain", "subject_id": "unknown"},
+            {"record_id": "other-person-change", "person_id": "person-2", "subject_type": "fall"},
+        ],
+        "patterns": [{"record_id": "mobility-pattern", "subject_type": "mobility", "subject_id": "walking"}],
+        "preferences": [{"record_id": "tea-preference", "value": "Prefers tea with breakfast"}],
+        "conflicts": [{"record_id": "sleep-conflict", "subject_type": "sleep", "subject_id": "night"}],
+        "missing_information": [{"record_id": "medication-gap", "subject_type": "medication", "subject_id": "medication-list"}],
+        "evidence": [{"record_id": "context-1", "source_type": "caregiver_contexts"}],
+    }
+    behavioural = {
+        "status": "available",
+        "behavioural_findings": [{
+            "record_id": "agitation-finding",
+            "category": "agitation",
+            "source_record_ids": ["obs-1", "obs-2"],
+        }],
+    }
+
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding=historical,
+        behavioral_intelligence=behavioural,
+    )
+
+    assert result["status"] == "available"
+    assert result["source_snapshot_sha256"] == "a" * 64
+    assert result["dimensions"]["daily_function_independence"]["personal_baselines"][0]["record_id"] == "baseline-dressing"
+    assert result["dimensions"]["daily_function_independence"]["baseline_status"] == "established"
+    assert result["dimensions"]["daily_function_independence"]["baseline_candidates_pending_review"][0]["record_id"] == "baseline-candidate"
+    assert result["dimensions"]["physical_condition"]["caregiver_designated_baselines"][0]["record_id"] == "baseline-sleep"
+    assert result["dimensions"]["mobility"]["changes"][0]["record_id"] == "fall-change"
+    assert result["dimensions"]["mobility"]["patterns"][0]["record_id"] == "mobility-pattern"
+    assert result["dimensions"]["mood_behaviour"]["behavioural_findings"][0]["record_id"] == "agitation-finding"
+    assert result["dimensions"]["lived_experience"]["preferences"][0]["record_id"] == "tea-preference"
+    assert result["dimensions"]["treatment_health"]["missing_information"][0]["record_id"] == "medication-gap"
+    assert "other-person-change" not in {
+        row["record_id"] for row in result["longitudinal_understanding"]["changes"]
+    }
+    assert any(row["record_id"] == "unknown-change" for row in result["unclassified_records"])
+    assert result["dimensions"]["cognitive_memory"]["status"] == "unknown"
+    assert "does not mean" in result["dimensions"]["cognitive_memory"]["interpretation_limit"]
+
+
+def test_person_understanding_marks_partial_retrieval_instead_of_assuming_empty_domains_are_clear():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "insufficient",
+            "coverage": {
+                "history_coverage": "partial_source_history",
+                "retrieval_scan_complete": False,
+                "retrieval_projection_complete": False,
+                "historical_projection_complete": False,
+            },
+            "personal_baseline_understanding": {"status": "partial"},
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={"status": "unavailable", "behavioural_findings": []},
+    )
+    assert result["status"] == "partial"
+    assert result["dimensions"]["mobility"]["status"] == "partial"
+    assert result["quality"]["retrieval_complete"] is False
