@@ -1494,6 +1494,9 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
                 "observation": source_quote,
                 "source_quote": source_quote,
                 "extraction_method": "test_verbatim",
+                "medication_details": {
+                    "dosage_instructions": "10 mg once daily",
+                },
             }],
             "open_questions": [],
         }
