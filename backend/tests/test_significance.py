@@ -1560,3 +1560,28 @@ def test_personal_baseline_confidence_requires_observations_across_multiple_days
         coverage_complete=True, history_truncated=True,
         event_count=20, distinct_observation_days=10,
     ) == BaselineConfidence.LOW
+
+
+def test_baseline_comparison_preserves_caregiver_coverage_limitations():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.core.change_enums import BaselineConfidence
+    from app.services.baseline import compare_to_baseline
+
+    baseline = SimpleNamespace(
+        window_start=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        window_end=datetime(2025, 6, 1, tzinfo=timezone.utc),
+        event_count=8,
+        frequency_per_period=2.0,
+        confidence=BaselineConfidence.HIGH,
+        is_stable=True,
+        observation_density=1.0,
+        coverage_status="covered",
+        history_completeness="complete",
+        analysis_version="longitudinal-baseline-v6-subject-scope-temporal-confidence",
+    )
+    comparison = compare_to_baseline(baseline, current_count=3)
+    assert comparison["baseline_coverage_status"] == "covered"
+    assert comparison["baseline_history_completeness"] == "complete"
+    assert comparison["baseline_analysis_version"] == baseline.analysis_version
+    assert any("recorded by a caregiver" in value for value in comparison["baseline_coverage_limitations"])
