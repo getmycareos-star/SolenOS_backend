@@ -57,3 +57,37 @@ def test_current_care_projection_keeps_priority_ahead_of_recency_and_breaks_ties
     ordered = sorted(items, key=_current_care_projection_sort_key)
 
     assert [item["id"] for item in ordered] == ["urgent", "a", "b"]
+
+
+def test_current_care_exposes_only_shared_caregiver_perspectives_without_identity_ids():
+    from app.api.care_continuity import _caregiver_shared_perspective_projection
+
+    projected = _caregiver_shared_perspective_projection({
+        "status": "available", "history_complete": True,
+        "different_perspective_count": 1, "has_more": False,
+        "differences": [{
+            "claim_type": "support_preference",
+            "statements": [
+                {"record_id": "p1", "caregiver_id": "private-caregiver-id", "content": "Morning support.", "recorded_at": "2026-12-01T09:00:00Z"},
+                {"record_id": "p2", "caregiver_id": "another-private-id", "content": "Afternoon support.", "recorded_at": "2026-12-02T09:00:00Z"},
+            ],
+            "interpretation_limit": "Do not choose which account is correct.",
+        }],
+    })
+    assert projected["status"] == "available"
+    assert projected["history_complete"] is True
+    assert len(projected["differences"]) == 1
+    assert all("caregiver_id" not in row for row in projected["differences"][0]["statements"])
+    assert projected["differences"][0]["statements"][0]["content"] == "Morning support."
+
+
+def test_current_care_downgrades_incomplete_perspective_history():
+    from app.api.care_continuity import _caregiver_shared_perspective_projection
+
+    projected = _caregiver_shared_perspective_projection({
+        "status": "partial", "history_complete": False,
+        "different_perspective_count": 1,
+        "differences": [{"claim_type": "support", "statements": [{"content": "Report"}]}],
+    })
+    assert projected["status"] == "partial"
+    assert projected["history_complete"] is False
