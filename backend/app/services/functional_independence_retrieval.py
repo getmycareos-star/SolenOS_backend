@@ -35,13 +35,15 @@ def load_functional_independence_baselines(
     source_rows: list[dict[str, Any]] | None = None,
     history_truncated: bool = False,
 ) -> list[dict[str, Any]]:
-    """Load only explicitly qualified, activity-and-measure-specific baselines.
+    """Load persisted or derive read-only activity-and-measure-specific baselines.
 
     The canonical scope is subject_type='functional_activity' and
     subject_id='<activity>:<measure>'. A domain-wide baseline is never reused
-    for a different activity or measure. The baseline must already carry
-    complete coverage, high confidence, stability and active source evidence.
-    This loader does not create or promote baselines.
+    for a different activity or measure. Persisted baselines must already be
+    qualified and source-backed. A derived reference requires stable accepted
+    LCR history, an untruncated scan, high-confidence observation density and
+    exact fully covered subject-level observation coverage. No baseline row
+    or accepted care fact is written by this loader.
     """
     from datetime import datetime, timezone
 
