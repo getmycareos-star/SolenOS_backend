@@ -504,3 +504,28 @@ This increment does not complete claim-level semantic entailment, full historica
 - PostgreSQL acceptance coverage now exercises the deterministic Companion claim validator against a persisted same-person event: an exact attributed source quote is accepted and an unsupported mobility-worsening paraphrase is rejected. Real Qwen generation remains a separate live-inference gate.
 
 - Companion now returns the existing deterministic low-capacity support response mode when a Qwen answer remains unsupported after the bounded repair attempt. The rejected model text is not returned as the caregiver answer; the response is marked ai_generated=false, grounding_status=insufficient_evidence, and no LCR write occurs. A separate direct safety fallback is used for critical messages. The frontend already recognizes this response mode, so no frontend change was needed. Regression assertions were updated; execution remains pending.
+
+
+## Intelligence Engine direct-main increment — 2026-12-06
+
+**State: implemented in source; exact-main verification pending. Do not mark the broader Intelligence Engine complete.**
+
+- [x] Add bounded reverse claim-dependency impact traversal with deterministic paths, cycle detection, and explicit edge/node/depth truncation status.
+- [x] Expose an authenticated same-person claim impact projection with latest known assessments and no automatic invalidation.
+- [x] Add a person-scoped relationship projection over versioned care-record relationship rows.
+- [x] Validate both relationship endpoints against canonical same-person records before classifying a link as active.
+- [x] Preserve endpoint descriptions and event/record times for the model and caregiver current-care projection.
+- [x] Preserve relationship version history and retractions; do not interpret association as causation.
+- [x] Add historical decision/outcome understanding that keeps decisions, intended outcomes and reported outcomes separate.
+- [x] Validate decision parent, evidence and event references against the same care recipient.
+- [x] Only create missing-outcome follow-up candidates when bounded decision and outcome history is complete; keep truncated history explicitly partial.
+- [x] Add a separate bounded (maximum 200 rows per source) full-history decision/outcome read for current-care follow-up evaluation.
+- [x] Add plain-English caregiver UI for complete relationship links and decisions that need an outcome check.
+- [x] Preserve structured observation source passage, source spans, negation, hedging, ambiguity and observation frame in claim provenance.
+- [x] Validate optional source-span coordinates against exact persisted evidence text during claim assessment.
+- [x] Reject supporting claim assessments that drop structured observation negation, hedging or ambiguity, or refer only to superseded observation passages.
+- [ ] Run focused claim-provenance and historical-understanding tests on the exact final main SHA.
+- [ ] Run PostgreSQL relationship endpoint isolation, decision/outcome continuity, and claim-assessment qualifier/span integration tests on the exact final main SHA.
+- [ ] Run complete backend CI, PostgreSQL migration validation, backup/restore, and frontend browser/type checks on exact final SHAs.
+- [ ] Validate real Qwen outputs and caregiver-visible summaries against messy multi-caregiver dementia scenarios.
+- [ ] General semantic entailment across arbitrary paraphrases, complete causal inference, full historical reconstruction and automated dependency-wide invalidation remain incomplete.
