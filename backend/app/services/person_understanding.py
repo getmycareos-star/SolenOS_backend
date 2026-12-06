@@ -263,6 +263,13 @@ def build_person_understanding_projection(
             )
             if record_id
         })
+        evidence_ids = sorted(set(evidence_ids) | {
+            str(evidence_id)
+            for pattern in projection.get("wellbeing_patterns", [])
+            if isinstance(pattern, dict)
+            for evidence_id in (pattern.get("evidence_ids") or [])
+            if evidence_id
+        })
         projection["evidence_record_ids"] = evidence_ids
         evidence_rows = projection["evidence"]
         event_days = {
@@ -288,7 +295,10 @@ def build_person_understanding_projection(
                 "These counts describe recorded reporting activity only. They do not establish how often the person was observed."
             ),
         }
-        has_data = bool(evidence_ids or evidence_rows)
+        has_data = bool(
+            evidence_ids or evidence_rows
+            or projection.get("wellbeing_patterns")
+        )
         any_dimension_data = any_dimension_data or has_data
         active_baselines = [
             row for row in projection["personal_baselines"]
@@ -323,6 +333,10 @@ def build_person_understanding_projection(
     source_snapshot = historical.get("reproducibility")
     if not isinstance(source_snapshot, dict):
         source_snapshot = {}
+    wellbeing_retrieval_complete = (
+        wellbeing.get("status") == "available"
+        and wellbeing.get("history_complete") is True
+    )
     functional_retrieval_complete = (
         not functional_input_provided
         or (
@@ -331,8 +345,8 @@ def build_person_understanding_projection(
         )
     )
     global_status = (
-        "available" if retrieval_complete and functional_retrieval_complete and any_dimension_data
-        else "unknown" if retrieval_complete and functional_retrieval_complete
+        "available" if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete and any_dimension_data
+        else "unknown" if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
         else "partial"
     )
     return {
@@ -345,6 +359,7 @@ def build_person_understanding_projection(
         "dimensions": dimensions,
         "wellbeing_intelligence": {
             "status": wellbeing.get("status", "unavailable"),
+            "retrieval_complete": wellbeing_retrieval_complete,
             "history_complete": wellbeing.get("history_complete", False),
             "patterns": wellbeing_patterns[:20],
             "interpretation_limit": wellbeing.get("interpretation_limit"),
