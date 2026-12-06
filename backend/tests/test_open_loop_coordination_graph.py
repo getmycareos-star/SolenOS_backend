@@ -233,3 +233,91 @@ def test_appointment_followup_refresh_cannot_clear_a_mandatory_dependency_block(
     )
     assert attempted_open.status_code == 409, attempted_open.text
 
+def test_reopened_prerequisite_flags_closed_dependents_until_caregiver_review():
+    client = TestClient(app)
+    headers = _session(client)
+    prerequisite = _loop(client, headers, "Clinic response")
+    completed_step = _loop(client, headers, "Arrange the follow-up appointment")
+
+    linked = _add_dependency(client, headers, completed_step["id"], prerequisite["id"])
+    assert linked.status_code == 200, linked.text
+
+    # Construct a previously verified completion while the prerequisite is
+    # closed, then add a downstream item that relies on that completion.
+    db = TestSessionLocal()
+    try:
+        source = db.query(OpenLoopRecord).filter_by(id=prerequisite["id"]).one()
+        source.status = "closed"
+        source.outcome_status = "outcome_verified"
+        source.closure_result = "verified"
+        source.closed_at = datetime.now(timezone.utc)
+        source.version += 1
+
+        completed = db.query(OpenLoopRecord).filter_by(id=completed_step["id"]).one()
+        completed.status = "closed"
+        completed.outcome_status = "outcome_verified"
+        completed.closure_result = "verified"
+        completed.closure_evidence = [{"kind": "test", "text": "Verified completion"}]
+        completed.closed_at = datetime.now(timezone.utc)
+        completed.dependency_blocked = False
+        completed.version += 1
+        db.commit()
+    finally:
+        db.close()
+
+    downstream = _loop(client, headers, "Prepare the next care transition")
+    downstream_link = _add_dependency(client, headers, downstream["id"], completed_step["id"])
+    assert downstream_link.status_code == 200, downstream_link.text
+    assert downstream_link.json()["blocked"] is False
+
+    source_now = client.get(f"/api/v1/open-loops/{prerequisite['id']}", headers=headers).json()["loop"]
+    reopened = client.post(
+        f"/api/v1/open-loops/{prerequisite['id']}/reopen",
+        headers=headers,
+        json={
+            "text": "The earlier clinic response needs to be checked again.",
+            "expected_version": source_now["version"],
+        },
+    )
+    assert reopened.status_code == 200, reopened.text
+
+    completed_now = client.get(f"/api/v1/open-loops/{completed_step['id']}", headers=headers)
+    assert completed_now.status_code == 200, completed_now.text
+    assert completed_now.json()["loop"]["status"] == "closed"
+    assert completed_now.json()["loop"]["dependency_review_required"] is True
+
+    downstream_now = client.get(f"/api/v1/open-loops/{downstream['id']}", headers=headers)
+    assert downstream_now.status_code == 200, downstream_now.text
+    assert downstream_now.json()["loop"]["status"] == "blocked"
+    assert downstream_now.json()["loop"]["dependency_blocked"] is True
+
+    # Even after the original prerequisite is closed again, the old dependent
+    # completion stays under review until a caregiver explicitly confirms it.
+    db = TestSessionLocal()
+    try:
+        source = db.query(OpenLoopRecord).filter_by(id=prerequisite["id"]).one()
+        source.status = "closed"
+        source.outcome_status = "outcome_verified"
+        source.closure_result = "verified"
+        source.closed_at = datetime.now(timezone.utc)
+        source.version += 1
+        db.commit()
+    finally:
+        db.close()
+
+    completed_now = client.get(f"/api/v1/open-loops/{completed_step['id']}", headers=headers).json()["loop"]
+    reviewed = client.post(
+        f"/api/v1/open-loops/{completed_step['id']}/review-dependency",
+        headers=headers,
+        json={
+            "text": "I checked the completed appointment arrangement and it remains valid.",
+            "expected_version": completed_now["version"],
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["loop"]["dependency_review_required"] is False
+
+    downstream_after_review = client.get(f"/api/v1/open-loops/{downstream['id']}", headers=headers)
+    assert downstream_after_review.status_code == 200, downstream_after_review.text
+    assert downstream_after_review.json()["loop"]["status"] == "open"
+
