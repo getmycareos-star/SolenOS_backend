@@ -353,3 +353,60 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
         "automatic_handoffs_created": 0,
         "interpretation": "These are evidence-linked review prompts, not confirmed changes in care needs or assigned tasks.",
     }
+
+
+
+def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> dict[str, Any]:
+    """Validate a caregiver-authored snapshot; never infer capacity or coverage."""
+    need = str(payload.get("supervision_need") or "unknown")
+    coverage = str(payload.get("coverage_status") or "unknown")
+    outcome = str(payload.get("left_alone_outcome") or "unknown")
+    if need not in {"independent", "periodic_check_ins", "continuous_presence", "unknown"}:
+        raise ValueError("Unsupported supervision requirement")
+    if coverage not in {"confirmed", "unconfirmed", "gap", "unknown"}:
+        raise ValueError("Unsupported supervision coverage status")
+    if outcome not in {"no_concern_reported", "concern_reported", "unsafe_situation_reported", "unknown"}:
+        raise ValueError("Unsupported left-alone outcome")
+    context = str(payload.get("context") or "").strip()
+    if len(context) > 1200:
+        raise ValueError("Supervision context is too long")
+    duration = payload.get("exposure_duration_minutes")
+    if duration is not None and (
+        isinstance(duration, bool) or not isinstance(duration, int) or not 0 <= duration <= 10080
+    ):
+        raise ValueError("Exposure duration must be between 0 and 10,080 minutes")
+    event_time = payload.get("event_occurred_at")
+    precision = str(payload.get("event_time_precision") or ("unknown" if not event_time else "approximate"))
+    if precision not in {"exact", "approximate", "date_only", "unknown"}:
+        raise ValueError("Invalid event time precision")
+    if (precision == "unknown") != (not event_time):
+        raise ValueError("Event time and precision do not agree")
+    if event_time:
+        try:
+            if precision == "date_only":
+                datetime.strptime(str(event_time), "%Y-%m-%d")
+            else:
+                datetime.fromisoformat(str(event_time).replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError("Event time must be a valid ISO 8601 date or timestamp")
+    evidence_ids = payload.get("evidence_ids") or []
+    if not isinstance(evidence_ids, list) or len(evidence_ids) > 50:
+        raise ValueError("Evidence references must be a list of at most 50 IDs")
+    if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) or not value for value in evidence_ids):
+        raise ValueError("Evidence references must contain unique IDs")
+    return {
+        "action": "supervision_review_recorded",
+        "review": {
+            "supervision_need": need,
+            "coverage_status": coverage,
+            "left_alone_outcome": outcome,
+            "exposure_duration_minutes": duration,
+            "context": context or None,
+            "event_occurred_at": str(event_time) if event_time else None,
+            "event_time_precision": precision,
+            "evidence_ids": evidence_ids,
+            "reported_by_caregiver_id": caregiver_id,
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "review_status": "caregiver_report_not_independently_verified",
+        },
+    }
