@@ -3592,6 +3592,25 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                 if isinstance(value.get("wellbeing_intelligence"), dict) else "unavailable",
             "history_complete": (value.get("wellbeing_intelligence") or {}).get("history_complete", False)
                 if isinstance(value.get("wellbeing_intelligence"), dict) else False,
+            "eligible_observations_count": (value.get("wellbeing_intelligence") or {}).get("eligible_observations_count", 0)
+                if isinstance(value.get("wellbeing_intelligence"), dict) else 0,
+            "observations": [
+                {
+                    key: observation.get(key)
+                    for key in (
+                        "record_id", "title", "domain", "attribute", "value",
+                        "units", "occurred_at", "reported_at", "recorded_at",
+                        "epistemic_status", "observer_label", "subject_label",
+                        "evidence_ids", "negated", "hedge_marker",
+                    )
+                    if key in observation
+                }
+                for observation in (
+                    (value.get("wellbeing_intelligence") or {}).get("observations", [])
+                    if isinstance(value.get("wellbeing_intelligence"), dict) else []
+                )[:40]
+                if isinstance(observation, dict)
+            ],
             "patterns": [
                 {
                     key: pattern.get(key)
