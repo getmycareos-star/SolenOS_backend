@@ -508,3 +508,17 @@ def test_shared_assessment_unavailable_source_keeps_empty_observation_schema():
     assert result["observations"] == []
     assert result["eligible_observations_count"] == 0
     assert result["history_complete"] is False
+
+
+
+def test_weight_sequence_excludes_multiple_unreconciled_same_day_weigh_ins():
+    rows = [
+        observation("weight-a", "weight", 5, value="70", units="kg", evidence=["source-a"]),
+        observation("weight-b", "weight", 5, value="71", units="kg", evidence=["source-b"]),
+        observation("weight-c", "weight", 1, value="69", units="kg", evidence=["source-c"]),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    assert not any(
+        item["pattern_type"] == "wellbeing_weight_measurement_sequence"
+        for item in result
+    )
