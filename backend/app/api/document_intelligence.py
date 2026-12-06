@@ -670,6 +670,124 @@ def _medication_document_instruction_conflicts(
     return list(dict.fromkeys(conflicts))
 
 
+def _persist_unmatched_document_medication_question(
+    db: Session,
+    *,
+    person_id: str,
+    caregiver_id: str,
+    evidence_id: str,
+    analysis_id: str,
+    upload: EvidenceUpload,
+    candidate: dict[str, Any],
+    matching_status: str,
+) -> str | None:
+    """Keep an explicit discharge medication change reviewable when no unique LCR record matches."""
+    if candidate.get("field_type") != "medication":
+        return None
+    subject = str(candidate.get("subject") or "").strip()
+    quote = str(candidate.get("source_quote") or "").strip()
+    observation = str(candidate.get("observation") or "").strip()
+    if not subject or not quote:
+        return None
+    change_language = re.search(
+        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|"
+        r"dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|"
+        r"strength changed|new strength|new formulation|route changed|frequency changed|"
+        r"schedule changed|new instructions|new prescription|new medication|newly prescribed|"
+        r"started|start|restart|restarted|resume|resumed)\b",
+        (quote + " " + observation).casefold(),
+    )
+    if not change_language:
+        return None
+
+    existing_questions = db.query(OpenQuestion).filter(
+        OpenQuestion.person_id == person_id,
+        OpenQuestion.subject_type.in_(("medication", "medication_report")),
+        OpenQuestion.intended_answerer_role == "professional",
+        OpenQuestion.status == "open",
+    ).all()
+    for question in existing_questions:
+        context_items = question.context if isinstance(question.context, list) else []
+        same_candidate = any(
+            isinstance(item, dict)
+            and item.get("source_sha256") == upload.sha256
+            and str(item.get("candidate_subject") or "").casefold() == subject.casefold()
+            for item in context_items
+        )
+        if not same_candidate:
+            continue
+        if evidence_id not in (question.evidence_ids or []):
+            question.evidence_ids = list(dict.fromkeys([
+                *(str(value) for value in (question.evidence_ids or [])),
+                evidence_id,
+            ]))
+        if not any(
+            isinstance(item, dict) and item.get("document_evidence_id") == evidence_id
+            for item in context_items
+        ):
+            context_items.append({
+                "source_kind": "duplicate_document_candidate",
+                "document_evidence_id": evidence_id,
+                "analysis_id": analysis_id,
+                "source_sha256": upload.sha256,
+                "candidate_subject": subject,
+                "source_quote": quote,
+                "candidate_observation": observation,
+                "matching_status": matching_status,
+            })
+            question.context = context_items
+        db.add(question)
+        db.flush()
+        return str(question.id)
+
+    rationale = (
+        "A hospital document explicitly reports a medication change, but SolenOS could not "
+        "link it to exactly one saved medication record."
+    )
+    question = OpenQuestion(
+        person_id=person_id,
+        question=(
+            f"The hospital document reports a change to {subject}, but this medicine has not "
+            "been matched to one saved medicine record. Find or add the correct medicine record, "
+            "then confirm the current instructions with the prescribing clinician or pharmacist "
+            "before anyone acts on it. SolenOS has not changed the medication record."
+        ),
+        subject_type="medication_report",
+        subject_id=f"document:{evidence_id}:{(candidate.get('canonical_candidate') or {}).get('candidate_id') or uuid.uuid4()}",
+        claim_id=None,
+        intended_answerer_role="professional",
+        intended_answerer_label="Prescribing professional or pharmacist",
+        necessity="necessary",
+        necessity_rationale=rationale,
+        status="open",
+        priority=Priority.HIGH,
+        evidence_ids=[evidence_id],
+        context=[{
+            "source_kind": "document_extraction",
+            "document_evidence_id": evidence_id,
+            "source_record_refs": [{"record_type": "evidence", "record_id": evidence_id}],
+            "analysis_id": analysis_id,
+            "source_sha256": upload.sha256,
+            "page_number": candidate.get("page_number"),
+            "candidate_subject": subject,
+            "reported_medication_name": subject,
+            "candidate_observation": observation,
+            "source_quote": quote,
+            "reported_change_kind": "document_reported_medication_change",
+            "matching_status": matching_status,
+            "candidate_medication_details": (
+                (candidate.get("canonical_candidate") or {}).get("medication_details")
+                if isinstance(candidate.get("canonical_candidate"), dict) else None
+            ),
+            "interpretation": "unmatched_document_report_not_a_current_medication_instruction",
+        }],
+        created_by_caregiver_id=caregiver_id,
+    )
+    db.add(question)
+    db.flush()
+    return str(question.id)
+
+
 def _persist_medication_document_conflict_question(
     db: Session,
     *,
