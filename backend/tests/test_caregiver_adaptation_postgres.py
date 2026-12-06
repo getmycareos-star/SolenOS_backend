@@ -552,7 +552,7 @@ def test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causalit
         json={
             "event_type": "adaptation_feedback",
             "source": "caregiver_report",
-            "event_data": {"usefulness": "helpful"},
+            "event_data": {"usefulness": "helpful", "effort_change": "a_little_less", "workflow": "daily_care"},
         },
     )
     assert feedback.status_code == 201, feedback.text
@@ -560,6 +560,8 @@ def test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causalit
     assert summary.status_code == 200, summary.text
     assert summary.json()["caregiver_reported_feedback_count"] == 1
     assert summary.json()["caregiver_reported_helpful"] == 1
+    assert summary.json()["effort_observations_90d"] == 1
+    assert summary.json()["effort_change_distribution_90d"]["a_little_less"] == 1
     assert summary.json()["workflow_activity"] == {}
     assert summary.json()["workflow_activity_consent"] == "not_enabled"
     assert summary.json()["time_saved_measurement"] == "not_available"
