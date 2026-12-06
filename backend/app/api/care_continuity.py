@@ -2552,6 +2552,16 @@ def medication_treatment_continuity_intelligence(
             "asked_at": _iso(question.asked_at),
             "status": question.status,
             "evidence_ids": list(question.evidence_ids or [])[:20],
+            "reported_change_kinds": list(dict.fromkeys(
+                str(item.get("reported_change_kind"))
+                for item in (question.context or [])
+                if isinstance(item, dict) and item.get("reported_change_kind")
+            )),
+            "source_fields": list(dict.fromkeys(
+                str(item.get("source_field"))
+                for item in (question.context or [])
+                if isinstance(item, dict) and item.get("source_field")
+            )),
         }
         for question in unresolved_questions
     ]
@@ -2924,11 +2934,19 @@ def review_medication_change_question(
     confirmation_details = str(payload.get("confirmation_details") or "").strip()
     if len(confirmation_details) < 8 or len(confirmation_details) > 1000:
         raise HTTPException(status_code=422, detail="Add confirmation details between 8 and 1,000 characters")
-    try:
-        review_days = int(payload.get("review_after_days", 30))
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail="Review interval must be a whole number of days") from exc
-    if review_days < 1 or review_days > 3650:
+    raw_review_days = payload.get("review_after_days")
+    if raw_review_days is None:
+        # Preserve the medication's existing review interval. Do not invent a
+        # new interval merely because a caregiver reported a professional call.
+        review_days = source_claim.review_after_days
+    else:
+        if isinstance(raw_review_days, bool):
+            raise HTTPException(status_code=422, detail="Review interval must be a whole number of days")
+        try:
+            review_days = int(raw_review_days)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Review interval must be a whole number of days") from exc
+    if review_days is not None and (review_days < 1 or review_days > 3650):
         raise HTTPException(status_code=422, detail="Review interval must be between 1 and 3,650 days")
 
     evidence_ids = list(dict.fromkeys(str(value) for value in (question.evidence_ids or []) if value))
