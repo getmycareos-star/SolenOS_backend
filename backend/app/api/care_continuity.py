@@ -2154,7 +2154,12 @@ def read_lcr_context(
 
 
 @router.get("/medications")
-def current_medication_records(request: Request, db: Session = Depends(get_db)):
+def current_medication_records(
+    request: Request,
+    db: Session = Depends(get_db),
+    *,
+    include_inactive: bool = False,
+):
     """Return reviewed current medication assertions and pending reports separately.
 
     Historical medication events are deliberately not promoted into the current list.
@@ -2225,7 +2230,63 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
 
         name_claim = accepted_current(("name", "medication_name"))
         status_claim = accepted_current(("status", "medication_status"))
-        if not name_claim or not status_claim or str(status_claim.asserted_value).strip().casefold() != "active":
+        status_value = str(status_claim.asserted_value or "").strip().casefold() if status_claim else ""
+        if name_claim and status_claim and status_value != "active" and include_inactive:
+            dose_claim = accepted_current(("dose", "medication_dose", "prescribed_dose"))
+            strength_claim = accepted_current(("strength", "medication_strength"))
+            instruction_claims = {
+                field: accepted_current(aliases)
+                for field, aliases in (
+                    ("formulation", ("formulation", "medication_formulation")),
+                    ("route", ("route", "medication_route")),
+                    ("frequency", ("frequency", "medication_frequency")),
+                    ("schedule", ("schedule", "medication_schedule", "administration_time")),
+                    ("prescriber", ("prescriber", "medication_prescriber", "prescribing_professional")),
+                    ("effective_from", ("effective_from", "start_date")),
+                    ("effective_to", ("effective_to", "end_date")),
+                    ("pharmacy", ("pharmacy", "medication_pharmacy")),
+                )
+            }
+            active_records.append({
+                "medication_id": subject_id,
+                "name": str(name_claim.asserted_value).strip(),
+                "dose": str(dose_claim.asserted_value).strip() if dose_claim else None,
+                "strength": str(strength_claim.asserted_value).strip() if strength_claim else None,
+                "instructions": {
+                    field: str(claim.asserted_value).strip()
+                    for field, claim in instruction_claims.items()
+                    if claim is not None
+                },
+                "status": status_value,
+                "reported_status": status_value,
+                "record_status": "caregiver_reviewed_historical_status_report",
+                "status_assertion_id": str(status_claim.id),
+                "epistemic_state": status_claim.epistemic_state,
+                "source_label": name_claim.source_label,
+                "source_text": name_claim.source_text,
+                "evidence_ids": list(dict.fromkeys([
+                    *(str(value) for value in (name_claim.evidence_ids or [])),
+                    *(str(value) for value in (status_claim.evidence_ids or [])),
+                ])),
+                "recorded_at": status_claim.recorded_at,
+                "review_after_days": status_claim.review_after_days,
+                "assertion_refs": {
+                    "name": str(name_claim.id),
+                    "status": str(status_claim.id),
+                    "dose": str(dose_claim.id) if dose_claim else None,
+                    "strength": str(strength_claim.id) if strength_claim else None,
+                    **{
+                        field: str(claim.id)
+                        for field, claim in instruction_claims.items()
+                        if claim is not None
+                    },
+                },
+                "interpretation_limit": (
+                    "This is a caregiver-reviewed historical medication status report, not a current active prescription."
+                ),
+            })
+            continue
+        if not name_claim or not status_claim or status_value != "active":
             def pending_claim(field_names: tuple[str, ...]) -> CareAssertion | None:
                 candidates = [claim for field_name in field_names for claim in by_field.get(field_name, [])]
                 live = [item for item in candidates if item.assertion_status in {"reported", "review_required", "accepted", "caregiver_reviewed"}]
@@ -2335,6 +2396,8 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                 if claim is not None
             },
             "status": "active",
+            "reported_status": "active",
+            "status_assertion_id": str(status_claim.id),
             "record_status": "caregiver_reviewed_current_report",
             "epistemic_state": name_claim.epistemic_state,
             "source_label": name_claim.source_label,
