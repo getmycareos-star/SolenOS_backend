@@ -537,3 +537,17 @@ def test_wellbeing_pattern_preserves_source_subject_label():
     )
     assert recurrence["subject_label"] == "Mother"
     assert all(record["subject_label"] == "Mother" for record in recurrence["records"])
+
+
+
+def test_reported_state_sequence_does_not_choose_between_conflicting_same_day_reports():
+    rows = [
+        observation("appetite-a", "appetite", 3, value="reduced_appetite_or_intake", evidence=["source-a"]),
+        observation("appetite-b", "appetite", 3, value="usual_or_good_appetite", evidence=["source-b"]),
+        observation("appetite-c", "appetite", 1, value="usual_or_good_appetite", evidence=["source-c"]),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    assert not any(
+        item["pattern_type"] == "wellbeing_reported_state_sequence"
+        for item in result
+    )
