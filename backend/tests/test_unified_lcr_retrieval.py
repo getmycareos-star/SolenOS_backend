@@ -928,7 +928,19 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
         assert temporal_context["retrieval_contract"]["temporal_window"]["basis"] == "explicit_user_temporal_expression"
         assert "daily-care-event" in {row["id"] for row in temporal_context["sources"]["events"]["items"]}
         journey_events = journey_context["sources"]["events"]
-        assert journey_context["history_coverage"] == "complete_history_scan_ranked_subset"
+        # This isolated fixture deliberately creates only the source tables
+        # needed by this scenario, not the entire production LCR schema.
+        # The events source can be completely scanned while the overall care
+        # history must remain partial because other required/optional sources
+        # are unavailable. Never turn a complete per-source scan into a false
+        # claim that the entire care history was searched.
+        assert journey_context["history_coverage"] == "partial_source_history"
+        coverage = journey_context["historical_understanding"]["coverage"]
+        assert (
+            coverage["missing_required_sources"]
+            or coverage["missing_optional_sources"]
+            or not coverage["retrieval_scan_complete"]
+        )
         assert journey_events["candidate_scan_complete"] is True
         assert journey_events["candidate_count"] == 4
         assert journey_events["has_more"] is False
