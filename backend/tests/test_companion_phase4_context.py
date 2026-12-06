@@ -27,6 +27,8 @@ def test_question_intents_cover_phase_four_questions():
         "What information is uncertain?": "uncertainty",
         "What information is missing?": "missing_information",
         "What does the person prefer?": "person_preferences",
+        "Who is this person?": "person_identity",
+        "Tell me about her life story and interests.": "person_identity",
         "Which wishes should caregivers consider?": "person_wishes",
         "What should be clarified with another caregiver?": "caregiver_clarification",
         "What may be useful to discuss with a healthcare professional?": "professional_discussion",
