@@ -316,3 +316,84 @@ def test_postgres_significance_review_history_returns_latest_page_and_true_curre
     assert body["reviews"][0]["reason"] == "Historical review decision number 5."
     assert body["reviews"][-1]["reason"] == "Historical review decision number 204."
     assert body["review_status"] == "follow_up"
+
+def test_postgres_approved_privacy_erasure_removes_significance_review_history(monkeypatch):
+    """The real erasure path must remove review history without disabling TRUNCATE protection."""
+    from app.api.privacy_requests import (
+        PrivacyDeletionFulfilment,
+        fulfil_approved_deletion,
+    )
+
+    monkeypatch.setenv("SOLENOS_PRIVACY_REVIEWER_TOKEN", "p" * 40)
+    monkeypatch.setenv("SOLENOS_PRIVACY_REVIEWER_ID", "primary-privacy-reviewer")
+    client = TestClient(app)
+    owner, owner_headers = _session(client, "Significance review erasure owner")
+    assessment_id, source_id = _assessment(owner["person"]["id"])
+
+    review = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=owner_headers,
+        json={
+            "action": "acknowledge",
+            "reason": "Reviewed the generated assessment and its source evidence.",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert review.status_code == 201, review.text
+    review_id = review.json()["review"]["id"]
+
+    submitted = client.post(
+        "/api/v1/privacy/requests",
+        headers=owner_headers,
+        json={
+            "request_type": "deletion",
+            "authority_basis": "self",
+            "authority_attested": True,
+        },
+    )
+    assert submitted.status_code == 201, submitted.text
+    request_id = submitted.json()["id"]
+
+    approved = client.post(
+        f"/api/v1/privacy/requests/{request_id}/review",
+        headers={"X-SolenOS-Privacy-Reviewer-Token": "p" * 40},
+        json={
+            "decision": "approve",
+            "review_basis": "Reviewed the synthetic identity and authority evidence.",
+            "authority_evidence_checked": "Synthetic CI identity and authority fixture.",
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved_pending_fulfilment_assessment"
+
+    deletion_db = SessionLocal()
+    try:
+        result = fulfil_approved_deletion(
+            request_id,
+            PrivacyDeletionFulfilment(
+                backup_erasure_verified=True,
+                backup_retention_evidence=(
+                    "Synthetic CI fixture is isolated and absent from retained backups."
+                ),
+            ),
+            "independent-erasure-reviewer",
+            deletion_db,
+        )
+        assert result["status"] == "fulfilled"
+    finally:
+        deletion_db.close()
+
+    verification_db = SessionLocal()
+    try:
+        assert verification_db.query(SignificanceAssessmentReviewEvent).filter_by(
+            id=review_id
+        ).count() == 0
+        assert verification_db.query(SignificanceAssessment).filter_by(
+            id=assessment_id
+        ).count() == 0
+        assert verification_db.query(SignificanceAssessmentEvidence).filter_by(
+            assessment_id=assessment_id
+        ).count() == 0
+    finally:
+        verification_db.close()
