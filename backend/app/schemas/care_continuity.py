@@ -162,6 +162,8 @@ class EvidenceClaimLinkInput(BaseModel):
     evidence_id: str = Field(min_length=1, max_length=160)
     relationship: Literal["supports", "partial_support", "scope_limited", "contradicts", "neutral"] 
     source_passage: Optional[str] = Field(default=None, max_length=12000)
+    source_span_start: Optional[int] = Field(default=None, ge=0, le=1000000)
+    source_span_end: Optional[int] = Field(default=None, ge=1, le=1000000)
     scope_note: Optional[str] = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
@@ -169,6 +171,14 @@ class EvidenceClaimLinkInput(BaseModel):
         if self.relationship in {"supports", "partial_support", "scope_limited", "contradicts"}:
             if not (self.source_passage or "").strip():
                 raise ValueError("source_passage is required for support, contradiction, and scope-limited links")
+        if (self.source_span_start is None) != (self.source_span_end is None):
+            raise ValueError("source_span_start and source_span_end must be supplied together")
+        if (
+            self.source_span_start is not None
+            and self.source_span_end is not None
+            and self.source_span_end <= self.source_span_start
+        ):
+            raise ValueError("source_span_end must be greater than source_span_start")
         return self
 
 
