@@ -20,6 +20,7 @@ from app.models.uncertainty import OpenQuestion
 
 main_module = importlib.import_module("app.main")
 intelligence_module = importlib.import_module("app.api.document_intelligence")
+appointment_workspace_module = importlib.import_module("app.api.appointment_workspace")
 execution_module = importlib.import_module("app.services.care_continuity_execution")
 lifecycle_module = importlib.import_module("app.api.document_lifecycle")
 app = main_module.app
@@ -1499,3 +1500,66 @@ def test_unmatched_document_medication_question_is_not_created_without_explicit_
 )
 def test_reported_medication_change_kind_preserves_negation(source_text, expected):
     assert intelligence_module._reported_medication_change_kind(source_text) == expected
+
+
+@pytest.mark.parametrize(
+    ("source_text", "expected"),
+    [
+        ("The discharge note says Metformin was discontinued.", "discontinuation_reported"),
+        ("The doctor restarted Metformin.", "restart_or_resumption_reported"),
+        ("Metformin was held until the review.", "temporary_hold_reported"),
+        ("Do not stop Metformin.", None),
+        ("Metformin was not discontinued.", None),
+        ("There is no discontinuation of Metformin.", None),
+        ("Metformin should not be stopped.", None),
+        ("Metformin was not discontinued, but the dose changed.", "medication_instruction_change_reported"),
+        ("The dose increased to 10 mg.", "medication_instruction_change_reported"),
+        ("No change was made to Metformin.", None),
+    ],
+)
+def test_appointment_medication_change_classifier_respects_negation(source_text, expected):
+    assert appointment_workspace_module._appointment_medication_change_kind(source_text) == expected
+
+
+def test_appointment_medication_match_normalizes_punctuation_but_keeps_strength():
+    records = [
+        {"medication_id": "med-1", "name": "Metformin 500 mg", "status": "active"},
+    ]
+    status, match, matches = appointment_workspace_module._match_appointment_medication_records(
+        "The discharge list says METFORMIN 500-mg was discontinued.",
+        records,
+    )
+    assert status == "unique_current_medication_match"
+    assert match["medication_id"] == "med-1"
+    assert [item["medication_id"] for item in matches] == ["med-1"]
+
+
+def test_appointment_medication_match_does_not_match_a_partial_name_or_wrong_strength():
+    records = [
+        {"medication_id": "med-1", "name": "Metformin 500 mg", "status": "active"},
+    ]
+    for quote in (
+        "Metformin XR 500 mg was discontinued.",
+        "Metformina 500 mg was discontinued.",
+        "Metformin 1000 mg was discontinued.",
+    ):
+        status, match, matches = appointment_workspace_module._match_appointment_medication_records(
+            quote, records
+        )
+        assert status == "no_exact_reviewed_medication_record_match"
+        assert match is None
+        assert matches == []
+
+
+def test_appointment_medication_match_keeps_distinct_duplicate_records_ambiguous():
+    records = [
+        {"medication_id": "med-1", "name": "Metformin 500 mg", "status": "active"},
+        {"medication_id": "med-1", "name": "Metformin 500 mg", "status": "active"},
+        {"medication_id": "med-2", "name": "Metformin 500-mg", "status": "discontinued"},
+    ]
+    status, match, matches = appointment_workspace_module._match_appointment_medication_records(
+        "Metformin 500 mg was restarted.", records
+    )
+    assert status == "ambiguous_existing_medication_record_match"
+    assert match is None
+    assert {item["medication_id"] for item in matches} == {"med-1", "med-2"}
