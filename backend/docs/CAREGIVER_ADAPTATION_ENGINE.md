@@ -44,7 +44,7 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 
 ## Current integrations
 
-- The existing Care Profile Layer now bootstraps from and persists to the caregiver-scoped PostgreSQL record; the in-memory Map is only a same-session cache for identified telemetry users. Anonymous processing does not use a shared process-global profile key.
+- The existing Care Profile Layer now bootstraps from and persists to the caregiver-scoped PostgreSQL record; the analysis pipeline bypasses the process-global Map and uses the authenticated PostgreSQL scope. The legacy Map remains available only to explicit non-pipeline callers; anonymous pipeline requests do not use a shared process-global profile key.
 - Workspace Settings: optional support preferences, caregiver capacity check-in, burden source report, family capacity summary, usefulness feedback, and revision restore.
 - Daily Care: reduces optional capture choices and hides optional structured-entry prompts when the caregiver has reported limited capacity.
 - Companion: receives allow-listed caregiver-selected preferences and a recent explicit capacity report. Prompt constraints request shorter, lower-demand responses while preserving safety, uncertainty, and source attribution.
