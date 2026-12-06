@@ -308,6 +308,41 @@ def _caregiver_decision_support_projection(value: Any) -> dict[str, Any]:
     }
 
 
+
+def _caregiver_shared_perspective_projection(value: Any) -> dict[str, Any]:
+    """Expose only explicitly shared, attributed viewpoints in the caregiver UI."""
+    if not isinstance(value, dict):
+        value = {}
+    differences = []
+    for item in value.get("differences", [])[:3] if isinstance(value.get("differences"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        statements = []
+        for statement in item.get("statements", [])[:6] if isinstance(item.get("statements"), list) else []:
+            if not isinstance(statement, dict):
+                continue
+            statements.append({
+                "record_id": str(statement.get("record_id") or ""),
+                "content": str(statement.get("content") or "")[:500],
+                "recorded_at": _jsonable(statement.get("recorded_at")),
+                "context": str(statement.get("context") or "")[:240] or None,
+            })
+        differences.append({
+            "claim_type": str(item.get("claim_type") or "care topic")[:120],
+            "status": "different_shared_perspectives",
+            "statements": statements,
+            "interpretation_limit": str(item.get("interpretation_limit") or "")[:400],
+        })
+    complete = value.get("history_complete") is True and value.get("status") == "available"
+    return {
+        "status": "available" if complete else value.get("status", "unknown"),
+        "history_complete": complete,
+        "different_perspective_count": value.get("different_perspective_count", len(differences)),
+        "differences": differences,
+        "has_more": bool(value.get("has_more") or len(differences) >= 3),
+        "interpretation_limit": str(value.get("interpretation_limit") or "")[:400],
+    }
+
 def _current_care_projection_sort_key(item: dict[str, Any]) -> tuple[int, float, float, str]:
     """Order same-priority care entries by when care happened, not when it was entered.
 
@@ -4199,6 +4234,9 @@ def current_care_projection(
         ),
         "person_understanding": _caregiver_person_understanding_projection(
             context.get("person_understanding")
+        ),
+        "caregiver_perspectives": _caregiver_shared_perspective_projection(
+            ((context.get("historical_understanding") or {}).get("caregiver_perspectives") or {})
         ),
         "relationship_understanding": {
             "status": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("status", "unknown"),
