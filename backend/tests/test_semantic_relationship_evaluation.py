@@ -80,3 +80,97 @@ def test_missing_event_times_are_explicitly_unresolved_and_bound_is_fail_closed(
     assert result["status"] == "indeterminate_truncated"
     assert result["truncated"] is True
     assert all(item["temporal_status"] == "event_time_unresolved" for item in result["candidates"])
+
+
+def test_not_eating_is_a_positive_reduced_intake_report_not_a_negation():
+    rows = [
+        assertion("a", "poor appetite"),
+        assertion("b", "not eating"),
+    ]
+    result = evaluate_semantic_relationship_candidates(
+        rows, person_id="person-a", minimum_token_overlap=0.1,
+    )
+    assert result["candidate_count"] == 1
+    assert result["candidates"][0]["candidate_relation"] != "possible_contradiction"
+
+
+def test_postgres_adversarial_person_scope_conflict_correction_and_partial_retrieval():
+    import os
+    import uuid
+
+    import pytest
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    pytestmark = pytest.mark.skipif(
+        not os.environ.get("DATABASE_URL"),
+        reason="requires the migrated PostgreSQL integration database",
+    )
+    from app.models.care import Person
+    from app.models.care_continuity import CareAssertion
+
+    database_url = os.environ["DATABASE_URL"]
+    if database_url.startswith("postgresql+psycopg://"):
+        database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    person_a, person_b = f"sem-a-{suffix}", f"sem-b-{suffix}"
+    ids = [f"sem-{label}-{suffix}" for label in ("old", "current", "conflict", "foreign", "partial")]
+    try:
+        with Session() as db:
+            db.add_all([Person(id=person_a, name="Semantic test A"), Person(id=person_b, name="Semantic test B")])
+            db.flush()
+            db.add_all([
+                CareAssertion(
+                    id=ids[0], person_id=person_a, subject_type="person", subject_id=person_a,
+                    field="breathing", assertion_kind="current_state", asserted_value="breathing difficulty",
+                    source_label="Caregiver A", assertion_status="superseded", epistemic_state="reported",
+                    source_context={"setting": "home"},
+                ),
+                CareAssertion(
+                    id=ids[1], person_id=person_a, subject_type="person", subject_id=person_a,
+                    field="breathing", assertion_kind="current_state", asserted_value="breathing difficulty",
+                    source_label="Caregiver A", assertion_status="reported", epistemic_state="reported",
+                    source_context={"setting": "home"},
+                ),
+                CareAssertion(
+                    id=ids[2], person_id=person_a, subject_type="person", subject_id=person_a,
+                    field="breathing", assertion_kind="current_state", asserted_value="no breathing difficulty",
+                    source_label="Caregiver B", assertion_status="reported", epistemic_state="reported",
+                    source_context={"setting": "clinic"},
+                ),
+                CareAssertion(
+                    id=ids[3], person_id=person_b, subject_type="person", subject_id=person_b,
+                    field="breathing", assertion_kind="current_state", asserted_value="breathing difficulty",
+                    source_label="Caregiver C", assertion_status="reported", epistemic_state="reported",
+                    source_context={"setting": "home"},
+                ),
+                CareAssertion(
+                    id=ids[4], person_id=person_a, subject_type="person", subject_id=person_a,
+                    field="breathing", assertion_kind="current_state", asserted_value="breathing difficulty",
+                    source_label="Caregiver A", assertion_status="reported", epistemic_state="reported",
+                    source_context={"setting": "home"},
+                ),
+            ])
+            db.commit()
+
+        # New session proves the candidates are built from durable PostgreSQL rows.
+        with Session() as db:
+            persisted = db.query(CareAssertion).filter(CareAssertion.id.in_(ids)).all()
+            result = evaluate_semantic_relationship_candidates(
+                persisted, person_id=person_a, minimum_token_overlap=0.1, max_pairs=1,
+            )
+            assert result["status"] == "indeterminate_truncated"
+            assert result["truncated"] is True
+            assert result["assertions_considered"] == 4
+            assert all(item["left_assertion_id"] != ids[3] and item["right_assertion_id"] != ids[3]
+                       for item in result["candidates"])
+            assert ids[0] not in {item["left_assertion_id"] for item in result["candidates"]}
+            assert ids[0] not in {item["right_assertion_id"] for item in result["candidates"]}
+    finally:
+        with Session() as db:
+            db.query(CareAssertion).filter(CareAssertion.id.in_(ids)).delete(synchronize_session=False)
+            db.query(Person).filter(Person.id.in_([person_a, person_b])).delete(synchronize_session=False)
+            db.commit()
+        engine.dispose()
