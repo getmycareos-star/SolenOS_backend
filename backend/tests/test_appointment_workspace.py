@@ -4040,3 +4040,47 @@ def test_structured_healthcare_items_reject_duplicate_ids_and_invalid_timezones(
             },
         })
     assert timezone_error.value.status_code == 422
+
+
+def test_healthcare_follow_up_evidence_identifies_exact_workspace_revision(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    created = test_client.post("/api/v1/appointment-workspaces", headers=headers, json={
+        "status": "outcome_pending",
+        "change_reason": "Record a consultation question",
+        "payload": {"healthcareInteraction": {
+            "type": "consultation",
+            "provider": "Primary care clinician",
+            "questions": [{
+                "id": "revision-linked-question",
+                "question": "When should the clinic call back?",
+                "status": "awaiting_response",
+                "owner": "Family caregiver",
+                "intended_answerer_label": "Clinic",
+                "intended_answerer_role": "clinic",
+            }],
+        }},
+    })
+    assert created.status_code == 201, created.text
+    record_id = created.json()["id"]
+
+    revisions = test_client.get(
+        f"/api/v1/appointment-workspaces/{record_id}/revisions",
+        headers=headers,
+    )
+    assert revisions.status_code == 200, revisions.text
+    revision = revisions.json()["items"][0]
+    assert revision["revision_number"] == 1
+
+    with TestSessionLocal() as db:
+        loop = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == owner["person"]["id"],
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            OpenLoopRecord.source_id.like(f"{record_id}:%"),
+        ).one()
+        assert any(
+            item.get("workspace_revision_id") == revision["id"]
+            and item.get("workspace_revision_number") == 1
+            and item.get("record_id") == record_id
+            for item in loop.evidence
+        ), "the follow-up must identify the exact immutable workspace revision that produced it"
