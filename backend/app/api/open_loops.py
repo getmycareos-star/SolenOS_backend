@@ -958,7 +958,7 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
             unresolved_prerequisite = any(
                 (
                     _get_person_scoped(db, person_id, edge.prerequisite_id).status != "closed"
-                    or _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id).dependency_review_required
+                    or _get_person_scoped(db, person_id, edge.prerequisite_id).dependency_review_required
                 )
                 for edge in mandatory_edges
             )
@@ -1267,7 +1267,7 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
         OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None),
         OpenLoopDependency.mandatory.is_(True)).all()
     for dep in blockers:
-        prerequisite = _get_scoped(db, person_id, caregiver_id, dep.prerequisite_id)
+        prerequisite = _get_person_scoped(db, person_id, dep.prerequisite_id)
         if prerequisite.status != "closed" or prerequisite.dependency_review_required:
             raise HTTPException(status_code=409, detail="A mandatory prerequisite must be verified closed and not awaiting dependency review; cancellation does not satisfy dependencies")
     if not payload.evidence:
@@ -1398,7 +1398,7 @@ def review_dependency_completion(
         OpenLoopDependency.mandatory.is_(True),
     ).all()
     for edge in mandatory_edges:
-        prerequisite = _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id)
+        prerequisite = _get_person_scoped(db, person_id, edge.prerequisite_id)
         if prerequisite.status != "closed" or prerequisite.dependency_review_required:
             raise HTTPException(
                 status_code=409,
@@ -1431,7 +1431,7 @@ def add_dependency(loop_id: str, payload: DependencyInput, request: Request, db:
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     _lock_dependency_graph(db, person_id)
     dependent = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
-    prerequisite = _get_scoped(db, person_id, caregiver_id, payload.prerequisite_id, for_update=True)
+    prerequisite = _get_person_scoped(db, person_id, payload.prerequisite_id, for_update=True)
     if dependent.id == prerequisite.id:
         raise HTTPException(status_code=422, detail="A loop cannot depend on itself")
     if dependent.status in TERMINAL_STATES:
@@ -1546,7 +1546,13 @@ def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
         deps = db.query(OpenLoopDependency).filter(
             OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None),
             OpenLoopDependency.mandatory.is_(True)).all()
-        unresolved = any(_get_scoped(db, person_id, caregiver_id, dep.prerequisite_id).status != "closed" for dep in deps)
+        unresolved = any(
+            (
+                _get_person_scoped(db, person_id, dep.prerequisite_id).status != "closed"
+                or _get_person_scoped(db, person_id, dep.prerequisite_id).dependency_review_required
+            )
+            for dep in deps
+        )
         if unresolved and loop.status == "open":
             loop.status = "blocked"
             loop.dependency_blocked = True
