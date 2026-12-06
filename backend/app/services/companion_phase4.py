@@ -1629,6 +1629,12 @@ def build_companion_phase4_context_lines(
                 } for item in voice_records],
                 "expression_summary": voice_expression_summary,
                 "identity_context_records": identity_context_records,
+                "identity_context_retrieval": {
+                    "status": "available" if identity_context_records else "no_attributed_identity_context_found_in_retrieved_slice",
+                    "returned_count": len(identity_context_records),
+                    "limit": 4,
+                    "interpretation_limit": "No matching record in this bounded retrieval does not prove the person has no meaningful interests, roles, relationships or life experiences.",
+                },
                 "identity_context_limit": "These are caregiver or third-party reports about identity and individuality, not the person's own words or independently verified history.",
                 "retrieval_coverage": voice_coverage,
                 "interpretation_limit": voice_limit,
