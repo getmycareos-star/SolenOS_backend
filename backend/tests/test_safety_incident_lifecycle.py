@@ -1041,3 +1041,27 @@ def test_superseded_supervision_gap_does_not_block_resolution_when_current_revie
         "follow_ups": [],
     }
     assert incident_resolution_block_reason(incident) is None
+
+
+def test_environmental_hazard_resolution_requires_verified_current_mitigation_evidence():
+    incident = {
+        "id": "hazard-resolution",
+        "category": "environmental_hazard",
+        "status": "monitoring",
+        "source_review_state": "linked_sources_current",
+        "journal_integrity_status": "current",
+        "hazard_mitigation": {
+            "status": "reported_complete",
+            "verification_evidence_ids": [],
+        },
+        "follow_ups": [],
+    }
+    assert "verified mitigation" in incident_resolution_block_reason(incident)
+    incident["hazard_mitigation"] = {
+        "status": "verified_complete",
+        "verification_evidence_ids": ["evidence-1"],
+    }
+    incident["source_review_state"] = "review_required"
+    assert "evidence needs review" in incident_resolution_block_reason(incident)
+    incident["source_review_state"] = "linked_sources_current"
+    assert incident_resolution_block_reason(incident) is None
