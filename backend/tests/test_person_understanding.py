@@ -764,7 +764,7 @@ def test_person_understanding_integrates_functional_independence_without_claimin
         },
     )
     functional = result["functional_ability_intelligence"]
-    assert result["status"] == "available"
+    assert result["status"] == "partial"
     assert result["dimensions"]["daily_function_independence"]["status"] == "partial"
     assert result["dimensions"]["daily_function_independence"]["functional_profile_count"] == 1
     assert functional["status"] == "partial"
