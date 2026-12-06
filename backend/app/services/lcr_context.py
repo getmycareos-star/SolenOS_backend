@@ -3379,7 +3379,8 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             item = {}
             for key in (
                 "record_id", "source_type", "subject_type", "subject_id", "field",
-                "content", "claim_type", "epistemic_status", "reported_by",
+                "content", "claim_type", "person_voice_category",
+                "person_voice_attribution", "epistemic_status", "reported_by",
                 "event_time", "recorded_at", "evidence_ids", "source_record_ids",
                 "baseline_state", "state_value", "coverage_status",
                 "history_completeness", "interpretation_limit",
@@ -3391,6 +3392,24 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                     field = field[:320]
                 elif key in {"evidence_ids", "source_record_ids"} and isinstance(field, list):
                     field = field[:4]
+                elif key == "person_voice_attribution" and isinstance(field, dict):
+                    field = {
+                        nested_key: (
+                            str(nested_value)[:200] if isinstance(nested_value, str)
+                            else nested_value[:3] if isinstance(nested_value, list)
+                            else nested_value
+                        )
+                        for nested_key, nested_value in field.items()
+                        if nested_key in {
+                            "category", "source_kind", "contributor_label",
+                            "communication_method", "support_used", "record_kind",
+                            "decision_under_consideration", "decision_context",
+                            "participation", "person_expression", "outcome",
+                            "relationship_to_wishes", "rationale",
+                            "unresolved_questions", "assent_inferred",
+                            "interpretation_limit",
+                        }
+                    }
                 item[key] = field
             output.append(item)
         return output
@@ -3465,7 +3484,8 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             key: compact(personhood.get(key), limit=2)
             for key in (
                 "identity_and_individuality", "daily_routines",
-                "personal_priorities", "decision_participation", "preferences",
+                "personal_priorities", "decision_participation",
+                "voice_and_choice", "preferences",
             )
         },
         "functional_ability_intelligence": {
