@@ -2408,6 +2408,7 @@ def _handoff_source_attribution(item: dict) -> dict | None:
             "caregiver_observation": "caregiver_observation_not_person_expression",
             "caregiver_interpretation": "caregiver_interpretation_not_person_expression",
             "third_party_report": "third_party_report_not_direct_capture",
+            "professional_documented_assessment": "professional_document_not_person_expression",
         }.get(source_kind, "person_voice_source_kind_unknown")
         person_voice_context = {
             "category": str(context.get("category") or "")[:80] or None,
@@ -2851,7 +2852,7 @@ def _generate_grounded_handoff(
                 "explicitly, keep each account attributed to its own source, and never choose a winner, merge the "
                 "accounts, or imply the conflict was resolved. "
                 "Preserve explicit source labels and source_attribution metadata. patient_reported means the source attributes the report to the person; it does not make the report independently verified. "
-                "When person_voice_context is present, use its source_kind: direct_expression is a caregiver-recorded report of the person's expression, not direct capture and not verified verbatim; caregiver_observation, caregiver_interpretation, and third_party_report must be attributed to their actual source and never presented as the person's own expressed words. "
+                "When person_voice_context is present, use its source_kind: direct_expression is a caregiver-recorded report of the person's expression, not direct capture and not verified verbatim; caregiver_observation, caregiver_interpretation, third_party_report, and professional_documented_assessment must be attributed to their actual source and never presented as the person's own expressed words. "
                 "Do not assume a recorded preference or wish is current unless the source explicitly establishes current validity. Preserve communication_method and support_used when supplied. "
                 "For care_decision_participation records, preserve the decision considered, the person's recorded participation, any caregiver-recorded expression, the outcome, its stated relationship to wishes, and unresolved questions. "
                 "Never infer consent, agreement, assent, decision-making capacity, or that an outcome reflects the person's wishes from silence, no response, a gesture, or caregiver interpretation. A recorded relationship-to-wishes label is an attributed report, not proof. "
