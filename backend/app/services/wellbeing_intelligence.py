@@ -276,10 +276,23 @@ def build_wellbeing_assessment(
         and source.get("returned_history_complete") is True
         and not source.get("has_more")
     )
-    patterns = evaluate_wellbeing_patterns(records, as_of or datetime.now(timezone.utc))
+    evaluated_at = as_of or datetime.now(timezone.utc)
+    eligible = _eligible_records(records, _time(evaluated_at) or datetime.now(timezone.utc))
+    patterns = evaluate_wellbeing_patterns(records, evaluated_at)
+    observation_refs = []
+    for _, domain, _, item, _ in sorted(
+        eligible, key=lambda row: row[2], reverse=True
+    )[:100]:
+        reference = _record_reference(item, domain)
+        reference["subject_label"] = item.get("subject_label") or item.get("subject")
+        reference["negated"] = item.get("negated")
+        reference["hedge_marker"] = item.get("hedge_marker")
+        observation_refs.append(reference)
     return {
         "status": "available" if history_complete else "partial",
         "patterns": patterns,
+        "observations": observation_refs,
+        "eligible_observations_count": len(eligible),
         "records_considered": len(records),
         "source_status": source_status,
         "candidate_count": source.get("candidate_count"),
