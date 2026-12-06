@@ -2010,7 +2010,7 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
         r"dose changed|new dose|dose increased|dose decreased|dose reduced|"
         r"dose lowered|dose raised|dose adjusted|strength changed|new strength|"
         r"route changed|frequency changed|schedule changed|new prescription|"
-        r"new medication|medication changed|medicine changed)\b",
+        r"new medication|medication changed|medicine changed|restart|restarted|resume|resumed)\b",
         re.I,
     )
     active_medication_matches = []
