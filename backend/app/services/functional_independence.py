@@ -763,6 +763,8 @@ def build_functional_independence_intelligence(
                 "basis": (
                     "coverage_qualified_personal_historical_baseline"
                     if primary.get("baseline_qualification") == "coverage_qualified_personal_historical_baseline"
+                    else "provisional_coverage_qualified_historical_reference"
+                    if primary.get("baseline_qualification") == "provisional_coverage_qualified_historical_reference"
                     else "earliest_explicit_observation"
                 ),
                 "measure": primary_measure,
