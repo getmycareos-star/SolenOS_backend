@@ -13,6 +13,10 @@ RETIRED_EVIDENCE_STATUSES = frozenset({
     "withdrawn",
     "rejected",
     "retracted",
+    "archived",
+    "historical",
+    "historical_only",
+    "blocked",
 })
 
 
