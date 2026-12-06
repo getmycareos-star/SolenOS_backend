@@ -81,6 +81,28 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert family.json()["availability"]["unknown"] == family.json()["caregiver_count"]
     assert "time-bounded report" in family.json()["interpretation"]
 
+    expired_availability = client.post(
+        "/api/v1/caregiver/adaptation/family-availability",
+        headers=headers,
+        json={
+            "availability_status": "available", "willingness_status": "willing",
+            "support_scope": "general",
+            "expires_at": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
+        },
+    )
+    assert expired_availability.status_code == 422
+    caller_selected_identity = client.post(
+        "/api/v1/caregiver/adaptation/family-availability",
+        headers=headers,
+        json={
+            "caregiver_id": "someone-else",
+            "availability_status": "available", "willingness_status": "willing",
+            "support_scope": "general",
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+        },
+    )
+    assert caller_selected_identity.status_code == 422
+
     availability = client.post(
         "/api/v1/caregiver/adaptation/family-availability",
         headers=headers,
