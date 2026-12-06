@@ -16,6 +16,8 @@ def assess_observation_coverage(
     window_start: datetime, window_end: datetime, subject_id: str | None = None,
 ) -> Dict[str, Any]:
     start, end = _utc(window_start), _utc(window_end)
+    if subject_id is not None:
+        subject_id = subject_id.strip() or None
     if end <= start:
         raise ValueError("window_end must be later than window_start")
     rows = (
