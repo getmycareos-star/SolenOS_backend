@@ -426,6 +426,149 @@ def test_responsibility_transfer_waits_for_recipient_acceptance_and_preserves_so
         db.close()
 
 
+def test_responsibility_transfer_is_marked_stale_when_source_changes_after_proposal():
+    client = TestClient(app)
+    primary = create_primary(client)
+    owner_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+    invite = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=owner_headers,
+        json={"email": "james@example.com"},
+    ).json()
+    james = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invite["invitation_token"],
+            "email": "james@example.com",
+            "password": "a-long-test-password-123",
+            "name": "James",
+        },
+    ).json()
+    james_headers = {"Authorization": f"Bearer {james['access_token']}"}
+    responsibility = client.post(
+        "/api/v1/caregiver-responsibilities",
+        headers=owner_headers,
+        json={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": primary["caregiver"]["profile_id"],
+            "responsibility_type": "clinic_follow_up",
+            "scope": "Confirm the clinic appointment",
+            "effective_start": "2026-11-12T09:00:00+00:00",
+            "status": "active",
+            "acceptance_status": "explicit",
+        },
+    )
+    assert responsibility.status_code == 200, responsibility.text
+    transfer = client.post(
+        "/api/v1/caregiver-access/responsibility-transfers",
+        headers=owner_headers,
+        json={
+            "source_responsibility_id": responsibility.json()["id"],
+            "to_caregiver_profile_id": james["caregiver_profile_id"],
+            "reason": "Propose the clinic follow-up transfer.",
+        },
+    )
+    assert transfer.status_code == 201, transfer.text
+
+    db = TestSessionLocal()
+    try:
+        source = db.query(CaregiverResponsibility).filter_by(id=responsibility.json()["id"]).one()
+        source.scope = "Confirm the clinic appointment and obtain the written result."
+        db.commit()
+    finally:
+        db.close()
+
+    accepted = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer.json()['id']}/accept",
+        headers=james_headers,
+    )
+    assert accepted.status_code == 409, accepted.text
+
+    db = TestSessionLocal()
+    try:
+        stored = db.query(CaregiverResponsibilityTransfer).filter_by(id=transfer.json()["id"]).one()
+        source = db.query(CaregiverResponsibility).filter_by(id=responsibility.json()["id"]).one()
+        assert stored.status == "stale"
+        assert stored.stale_at is not None
+        assert stored.stale_reason
+        assert source.status.value == "active"
+        assert source.caregiver_id == primary["caregiver"]["profile_id"]
+        assert db.query(CaregiverResponsibility).filter_by(
+            person_id=primary["person"]["id"],
+            responsibility_type="clinic_follow_up",
+        ).count() == 1
+    finally:
+        db.close()
+
+
+def test_responsibility_transfer_decline_records_actor_time_and_reason():
+    client = TestClient(app)
+    primary = create_primary(client)
+    owner_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+    invite = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=owner_headers,
+        json={"email": "james@example.com"},
+    ).json()
+    james = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invite["invitation_token"],
+            "email": "james@example.com",
+            "password": "a-long-test-password-123",
+            "name": "James",
+        },
+    ).json()
+    james_headers = {"Authorization": f"Bearer {james['access_token']}"}
+    responsibility = client.post(
+        "/api/v1/caregiver-responsibilities",
+        headers=owner_headers,
+        json={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": primary["caregiver"]["profile_id"],
+            "responsibility_type": "paperwork",
+            "scope": "Complete the clinic paperwork",
+            "effective_start": "2026-11-12T09:00:00+00:00",
+            "status": "active",
+            "acceptance_status": "explicit",
+        },
+    )
+    assert responsibility.status_code == 200, responsibility.text
+    transfer = client.post(
+        "/api/v1/caregiver-access/responsibility-transfers",
+        headers=owner_headers,
+        json={
+            "source_responsibility_id": responsibility.json()["id"],
+            "to_caregiver_profile_id": james["caregiver_profile_id"],
+            "reason": "Please take over the paperwork.",
+        },
+    )
+    assert transfer.status_code == 201, transfer.text
+
+    rejected = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer.json()['id']}/reject",
+        headers=james_headers,
+        json={"reason": "I cannot take this on during the requested period."},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["rejected"] is True
+    assert rejected.json()["rejection_reason"] == "I cannot take this on during the requested period."
+    assert rejected.json()["rejected_at"]
+
+    db = TestSessionLocal()
+    try:
+        stored = db.query(CaregiverResponsibilityTransfer).filter_by(id=transfer.json()["id"]).one()
+        source = db.query(CaregiverResponsibility).filter_by(id=responsibility.json()["id"]).one()
+        assert stored.status == "rejected"
+        assert stored.rejected_by_caregiver_id == james["caregiver_id"]
+        assert stored.rejected_at is not None
+        assert stored.rejection_reason == rejected.json()["rejection_reason"]
+        assert source.status.value == "active"
+        assert source.caregiver_id == primary["caregiver"]["profile_id"]
+    finally:
+        db.close()
+
+
 def test_responsibility_transfer_cannot_be_accepted_by_wrong_caregiver():
     client = TestClient(app)
     primary = create_primary(client)
