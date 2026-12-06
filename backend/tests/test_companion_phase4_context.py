@@ -1426,6 +1426,39 @@ def test_person_voice_topic_filter_includes_identity_routines_priorities_and_dec
 
 
 
+def test_caregiver_reported_identity_context_is_retrieved_without_becoming_persons_own_words():
+    from app.services.companion_phase4 import extract_person_identity_context_records
+
+    item = {
+        "id": "identity-reported-by-daughter",
+        "field": "persons_voice.identity_individuality",
+        "asserted_value": "Gardening and old jazz records have been important interests.",
+        "source_text": "Her daughter reports that she has always enjoyed gardening and old jazz records.",
+        "source_label": "Daughter's account",
+        "assertion_status": "reported",
+        "epistemic_state": "reported",
+        "recorded_at": "2026-12-01T10:00:00+00:00",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "third_party_report",
+            "contributor_label": "Daughter",
+        },
+    }
+    context = {"sources": {"assertions": {"items": [item]}}}
+    identity_records = extract_person_identity_context_records(context)
+    explicit_voice = extract_explicit_person_voice_records(context)
+
+    assert len(identity_records) == 1
+    record = identity_records[0]["record"]
+    assert record["identity_detail"] == item["asserted_value"]
+    assert record["source_kind"] == "third_party_report"
+    assert record["contributor_label"] == "Daughter"
+    assert record["currentness"] == "not_established"
+    assert "not the person's own words" in record["attribution_limit"]
+    assert explicit_voice == []
+
+
 def test_person_voice_retrieval_keeps_older_identity_when_newer_preferences_fill_the_limit():
     items = []
     for index in range(9):
