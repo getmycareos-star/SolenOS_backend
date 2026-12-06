@@ -60,6 +60,7 @@ The projection preserves explicit categories for:
 - Daily routines.
 - Personal priorities.
 - Decision participation.
+- Explicit person voice: communication method, support used, the person's recorded expression, participation, unresolved questions, and whether agreement was inferred rather than directly confirmed.
 - Preferences and reported personal context.
 
 Person's Voice attribution is retained through the historical projection: direct expression remains distinguishable from caregiver observation, third-party report and professional documentation. Non-direct sources are never emitted as the person's own words; currentness and verbatim wording remain unverified unless separately established.
