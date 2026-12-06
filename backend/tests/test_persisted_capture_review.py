@@ -1265,3 +1265,19 @@ def test_structured_daily_capture_accepts_distinct_medication_supply_and_withhel
         "vitals": [],
     }
     assert structured_daily_capture_validation_error(detail) is None
+
+
+@pytest.mark.parametrize("status", ["possible_side_effect", "treatment_changed"])
+def test_structured_medication_side_effect_and_change_require_a_source_note(status):
+    detail = {
+        "capture_kind": "medicine",
+        "medications": [{
+            "medication_name": "Example medicine",
+            "status": status,
+            "note": "",
+        }],
+        "vitals": [],
+    }
+    assert structured_daily_capture_validation_error(detail) == (
+        "Add a short note about the reported symptom or treatment change."
+    )
