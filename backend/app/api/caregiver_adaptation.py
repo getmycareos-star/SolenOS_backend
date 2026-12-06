@@ -222,6 +222,8 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     occurred_at = payload.occurred_at or datetime.now(timezone.utc)
     if occurred_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
+    if occurred_at > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="An update cannot be dated in the future.")
     event = CaregiverAdaptationEvent(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
         event_type=payload.event_type, source=payload.source,
