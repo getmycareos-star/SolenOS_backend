@@ -4421,6 +4421,18 @@ def test_unmatched_medication_report_can_be_explicitly_linked_to_an_exact_name_r
         assert linked.status_code == 200, linked.text
         assert linked.json()["status"] == "linked_pending_professional_confirmation"
 
+        reviewed = client.post(
+            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+            headers=headers,
+            json={
+                "confirmed_status": "discontinued",
+                "confirmation_source": "prescriber",
+                "confirmation_details": "The prescriber confirmed discontinuation in the discharge plan.",
+            },
+        )
+        assert reviewed.status_code == 200, reviewed.text
+        assert reviewed.json()["clinical_verification"] == "not_independently_verified"
+
         db = TestingSessionLocal()
         try:
             question = db.query(OpenQuestion).filter_by(id=question_id, person_id="person-daily-test").one()
@@ -4432,7 +4444,16 @@ def test_unmatched_medication_report_can_be_explicitly_linked_to_an_exact_name_r
                 and item.get("linked_medication_id") == medication_id
                 for item in question.context
             )
-            assert question.status == "open"
+            assert question.status == "answered"
+            status_claims = db.query(CareAssertion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="medication_status",
+                assertion_kind="current_state",
+            ).all()
+            assert any(row.asserted_value == "active" and row.assertion_status == "reported" for row in status_claims)
+            assert any(row.asserted_value == "discontinued" and row.assertion_status == "accepted" for row in status_claims)
         finally:
             db.close()
     finally:
