@@ -3036,6 +3036,34 @@ def build_lcr_context(
             },
         }
     behavioural_projection = result.get("behavioral_intelligence") or {}
+    if behavioural_projection.get("status") != "unavailable":
+        from app.services.behavioral_intelligence import (
+            BEHAVIOURAL_COVERAGE_SUBJECT_TYPE,
+            apply_subject_specific_observation_coverage,
+        )
+        from app.services.observation_coverage import assess_observation_coverage
+
+        coverage_by_category = {}
+        for finding in behavioural_projection.get("behavioural_findings", []):
+            if not isinstance(finding, dict):
+                continue
+            category = str(finding.get("category") or "").strip()
+            first_observed = _behavioural_sort_datetime(finding.get("first_observed_at"))
+            last_observed = _behavioural_sort_datetime(finding.get("last_observed_at"))
+            if not category or first_observed is None or last_observed is None or last_observed <= first_observed:
+                continue
+            coverage_by_category[category] = assess_observation_coverage(
+                db,
+                str(person_id),
+                BEHAVIOURAL_COVERAGE_SUBJECT_TYPE,
+                first_observed,
+                last_observed,
+                subject_id=category,
+            )
+        result["behavioral_intelligence"] = apply_subject_specific_observation_coverage(
+            behavioural_projection, coverage_by_category
+        )
+        behavioural_projection = result["behavioral_intelligence"]
     if behavioural_projection.get("status") == "unavailable":
         result["behavioral_intelligence"]["cide_assessment"] = {
             "policy_version": "behavioral-cide-policy.v1",
