@@ -71,7 +71,7 @@ def test_s3_storage_writes_reads_verifies_and_deletes_original_binary(monkeypatc
     row = SimpleNamespace(
         storage_backend=stored["storage_backend"],
         storage_key=stored["storage_key"],
-        content=None,
+        content=stored["content"],
         size_bytes=stored["size_bytes"],
         sha256=stored["sha256"],
     )
@@ -232,3 +232,46 @@ def test_read_only_verification_checks_postgres_copy_without_mutation(monkeypatc
     )
 
     assert storage.verify_document_binary(row) == payload
+
+
+def test_s3_primary_object_and_postgres_recovery_copy_are_verified_independently(monkeypatch):
+    monkeypatch.setenv("DOCUMENT_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("DOCUMENT_S3_BUCKET", "solenos-care-documents")
+    client = FakeS3()
+    monkeypatch.setattr(storage, "_s3_client", lambda: client)
+    payload = b"two independent copies must both be intact"
+    stored = storage.store_document_binary(
+        person_id="person-dual-copy",
+        evidence_id="evidence-dual-copy",
+        data=payload,
+        mime_type="application/pdf",
+    )
+    row = SimpleNamespace(
+        evidence_id="evidence-dual-copy",
+        storage_backend="s3",
+        storage_key=stored["storage_key"],
+        content=stored["content"],
+        mime_type="application/pdf",
+        size_bytes=stored["size_bytes"],
+        sha256=stored["sha256"],
+    )
+
+    assert storage.verify_document_binary(row) == payload
+    assert storage.verify_document_recovery_copy(row) == payload
+
+    # A valid object must not conceal a missing/corrupt PostgreSQL recovery copy.
+    row.content = b"corrupt recovery copy"
+    assert storage.verify_document_binary(row) == payload
+    with pytest.raises(RuntimeError, match="checksum"):
+        storage.verify_document_recovery_copy(row)
+
+    # Conversely, a valid recovery copy does not make a corrupt primary object pass.
+    row.content = payload
+    client.objects[("solenos-care-documents", stored["storage_key"])] = b"corrupt primary object"
+    with pytest.raises(RuntimeError, match="checksum"):
+        storage.verify_document_binary(row)
+    assert storage.verify_document_recovery_copy(row) == payload
+
+    # Both verification paths are read-only; only the initial store wrote an object.
+    assert len(client.put_calls) == 1
+    assert client.delete_calls == []
