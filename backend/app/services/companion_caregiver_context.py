@@ -118,6 +118,7 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
         instant = now or datetime.now(timezone.utc)
         if instant.tzinfo is None:
             instant = instant.replace(tzinfo=timezone.utc)
+        cutoff = instant - timedelta(days=21)
         eligible = []
         for item in event:
             if _enum_value(getattr(item, "source", None)) != "caregiver_report":
@@ -127,7 +128,7 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
                 continue
             if occurred.tzinfo is None:
                 occurred = occurred.replace(tzinfo=timezone.utc)
-            if occurred > instant + timedelta(minutes=5):
+            if occurred < cutoff or occurred > instant + timedelta(minutes=5):
                 continue
             event_type = _enum_value(getattr(item, "event_type", None))
             data = getattr(item, "event_data", None)
