@@ -428,6 +428,8 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
         effective_evidence_ids.update(mitigation.get("verification_evidence_ids") or [])
         for review in current_reviews:
             effective_evidence_ids.update(review.get("evidence_ids") or [])
+        for residual_review in item.get("residual_risk_reviews") or []:
+            effective_evidence_ids.update(residual_review.get("evidence_ids") or [])
         for follow_up in item.get("follow_ups") or []:
             effective_evidence_ids.update(follow_up.get("evidence_ids") or [])
         item["evidence_ids"] = sorted(effective_evidence_ids)
@@ -1095,18 +1097,27 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             if evidence_id
         })
         if latest_residual_review and incident.get("category") == "environmental_hazard":
-            support_reviews.append({
-                "incident_id": incident["id"],
-                "category": incident["category"],
-                "incident_status": incident["status"],
-                "reason": "A caregiver has recorded a residual-risk reassessment after mitigation; review the observation and current evidence before changing support.",
-                "evidence_ids": residual_review_evidence_ids,
-                "source_review_state": source_review_state,
-                "latest_residual_risk_review": latest_residual_review,
-                "review_required": True,
-                "support_requirement_changed": False,
-                "automatic_support_change_applied": False,
-            })
+            existing_support_review = next(
+                (candidate for candidate in support_reviews if candidate.get("incident_id") == incident["id"]),
+                None,
+            )
+            if existing_support_review is None:
+                existing_support_review = {
+                    "incident_id": incident["id"],
+                    "category": incident["category"],
+                    "incident_status": incident["status"],
+                    "reason": "A caregiver has recorded a residual-risk reassessment after mitigation; review the observation and current evidence before changing support.",
+                    "source_review_state": source_review_state,
+                    "review_required": True,
+                    "support_requirement_changed": False,
+                    "automatic_support_change_applied": False,
+                }
+                support_reviews.append(existing_support_review)
+            existing_support_review["evidence_ids"] = sorted(set(existing_support_review.get("evidence_ids") or []) | set(residual_review_evidence_ids))
+            existing_support_review["latest_residual_risk_review"] = latest_residual_review
+            existing_support_review["review_required"] = True
+            existing_support_review["support_requirement_changed"] = False
+            existing_support_review["automatic_support_change_applied"] = False
         follow_ups = list(incident.get("follow_ups") or [])
         open_follow_ups = [
             item for item in follow_ups
