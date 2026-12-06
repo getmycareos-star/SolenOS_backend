@@ -20,6 +20,8 @@ class ObservationCoverageCreate(BaseModel):
     def validate_window(self):
         if not self.subject_type.strip():
             raise ValueError("subject_type must not be blank")
+        if self.subject_id is not None and not self.subject_id.strip():
+            raise ValueError("subject_id must be omitted or contain a real care-subject identifier")
         if not self.rationale.strip():
             raise ValueError("rationale must not be blank")
         for name, value in (("window_start", self.window_start), ("window_end", self.window_end)):
