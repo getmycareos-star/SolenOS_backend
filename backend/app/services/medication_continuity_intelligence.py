@@ -7,6 +7,7 @@ turns missing administration documentation into a missed dose.
 from __future__ import annotations
 
 from collections import defaultdict
+import json
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
@@ -198,9 +199,21 @@ def assess_medication_continuity(
     administration: list[dict[str, Any]] = []
     missed: list[dict[str, Any]] = []
     withheld: list[dict[str, Any]] = []
-    side_effects: list[dict[str, Any]] = []
+    refusals: list[dict[str, Any]] = []
+    uncertain_administration: list[dict[str, Any]] = []
+    scheduled_doses: list[dict[str, Any]] = []
+    other_medication_reports: list[dict[str, Any]] = []
+    side_effects: list[dict[str, Any]] =
     availability: list[dict[str, Any]] = []
     treatment_changes: list[dict[str, Any]] = []
+    known_subjects_by_name: dict[str, set[str]] = defaultdict(set)
+    for medication_id, claims in grouped.items():
+        for claim in claims:
+            field = FIELD_ALIASES.get(_normal(_value(claim, "field")), _normal(_value(claim, "field")))
+            if field == "medication_name" and _normal(_value(claim, "assertion_status")) in LIVE_ASSERTION_STATES:
+                name_key = _normal(_value(claim, "asserted_value"))
+                if name_key:
+                    known_subjects_by_name[name_key].add(medication_id)
     for event in events:
         event_type = _normal(_value(event, "event_type"))
         event_type_words = event_type.replace("_", " ")
@@ -208,6 +221,68 @@ def assess_medication_continuity(
         description = str(_value(event, "description") or "")
         text = (title + " " + description).strip()
         text_norm = _normal(text).replace("_", " ")
+        structured_items: list[dict[str, Any]] = []
+        if description:
+            try:
+                parsed_description = json.loads(description)
+                if isinstance(parsed_description, dict):
+                    capture_detail = parsed_description.get("original_capture")
+                    capture_detail = capture_detail if isinstance(capture_detail, dict) else parsed_description
+                    candidate_items = capture_detail.get("medications")
+                    if isinstance(candidate_items, list):
+                        structured_items = [item for item in candidate_items[:12] if isinstance(item, dict)]
+            except (TypeError, ValueError):
+                structured_items = []
+        if structured_items:
+            for entry_index, raw in enumerate(structured_items):
+                status = _normal(raw.get("status"))
+                medication_name = str(raw.get("medication_name") or raw.get("name") or "").strip()
+                selected_id = str(raw.get("medication_id") or "").strip()
+                if selected_id not in grouped:
+                    name_matches = known_subjects_by_name.get(_normal(medication_name), set())
+                    selected_id = next(iter(name_matches)) if len(name_matches) == 1 else ""
+                entry_time = (
+                    raw.get("administered_at")
+                    or raw.get("scheduled_for")
+                    or _value(event, "occurred_at")
+                )
+                item = {
+                    "event_id": str(_value(event, "id") or ""),
+                    "medication_entry_index": entry_index,
+                    "medication_id": selected_id or None,
+                    "medication_link_status": (
+                        "linked_to_same_person_medication_assertion"
+                        if selected_id else "not_linked_to_a_unique_current_medication_record"
+                    ),
+                    "medication_name": medication_name[:160] or None,
+                    "reported_dose": str(raw.get("dose") or "")[:120] or None,
+                    "reported_status": status or "unknown",
+                    "title": title[:240],
+                    "note": str(raw.get("note") or "")[:500] or None,
+                    "occurred_at": _iso(entry_time),
+                    "recorded_at": _iso(_value(event, "recorded_at")),
+                    "reported_by_caregiver_id": str(_value(event, "created_by_caregiver_id") or "") or None,
+                    "evidence_ids": list(_value(event, "evidence_ids") or [])[:20],
+                    "event_time_precision": str(_value(event, "occurred_at_precision") or "unknown"),
+                }
+                medication_events.append({**item, "classification": "structured_caregiver_medication_report"})
+                if status in {"given", "administered", "missed", "not_given", "withheld", "refused", "uncertain"}:
+                    administration.append({**item, "classification": "reported_administration_status"})
+                if status in {"missed", "not_given"}:
+                    missed.append({**item, "classification": "explicitly_reported_missed_or_not_taken"})
+                if status == "withheld":
+                    withheld.append({**item, "classification": "explicitly_reported_withheld"})
+                if status == "refused":
+                    refusals.append({**item, "classification": "explicitly_reported_refusal"})
+                if status == "uncertain":
+                    uncertain_administration.append({**item, "classification": "administration_status_uncertain"})
+                if status == "scheduled":
+                    scheduled_doses.append({**item, "classification": "scheduled_not_confirmed_as_given"})
+                if status in {"running_low", "out_of_stock", "refill_requested", "pharmacy_unavailable"}:
+                    availability.append({**item, "classification": "reported_availability_issue"})
+                if status == "other":
+                    other_medication_reports.append({**item, "classification": "other_caregiver_medication_report"})
+            continue
         if not ("medication" in event_type_words or "medicine" in text_norm or "medication" in text_norm or "prescription" in text_norm or "dose" in text_norm):
             continue
         item = {
@@ -259,6 +334,10 @@ def assess_medication_continuity(
         "reported_administration_events": administration,
         "reported_missed_or_not_taken_doses": missed,
         "reported_withheld_doses": withheld,
+        "reported_refusals": refusals,
+        "reported_uncertain_administration": uncertain_administration,
+        "scheduled_doses_not_confirmed_as_given": scheduled_doses,
+        "other_medication_reports": other_medication_reports,
         "reported_treatment_changes": treatment_changes,
         "reported_possible_side_effects": side_effects,
         "reported_availability_issues": availability,
@@ -270,6 +349,10 @@ def assess_medication_continuity(
             "administration_events": len(administration),
             "reported_missed_or_not_taken_doses": len(missed),
             "reported_withheld_doses": len(withheld),
+            "reported_refusals": len(refusals),
+            "reported_uncertain_administration": len(uncertain_administration),
+            "scheduled_doses_not_confirmed_as_given": len(scheduled_doses),
+            "other_medication_reports": len(other_medication_reports),
             "reported_treatment_changes": len(treatment_changes),
             "reported_possible_side_effects": len(side_effects),
             "reported_availability_issues": len(availability),
