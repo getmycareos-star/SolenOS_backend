@@ -1,0 +1,70 @@
+from app.services.capture_review import normalize_source_grounded_wellbeing_detail
+
+
+def test_daily_capture_extracts_explicit_appetite_and_eating_difficulty():
+    appetite = normalize_source_grounded_wellbeing_detail(
+        source_text="Mum had a poor appetite and struggled to swallow her food.",
+        observation_text="Mum had a poor appetite",
+    )
+    swallowing = normalize_source_grounded_wellbeing_detail(
+        source_text="Mum had a poor appetite and struggled to swallow her food.",
+        observation_text="struggled to swallow her food",
+    )
+    assert appetite["attribute"] == "nutrition"
+    assert swallowing["attribute"] == "eating_difficulty"
+
+
+def test_daily_capture_extracts_explicit_fluid_measurement_and_unit():
+    result = normalize_source_grounded_wellbeing_detail(
+        source_text="She drank 500 ml of water this morning.",
+        observation_text="She drank 500 ml of water this morning",
+    )
+    assert result["attribute"] == "fluid_intake"
+    assert result["normalized_value"] == "500"
+    assert result["units"] == "ml"
+
+
+def test_daily_capture_extracts_weight_and_sleep_measurements():
+    weight = normalize_source_grounded_wellbeing_detail(
+        source_text="He weighed 72 kg yesterday.",
+        observation_text="He weighed 72 kg yesterday",
+    )
+    sleep = normalize_source_grounded_wellbeing_detail(
+        source_text="She slept 6 hours last night.",
+        observation_text="She slept 6 hours last night",
+    )
+    assert (weight["attribute"], weight["normalized_value"], weight["units"]) == ("weight", "72", "kg")
+    assert (sleep["attribute"], sleep["normalized_value"], sleep["units"]) == ("sleep_duration", "6", "hours")
+
+
+def test_daily_capture_preserves_negation_and_hedging_without_promoting_it():
+    negative = normalize_source_grounded_wellbeing_detail(
+        source_text="He did not eat breakfast.",
+        observation_text="He did not eat breakfast",
+    )
+    uncertain = normalize_source_grounded_wellbeing_detail(
+        source_text="She may be feeling tired today.",
+        observation_text="She may be feeling tired today",
+    )
+    assert negative["attribute"] == "nutrition"
+    assert negative["negated"] is True
+    assert uncertain["attribute"] == "energy_fatigue"
+    assert uncertain["epistemic_status"] == "uncertain"
+    assert uncertain["hedge_marker"]
+
+
+def test_daily_capture_does_not_classify_paraphrases_not_present_in_source():
+    assert normalize_source_grounded_wellbeing_detail(
+        source_text="She seemed unwell.",
+        observation_text="She has dehydration",
+    ) is None
+
+
+def test_daily_capture_does_not_invent_quantities_or_clinical_diagnoses():
+    result = normalize_source_grounded_wellbeing_detail(
+        source_text="He has been drinking less than usual.",
+        observation_text="He has been drinking less than usual",
+    )
+    assert result["attribute"] == "hydration"
+    assert result["normalized_value"] is None
+    assert result["units"] is None
