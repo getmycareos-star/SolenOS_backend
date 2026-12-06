@@ -3580,3 +3580,65 @@ def test_handoff_person_voice_context_sanitizer_preserves_only_explicit_attribut
     }
     assert "supersedes_assertion_id" not in context
     assert "unrelated_private_field" not in context
+
+
+
+def test_handoff_attribution_carries_decision_participation_but_never_promotes_it_to_consent():
+    from app.api.handoff_drafts import _handoff_source_attribution
+
+    attributed = _handoff_source_attribution({
+        "source_type": "care_assertion",
+        "details": {
+            "source_label": "Person's Voice — decision participation",
+            "epistemic_state": "reported",
+            "assertion_status": "reported",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "decision_participation",
+                "record_kind": "care_decision_participation",
+                "source_kind": "direct_expression",
+                "decision_under_consideration": "Whether to change the morning routine",
+                "participation": "shared_preference",
+                "person_expression": "I prefer the current routine.",
+                "outcome": "deferred",
+                "relationship_to_wishes": "not_assessed",
+                "unresolved_questions": "Whether the preference is consistent.",
+                "assent_inferred": False,
+            },
+        },
+    })
+    assert attributed is not None
+    context = attributed["person_voice_context"]
+    assert context["record_kind"] == "care_decision_participation"
+    assert context["decision_under_consideration"] == "Whether to change the morning routine"
+    assert context["participation"] == "shared_preference"
+    assert context["person_expression"] == "I prefer the current routine."
+    assert context["outcome"] == "deferred"
+    assert context["relationship_to_wishes"] == "not_assessed"
+    assert context["assent_inferred"] is False
+    assert context["currentness"] == "not_established"
+
+
+def test_handoff_attribution_does_not_represent_observation_as_person_expression():
+    from app.api.handoff_drafts import _handoff_source_attribution
+
+    attributed = _handoff_source_attribution({
+        "source_type": "care_assertion",
+        "details": {
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "decision_participation",
+                "record_kind": "care_decision_participation",
+                "source_kind": "caregiver_observation",
+                "decision_under_consideration": "Whether to change the morning routine",
+                "participation": "unable_to_determine",
+                "person_expression": "This must not be promoted.",
+                "outcome": "deferred",
+            },
+        },
+    })
+    assert attributed is not None
+    context = attributed["person_voice_context"]
+    assert context["person_expression"] is None
+    assert context["source_kind"] == "caregiver_observation"
+    assert context["attribution_status"] == "caregiver_observation_not_person_expression"
