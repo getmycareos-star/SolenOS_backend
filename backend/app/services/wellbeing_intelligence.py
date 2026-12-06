@@ -164,7 +164,7 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
         if _key(item.get("evidence_status") or item.get("source_status")) in {
             "deleted_by_caregiver", "withdrawn", "superseded", "retracted",
             "archived", "historical", "historical_only", "blocked",
-            "missing_source", "source_status_unknown",
+            "missing_source", "source_status_unknown", "source_review_blocked",
         }:
             continue
         attribute = (
