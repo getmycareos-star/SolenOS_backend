@@ -265,6 +265,11 @@ def assess_medication_continuity(
                     "title": title[:240],
                     "note": str(raw.get("note") or "")[:500] or None,
                     "occurred_at": _iso(entry_time),
+                    "event_time_kind": (
+                        "administered_at" if raw.get("administered_at")
+                        else "scheduled_for" if raw.get("scheduled_for")
+                        else "reported_event_time"
+                    ),
                     "recorded_at": _iso(_value(event, "recorded_at")),
                     "reported_by_caregiver_id": str(_value(event, "created_by_caregiver_id") or "") or None,
                     "evidence_ids": list(_value(event, "evidence_ids") or [])[:20],
