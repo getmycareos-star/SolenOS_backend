@@ -444,6 +444,23 @@ _CLAIM_UNCERTAINTY_RE = re.compile(
 _SOURCE_UNCERTAINTY_RE = _CLAIM_UNCERTAINTY_RE
 
 
+def structured_observation_qualifiers_preserved(statement: str, source: dict[str, Any]) -> bool:
+    """Require a claim to retain source-level negation, hedging and ambiguity."""
+    claim_text = str(statement or "")
+    source_text = str(source.get("source_passage") or source.get("source_text") or "")
+    has_negation = source.get("negated") is True or bool(_SOURCE_NEGATION_RE.search(source_text))
+    has_uncertainty = bool(
+        str(source.get("hedge_marker") or "").strip()
+        or str(source.get("ambiguity_note") or "").strip()
+        or _SOURCE_UNCERTAINTY_RE.search(source_text)
+    )
+    if has_negation and not _CLAIM_NEGATION_RE.search(claim_text):
+        return False
+    if has_uncertainty and not _CLAIM_UNCERTAINTY_RE.search(claim_text):
+        return False
+    return True
+
+
 def _claim_preserves_source_qualifiers(statement: str, source: dict[str, Any], matched_text: str | None = None) -> bool:
     """Do not strip attribution, negation, or uncertainty from a source passage."""
     source_text = str(source.get("source_text") or "")
@@ -470,11 +487,7 @@ def _claim_preserves_source_qualifiers(statement: str, source: dict[str, Any], m
     # Structured observation metadata must not be weakened by a matching
     # free-text quotation. A negated, hedged, or ambiguous extraction remains
     # so in every material claim that relies on it.
-    if source.get("negated") is True and not _CLAIM_NEGATION_RE.search(qualifier_text):
-        return False
-    if str(source.get("hedge_marker") or "").strip() and not _CLAIM_UNCERTAINTY_RE.search(qualifier_text):
-        return False
-    if str(source.get("ambiguity_note") or "").strip() and not _CLAIM_UNCERTAINTY_RE.search(qualifier_text):
+    if not structured_observation_qualifiers_preserved(qualifier_text, source):
         return False
 
     normalized_source = _normalise(source_text)
