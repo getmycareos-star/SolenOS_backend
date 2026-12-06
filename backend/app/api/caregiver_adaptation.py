@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 from app.api.collaboration import _scope
 from app.core.database import get_db
-from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
+from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent, CaregiverAdaptationRevision
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 
 router = APIRouter(tags=["caregiver adaptation"])
@@ -180,6 +180,13 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
             capacity_state=payload.capacity_state or {}, adaptation_state={},
         )
         db.add(row)
+        db.flush()
+        db.add(CaregiverAdaptationRevision(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            version=1,
+            snapshot={"preferences": payload.preferences, "capacity_state": payload.capacity_state or {}},
+            change_source="explicit_preference",
+        ))
     else:
         if row.version != payload.expected_version:
             raise HTTPException(status_code=409, detail="Your settings changed. Refresh and try again.")
@@ -189,6 +196,12 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
             # model-generated estimate is accepted through this settings endpoint.
             row.capacity_state = payload.capacity_state
         row.version += 1
+        db.add(CaregiverAdaptationRevision(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            version=row.version,
+            snapshot={"preferences": row.preferences or {}, "capacity_state": row.capacity_state or {}},
+            change_source="explicit_preference",
+        ))
     db.commit()
     db.refresh(row)
     return _profile_json(row)
@@ -290,3 +303,20 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
         },
         "interpretation": "Only explicitly stated availability and accepted responsibilities are counted. Being listed as a caregiver does not mean someone is available to help.",
     }
+
+
+@router.get("/caregiver/adaptation/revisions")
+def list_caregiver_adaptation_revisions(
+    request: Request, limit: int = 20, db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    limit = max(1, min(limit, 50))
+    rows = db.query(CaregiverAdaptationRevision).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).order_by(CaregiverAdaptationRevision.version.desc()).limit(limit).all()
+    return {"items": [{
+        "version": item.version,
+        "snapshot": item.snapshot,
+        "change_source": item.change_source,
+        "created_at": item.created_at.isoformat(),
+    } for item in rows]}
