@@ -36,6 +36,8 @@ from app.schemas.caregiver_intelligence import (
 from app.core.caregiver_enums import (
     CaregiverInvolvementStatus,
     ResponsibilityStatus,
+    ResponsibilityAcceptanceStatus,
+    CaregiverAvailabilityStatus,
     HandoffAcceptanceStatus,
     InformationVisibility,
     PerspectiveConflictStatus,
@@ -423,6 +425,121 @@ class CaregiverIntelligenceService:
             .all()
         )
 
+    def assess_responsibility_coverage(self, person_id: str) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Assess only explicitly recorded responsibilities; never invent missing care duties."""
+        now = _utc_now()
+        profiles = {
+            str(profile.id): profile
+            for profile in self.list_caregiver_profiles(person_id)
+        }
+        responsibilities = self.get_active_responsibilities(person_id)
+        assessments: List[Dict[str, Any]] = []
+        gaps: List[Dict[str, Any]] = []
+
+        active_involvement = {
+            CaregiverInvolvementStatus.ACTIVE,
+            CaregiverInvolvementStatus.SECONDARY,
+            CaregiverInvolvementStatus.OCCASIONAL,
+            CaregiverInvolvementStatus.TEMPORARY,
+        }
+
+        for responsibility in responsibilities:
+            profile = profiles.get(str(responsibility.caregiver_id))
+            status = responsibility.status
+            acceptance = responsibility.acceptance_status
+            availability = profile.availability_status if profile else CaregiverAvailabilityStatus.UNKNOWN
+            involvement = profile.involvement_status if profile else None
+            start = _ensure_utc(responsibility.effective_start)
+            end = _ensure_utc(responsibility.effective_end)
+            reasons: List[str] = []
+            coverage_status = "covered"
+            explanation = "A caregiver is recorded as responsible for this care task."
+
+            if start and start > now:
+                coverage_status = "scheduled"
+                explanation = "This responsibility is recorded to start later."
+            else:
+                if status in {ResponsibilityStatus.UNASSIGNED, ResponsibilityStatus.GAP}:
+                    reasons.append("no_confirmed_owner")
+                elif status in {ResponsibilityStatus.AMBIGUOUS, ResponsibilityStatus.CONFLICTING}:
+                    reasons.append("owner_needs_clarification")
+
+                if end and end <= now:
+                    reasons.append("responsibility_period_ended")
+                if profile is None:
+                    reasons.append("caregiver_profile_missing")
+                elif involvement not in active_involvement:
+                    reasons.append("caregiver_not_currently_involved")
+
+                if acceptance == ResponsibilityAcceptanceStatus.REJECTED:
+                    reasons.append("responsibility_declined")
+                elif acceptance != ResponsibilityAcceptanceStatus.EXPLICIT:
+                    reasons.append("responsibility_not_explicitly_accepted")
+
+                if availability == CaregiverAvailabilityStatus.UNAVAILABLE:
+                    reasons.append("caregiver_reported_unavailable")
+                elif availability == CaregiverAvailabilityStatus.LIMITED:
+                    reasons.append("caregiver_reported_limited_availability")
+                elif availability == CaregiverAvailabilityStatus.UNKNOWN:
+                    reasons.append("caregiver_availability_unknown")
+
+                if responsibility.is_joint:
+                    joint_profile = profiles.get(str(responsibility.joint_with_caregiver_id or ""))
+                    if joint_profile is None or joint_profile.involvement_status not in active_involvement:
+                        reasons.append("joint_caregiver_not_confirmed")
+                    elif joint_profile.availability_status == CaregiverAvailabilityStatus.UNAVAILABLE:
+                        reasons.append("joint_caregiver_unavailable")
+                    elif joint_profile.availability_status in {
+                        CaregiverAvailabilityStatus.LIMITED,
+                        CaregiverAvailabilityStatus.UNKNOWN,
+                    }:
+                        reasons.append("joint_caregiver_availability_uncertain")
+
+                hard_gaps = {
+                    "no_confirmed_owner",
+                    "responsibility_period_ended",
+                    "caregiver_profile_missing",
+                    "caregiver_not_currently_involved",
+                    "responsibility_declined",
+                    "caregiver_reported_unavailable",
+                }
+                partial_gaps = {
+                    "caregiver_reported_limited_availability",
+                    "joint_caregiver_not_confirmed",
+                    "joint_caregiver_unavailable",
+                }
+                if any(reason in hard_gaps for reason in reasons):
+                    coverage_status = "open"
+                    explanation = "This care task may not have a caregiver who can currently take responsibility."
+                elif any(reason in partial_gaps for reason in reasons):
+                    coverage_status = "partially_covered"
+                    explanation = "A caregiver is recorded, but the available support may not cover the full responsibility."
+                elif reasons:
+                    coverage_status = "needs_confirmation"
+                    explanation = "The responsibility is recorded, but the owner or their availability still needs confirmation."
+
+            assessment = {
+                "responsibility_id": str(responsibility.id),
+                "responsibility_type": responsibility.responsibility_type,
+                "scope": responsibility.scope,
+                "caregiver_id": str(responsibility.caregiver_id),
+                "caregiver_name": profile.name if profile else None,
+                "responsibility_status": status.value if hasattr(status, "value") else str(status),
+                "acceptance_status": acceptance.value if hasattr(acceptance, "value") else str(acceptance),
+                "availability_status": availability.value if hasattr(availability, "value") else str(availability),
+                "effective_start": start.isoformat() if start else None,
+                "effective_end": end.isoformat() if end else None,
+                "coverage_status": coverage_status,
+                "reason_codes": reasons,
+                "explanation": explanation,
+                "assessed_at": now.isoformat(),
+            }
+            assessments.append(assessment)
+            if coverage_status in {"open", "partially_covered"}:
+                gaps.append(assessment)
+
+        return assessments, gaps
+
     def create_perspective_conflict(self, conflict: PerspectiveConflictCreate) -> PerspectiveConflict:
         db_conflict = PerspectiveConflict(**conflict.model_dump())
         self.db.add(db_conflict)
@@ -601,6 +718,7 @@ class CaregiverIntelligenceService:
         conflicts = self.get_conflicts(person_id)
         duplicates = [item for item in self.get_duplicate_actions(person_id) if item.status == DuplicateActionStatus.POTENTIAL_DUPLICATE]
         caregivers = [self.get_caregiver_summary(person_id, p.id, include_private=False) for p in profiles]
+        coverage_assessments, coverage_gaps = self.assess_responsibility_coverage(person_id)
         return MultiCaregiverSummary(
             person_id=person_id,
             caregivers=caregivers,
@@ -623,7 +741,8 @@ class CaregiverIntelligenceService:
                 "time_b": d.time_b.isoformat() if d.time_b else None,
                 "status": d.status.value, "resolution": d.resolution,
             } for d in duplicates],
-            coverage_gaps=[],
+            coverage_gaps=coverage_gaps,
+            coverage_assessments=coverage_assessments,
         )
 
     def get_care_network_state(self, person_id: str) -> Dict[str, Any]:
@@ -634,6 +753,7 @@ class CaregiverIntelligenceService:
         gaps = self.get_open_gaps(person_id)
         conflicts = self.get_conflicts(person_id)
         network = self.get_care_network(person_id)
+        coverage_assessments, coverage_gaps = self.assess_responsibility_coverage(person_id)
         return {
             "person_id": person_id,
             "active_caregiver_ids": active_caregiver_ids,
@@ -641,6 +761,8 @@ class CaregiverIntelligenceService:
             "responsibility_summary": [{"id": r.id, "caregiver_id": r.caregiver_id, "type": r.responsibility_type, "status": r.status.value} for r in responsibilities],
             "active_handoffs": [{"id": h.id, "from": h.from_caregiver_id, "to": h.to_caregiver_id, "type": h.responsibility_type, "acceptance": h.acceptance_status.value} for h in handoffs],
             "responsibility_gaps": [{"id": g.id, "type": g.responsibility_type, "status": g.status.value} for g in gaps],
+            "coverage_assessments": coverage_assessments,
+            "coverage_gaps": coverage_gaps,
             "perspective_conflicts": [{"id": c.id, "caregiver_a": c.caregiver_a_id, "caregiver_b": c.caregiver_b_id, "claim_a": c.claim_a, "claim_b": c.claim_b, "status": c.status.value} for c in conflicts],
             "communication_relationships": [{"id": r.id, "from": r.from_caregiver_id, "to": r.to_caregiver_id, "type": r.relationship_type.value, "is_active": r.is_active} for r in network],
             "unresolved_handoff_count": len([h for h in handoffs if h.acceptance_status == HandoffAcceptanceStatus.UNCONFIRMED]),
