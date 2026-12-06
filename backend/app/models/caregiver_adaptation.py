@@ -50,7 +50,7 @@ class CaregiverAdaptationRevision(Base):
         UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
         Index("ix_caregiver_adaptation_revisions_scope_time", "person_id", "caregiver_id", "created_at"),
         CheckConstraint("version >= 1", name="ck_caregiver_adaptation_revision_version"),
-        CheckConstraint("change_source IN ('explicit_preference', 'restore')", name="ck_caregiver_adaptation_revision_source"),
+        CheckConstraint("change_source IN ('explicit_preference', 'care_profile_update', 'restore')", name="ck_caregiver_adaptation_revision_source"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
