@@ -808,10 +808,20 @@ def _persist_medication_document_conflict_question(
     observation = str(candidate.get("observation") or "").strip()
     if not subject or not quote:
         return None
+    source_language = (quote + " " + observation).casefold()
     change_language = re.search(
         r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|strength changed|new strength|different strength|new formulation|route changed|frequency changed|schedule changed|new instructions|new prescription|new medication|restart|restarted|resume|resumed)\b",
-        (quote + " " + observation).casefold(),
+        source_language,
     )
+    reported_change_kind = None
+    if re.search(r"\b(discontinued|discontinue|stopped|stop)\b", source_language):
+        reported_change_kind = "discontinuation_reported"
+    elif re.search(r"\b(restart|restarted|resume|resumed)\b", source_language):
+        reported_change_kind = "restart_or_resumption_reported"
+    elif re.search(r"\b(held|hold|suspend)\b", source_language):
+        reported_change_kind = "temporary_hold_reported"
+    elif change_language:
+        reported_change_kind = "medication_instruction_change_reported"
     normalize = lambda value: re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
     if normalize(subject) != normalize(medication_record.get("name")):
         return None
@@ -926,15 +936,29 @@ def _persist_medication_document_conflict_question(
             if isinstance(candidate.get("canonical_candidate"), dict) else None
         ),
         "instruction_conflict_fields": instruction_conflicts,
+        "reported_change_kind": reported_change_kind,
+        "reported_change_requires_status_confirmation": reported_change_kind in {
+            "discontinuation_reported",
+            "restart_or_resumption_reported",
+            "temporary_hold_reported",
+        },
         "existing_medication_review_after_days": medication_record.get("review_after_days"),
         "interpretation": "unconfirmed_document_candidate_against_current_lcr_medication",
     }]
     question = OpenQuestion(
         person_id=person_id,
         question=(
-            f"The hospital document reports a medication instruction for {subject}. "
-            f"The care record last shows its status as {expected_status.replace('_', ' ')}. "
-            "Please confirm the current instructions with the prescribing clinician or pharmacist before anyone acts on this medicine. "
+            (
+                f"The hospital document says {subject} was discontinued. "
+                if reported_change_kind == "discontinuation_reported" else
+                f"The hospital document says {subject} was restarted or resumed. "
+                if reported_change_kind == "restart_or_resumption_reported" else
+                f"The hospital document reports a temporary hold for {subject}. "
+                if reported_change_kind == "temporary_hold_reported" else
+                f"The hospital document reports a medication instruction for {subject}. "
+            )
+            + f"The care record last shows its status as {expected_status.replace('_', ' ')}. "
+            "Please confirm the current medicine status and any changed instructions with the prescribing clinician or pharmacist before anyone acts on it. "
             "SolenOS has not advised stopping, restarting, or changing it."
         ),
         subject_type="medication",
