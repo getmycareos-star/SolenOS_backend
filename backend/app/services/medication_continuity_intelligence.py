@@ -58,6 +58,29 @@ def _normal(value: Any) -> str:
     return " ".join(str(value or "").casefold().split())
 
 
+def normalize_medication_assertion_value(field: Any, value: Any) -> str:
+    """Normalize dose/strength formatting without guessing unit conversions."""
+    canonical_field = FIELD_ALIASES.get(_normal(field), _normal(field))
+    normalized = _normal(value)
+    if canonical_field not in {"dose", "strength"}:
+        return normalized
+    pattern = r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(mcg|μg|ug|mg|g|ml|units?)\b"
+    matches = re.findall(pattern, normalized)
+    if len(matches) != 1:
+        return normalized
+    amount, unit = matches[0]
+    unit = {"μg": "mcg", "ug": "mcg", "unit": "units"}.get(unit, unit)
+    try:
+        from decimal import Decimal, InvalidOperation
+        amount = format(Decimal(amount).normalize(), "f")
+    except (InvalidOperation, ValueError):
+        return normalized
+    remainder = re.sub(pattern, " ", normalized, count=1)
+    remainder = re.sub(r"\bper\b", " ", remainder)
+    remainder = re.sub(r"[^a-z0-9]+", " ", remainder).strip()
+    return " ".join(part for part in (amount, unit, remainder) if part)
+
+
 def _iso(value: Any) -> str | None:
     if value is None:
         return None
@@ -114,7 +137,7 @@ def assess_medication_continuity(
             for claim in live:
                 raw = _value(claim, "asserted_value")
                 if raw is not None and str(raw).strip():
-                    distinct.setdefault(_normal(raw), raw)
+                    distinct.setdefault(normalize_medication_assertion_value(field, raw), raw)
             if len(distinct) > 1:
                 conflict = {
                     "medication_id": subject_id,
