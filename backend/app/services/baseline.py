@@ -432,4 +432,16 @@ def compare_to_baseline(
         "baseline_confidence": baseline.confidence.value,
         "baseline_is_stable": baseline.is_stable,
         "observation_density": baseline.observation_density,
+        "baseline_coverage_status": baseline.coverage_status,
+        "baseline_history_completeness": baseline.history_completeness,
+        "baseline_analysis_version": baseline.analysis_version,
+        "baseline_coverage_limitations": (
+            [
+                "The baseline observation coverage was recorded by a caregiver. It does not prove continuous monitoring or that every event was noticed."
+            ]
+            if baseline.coverage_status == "covered"
+            else [
+                "The person's usual pattern is not established because observation coverage for the baseline period is incomplete or unknown."
+            ]
+        ),
     }
