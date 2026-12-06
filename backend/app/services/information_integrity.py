@@ -357,7 +357,11 @@ def build_information_integrity_overview(
     dependency_blockers = _claim_dependency_blockers(
         dependency_statuses, dependency_edge_data
     )
-    dependent_claim_ids = {str(edge.claim_id) for edge in dependencies}
+    dependent_claim_ids = {
+        str(edge.claim_id) for edge in dependencies
+        if dependency_owner.get(str(edge.claim_id)) == person_id
+        and dependency_owner.get(str(edge.depends_on_claim_id)) == person_id
+    }
     dependency_reassessment_ids = {
         claim_id for claim_id in dependent_claim_ids
         if claim_id in dependency_blockers
@@ -368,6 +372,8 @@ def build_information_integrity_overview(
             continue
         dependent_id = str(edge.claim_id)
         upstream_id = str(edge.depends_on_claim_id)
+        if dependency_owner.get(dependent_id) != person_id or dependency_owner.get(upstream_id) != person_id:
+            continue
         dependent = dependency_claim_by_id.get(dependent_id)
         upstream = dependency_claim_by_id.get(upstream_id)
         if dependent is None or upstream is None:
