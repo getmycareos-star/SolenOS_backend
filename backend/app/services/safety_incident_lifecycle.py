@@ -65,10 +65,19 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
     if expected_event_type is None or event.event_type != expected_event_type:
         return None
     if action == "created":
-        if value.get("category") not in VALID_CATEGORIES or not isinstance(value.get("summary"), str) or not value["summary"].strip() or len(value["summary"]) > 2000:
+        if (
+            value.get("category") not in VALID_CATEGORIES
+            or not isinstance(value.get("summary"), str)
+            or not value["summary"].strip()
+            or len(value["summary"]) > 2000
+        ):
             return None
         source_ids = value.get("evidence_ids", [])
-        if not isinstance(source_ids, list) or any(not isinstance(item, str) or not item for item in source_ids) or len(set(source_ids)) != len(source_ids):
+        if (
+            not isinstance(source_ids, list)
+            or any(not isinstance(item, str) or not item for item in source_ids)
+            or len(set(source_ids)) != len(source_ids)
+        ):
             return None
     elif action == "status_changed":
         if value.get("status") not in VALID_STATUSES:
@@ -82,19 +91,33 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         mitigation = value.get("mitigation")
         if not isinstance(mitigation, dict) or mitigation.get("status") not in {
             "planned", "in_progress", "reported_complete", "verified_complete", "not_effective"
-        } or not isinstance(mitigation.get("action_taken"), str) or not mitigation["action_taken"].strip() or len(mitigation["action_taken"]) > 2000:
+        } or (
+            not isinstance(mitigation.get("action_taken"), str)
+            or not mitigation["action_taken"].strip()
+            or len(mitigation["action_taken"]) > 2000
+        ):
             return None
         verification_ids = mitigation.get("verification_evidence_ids", [])
-        if not isinstance(verification_ids, list) or any(not isinstance(item, str) or not item for item in verification_ids) or len(set(verification_ids)) != len(verification_ids):
+        if (
+            not isinstance(verification_ids, list)
+            or any(not isinstance(item, str) or not item for item in verification_ids)
+            or len(set(verification_ids)) != len(verification_ids)
+        ):
             return None
         verification_note = mitigation.get("verification_note")
         if verification_note is not None and (not isinstance(verification_note, str) or len(verification_note) > 2000):
             return None
-        if mitigation.get("status") == "verified_complete" and (not verification_ids or not str(verification_note or "").strip()):
+        if mitigation.get("status") == "verified_complete" and (
+            not verification_ids or not str(verification_note or "").strip()
+        ):
             return None
     elif action == "supervision_review_recorded":
         review = value.get("review")
-        if not isinstance(review, dict) or (review.get("review_id") is not None and not isinstance(review.get("review_id"), str)) or review.get("supervision_need") not in {
+        if not isinstance(review, dict):
+            return None
+        if review.get("review_id") is not None and not isinstance(review.get("review_id"), str):
+            return None
+        if review.get("supervision_need") not in {
             "independent", "periodic_check_ins", "continuous_presence", "unknown"
         } or review.get("coverage_status") not in {
             "confirmed", "unconfirmed", "gap", "unknown"
@@ -110,7 +133,11 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             if start is None or end is None or end <= start or (end - start).total_seconds() > 31 * 24 * 60 * 60:
                 return None
         review_evidence = review.get("evidence_ids", [])
-        if not isinstance(review_evidence, list) or any(not isinstance(item, str) or not item for item in review_evidence) or len(set(review_evidence)) != len(review_evidence):
+        if (
+            not isinstance(review_evidence, list)
+            or any(not isinstance(item, str) or not item for item in review_evidence)
+            or len(set(review_evidence)) != len(review_evidence)
+        ):
             return None
     elif action == "assignment_changed":
         assigned_to = value.get("assigned_to")
@@ -118,7 +145,11 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
     elif action == "evidence_linked":
         linked_ids = value.get("evidence_ids")
-        if not isinstance(linked_ids, list) or any(not isinstance(item, str) or not item for item in linked_ids) or len(set(linked_ids)) != len(linked_ids):
+        if (
+            not isinstance(linked_ids, list)
+            or any(not isinstance(item, str) or not item for item in linked_ids)
+            or len(set(linked_ids)) != len(linked_ids)
+        ):
             return None
     elif action == "follow_up_recorded":
         follow_up = value.get("follow_up")
@@ -126,7 +157,11 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
         if follow_up.get("status") not in {"awaiting_acceptance", "unassigned"}:
             return None
-        if not isinstance(follow_up.get("next_step"), str) or not follow_up["next_step"].strip() or len(follow_up["next_step"]) > 1200:
+        if (
+            not isinstance(follow_up.get("next_step"), str)
+            or not follow_up["next_step"].strip()
+            or len(follow_up["next_step"]) > 1200
+        ):
             return None
         assigned_to = follow_up.get("assigned_to")
         if assigned_to is not None and (not isinstance(assigned_to, str) or not assigned_to.strip()):
@@ -141,14 +176,21 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         ):
             return None
         follow_up_evidence = follow_up.get("evidence_ids", [])
-        if not isinstance(follow_up_evidence, list) or any(not isinstance(item, str) or not item for item in follow_up_evidence):
+        if (
+            not isinstance(follow_up_evidence, list)
+            or any(not isinstance(item, str) or not item for item in follow_up_evidence)
+        ):
             return None
         if len(set(follow_up_evidence)) != len(follow_up_evidence):
             return None
     elif action == "follow_up_status_changed":
-        if not isinstance(value.get("follow_up_id"), str) or not value["follow_up_id"].strip() or value.get("status") not in {
-            "accepted", "in_progress", "completed", "blocked", "cancelled"
-        }:
+        if (
+            not isinstance(value.get("follow_up_id"), str)
+            or not value["follow_up_id"].strip()
+            or value.get("status") not in {
+                "accepted", "in_progress", "completed", "blocked", "cancelled"
+            }
+        ):
             return None
         if not isinstance(value.get("updated_by_caregiver_id"), str) or not value["updated_by_caregiver_id"].strip():
             return None
@@ -416,7 +458,11 @@ def validate_incident_creation(payload: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             raise ValueError("Event time must be a valid ISO 8601 date or timestamp")
     evidence_ids = payload.get("evidence_ids") or []
-    if not isinstance(evidence_ids, list) or len(evidence_ids) > 100 or any(not isinstance(item, str) or not item for item in evidence_ids):
+    if (
+        not isinstance(evidence_ids, list)
+        or len(evidence_ids) > 100
+        or any(not isinstance(item, str) or not item for item in evidence_ids)
+    ):
         raise ValueError("Evidence references must be a list of at most 100 IDs")
     if len(set(evidence_ids)) != len(evidence_ids):
         raise ValueError("Duplicate evidence references are not allowed")
@@ -616,7 +662,10 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
                 "incident_id": incident["id"],
                 "category": incident["category"],
                 "incident_status": incident["status"],
-                "reason": "A reported change may affect the level or type of support needed; a caregiver must review the underlying report.",
+                "reason": (
+                    "A reported change may affect the level or type of support needed; "
+                    "a caregiver must review the underlying report."
+                ),
                 "evidence_ids": evidence_ids,
                 "source_review_state": source_review_state,
                 "latest_supervision_review": latest_supervision,
@@ -673,7 +722,10 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
         "supervision_report_variances": supervision_report_variances,
         "automatic_adaptation_changes": 0,
         "automatic_handoffs_created": 0,
-        "interpretation": "These are evidence-linked review prompts, not confirmed changes in care needs or assigned tasks.",
+        "interpretation": (
+            "These are evidence-linked review prompts, not confirmed changes in care needs "
+            "or assigned tasks."
+        ),
     }
 
 
