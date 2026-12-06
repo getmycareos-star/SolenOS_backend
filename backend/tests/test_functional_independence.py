@@ -571,3 +571,19 @@ def test_improved_demonstrated_ability_is_not_labelled_reduced_assistance():
     ability = result["profiles"][0]["measure_profiles"]["demonstrated_ability"]
     assert ability["change"] == "increased_ability"
     assert ability["trend_assessment"]["direction"] == "more_ability_demonstrated"
+
+
+
+def test_independent_with_difficulty_is_preserved_as_an_ability_not_lost_independence():
+    occurred = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    row = _row(
+        obs_id="difficulty",
+        evidence_id="e-difficulty",
+        attribute="bathing.ability_level",
+        value="independent with difficulty",
+        occurred=occurred,
+    )
+    result = build_functional_independence_intelligence([row], person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["preserved_ability_observed"] is True
+    assert profile["measure_profiles"]["demonstrated_ability"]["current"]["level"] == "independent_with_difficulty"

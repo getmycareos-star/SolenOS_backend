@@ -52,7 +52,7 @@ def load_functional_independence_baselines(
         Baseline.is_stable.is_(True),
         Baseline.documentation_bias_flag.is_(False),
         Baseline.superseded_by_baseline_id.is_(None),
-    ).order_by(Baseline.window_end.desc(), Baseline.created_at.desc()).all()
+    ).order_by(Baseline.window_end.desc(), Baseline.created_at.desc()).limit(500).all()
 
     eligible: list[dict[str, Any]] = []
     requested_evidence_ids: set[str] = set()

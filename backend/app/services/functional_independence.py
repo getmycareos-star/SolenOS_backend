@@ -698,8 +698,8 @@ def build_functional_independence_intelligence(
                 else "no_gap_identified_from_same_observation"
             )
         preserved_ability = bool(
-            (primary_measure == "demonstrated_ability" and primary and primary.get("current", {}).get("level") == "independent")
-            or any(item.get("demonstrated_ability") == "independent" for item in rows)
+            (primary_measure == "demonstrated_ability" and primary and primary.get("current", {}).get("level") in {"independent", "independent_with_difficulty"})
+            or any(item.get("demonstrated_ability") in {"independent", "independent_with_difficulty"} for item in rows)
             or any(item.get("assistance_required") in {"independent", "independent_with_difficulty"} for item in rows)
         )
         review_flags = []
