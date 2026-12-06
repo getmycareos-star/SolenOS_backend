@@ -133,7 +133,11 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             elif action == "hazard_mitigation_recorded":
                 projection["hazard_mitigation"] = payload["mitigation"]
             elif action == "supervision_review_recorded":
-                projection["supervision_reviews"].append(payload["review"])
+                review = payload["review"]
+                projection["supervision_reviews"].append(review)
+                projection["evidence_ids"] = sorted(
+                    set(projection["evidence_ids"]) | set(review.get("evidence_ids") or [])
+                )
             elif action == "assignment_changed":
                 projection["assigned_to"] = payload.get("assigned_to")
             elif action == "evidence_linked":
