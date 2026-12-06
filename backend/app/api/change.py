@@ -1849,11 +1849,24 @@ def record_observation_coverage(
                 status_code=409,
                 detail="A coverage correction must keep the same care subject and exact time period.",
             )
-        existing_successor = db.query(ObservationCoverage.id).filter(
+        existing_successor = db.query(ObservationCoverage).filter(
             ObservationCoverage.supersedes_coverage_id == prior_coverage.id,
-        ).first()
+        ).one_or_none()
         if existing_successor is not None:
-            raise HTTPException(status_code=409, detail="This coverage record has already been corrected.")
+            same_retry = (
+                existing_successor.person_id == payload.person_id
+                and existing_successor.recorded_by_caregiver_id == session.caregiver_id
+                and existing_successor.subject_type == payload.subject_type.strip()
+                and existing_successor.subject_id == normalized_subject_id
+                and _coverage_utc(existing_successor.window_start) == window_start_utc
+                and _coverage_utc(existing_successor.window_end) == window_end_utc
+                and existing_successor.coverage_status == payload.coverage_status
+                and list(existing_successor.source_evidence_ids or []) == source_ids
+                and existing_successor.rationale == payload.rationale.strip()
+            )
+            if same_retry:
+                return _coverage_record_out(existing_successor)
+            raise HTTPException(status_code=409, detail="This coverage record has already been corrected with different details.")
     row = ObservationCoverage(
         person_id=payload.person_id,
         subject_type=payload.subject_type.strip(),
