@@ -12,6 +12,7 @@ on:
       - "backend/app/models/**"
       - "backend/alembic/**"
       - ".github/workflows/open-loop-benchmark.yml"
+      - ".github/workflows/pattern-postgres-integration.yml"
       - "backend/quality/**"
       - "backend/scripts/validate_quality_contracts.py"
       - "backend/scripts/validate_quality_test_results.py"
