@@ -496,3 +496,15 @@ def test_shared_assessment_preserves_single_eligible_observation_without_inventi
     assert result["observations"][0]["record_id"] == "single"
     assert result["observations"][0]["evidence_ids"] == ["source-1"]
     assert result["observations"][0]["value"] == "250"
+
+
+
+def test_shared_assessment_unavailable_source_keeps_empty_observation_schema():
+    result = build_wellbeing_assessment({
+        "status": "unavailable",
+        "items": [],
+    }, NOW)
+    assert result["status"] == "unavailable"
+    assert result["observations"] == []
+    assert result["eligible_observations_count"] == 0
+    assert result["history_complete"] is False
