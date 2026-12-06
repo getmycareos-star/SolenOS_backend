@@ -1405,6 +1405,29 @@ def test_unmatched_discharge_medication_change_creates_idempotent_professional_q
                 subject_type="medication_report",
                 status="open",
             ).count() == 1
+            second_passage = {
+                **candidate,
+                "observation": "Example medicine was restarted after discharge.",
+                "source_quote": "The discharge note says Example medicine was restarted.",
+                "canonical_candidate": {"candidate_id": "candidate-discharge-medication-1b"},
+            }
+            second_question_id = intelligence_module._persist_unmatched_document_medication_question(
+                db,
+                person_id=session_data["person"]["id"],
+                caregiver_id=session_data["caregiver"]["id"],
+                evidence_id=evidence_id,
+                analysis_id="analysis-discharge-medication-1",
+                upload=upload,
+                candidate=second_passage,
+                matching_status="no_exact_name_match",
+            )
+            db.commit()
+            assert second_question_id != question_id
+            assert db.query(OpenQuestion).filter_by(
+                person_id=session_data["person"]["id"],
+                subject_type="medication_report",
+                status="open",
+            ).count() == 2
             assert db.query(CareAssertion).filter_by(
                 person_id=session_data["person"]["id"],
                 subject_type="medication",
