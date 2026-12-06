@@ -553,7 +553,7 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them():
             )
             bathing = next(item for item in intelligence["profiles"] if item["activity"] == "bathing")
             assert bathing["current"] is None
-            assert bathing["latest_help_received"]["label"] == "Assistance reported; amount or type not specified"
+            assert bathing["latest_help_received"]["label"] == "The note does not say how much help was given"
             assert bathing["change"] == "insufficient_structured_assistance_evidence"
             db.rollback()
     finally:

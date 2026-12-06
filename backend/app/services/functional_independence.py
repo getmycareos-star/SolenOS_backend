@@ -49,14 +49,14 @@ LEVEL_ALIASES = {
     "assistance unspecified": "assistance_unspecified",
 }
 LEVEL_LABELS = {
-    "independent": "Independent",
-    "independent_with_difficulty": "Independent with difficulty",
-    "verbal_prompting": "Needs verbal prompting",
-    "supervision": "Needs supervision",
-    "partial_physical_assistance": "Needs partial physical assistance",
-    "substantial_assistance": "Needs substantial assistance",
-    "fully_dependent": "Fully dependent",
-    "assistance_unspecified": "Assistance reported; amount or type not specified",
+    "independent": "Does it without help",
+    "independent_with_difficulty": "Can do it alone, but with difficulty",
+    "verbal_prompting": "Needs reminders or spoken guidance",
+    "supervision": "Needs someone nearby for safety",
+    "partial_physical_assistance": "Needs some hands-on help",
+    "substantial_assistance": "Needs a lot of hands-on help",
+    "fully_dependent": "Needs another person to do all the steps",
+    "assistance_unspecified": "The note does not say how much help was given",
 }
 LEVEL_ALIASES.update({key.replace("_", " "): key for key in LEVELS})
 
