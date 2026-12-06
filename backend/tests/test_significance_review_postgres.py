@@ -4,6 +4,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.core.database import SessionLocal
 from app.main import app
@@ -159,18 +160,27 @@ def test_postgres_significance_review_is_person_scoped_append_only_and_idempoten
         assessment = db.query(SignificanceAssessment).filter_by(id=assessment_id).one()
         assert assessment.explanation == "The available history is insufficient to establish a reliable change."
         assert assessment.is_active is True
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError, match="append-only"):
             stored.reason = "Tampered history"
             db.flush()
         db.rollback()
-        with pytest.raises(Exception):
+        with pytest.raises(DBAPIError) as update_error:
+            db.execute(
+                text("UPDATE significance_assessment_review_events SET reason = :reason WHERE id = :id"),
+                {"reason": "Direct SQL tampering", "id": review_id},
+            )
+        assert getattr(update_error.value.orig, "pgcode", None) == "55000"
+        db.rollback()
+        with pytest.raises(DBAPIError) as delete_error:
             db.execute(
                 text("DELETE FROM significance_assessment_review_events WHERE id = :id"),
                 {"id": review_id},
             )
+        assert getattr(delete_error.value.orig, "pgcode", None) == "55000"
         db.rollback()
-        with pytest.raises(Exception):
+        with pytest.raises(DBAPIError) as truncate_error:
             db.execute(text("TRUNCATE TABLE significance_assessment_review_events"))
+        assert getattr(truncate_error.value.orig, "pgcode", None) == "55000"
         db.rollback()
     finally:
         db.close()
