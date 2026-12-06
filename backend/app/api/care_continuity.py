@@ -130,6 +130,38 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
     quality = value.get("quality") if isinstance(value.get("quality"), dict) else {}
     relationships = value.get("relationships") if isinstance(value.get("relationships"), dict) else {}
     support = value.get("care_support_considerations") if isinstance(value.get("care_support_considerations"), dict) else {}
+    functional = value.get("functional_ability_intelligence")
+    functional = functional if isinstance(functional, dict) else {}
+    functional_profiles = []
+    for profile in functional.get("profiles", [])[:10] if isinstance(functional.get("profiles"), list) else []:
+        if not isinstance(profile, dict):
+            continue
+        baseline = profile.get("baseline") if isinstance(profile.get("baseline"), dict) else {}
+        current = profile.get("current") if isinstance(profile.get("current"), dict) else {}
+        functional_profiles.append({
+            "activity": str(profile.get("activity") or "")[:80],
+            "activity_label": str(profile.get("activity_label") or "")[:100],
+            "baseline": {
+                "label": baseline.get("label"),
+                "provisional": baseline.get("provisional", True),
+                "basis": baseline.get("basis"),
+            } if baseline else None,
+            "current": {
+                "assistance_required_label": current.get("assistance_required_label"),
+                "demonstrated_ability_label": current.get("demonstrated_ability_label"),
+                "assistance_received_label": current.get("assistance_received_label"),
+                "observed_at": current.get("observed_at"),
+            } if current else None,
+            "change": profile.get("change", "unknown"),
+            "preserved_ability_observed": profile.get("preserved_ability_observed", False),
+            "potential_support_gap": profile.get("potential_support_gap"),
+            "evidence_ids": [
+                str(item) for item in profile.get("evidence_ids", [])[:4]
+            ] if isinstance(profile.get("evidence_ids"), list) else [],
+            "limitations": [str(item)[:240] for item in (profile.get("limitations") or [])[:3]],
+        })
+    functional_interpretation = functional.get("overall_interpretation")
+    functional_interpretation = functional_interpretation if isinstance(functional_interpretation, dict) else {}
     return {
         "engine_version": value.get("engine_version"),
         "person_id": str(value.get("person_id") or ""),
@@ -139,6 +171,16 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             key: compact(personhood.get(key), 3)
             for key in ("identity_and_individuality", "daily_routines", "personal_priorities",
                         "decision_participation", "preferences", "reported_context")
+        },
+        "functional_ability_intelligence": {
+            "status": functional.get("status", "unavailable"),
+            "history_complete": functional.get("history_complete", False),
+            "truncated": functional.get("truncated", True),
+            "profiles": functional_profiles,
+            "overall_interpretation": str(functional_interpretation.get("statement") or "")[:400],
+            "unobserved_activities_are_unknown": functional_interpretation.get("unobserved_activities_are_unknown", True),
+            "causation_assessed": False,
+            "limitations": [str(item)[:320] for item in (functional.get("limitations") or [])[:5]],
         },
         "relationships": {
             "source_relationship_count": len(relationships.get("source_relationships", []))
