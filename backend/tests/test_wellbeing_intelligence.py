@@ -52,7 +52,7 @@ def test_repeated_nutrition_observations_emit_domain_specific_review():
     assert item["wellbeing_domain"] == "nutrition"
     assert item["record_count"] == 2
     assert set(item["evidence_ids"]) == {"evidence-o1", "evidence-o2"}
-    assert "does not establish deterioration" in item["reason"]
+    assert "do not by themselves show" in item["reason"]
 
 
 def test_cross_domain_cooccurrence_requires_multiple_days_and_source_linkage():
@@ -241,4 +241,51 @@ def test_unknown_fluid_and_sleep_units_are_not_normalized():
             "wellbeing_sleep_duration_measurement_sequence",
         }
         for item in result
+    )
+
+
+
+def test_persisted_singular_evidence_id_is_accepted_as_source_lineage():
+    rows = [
+        observation("singular-1", "appetite", 4, evidence=[], evidence_id="db-evidence-1"),
+        observation("singular-2", "appetite", 2, evidence=[], evidence_id="db-evidence-2"),
+    ]
+    for row in rows:
+        row.pop("evidence_ids", None)
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    item = next(item for item in result if item["pattern_type"] == "wellbeing_domain_recurrence")
+    assert set(item["evidence_ids"]) == {"db-evidence-1", "db-evidence-2"}
+
+
+def test_withdrawn_or_deleted_source_evidence_cannot_form_a_pattern():
+    rows = [
+        observation("active", "appetite", 4, evidence=["source-active"]),
+        observation("withdrawn", "appetite", 2, evidence=["source-withdrawn"],
+                    evidence_status="withdrawn"),
+    ]
+    assert not any(
+        item["pattern_type"] == "wellbeing_domain_recurrence"
+        for item in evaluate_wellbeing_patterns(rows, NOW)
+    )
+
+
+def test_unverified_legacy_event_time_is_not_used_for_a_pattern():
+    rows = [
+        observation("verified-time", "appetite", 4),
+        observation("legacy-time", "appetite", 2, occurred_at_precision="legacy_unverified"),
+    ]
+    assert not any(
+        item["pattern_type"] == "wellbeing_domain_recurrence"
+        for item in evaluate_wellbeing_patterns(rows, NOW)
+    )
+
+
+def test_rejected_assertion_projection_is_not_used_for_a_pattern():
+    rows = [
+        observation("accepted", "appetite", 4),
+        observation("rejected", "appetite", 2, assertion_status="rejected"),
+    ]
+    assert not any(
+        item["pattern_type"] == "wellbeing_domain_recurrence"
+        for item in evaluate_wellbeing_patterns(rows, NOW)
     )
