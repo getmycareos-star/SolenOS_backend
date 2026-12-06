@@ -72,6 +72,29 @@ def _validate_small_json(value: Any, *, depth: int = 0) -> None:
         raise HTTPException(status_code=422, detail="An update value is not supported.")
 
 
+def _validate_preferences(value: dict[str, Any]) -> None:
+    unknown = set(value) - ALLOWED_PREFERENCE_KEYS
+    if unknown:
+        raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+    _validate_small_json(value)
+    preference_values = {
+        "communication_style": {"concise", "balanced", "detailed"},
+        "response_length": {"short", "standard", "expanded"},
+        "interaction_density": {"reduced", "standard", "expanded"},
+        "reminder_tolerance": {"low", "standard"},
+        "preferred_check_in": {"never", "weekly", "when_needed"},
+        "accessibility_needs": {"large_text", "reduced_motion", "high_contrast", "screen_reader"},
+    }
+    for key, selected in value.items():
+        if key == "accessibility_needs":
+            if not isinstance(selected, list) or len(selected) > 4 or any(
+                not isinstance(item, str) or item not in preference_values[key] for item in selected
+            ):
+                raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+        elif key not in preference_values or isinstance(selected, (dict, list)) or selected not in preference_values[key]:
+            raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+
+
 def _validate_capacity_state(value: dict[str, Any]) -> None:
     allowed = {
         "available_time": {"very_limited", "limited", "some", "available", "unknown"},
@@ -146,28 +169,7 @@ def get_caregiver_adaptation(request: Request, db: Session = Depends(get_db)):
 @router.put("/caregiver/adaptation")
 def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
-    unknown = set(payload.preferences) - ALLOWED_PREFERENCE_KEYS
-    if unknown:
-        raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
-    _validate_small_json(payload.preferences)
-    preference_values = {
-        "communication_style": {"concise", "balanced", "detailed"},
-        "response_length": {"short", "standard", "expanded"},
-        "interaction_density": {"reduced", "standard", "expanded"},
-        "reminder_tolerance": {"low", "standard"},
-        "preferred_check_in": {"never", "weekly", "when_needed"},
-        "accessibility_needs": {"large_text", "reduced_motion", "high_contrast", "screen_reader"},
-    }
-    for key, value in payload.preferences.items():
-        if key not in preference_values:
-            raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
-        if key == "accessibility_needs":
-            if not isinstance(value, list) or len(value) > 4 or any(
-                not isinstance(item, str) or item not in preference_values[key] for item in value
-            ):
-                raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
-        elif isinstance(value, (dict, list)) or value not in preference_values[key]:
-            raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+    _validate_preferences(payload.preferences)
     if payload.capacity_state is not None:
         _validate_small_json(payload.capacity_state)
         _validate_capacity_state(payload.capacity_state)
@@ -393,8 +395,10 @@ def restore_caregiver_adaptation_revision(
     capacity_state = snapshot.get("capacity_state", {})
     if not isinstance(preferences, dict) or not isinstance(capacity_state, dict):
         raise HTTPException(status_code=409, detail="That saved version cannot be restored safely.")
-    if set(preferences) - ALLOWED_PREFERENCE_KEYS:
-        raise HTTPException(status_code=409, detail="That saved version contains unsupported preferences.")
+    try:
+        _validate_preferences(preferences)
+    except HTTPException as exc:
+        raise HTTPException(status_code=409, detail="That saved version contains unsupported preferences.") from exc
     if capacity_state:
         _validate_capacity_state(capacity_state)
     if row is None:
