@@ -55,7 +55,7 @@ A baseline is used by functional-independence comparison only when it is a perso
 
 A broad `daily_function_independence` baseline is not reused for bathing, dressing, mobility, or another activity. A baseline for help needed is not reused for demonstrated ability. If no exact qualified baseline exists, the earliest eligible observation remains provisional. A qualified baseline is a comparison reference, not a diagnosis or proof of premorbid ability.
 
-The baseline loader is read-only. It does not create, promote, or repair baseline rows. No baseline is considered qualified merely because a number of observations or elapsed days happens to cross an arbitrary threshold; the existing baseline record must already assert complete coverage and high confidence.
+The baseline loader is read-only. It does not create, promote, or repair baseline rows. It can use either an exact persisted personal-historical baseline or derive a request-time comparison reference from accepted LCR observations. A derived reference requires exact activity-and-measure coverage marked fully covered, an untruncated history, no conflicting or changing levels inside the historical window, and the same high-confidence gate used by the existing baseline service (at least five distinct occasions across at least three observation days). It is not persisted and carries the source evidence IDs used to derive it. These are evidence-quality gates, not clinical thresholds or proof of premorbid ability. If the exact coverage declaration is absent, partial, or only domain-wide, the baseline remains provisional.
 
 ## Functional activity baseline rules
 
