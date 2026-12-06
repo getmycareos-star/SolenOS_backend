@@ -275,3 +275,27 @@ def test_s3_primary_object_and_postgres_recovery_copy_are_verified_independently
     # Both verification paths are read-only; only the initial store wrote an object.
     assert len(client.put_calls) == 1
     assert client.delete_calls == []
+
+
+def test_s3_zero_byte_recovery_copy_is_valid_when_metadata_matches(monkeypatch):
+    monkeypatch.setenv("DOCUMENT_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("DOCUMENT_S3_BUCKET", "solenos-care-documents")
+    client = FakeS3()
+    monkeypatch.setattr(storage, "_s3_client", lambda: client)
+    stored = storage.store_document_binary(
+        person_id="person-empty",
+        evidence_id="evidence-empty",
+        data=b"",
+        mime_type="application/pdf",
+    )
+    row = SimpleNamespace(
+        evidence_id="evidence-empty",
+        storage_backend="s3",
+        storage_key=stored["storage_key"],
+        content=stored["content"],
+        size_bytes=stored["size_bytes"],
+        sha256=stored["sha256"],
+    )
+
+    assert storage.verify_document_binary(row) == b""
+    assert storage.verify_document_recovery_copy(row) == b""
