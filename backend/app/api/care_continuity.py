@@ -3014,13 +3014,20 @@ def link_unmatched_medication_report(
         CareAssertion.assertion_kind == "current_state",
         CareAssertion.assertion_status.in_(("reported", "review_required", "accepted", "caregiver_reviewed")),
     ).all()
-    matching_name_claims = [
+    name_claims = [
         row for row in medication_claims
         if str(row.field).casefold() in {"medication_name", "name"}
-        and normalize_medication_assertion_value("medication_name", row.asserted_value) == reported_name
     ]
-    if not matching_name_claims:
-        raise HTTPException(status_code=422, detail="The selected medication record does not have the same medicine name as this report.")
+    live_name_values = {
+        normalize_medication_assertion_value("medication_name", row.asserted_value)
+        for row in name_claims
+        if row.asserted_value
+    }
+    if live_name_values != {reported_name}:
+        raise HTTPException(
+            status_code=422,
+            detail="The selected medication record has a different or conflicting medicine name. Choose a record with one matching name.",
+        )
 
     status_claims = [
         row for row in medication_claims
