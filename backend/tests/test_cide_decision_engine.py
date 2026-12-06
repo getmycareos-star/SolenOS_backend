@@ -10,7 +10,7 @@ from app.services.cide_decision_engine import (
     _open_question_candidate,
     _deduplicate_emergency_candidates,
     _decision_instance_fingerprint,
-    _change_candidate,
+    _functional_independence_candidates,
 )
 
 
@@ -308,3 +308,100 @@ def test_deterioration_without_reliable_baseline_is_labelled_as_a_possible_patte
     assert candidate["classification"] == "emerging_pattern"
     assert candidate["urgency"] == "unknown"
     assert "cannot confirm deterioration" in candidate["recommended_action"].lower()
+
+
+
+def _functional_intelligence(change, *, support_gap=None, evidence_ids=None):
+    return {
+        "person_id": "person-1",
+        "truncated": False,
+        "profiles": [{
+            "activity": "bathing",
+            "change": change,
+            "observation_count": 3,
+            "distinct_source_count": 2,
+            "first_observed": "2026-11-01T09:00:00+00:00",
+            "last_observed": "2026-12-05T09:00:00+00:00",
+            "observations_compared": 3,
+            "baseline": {
+                "level": "independent",
+                "label": "Independent",
+                "basis": "earliest_explicit_observation",
+            },
+            "current": {
+                "assistance_required": "partial_physical_assistance",
+                "assistance_required_label": "Needs partial physical assistance",
+                "demonstrated_ability": None,
+                "demonstrated_ability_label": None,
+                "assistance_received": "partial_physical_assistance",
+                "observed_at": "2026-12-05T09:00:00+00:00",
+                "evidence_ids": ["e3"],
+            },
+            "evidence_ids": evidence_ids or ["e1", "e2", "e3"],
+            "potential_support_gap": support_gap,
+            "review_flags": [{
+                "type": "material_functional_change",
+                "message": "A substantial increase in assistance is recorded.",
+                "clinical_urgency": "not_assessed",
+            }] if change == "increased_assistance" else [],
+        }],
+    }
+
+
+def test_functional_cide_candidate_is_source_linked_and_advisory():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    candidates = _functional_independence_candidates(
+        _functional_intelligence("increased_assistance"), now,
+    )
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate["classification"] == "prompt_professional_attention"
+    assert candidate["urgency"] == "prompt"
+    assert candidate["source_type"] == "functional_independence"
+    assert candidate["evidence_ids"] == ["e1", "e2", "e3"]
+    assert candidate["decision_scope_key"] == "functional_independence:bathing"
+    assert candidate["source_snapshot"]["baseline"]["provisional"] is True
+    assert candidate["severity"] == "not_clinically_scored"
+    assert "diagnosis" not in candidate["recommended_action"].lower()
+
+
+def test_functional_cide_does_not_turn_missing_or_incomparable_evidence_into_decline():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    for status in (
+        "unknown", "insufficient_history", "insufficient_structured_assistance_evidence",
+        "not_comparable_measure_changed", "not_comparable_levels",
+    ):
+        assert _functional_independence_candidates(
+            _functional_intelligence(status), now,
+        ) == []
+
+
+def test_functional_cide_handles_reduced_and_variable_assistance_differently():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    reduced = _functional_independence_candidates(
+        _functional_intelligence("reduced_assistance"), now,
+    )[0]
+    variable = _functional_independence_candidates(
+        _functional_intelligence("variable_assistance"), now,
+    )[0]
+    assert reduced["classification"] == "positive_change"
+    assert "does not establish overall recovery" in reduced["decision_text"]
+    assert variable["classification"] == "clarification_required"
+    assert variable["urgency"] == "unknown"
+
+
+def test_functional_cide_support_gap_is_a_clarification_not_an_assumption():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    candidate = _functional_independence_candidates(
+        _functional_intelligence("unknown", support_gap="potential_support_gap"), now,
+    )[0]
+    assert candidate["classification"] == "clarification_required"
+    assert candidate["urgency"] == "unknown"
+    assert "Do not assume support was unavailable" in candidate["recommended_action"]
+
+
+def test_functional_cide_requires_source_evidence_ids():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    assert _functional_independence_candidates(
+        _functional_intelligence("increased_assistance", evidence_ids=[]), now,
+    ) == []

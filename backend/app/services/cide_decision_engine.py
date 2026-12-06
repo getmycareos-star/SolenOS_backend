@@ -1214,6 +1214,190 @@ def load_current_cide_decision_context(
         }
 
 
+def _functional_independence_candidates(
+    intelligence: dict[str, Any], now: datetime,
+) -> list[dict[str, Any]]:
+    """Translate functional findings into advisory CIDE decisions.
+
+    Only explicit same-measure longitudinal changes or a recorded potential
+    support gap create a candidate. Missing observations never create a
+    deterioration candidate. This adapter does not diagnose, triage, or act.
+    """
+    candidates: list[dict[str, Any]] = []
+    person_id = str(intelligence.get("person_id") or "")
+    if not person_id:
+        return candidates
+    for profile in intelligence.get("profiles") or []:
+        if not isinstance(profile, dict):
+            continue
+        activity = str(profile.get("activity") or "").strip()
+        current = profile.get("current") or {}
+        baseline = profile.get("baseline") or {}
+        change = str(profile.get("change") or "unknown")
+        support_gap = profile.get("potential_support_gap")
+        if not activity or not current:
+            continue
+        # Never convert insufficient evidence, unobserved activities, or
+        # incomparable measures into an actionable deterioration finding.
+        if change not in {
+            "increased_assistance", "reduced_assistance",
+            "variable_assistance",
+        } and support_gap != "potential_support_gap":
+            continue
+
+        evidence_ids = sorted({
+            str(value) for value in (profile.get("evidence_ids") or []) if value
+        })
+        if not evidence_ids:
+            continue
+        flags = profile.get("review_flags") or []
+        material_change = any(
+            isinstance(flag, dict) and flag.get("type") == "material_functional_change"
+            for flag in flags
+        )
+        if support_gap == "potential_support_gap":
+            classification, urgency = "clarification_required", "unknown"
+            title = f"Review support for {activity.replace('_', ' ')}"
+            finding = (
+                f"The recorded assistance needed for {activity.replace('_', ' ')} "
+                "appears greater than the assistance recorded as received."
+            )
+            action = (
+                "Check the original reports with the caregiver. Confirm what help was needed, "
+                "what help was actually available, and whether the person was safe. Do not "
+                "assume support was unavailable from incomplete records."
+            )
+            missing = [
+                "Confirm whether the recorded assistance levels describe the same activity and occasion.",
+                "Confirm whether additional help was available from another person.",
+            ]
+        elif change == "increased_assistance":
+            classification = "prompt_professional_attention" if material_change else "clarification_required"
+            urgency = "prompt" if material_change else "routine"
+            title = f"More help is being reported for {activity.replace('_', ' ')}"
+            finding = (
+                f"Recorded observations show an increase in assistance for "
+                f"{activity.replace('_', ' ')} compared with the earliest available "
+                "explicit observation. This reference is provisional."
+            )
+            action = (
+                "Review the dated source observations and ask whether this change was sudden, "
+                "whether it is still happening, and whether pain, illness, fatigue, environment "
+                "or routine changes were reported. Consider contacting the person's healthcare "
+                "professional, particularly for a sudden or marked change."
+            )
+            missing = [
+                "Whether the change was sudden or gradual.",
+                "Whether the increased assistance is continuing or fluctuating.",
+                "Whether relevant physical, environmental or routine context is known.",
+            ]
+        elif change == "reduced_assistance":
+            classification, urgency = "positive_change", "routine"
+            title = f"Less help is being reported for {activity.replace('_', ' ')}"
+            finding = (
+                f"Recent observations record less assistance for {activity.replace('_', ' ')}. "
+                "This may represent an improvement in this activity, but does not establish "
+                "overall recovery."
+            )
+            action = (
+                "Keep the dated observations visible and confirm that the person is managing "
+                "comfortably and safely. Do not withdraw support solely because assistance "
+                "appears to have reduced."
+            )
+            missing = ["Whether the change is sustained across more than one occasion."]
+        elif change == "variable_assistance":
+            classification, urgency = "clarification_required", "unknown"
+            title = f"Help needed for {activity.replace('_', ' ')} varies"
+            finding = (
+                f"Reports about assistance for {activity.replace('_', ' ')} vary over time. "
+                "The available sequence does not support a simple improving or worsening label."
+            )
+            action = (
+                "Review the different occasions and note any known differences in time of day, "
+                "health, pain, fatigue, environment, routine or caregiver approach. Do not "
+                "assume a cause."
+            )
+            missing = ["Which circumstances differ between the reported occasions."]
+        else:
+            classification, urgency = "continue_monitoring", "routine"
+            title = f"Continue observing {activity.replace('_', ' ')}"
+            finding = (
+                f"The available comparable reports show no change in recorded assistance "
+                f"for {activity.replace('_', ' ')} during the observed period."
+            )
+            action = (
+                "Continue recording meaningful changes when they occur. This finding does not "
+                "prove that the person's ability is unchanged outside the observed occasions."
+            )
+            missing = ["Whether the observations cover the person's usual range of daily situations."]
+
+        snapshot = {
+            "source_type": "functional_independence",
+            "activity": activity,
+            "change": change,
+            "baseline": baseline,
+            "current": current,
+            "observation_count": profile.get("observation_count"),
+            "distinct_source_count": profile.get("distinct_source_count"),
+            "potential_support_gap": support_gap,
+            "review_flags": flags,
+            "source_evidence_ids": evidence_ids,
+            "truncated": intelligence.get("truncated") is True,
+        }
+        candidates.append(_make_candidate(
+            person_id,
+            f"functional_independence:{activity}",
+            classification,
+            urgency,
+            title,
+            finding,
+            action,
+            "functional_independence",
+            activity,
+            evidence_ids,
+            [],
+            snapshot,
+            severity="not_clinically_scored",
+            confidence=None,
+            escalation_reason=(
+                "A substantial assistance increase is recorded and warrants human review; "
+                "clinical urgency has not been assessed."
+            ) if material_change and change == "increased_assistance" else None,
+            baseline={
+                "level": baseline.get("level"),
+                "label": baseline.get("label"),
+                "basis": baseline.get("basis"),
+                "provisional": True,
+                "comparison": change,
+            },
+            evidence_assessment={
+                "supporting_evidence_count": len(evidence_ids),
+                "distinct_source_count": profile.get("distinct_source_count", 0),
+                "source_scan_truncated": intelligence.get("truncated") is True,
+                "limitations": [
+                    "This is a projection of reported or observed evidence, not direct observation.",
+                    "The earliest available observation is not proof of usual or premorbid ability.",
+                    "Assistance received is not the same as assistance required or demonstrated ability.",
+                ],
+            },
+            temporal_assessment={
+                "first_observed": profile.get("first_observed"),
+                "last_observed": profile.get("last_observed"),
+                "evaluated_at": now.isoformat(),
+                "observations_compared": profile.get("observations_compared", 0),
+            },
+            known_information=[
+                str(value) for value in (
+                    profile.get("change"), current.get("assistance_required_label"),
+                    current.get("demonstrated_ability_label"),
+                ) if value
+            ],
+            missing_information=missing,
+            conflicting_information=[],
+        ))
+    return candidates
+
+
 def evaluate_cide_for_person(db: Session, person_id: str, reference_time: datetime | None = None, *, include_emergency: bool = True) -> dict[str, Any]:
     """Evaluate current persisted findings for one person in the caller's transaction."""
     now = reference_time or datetime.now(timezone.utc)
@@ -1268,6 +1452,26 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
     source_lookup = _load_source_record_lookup(db, person_id, raw_source_ids[:5000])
 
     candidates: list[dict[str, Any]] = []
+    functional_scan_truncated = False
+    functional_observations_scanned = 0
+    try:
+        from app.services.functional_independence_retrieval import load_functional_independence_observations
+        from app.services.functional_independence import build_functional_independence_intelligence
+        functional_rows, functional_scan_truncated = load_functional_independence_observations(
+            db, person_id, limit=2000,
+        )
+        functional_observations_scanned = len(functional_rows)
+        functional_intelligence = build_functional_independence_intelligence(
+            functional_rows, person_id=person_id, as_of=now,
+            truncated=functional_scan_truncated,
+        )
+        candidates.extend(_functional_independence_candidates(functional_intelligence, now))
+    except Exception:
+        # A broken optional projection must not be misrepresented as a clean
+        # functional assessment. Fail this CIDE evaluation closed instead.
+        logger.exception("Functional-independence evidence could not be evaluated for person %s", person_id)
+        raise
+
     for change in changes:
         candidate = _change_candidate(db, change, now, baseline_lookup, source_lookup)
         if candidate:
@@ -1301,10 +1505,12 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "information_gaps_scanned": min(len(gaps), 500),
         "open_questions_scanned": min(len(questions), 500),
         "source_references_scanned": min(len(raw_source_ids), 5000),
+        "functional_observations_scanned": functional_observations_scanned,
     }
     source_scan_truncated = any((
         changes_truncated, situations_truncated, contradictions_truncated,
         gaps_truncated, questions_truncated, emergency_truncated, source_refs_truncated,
+        functional_scan_truncated,
     ))
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
     limitations = [
@@ -1321,6 +1527,7 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "evaluated_at": now.isoformat(),
         "status": "partial" if source_scan_truncated else "complete",
         "source_scan_truncated": source_scan_truncated,
+        "functional_observations_truncated": functional_scan_truncated,
         "source_scan_counts": source_scan_counts,
         "candidate_count": len(candidates),
         "created_count": len(created_ids),
