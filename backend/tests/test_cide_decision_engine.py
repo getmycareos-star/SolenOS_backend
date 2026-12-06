@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import app.services.cide_decision_engine as cide_engine
+
 from app.services.cide_decision_engine import (
     detect_emergency_phrases,
     _change_candidate,
@@ -11,6 +13,7 @@ from app.services.cide_decision_engine import (
     _deduplicate_emergency_candidates,
     _decision_instance_fingerprint,
     _functional_independence_candidates,
+    screen_cide_emergency_safety,
 )
 
 
@@ -405,3 +408,28 @@ def test_functional_cide_requires_source_evidence_ids():
     assert _functional_independence_candidates(
         _functional_intelligence("increased_assistance", evidence_ids=[]), now,
     ) == []
+
+def test_incomplete_emergency_scan_is_never_reported_as_clear(monkeypatch):
+    class FakeSession:
+        info = {}
+
+    monkeypatch.setattr(
+        cide_engine, "_collect_emergency_candidates",
+        lambda _db, _person_id, _now: ([], True),
+    )
+    monkeypatch.setattr(
+        cide_engine, "_persist_candidates",
+        lambda _db, _candidates, _now: ([], []),
+    )
+
+    result = screen_cide_emergency_safety(
+        FakeSession(), "person-1",
+        datetime(2026, 12, 6, tzinfo=timezone.utc),
+    )
+
+    assert result["status"] == "incomplete"
+    assert result["source_scan_truncated"] is True
+    assert "not a clear safety screen" in result["interpretation"].lower()
+    assert result["automatic_actions_taken"] == []
+    assert result["care_record_writes"] == 0
+
