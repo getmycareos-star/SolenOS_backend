@@ -36,6 +36,7 @@ class AdaptationProfileUpdate(BaseModel):
     expected_version: int = Field(ge=0)
     preferences: dict[str, Any] = Field(default_factory=dict, max_length=12)
     capacity_state: dict[str, Any] | None = None
+    care_profile_state: dict[str, Any] | None = None
 
 
 class AdaptationEventCreate(BaseModel):
@@ -93,6 +94,87 @@ def _validate_preferences(value: dict[str, Any]) -> None:
                 raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
         elif key not in preference_values or isinstance(selected, (dict, list)) or selected not in preference_values[key]:
             raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+
+
+def _validate_care_profile_state(value: dict[str, Any]) -> dict[str, Any]:
+    required = {"userId", "currentVersion", "profile", "history", "pendingConflicts", "inferenceSignalCounts"}
+    if set(value) != required:
+        raise HTTPException(status_code=422, detail="The caregiver profile is not in a supported format.")
+    if not isinstance(value["userId"], str) or len(value["userId"]) > 128:
+        raise HTTPException(status_code=422, detail="The caregiver profile identity is not valid.")
+    current_version = value["currentVersion"]
+    if isinstance(current_version, bool) or not isinstance(current_version, int) or current_version < 1:
+        raise HTTPException(status_code=422, detail="The caregiver profile version is not valid.")
+
+    def validate_profile(profile: Any) -> None:
+        if not isinstance(profile, dict) or set(profile) != {
+            "roleInCareGraph", "careRelationships", "conditionSignals", "workloadIntensity", "timeSensitivity"
+        }:
+            raise HTTPException(status_code=422, detail="The caregiver profile details are not valid.")
+        if profile["roleInCareGraph"] not in {"primary_caregiver", "secondary_caregiver", "shared_caregiver", "observer"}:
+            raise HTTPException(status_code=422, detail="The caregiver role is not supported.")
+        if profile["workloadIntensity"] not in {"LOW", "MEDIUM", "HIGH"}:
+            raise HTTPException(status_code=422, detail="The workload selection is not supported.")
+        if profile["timeSensitivity"] not in {"morning", "night", "unpredictable"}:
+            raise HTTPException(status_code=422, detail="The time preference is not supported.")
+        relationships = profile["careRelationships"]
+        if not isinstance(relationships, dict) or set(relationships) != {"dependents", "sharedCareWith", "externalCaregivers"}:
+            raise HTTPException(status_code=422, detail="The caregiver relationships are not valid.")
+        for key, items in relationships.items():
+            if not isinstance(items, list) or len(items) > 20 or any(
+                not isinstance(item, str) or not item.strip() or len(item) > 120 for item in items
+            ):
+                raise HTTPException(status_code=422, detail="A caregiver relationship entry is not valid.")
+        conditions = profile["conditionSignals"]
+        if not isinstance(conditions, dict) or set(conditions) != {"medicationReminders", "mobilityAssistance"}:
+            raise HTTPException(status_code=422, detail="The care support details are not valid.")
+        if any(not isinstance(item, bool) for item in conditions.values()):
+            raise HTTPException(status_code=422, detail="The care support details are not valid.")
+
+    validate_profile(value["profile"])
+    history = value["history"]
+    if not isinstance(history, list) or not history or len(history) > 100:
+        raise HTTPException(status_code=422, detail="The caregiver profile history is not valid.")
+    for entry in history:
+        if not isinstance(entry, dict) or set(entry) != {"version", "profile", "updatedAt", "updateMode", "confidence", "reason"}:
+            raise HTTPException(status_code=422, detail="A caregiver profile history entry is not valid.")
+        if isinstance(entry["version"], bool) or not isinstance(entry["version"], int) or entry["version"] < 1 or entry["version"] > current_version:
+            raise HTTPException(status_code=422, detail="A caregiver profile history version is not valid.")
+        validate_profile(entry["profile"])
+        if not isinstance(entry["updatedAt"], str) or len(entry["updatedAt"]) > 64:
+            raise HTTPException(status_code=422, detail="A caregiver profile history date is not valid.")
+        if entry["updateMode"] not in {"USER_CONFIRMED", "INFERRED", "CONFLICT_RESOLUTION"}:
+            raise HTTPException(status_code=422, detail="A caregiver profile update type is not supported.")
+        confidence = entry["confidence"]
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise HTTPException(status_code=422, detail="A caregiver profile confidence value is not valid.")
+        if not isinstance(entry["reason"], str) or len(entry["reason"]) > 240:
+            raise HTTPException(status_code=422, detail="A caregiver profile history reason is not valid.")
+
+    conflicts = value["pendingConflicts"]
+    conflict_fields = {"roleInCareGraph", "careRelationships", "conditionSignals", "workloadIntensity", "timeSensitivity", "careRelationships.dependents"}
+    if not isinstance(conflicts, list) or len(conflicts) > 100:
+        raise HTTPException(status_code=422, detail="The caregiver profile conflicts are not valid.")
+    for conflict in conflicts:
+        if not isinstance(conflict, dict) or set(conflict) != {"field", "storedValue", "inferredValue", "detectedAt", "resolved"}:
+            raise HTTPException(status_code=422, detail="A caregiver profile conflict is not valid.")
+        if conflict["field"] not in conflict_fields or not isinstance(conflict["detectedAt"], str) or len(conflict["detectedAt"]) > 64 or not isinstance(conflict["resolved"], bool):
+            raise HTTPException(status_code=422, detail="A caregiver profile conflict is not valid.")
+        _validate_small_json(conflict["storedValue"])
+        _validate_small_json(conflict["inferredValue"])
+
+    counts = value["inferenceSignalCounts"]
+    if not isinstance(counts, dict) or len(counts) > 100:
+        raise HTTPException(status_code=422, detail="The caregiver profile signal history is not valid.")
+    for key, count in counts.items():
+        if not isinstance(key, str) or len(key) > 180 or isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 1000:
+            raise HTTPException(status_code=422, detail="A caregiver profile signal count is not valid.")
+
+    normalized = dict(value)
+    # Never persist a client-supplied user identifier. The authenticated
+    # person/caregiver scope is the identity boundary for this state.
+    normalized["userId"] = "__caregiver_scoped__"
+    return normalized
 
 
 def _validate_capacity_state(value: dict[str, Any]) -> None:
@@ -160,6 +242,7 @@ def _profile_json(row: CaregiverAdaptationProfile) -> dict:
         "preferences": row.preferences or {},
         "capacity_state": row.capacity_state or {},
         "adaptation_state": row.adaptation_state or {},
+        "care_profile_state": row.care_profile_state,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
 
