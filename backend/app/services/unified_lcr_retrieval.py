@@ -440,6 +440,8 @@ _ENTITY_DOMAIN_PATTERNS = {
     "clinical_question": re.compile(
         r"\b(?:unanswered|open|outstanding|unresolved) questions?\b"
         r"|\bquestions? still (?:open|unanswered|unresolved|outstanding)\b"
+        r"|\bquestions? (?:are|remain|were) (?:still )?(?:open|unanswered|unresolved|outstanding)\b"
+        r"|\bwhat (?:did|do|should|must) (?:we|i|the family) (?:still )?need to ask\b"
         r"|\bawaiting (?:an )?answer\b|\bawaiting response\b"
         r"|\bconsultation questions?\b"
         r"|\bquestions? from (?:the )?(?:visit|appointment|consultation)\b"
