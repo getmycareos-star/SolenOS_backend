@@ -126,3 +126,53 @@ def test_preserved_ability_and_potential_support_gap_are_reported_separately():
     assert profile["preserved_ability_observed"] is True
     assert profile["potential_support_gap"] == "potential_support_gap"
     assert result["support_implications"]["caregiver_burden_measured"] is False
+
+
+
+def test_does_not_compare_assistance_required_with_demonstrated_ability():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(
+            obs_id="required-1",
+            evidence_id="e1",
+            attribute="bathing.assistance_level",
+            value="independent",
+            occurred=start,
+        ),
+        _row(
+            obs_id="ability-2",
+            evidence_id="e2",
+            attribute="bathing.ability_level",
+            value="fully dependent",
+            occurred=start + timedelta(days=30),
+        ),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "not_comparable_measure_changed"
+    assert profile["change_basis"] == "not_comparable"
+
+
+def test_unspecified_assistance_levels_never_crash_or_create_false_support_gap():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(
+            obs_id="unspecified-1",
+            evidence_id="e1",
+            attribute="bathing.assistance_level",
+            value="assistance unspecified",
+            occurred=start,
+        ),
+        _row(
+            obs_id="specified-2",
+            evidence_id="e2",
+            attribute="bathing.assistance_level",
+            value="partial physical assistance",
+            occurred=start + timedelta(days=30),
+            context={"assistance_received": "assistance unspecified"},
+        ),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["change"] == "not_comparable_levels"
+    assert profile["potential_support_gap"] == "not_assessable_from_recorded_levels"
