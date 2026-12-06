@@ -1572,6 +1572,7 @@ def build_companion_phase4_context_lines(
         db, str(person_id), shared_lcr_context, limit=500,
     )
     voice_records = extract_explicit_person_voice_records(person_voice_context, limit=8)
+    identity_context_records = extract_person_identity_context_records(person_voice_context, limit=4)
     voice_coverage = build_person_voice_retrieval_coverage(
         person_voice_context, voice_records, limit=8,
     )
@@ -1590,6 +1591,7 @@ def build_companion_phase4_context_lines(
         "Unless the source explicitly establishes current validity, describe an expression as recorded or historical; do not call it the person's current wish or preference. "
         "Do not put recorded wording in quotation marks unless its source explicitly marks it as verbatim. "
         "No matching record in this retrieval does not prove the person has no preference or wish. "
+        "Identity and individuality details recorded by a caregiver or another source may help understand the person's background, but must remain attributed to that source and must never be presented as the person's own words or independently verified history. "
         "For care-decision participation records, distinguish the decision considered, the person's recorded participation, caregiver-recorded expression, outcome and unresolved questions. "
         "Never infer consent, agreement, assent or decision-making capacity from silence, no response, gesture, caregiver interpretation or a reported outcome. A recorded relationship-to-wishes label remains an attributed report, not proof."
     )
@@ -1627,6 +1629,8 @@ def build_companion_phase4_context_lines(
                     "recorded_at": item["record"].get("recorded_at"),
                 } for item in voice_records],
                 "expression_summary": voice_expression_summary,
+                "identity_context_records": identity_context_records,
+                "identity_context_limit": "These are caregiver or third-party reports about identity and individuality, not the person's own words or independently verified history.",
                 "retrieval_coverage": voice_coverage,
                 "interpretation_limit": voice_limit,
             },
@@ -1636,6 +1640,11 @@ def build_companion_phase4_context_lines(
             "record": assessment_coverage,
         }, ensure_ascii=False, separators=(",", ":")),
     ]
+    for item in identity_context_records:
+        lines.append(
+            "Attributed identity and individuality context (caregiver or third-party report; not the person's own words or verified history): "
+            + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
+        )
     for item in voice_records:
         record = item.get("record") if isinstance(item.get("record"), dict) else {}
         if record.get("person_voice_status") == "caregiver_recorded_person_expression":
