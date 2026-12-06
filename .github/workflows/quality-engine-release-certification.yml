@@ -1,0 +1,94 @@
+name: Quality Engine — exact-main backend system certification
+
+on:
+  workflow_run:
+    workflows:
+      - "Backend tests — main validation"
+      - "Backend validation"
+      - "PostgreSQL migration validation"
+      - "Document lifecycle PostgreSQL integration"
+      - "Backup and recovery verification"
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  statuses: write
+
+jobs:
+  certify:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate all required workflow runs for the exact main SHA
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.payload.workflow_run.head_sha;
+            const required = [
+              { name: "Backend tests — main validation", id: 390605466 },
+              { name: "Backend validation", id: 391566666 },
+              { name: "PostgreSQL migration validation", id: 394805112 },
+              { name: "Document lifecycle PostgreSQL integration", id: 407399241 },
+              { name: "Backup and recovery verification", id: 414590232 },
+            ];
+
+            const results = [];
+            for (const workflow of required) {
+              const response = await github.rest.actions.listWorkflowRuns({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: workflow.id,
+                head_sha: sha,
+                event: "push",
+                per_page: 20,
+              });
+              const candidates = response.data.workflow_runs
+                .filter(run =>
+                  run.head_sha === sha &&
+                  run.head_branch === "main" &&
+                  run.event === "push"
+                )
+                .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+              const run = candidates[0];
+              if (!run) {
+                results.push({ name: workflow.name, result: "missing", url: null });
+              } else if (run.status !== "completed") {
+                results.push({ name: workflow.name, result: "pending", url: run.html_url });
+              } else {
+                results.push({
+                  name: workflow.name,
+                  result: run.conclusion || "unknown",
+                  url: run.html_url,
+                });
+              }
+            }
+
+            const failed = results.filter(item =>
+              ["failure", "cancelled", "timed_out", "action_required", "startup_failure"].includes(item.result)
+            );
+            const pending = results.filter(item =>
+              ["missing", "pending", "queued", "in_progress", "unknown"].includes(item.result)
+            );
+            const state = failed.length ? "failure" : pending.length ? "pending" : "success";
+            const summary = results
+              .map(item => item.name + ": " + item.result)
+              .join("; ")
+              .slice(0, 130);
+            const target = results.find(item => item.url)?.url ||
+              context.payload.workflow_run.html_url;
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha,
+              state,
+              context: "solenos-quality-engine-backend-certification",
+              description: summary,
+              target_url: target,
+            });
+
+            core.notice("Quality Engine backend certification for " + sha + ": " + state);
+            for (const item of results) {
+              core.notice(item.name + ": " + item.result + (item.url ? " (" + item.url + ")" : ""));
+            }
