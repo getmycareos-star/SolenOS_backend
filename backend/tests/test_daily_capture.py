@@ -4116,6 +4116,8 @@ def test_explicit_medication_treatment_change_creates_a_source_linked_profession
         teardown_db()
 
 def test_explicit_medication_discontinuation_creates_a_distinct_professional_review_question():
+    from app.models.care_continuity import CareAssertion
+
     setup_db()
     try:
         seed_person_and_caregiver()
