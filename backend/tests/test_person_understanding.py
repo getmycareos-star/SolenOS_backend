@@ -439,6 +439,38 @@ def test_companion_safe_person_understanding_preserves_domain_limits_and_is_boun
                 "preserved_ability_observed": False,
                 "potential_support_gap": None,
                 "evidence_ids": ["evidence-1"],
+                "measure_profiles": {
+                    "assistance_required": {
+                        "measure_label": "Help needed",
+                        "change": "increased_assistance",
+                        "change_basis": "ordered_same_measure_observations",
+                        "baseline": {"label": "Does it without help", "observed_at": "2026-10-01", "provisional": True},
+                        "current": {"label": "Needs reminders or spoken guidance", "observed_at": "2026-12-01"},
+                        "observations_compared": 3,
+                        "same_time_disagreements": [],
+                        "coverage": {"recorded_observation_days": 3, "span_days": 60},
+                    },
+                    "demonstrated_ability": {
+                        "measure_label": "Ability shown",
+                        "change": "insufficient_history",
+                        "change_basis": "insufficient_distinct_occasions",
+                        "baseline": {"label": "Does it without help", "observed_at": "2026-12-01", "provisional": True},
+                        "current": {"label": "Does it without help", "observed_at": "2026-12-01"},
+                        "observations_compared": 1,
+                        "same_time_disagreements": [],
+                        "coverage": {"recorded_observation_days": 1, "span_days": 0},
+                    },
+                },
+            }],
+            "caregiver_follow_up_candidates": [{
+                "activity": "dressing",
+                "question": "Did the person start needing more help suddenly, or did it happen gradually?",
+                "reason": "The recorded help-needed level is higher than the earliest available report.",
+                "priority": "routine",
+                "evidence_ids": ["evidence-1"],
+                "conversation_only": True,
+                "persisted_question": False,
+                "creates_task": False,
             }],
             "overall_interpretation": {
                 "status": "evidence_available",
@@ -463,6 +495,11 @@ def test_companion_safe_person_understanding_preserves_domain_limits_and_is_boun
     assert functional["profiles"][0]["activity"] == "dressing"
     assert functional["profiles"][0]["baseline"]["provisional"] is True
     assert functional["profiles"][0]["current"]["observer_label"] == "Daughter"
+    assert functional["profiles"][0]["measure_profiles"]["assistance_required"]["change"] == "increased_assistance"
+    assert functional["profiles"][0]["measure_profiles"]["demonstrated_ability"]["change"] == "insufficient_history"
+    assert functional["caregiver_follow_up_candidates"][0]["conversation_only"] is True
+    assert functional["caregiver_follow_up_candidates"][0]["persisted_question"] is False
+    assert functional["follow_up_policy"]["maximum_questions_per_turn"] == 1
     assert functional["unobserved_activities_are_unknown"] is True
 
 
