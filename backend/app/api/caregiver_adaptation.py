@@ -121,6 +121,15 @@ EVENT_DATA_ALLOWED = {
     "recovery_reported": {"capacity", "reason_code"},
     "profile_corrected": {"field", "reason_code"},
 }
+EVENT_DATA_REQUIRED = {
+    "capacity_check_in": {"capacity"},
+    "burden_source_reported": {"source", "intensity"},
+    "support_changed": {"change"},
+    "responsibility_changed": {"responsibility", "change"},
+    "adaptation_feedback": {"usefulness"},
+    "recovery_reported": {"capacity"},
+    "profile_corrected": {"field"},
+}
 EVENT_VALUE_ALLOWLIST = {
     "capacity": {"very_limited", "limited", "normal", "unknown"},
     "available_time": {"very_limited", "limited", "some", "available", "unknown"},
@@ -138,7 +147,7 @@ EVENT_VALUE_ALLOWLIST = {
 
 def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
     allowed_keys = EVENT_DATA_ALLOWED[event_type]
-    if not value or set(value) - allowed_keys:
+    if not value or set(value) - allowed_keys or not EVENT_DATA_REQUIRED[event_type].issubset(value):
         raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
     for key, item in value.items():
         if key not in EVENT_VALUE_ALLOWLIST or isinstance(item, (dict, list)) or item not in EVENT_VALUE_ALLOWLIST[key]:
