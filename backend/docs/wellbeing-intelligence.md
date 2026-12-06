@@ -29,16 +29,18 @@ remain unclassified.
    and linked source evidence.
 2. Negated, hedged, ambiguous, closed, future-dated and out-of-window observations
    are excluded from pattern formation.
-3. A correction supersedes the prior observation for active pattern calculations;
+3. Source lineage accepts both the LCR projection's evidence ID list and the persisted observation's singular evidence ID. Withdrawn, deleted, archived, blocked, or superseded source evidence is excluded even when the observation row remains present.
+4. Rejected, withdrawn, or superseded assertions and explicitly unverified legacy event-time precision are excluded from active pattern calculations.
+5. A correction supersedes the prior observation for active pattern calculations;
    the historical source remains persisted.
-4. Repeated domain observations are surfaced only when they occur on separate days
+6. Repeated domain observations are surfaced only when they occur on separate days
    and have distinct source identifiers.
-5. Cross-domain co-occurrence requires at least three distinct records, at least
+7. Cross-domain co-occurrence requires at least three distinct records, at least
    two wellbeing domains, at least two event dates, distinct source identifiers,
    and a shared 14-day window.
-6. Weight measurements are normalized only for recognized kg and lb units. The
+8. Weight measurements are normalized only for recognized kg and lb units. The
    output is arithmetic, not a malnutrition threshold or diagnosis.
-7. Missing observations are not interpreted as normal intake, normal sleep, or
+9. Missing observations are not interpreted as normal intake, normal sleep, or
    absence of discomfort.
 
 ## Caregiver-facing interpretation
