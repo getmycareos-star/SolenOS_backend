@@ -1588,53 +1588,86 @@ OPEN_LOOP_MAINTENANCE_INTERVAL_SECONDS = 900
 
 
 def _reopen_due_deferred_loops(db: Session, now: datetime) -> int:
-    """Wake deferred work at its persisted review time after any process restart."""
-    rows = db.query(OpenLoopRecord).filter(
-        OpenLoopRecord.status == "deferred",
-        or_(
-            and_(
-                OpenLoopRecord.review_at.is_not(None),
-                OpenLoopRecord.review_at <= now,
-            ),
-            and_(
-                OpenLoopRecord.deadline_at.is_not(None),
-                OpenLoopRecord.deadline_at <= now,
-            ),
+    """Wake deferred work without bypassing its persisted prerequisites."""
+    due_filter = or_(
+        and_(
+            OpenLoopRecord.review_at.is_not(None),
+            OpenLoopRecord.review_at <= now,
         ),
-    ).order_by(
-        OpenLoopRecord.deadline_at.asc().nullslast(),
-        OpenLoopRecord.review_at.asc().nullslast(),
-        OpenLoopRecord.id.asc(),
-    ).with_for_update().all()
+        and_(
+            OpenLoopRecord.deadline_at.is_not(None),
+            OpenLoopRecord.deadline_at <= now,
+        ),
+    )
+    person_ids = [
+        row[0] for row in db.query(OpenLoopRecord.person_id).filter(
+            OpenLoopRecord.status == "deferred", due_filter,
+        ).distinct().order_by(OpenLoopRecord.person_id.asc()).all()
+    ]
     reopened = 0
-    for loop in rows:
-        before = _snapshot(loop)
-        loop.status = "open"
-        loop.review_at = None
-        # Recompute priority against the current clock and persisted commitments.
-        # A deadline may have elapsed while this item was deferred; carrying the
-        # pre-deferral priority forward would hide newly overdue work.
-        _reassess(db, loop, now=now)
-        loop.updated_at = now
-        _audit(
-            db, loop, "deferred_review_due", before,
-            [{
-                "review_due_at": before.get("review_at"),
-                "deadline_due": bool(
-                    loop.deadline_at
-                    and (
-                        loop.deadline_at.replace(tzinfo=timezone.utc)
-                        if loop.deadline_at.tzinfo is None
-                        else loop.deadline_at
-                    ) <= now
-                ),
-                "reopened_at": now.isoformat(),
-                "deferred_reason_retained": bool(loop.deferred_reason),
-                "completion_inferred": False,
-            }],
-            actor="solenos_reconciliation",
-        )
-        reopened += 1
+    for person_id in person_ids:
+        # Preserve the same lock order as dependency creation and lifecycle
+        # transitions: person graph lock first, then individual loop rows.
+        _lock_dependency_graph(db, person_id)
+        rows = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.status == "deferred",
+            due_filter,
+        ).order_by(
+            OpenLoopRecord.deadline_at.asc().nullslast(),
+            OpenLoopRecord.review_at.asc().nullslast(),
+            OpenLoopRecord.id.asc(),
+        ).with_for_update().all()
+        for loop in rows:
+            before = _snapshot(loop)
+            mandatory_edges = db.query(OpenLoopDependency).filter(
+                OpenLoopDependency.person_id == person_id,
+                OpenLoopDependency.dependent_id == loop.id,
+                OpenLoopDependency.removed_at.is_(None),
+                OpenLoopDependency.mandatory.is_(True),
+            ).all()
+            unresolved_ids = []
+            for edge in mandatory_edges:
+                prerequisite = _get_scoped(db, person_id, loop.caregiver_id, edge.prerequisite_id)
+                if prerequisite.status != "closed" or prerequisite.dependency_review_required:
+                    unresolved_ids.append(prerequisite.id)
+            if unresolved_ids:
+                loop.status = "blocked"
+                loop.dependency_blocked = True
+            else:
+                loop.status = "open"
+                loop.dependency_blocked = False
+            loop.review_at = None
+            # Recompute priority against the current clock and persisted commitments.
+            _reassess(db, loop, now=now)
+            loop.updated_at = now
+            _audit(
+                db, loop,
+                "deferred_review_due_blocked" if unresolved_ids else "deferred_review_due",
+                before,
+                [{
+                    "review_due_at": before.get("review_at"),
+                    "deadline_due": bool(
+                        loop.deadline_at
+                        and (
+                            loop.deadline_at.replace(tzinfo=timezone.utc)
+                            if loop.deadline_at.tzinfo is None
+                            else loop.deadline_at
+                        ) <= now
+                    ),
+                    "reopened_at": now.isoformat(),
+                    "deferred_reason_retained": bool(loop.deferred_reason),
+                    "unresolved_prerequisite_ids": unresolved_ids,
+                    "completion_inferred": False,
+                }],
+                actor="solenos_reconciliation",
+                event_context={
+                    "coordination_dependency_managed": bool(unresolved_ids),
+                    "reopened_due_to_review_time": True,
+                },
+            )
+            _reconcile_dependency_descendants(db, person_id, loop.caregiver_id, loop.id)
+            reopened += 1
     return reopened
 
 
