@@ -4791,6 +4791,25 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             status_code=409,
             detail="This care detail changed after it was displayed. Refresh the latest version before reviewing it.",
         )
+    expected_value = payload.get("expected_asserted_value")
+    if expected_value is not None and str(expected_value) != str(previous.get("asserted_value") or ""):
+        raise HTTPException(
+            status_code=409,
+            detail="The wording changed after it was displayed. Refresh the latest version before reviewing it.",
+        )
+    if "expected_review_after_days" in payload:
+        expected_window = payload.get("expected_review_after_days")
+        actual_window = previous.get("review_after_days")
+        if expected_window is not None:
+            try:
+                expected_window = int(expected_window)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="The displayed review interval is invalid")
+        if expected_window != actual_window:
+            raise HTTPException(
+                status_code=409,
+                detail="The review interval changed after it was displayed. Refresh the latest version before reviewing it.",
+            )
 
     # Withdrawal is a caregiver-authored lifecycle transition, not deletion.
     # It is deliberately separate from acceptance: only an already accepted
