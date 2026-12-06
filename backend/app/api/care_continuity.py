@@ -2604,9 +2604,11 @@ def medication_treatment_continuity_intelligence(
             OpenQuestion.status.in_(("open", "unresolved")),
         )
         .order_by(desc(OpenQuestion.asked_at), desc(OpenQuestion.id))
-        .limit(100)
+        .limit(101)
         .all()
     )
+    unresolved_questions_truncated = len(unresolved_questions) > 100
+    unresolved_questions = unresolved_questions[:100]
     result["unresolved_treatment_questions"] = [
         {
             "question_id": str(question.id),
@@ -2648,9 +2650,9 @@ def medication_treatment_continuity_intelligence(
     result["question_coverage"] = {
         "returned": len(unresolved_questions),
         "limit": 100,
-        "may_be_truncated": len(unresolved_questions) == 100,
+        "may_be_truncated": unresolved_questions_truncated,
     }
-    if len(unresolved_questions) == 100:
+    if unresolved_questions_truncated:
         result["status"] = "partial"
         result["limitations"].append(
             "The unresolved medication question list reached its retrieval limit. Older open questions may not be shown."
