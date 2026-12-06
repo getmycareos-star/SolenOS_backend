@@ -1,5 +1,5 @@
 """Regression tests for durable Open Loop dependency coordination."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
