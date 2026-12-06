@@ -466,6 +466,7 @@ def _claim_preserves_source_qualifiers(statement: str, source: dict[str, Any], m
     if attribution_required and not _CLAIM_ATTRIBUTION_RE.search(statement):
         return False
 
+    qualifier_text = matched_text if matched_text is not None else statement
     # Structured observation metadata must not be weakened by a matching
     # free-text quotation. A negated, hedged, or ambiguous extraction remains
     # so in every material claim that relies on it.
