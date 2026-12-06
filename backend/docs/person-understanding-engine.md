@@ -84,6 +84,8 @@ It also preserves recorded decisions, linked reported outcomes, follow-up candid
 Relevant implementation and tests:
 
 - `backend/app/services/person_understanding.py`
+- `backend/app/services/functional_independence.py`
+- `backend/app/services/functional_independence_retrieval.py`
 - `backend/app/services/historical_understanding.py`
 - `backend/app/services/individual_care_understanding.py`
 - `backend/app/services/baseline.py`
@@ -91,6 +93,8 @@ Relevant implementation and tests:
 - `backend/app/services/behavioral_intelligence.py`
 - `backend/app/services/lcr_context.py`
 - `backend/tests/test_person_understanding.py`
+- `backend/tests/test_functional_independence.py`
+- `backend/tests/test_functional_independence_postgres.py`
 - `backend/tests/test_historical_understanding.py`
 - `backend/tests/test_behavioral_intelligence.py`
 - `backend/tests/test_change_detection.py`
