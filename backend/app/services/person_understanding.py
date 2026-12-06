@@ -289,6 +289,31 @@ def build_person_understanding_projection(
         "historical_understanding_status": historical.get("retrieval_status", "unavailable"),
         "behavioural_understanding_status": behavioural.get("status", "unavailable"),
         "dimensions": dimensions,
+        "correction_history": [
+            {
+                "record_id": row.get("record_id"),
+                "source_type": row.get("source_type"),
+                "target_type": row.get("target_type"),
+                "target_id": row.get("target_id"),
+                "status": row.get("status"),
+                "correction_refs": row.get("correction_refs"),
+                "recorded_at": row.get("recorded_at"),
+                "processed_at": row.get("processed_at"),
+                "original_text": row.get("original_text"),
+                "corrected_text": row.get("corrected_text"),
+                "reason": row.get("reason"),
+                "person_voice_category": row.get("person_voice_category"),
+                "person_voice_attribution": _person_voice_attribution(row),
+                "interpretation_limit": row.get("interpretation_limit") or (
+                    "This history records that a care detail changed. The corrected account remains attributed to its source and is not independent verification."
+                ),
+            }
+            for row in _rows(historical.get("corrections"))
+            if _belongs_to_person(row, person_id)
+        ][:40],
+        "correction_history_interpretation_limit": (
+            "Earlier versions are retained to explain what changed. They must not be treated as current accepted care information."
+        ),
         "personhood": {
             "preferences": [
                 _record_ref(row, "preference") for row in preferences[:40]
