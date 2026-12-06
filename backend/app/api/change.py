@@ -1779,6 +1779,14 @@ def update_situations_endpoint(
 # Coverage is recorded independently of event occurrence. It describes observation,
 # not whether an event did or did not happen.
 
+def _coverage_utc(value):
+    if value is None:
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _coverage_record_out(row) -> dict:
     """Serialize UTC-normalized coverage timestamps safely across DB dialects."""
     def utc(value):
@@ -1834,8 +1842,8 @@ def record_observation_coverage(
         if (
             prior_coverage.subject_type != payload.subject_type.strip()
             or prior_coverage.subject_id != normalized_subject_id
-            or utc(prior_coverage.window_start) != window_start_utc
-            or utc(prior_coverage.window_end) != window_end_utc
+            or _coverage_utc(prior_coverage.window_start) != window_start_utc
+            or _coverage_utc(prior_coverage.window_end) != window_end_utc
         ):
             raise HTTPException(
                 status_code=409,
