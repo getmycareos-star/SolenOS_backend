@@ -811,7 +811,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
                 "event_name": event_name,
                 "workflow": "daily_care",
                 "outcome": "success" if suffix == "complete" else "neutral",
-                "properties": {"task_key": "record_daily_update", "task_instance_id": task_instance},
+                "properties": {"task_key": "record_daily_update", "task_instance_id": task_instance, "adaptation_version": 2},
                 "occurred_at": at.isoformat(),
             })
     ingested = client.post(
@@ -824,6 +824,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
     assert outcome.status_code == 200, outcome.text
     comparison = outcome.json()["duration_comparisons"][0]
     assert comparison["observed_median_seconds"] == 110
+    assert comparison["adaptation_version"] == 2
     assert comparison["difference_seconds"] == 70
     listed = client.get("/api/v1/caregiver/adaptation/duration-baselines", headers=headers)
     assert listed.status_code == 200, listed.text
