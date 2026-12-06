@@ -1417,18 +1417,9 @@ def test_postgres_document_status_reports_queued_upload_without_claiming_process
 
 def test_postgres_document_medication_conflict_creates_professional_question_without_changing_medication():
     """A source-grounded discontinuation candidate creates a question, not a medication change."""
-    # This test deliberately exercises the real Qwen document-intelligence
-    # route. The PostgreSQL lifecycle workflow has no Ollama service; it must
-    # report this case as unverified there rather than treating HTTP 503 as a
-    # successful deterministic extraction. The dedicated live-Qwen workflow
-    # owns actual model-inference acceptance.
-    from app.services.qwen_gateway import get_ollama_config
-    try:
-        get_ollama_config()
-    except HTTPException as exc:
-        if exc.status_code == 503:
-            pytest.skip("Requires configured live Qwen; exercised by the live-Qwen acceptance workflow")
-        raise
+    # This is a deterministic PostgreSQL persistence/reconciliation test.
+    # It calls the source-grounded conflict persistence boundary directly;
+    # live Qwen inference is covered by its separate acceptance workflow.
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
@@ -1457,24 +1448,24 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
                 review_after_days=30,
                 created_by_caregiver_id=caregiver_id,
             ))
-            active_status = CareAssertion(
+            paused_status = CareAssertion(
                 person_id=person_id,
                 subject_type="medication",
                 subject_id=medication_id,
                 field="medication_status",
                 assertion_kind="current_state",
-                asserted_value="active",
+                asserted_value="paused",
                 source_label="Previously reviewed medication record",
-                source_text="Caregiver-reviewed active medication status.",
+                source_text="Caregiver-reviewed paused medication status.",
                 evidence_ids=[],
                 assertion_status="accepted",
                 epistemic_state="reported",
                 review_after_days=30,
                 created_by_caregiver_id=caregiver_id,
             )
-            db.add(active_status)
+            db.add(paused_status)
             db.commit()
-            active_status_id = active_status.id
+            paused_status_id = paused_status.id
 
         from app.api.care_continuity import current_medication_records
         with Session() as db:
@@ -1493,8 +1484,9 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
                 "source_quote": quote,
                 "page_number": 4,
             }
-            active_medication = {
+            medication_record = {
                 "medication_id": medication_id,
+                "reported_status": "paused",
                 "name": "Aspirin",
                 "dose": "81 mg",
                 "evidence_ids": [],
@@ -1508,7 +1500,7 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
                 analysis_id="analysis-" + suffix,
                 upload=first_upload,
                 candidate=candidate,
-                active_medication=active_medication,
+                medication_record=medication_record,
             )
             duplicate_question_id = _persist_medication_document_conflict_question(
                 db,
@@ -1527,7 +1519,7 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
             question = db.query(OpenQuestion).filter_by(id=first_question_id, person_id=person_id).one()
             assert question.subject_type == "medication"
             assert question.subject_id == medication_id
-            assert question.claim_id == active_status_id
+            assert question.claim_id == paused_status_id
             assert question.intended_answerer_role == "professional"
             assert question.necessity == "necessary"
             assert question.status == "open"
