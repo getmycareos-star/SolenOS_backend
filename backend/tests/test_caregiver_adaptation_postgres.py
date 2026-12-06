@@ -111,8 +111,31 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert event.status_code == 201, event.text
     history = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
     assert history.status_code == 200, history.text
-    assert len(history.json()["items"]) == 1
+    assert len(history.json()["items"]) == 2
     assert history.json()["items"][0]["event_data"]["source"] == "night_supervision"
+    capacity_history = [
+        item for item in history.json()["items"]
+        if item["event_type"] == "capacity_check_in"
+    ]
+    assert len(capacity_history) == 1
+    assert capacity_history[0]["event_data"] == {
+        "capacity": "limited", "available_time": "limited"
+    }
+
+    # Re-saving the same capacity value changes preference revision state but
+    # must not manufacture a duplicate capacity check-in.
+    same_capacity = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={
+            "expected_version": 1,
+            "preferences": {"communication_style": "concise", "interaction_density": "reduced"},
+            "capacity_state": {"available_time": "limited", "self_reported": True},
+        },
+    )
+    assert same_capacity.status_code == 200, same_capacity.text
+    unchanged_history = client.get("/api/v1/caregiver/adaptation/events", headers=headers)
+    assert sum(item["event_type"] == "capacity_check_in" for item in unchanged_history.json()["items"]) == 1
 
     # A new authenticated session reads the same persisted profile.
     account_email = f"adaptation-{suffix}@example.test"
