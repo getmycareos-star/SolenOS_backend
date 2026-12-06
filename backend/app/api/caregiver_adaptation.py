@@ -268,14 +268,18 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     person_id, _caregiver_id = _scope(request, db, required_permission="view_lcr")
     profiles = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id
-    ).all()
+    ).limit(51).all()
+    profiles_truncated = len(profiles) > 50
+    profiles = profiles[:50]
     profile_ids = [str(profile.id) for profile in profiles]
     responsibilities = []
     if profile_ids:
         responsibilities = db.query(CaregiverResponsibility).filter(
             CaregiverResponsibility.person_id == person_id,
             CaregiverResponsibility.caregiver_id.in_(profile_ids),
-        ).all()
+        ).limit(501).all()
+    responsibilities_truncated = len(responsibilities) > 500
+    responsibilities = responsibilities[:500]
 
     availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": 0}
     for profile in profiles:
@@ -302,6 +306,8 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
 
     return {
         "caregiver_count": len(profiles),
+        "caregiver_list_truncated": profiles_truncated,
+        "responsibilities_truncated": responsibilities_truncated,
         "availability": availability,
         "responsibilities": {
             "explicitly_accepted": accepted,
@@ -344,7 +350,9 @@ def get_caregiver_adaptation_outcomes(
         CaregiverAdaptationEvent.person_id == person_id,
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
         CaregiverAdaptationEvent.recorded_at >= since,
-    ).all()
+    ).order_by(CaregiverAdaptationEvent.recorded_at.desc()).limit(501).all()
+    sample_truncated = len(rows) > 500
+    rows = rows[:500]
     feedback = [
         row for row in rows
         if row.event_type == "adaptation_feedback"
@@ -355,6 +363,7 @@ def get_caregiver_adaptation_outcomes(
     not_helpful = sum(1 for row in feedback if row.event_data.get("usefulness") == "not_helpful")
     return {
         "window_days": 30,
+        "sample_truncated": sample_truncated,
         "caregiver_reported_feedback_count": len(feedback),
         "caregiver_reported_helpful": helpful,
         "caregiver_reported_not_helpful": not_helpful,
