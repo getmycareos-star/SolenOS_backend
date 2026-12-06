@@ -11365,6 +11365,21 @@ async def companion_message(
                     " CAREGIVER PREFERENCE: Do not suggest non-urgent reminders unless the caregiver asks. "
                     "This preference never suppresses an urgent safety concern."
                 )
+        caregiver_capacity = caregiver_context.get("caregiver_capacity")
+        if not greeting_only and isinstance(caregiver_capacity, dict):
+            if caregiver_capacity.get("capacity") == "very_limited":
+                system_prompt += (
+                    " CAREGIVER CAPACITY: The caregiver recently reported having very little room for caregiving. "
+                    "Keep the response brief, avoid checklists and multi-step plans, ask no more than one question, "
+                    "and offer at most one optional next step. Do not assume the report is permanent. "
+                    "Never omit urgent or safety-critical information."
+                )
+            elif caregiver_capacity.get("capacity") == "limited":
+                system_prompt += (
+                    " CAREGIVER CAPACITY: The caregiver recently reported limited capacity. "
+                    "Keep the response focused, avoid unnecessary tasks, and ask at most one question. "
+                    "Do not assume the report is permanent. Preserve urgent safety information."
+                )
         language_names = {"en": "English", "es": "Spanish", "fr": "French"}
         selected_language = language_names[payload.language]
         system_prompt += (
