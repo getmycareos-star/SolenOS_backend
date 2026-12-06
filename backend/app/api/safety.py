@@ -792,6 +792,12 @@ def update_safety_incident(
             evidence_ids = incident["evidence_ids"]
         elif action == "record_supervision_review":
             review_payload = validate_supervision_review(payload, caregiver_id)
+            supersedes_review_id = review_payload["review"].get("supersedes_review_id")
+            if supersedes_review_id is not None and not any(
+                item.get("review_id") == supersedes_review_id
+                for item in incident.get("supervision_reviews", [])
+            ):
+                raise HTTPException(status_code=404, detail="The supervision report being corrected was not found in this incident")
             review_ids = review_payload["review"]["evidence_ids"]
             if review_ids:
                 review_rows = db.query(Evidence).filter(
