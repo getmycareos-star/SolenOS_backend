@@ -55,7 +55,10 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "source_record_ids": list(row.get("source_record_ids") or []),
         "information_status": row.get("information_status"),
         "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
-        "content": str(row.get("content") or "")[:500],
+        "content": str(
+            row.get("content") or row.get("value") or row.get("state_value")
+            or row.get("description") or row.get("decision_text") or ""
+        )[:500],
         "interpretation_limit": row.get("interpretation_limit"),
     }
 
