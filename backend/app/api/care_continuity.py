@@ -267,6 +267,7 @@ def _caregiver_decision_support_projection(value: Any) -> dict[str, Any]:
         "decision_count": value.get("decision_count", 0),
         "outcome_count": value.get("outcome_count", 0),
         "unlinked_outcome_count": value.get("unlinked_outcome_count", 0),
+        "follow_up_candidate_count": value.get("follow_up_candidate_count", 0),
         "decisions": compact(value.get("decisions"), 5),
         "outcomes": compact(value.get("outcomes"), 5),
         "follow_up_candidates": compact(value.get("follow_up_candidates"), 5),
