@@ -1888,6 +1888,24 @@ def record_observation_coverage(
         db.refresh(row)
     except IntegrityError as exc:
         db.rollback()
+        if payload.supersedes_coverage_id:
+            concurrent_successor = db.query(ObservationCoverage).filter(
+                ObservationCoverage.supersedes_coverage_id == payload.supersedes_coverage_id,
+            ).one_or_none()
+            if concurrent_successor is not None:
+                same_retry = (
+                    concurrent_successor.person_id == payload.person_id
+                    and concurrent_successor.recorded_by_caregiver_id == session.caregiver_id
+                    and concurrent_successor.subject_type == payload.subject_type.strip()
+                    and concurrent_successor.subject_id == normalized_subject_id
+                    and _coverage_utc(concurrent_successor.window_start) == window_start_utc
+                    and _coverage_utc(concurrent_successor.window_end) == window_end_utc
+                    and concurrent_successor.coverage_status == payload.coverage_status
+                    and list(concurrent_successor.source_evidence_ids or []) == source_ids
+                    and concurrent_successor.rationale == payload.rationale.strip()
+                )
+                if same_retry:
+                    return _coverage_record_out(concurrent_successor)
         raise HTTPException(status_code=409, detail="This coverage record was corrected by another update. Refresh and try again.") from exc
     except Exception as exc:
         db.rollback()
