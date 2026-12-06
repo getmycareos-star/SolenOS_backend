@@ -77,6 +77,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             "record_id", "decision_id", "outcome_id",
             "source_type", "subject_type", "subject_id", "field",
             "claim_type", "title", "content", "caregiver_action",
+            "person_voice_category", "person_voice_attribution",
             "lifecycle_status", "outcome_status",
             "decision_link_status", "is_intended_outcome", "epistemic_status", "information_status",
             "information_visibility", "is_promoted_to_shared",
@@ -184,7 +185,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
         "personhood": {
             key: compact(personhood.get(key), 3)
             for key in ("identity_and_individuality", "daily_routines", "personal_priorities",
-                        "decision_participation", "preferences", "reported_context")
+                        "decision_participation", "voice_and_choice", "preferences", "reported_context")
         },
         "functional_ability_intelligence": {
             "status": functional.get("status", "unavailable"),
