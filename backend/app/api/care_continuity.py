@@ -837,6 +837,23 @@ def create_claim_assessment(
             observation for observation in observations
             if str(observation.id) not in superseded_observation_ids
         ]
+        link_span_start, link_span_end = span_start, span_end
+        if link_span_start is None and passage:
+            passage_occurrences = [
+                match.start() for match in re.finditer(re.escape(passage), source_text)
+            ]
+            if len(passage_occurrences) > 1 and observations:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"source passage occurs more than once in evidence {evidence.id}; "
+                        "provide exact source span coordinates"
+                    ),
+                )
+            if len(passage_occurrences) == 1:
+                link_span_start = passage_occurrences[0]
+                link_span_end = link_span_start + len(passage)
+
         matched_observations = []
         historical_observation_match = False
         for observation in observations:
@@ -848,16 +865,23 @@ def create_claim_assessment(
             observation_span_start = int(observation.source_span_start or 0)
             observation_span_end = int(observation.source_span_end or 0)
             span_overlap = bool(
-                span_start is not None and span_end is not None
-                and span_start <= observation_span_start
-                and span_end >= observation_span_end
+                link_span_start is not None and link_span_end is not None
+                and max(link_span_start, observation_span_start)
+                < min(link_span_end, observation_span_end)
             )
-            matched = span_overlap if span_start is not None and span_end is not None else passage_overlap
-            if matched:
+            if span_overlap or (link_span_start is None and passage_overlap):
                 if str(observation.id) in superseded_observation_ids:
                     historical_observation_match = True
                 elif observation in current_observations:
                     matched_observations.append(observation)
+        if historical_observation_match and matched_observations:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"source passage for evidence {evidence.id} overlaps both an earlier corrected "
+                    "observation and a current observation; narrow the source span"
+                ),
+            )
         if historical_observation_match and not matched_observations:
             raise HTTPException(
                 status_code=422,
