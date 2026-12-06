@@ -274,3 +274,31 @@ def test_structured_medication_notes_preserve_possible_side_effect_and_treatment
     assert result["counts"]["reported_treatment_changes"] == 1
     assert result["reported_possible_side_effects"][0]["causation_established"] is False
     assert result["reported_treatment_changes"][0]["requires_confirmation"] is True
+
+
+def test_explicit_structured_side_effect_and_treatment_change_statuses_keep_safety_boundaries():
+    import json
+
+    event = SimpleNamespace(
+        id="daily-care-explicit-medication-status-event",
+        event_type="structured_daily_capture",
+        title="Daily Care entry",
+        description=json.dumps({
+            "original_capture": {
+                "medications": [
+                    {"medication_name": "Medicine A", "status": "possible_side_effect", "note": "Sleepiness reported."},
+                    {"medication_name": "Medicine B", "status": "treatment_changed", "note": "New instructions reported after appointment."},
+                ]
+            }
+        }),
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="unknown",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["reported_possible_side_effects"] == 1
+    assert result["counts"]["reported_treatment_changes"] == 1
+    assert result["reported_possible_side_effects"][0]["causation_established"] is False
+    assert result["reported_treatment_changes"][0]["requires_confirmation"] is True
