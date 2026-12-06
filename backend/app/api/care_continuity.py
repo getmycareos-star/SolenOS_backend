@@ -3120,6 +3120,72 @@ def review_medication_change_question(
     if question is None:
         raise HTTPException(status_code=404, detail="Medication clarification question not found")
     if question.status not in {"open", "unresolved"}:
+        replay_status = normalize_medication_assertion_value("medication_status", payload.get("confirmed_status"))
+        replay_source = str(payload.get("confirmation_source") or "").strip().lower()
+        replay_details = str(payload.get("confirmation_details") or "").strip()
+        replay_instructions = payload.get("confirmed_instructions")
+        replay_instructions = replay_instructions if isinstance(replay_instructions, dict) else {}
+        normalized_replay_instructions = {
+            str(field).strip().lower(): str(value or "").strip()
+            for field, value in replay_instructions.items()
+        }
+        expected_answer = f"Medication status: {replay_status}."
+        if normalized_replay_instructions:
+            expected_answer += " Confirmed instructions: " + "; ".join(
+                f"{field}: {value}" for field, value in normalized_replay_instructions.items()
+            )
+        expected_provenance = (
+            f"Caregiver reports confirmation with the {replay_source}. "
+            "This is a caregiver-reported account, not independent clinical verification. "
+            + replay_details
+        )
+        prior_answer = db.query(OpenQuestionAnswerEvent).filter(
+            OpenQuestionAnswerEvent.question_id == question_id,
+            OpenQuestionAnswerEvent.person_id == person_id,
+        ).order_by(desc(OpenQuestionAnswerEvent.answer_version)).first()
+        prior_review = db.query(OpenQuestionReviewEvent).filter(
+            OpenQuestionReviewEvent.question_id == question_id,
+            OpenQuestionReviewEvent.person_id == person_id,
+        ).order_by(desc(OpenQuestionReviewEvent.answer_version)).first()
+        if (
+            question.status == "answered"
+            and question.answered_by_caregiver_id == caregiver_id
+            and prior_answer is not None
+            and prior_answer.answered_by_caregiver_id == caregiver_id
+            and prior_answer.answer == expected_answer
+            and prior_answer.answer_provenance == expected_provenance
+            and prior_review is not None
+            and prior_review.decision == "accepted"
+        ):
+            resulting_assertion = db.query(CareAssertion).filter(
+                CareAssertion.id == prior_review.resulting_claim_id,
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type.in_(("medication", "medications")),
+                CareAssertion.subject_id == subject_id,
+            ).first()
+            if resulting_assertion is not None:
+                related_assertions = db.query(CareAssertion).filter(
+                    CareAssertion.person_id == person_id,
+                    CareAssertion.subject_type.in_(("medication", "medications")),
+                    CareAssertion.subject_id == subject_id,
+                    CareAssertion.source_event_id == resulting_assertion.source_event_id,
+                    CareAssertion.assertion_status == "accepted",
+                ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).all()
+                return {
+                    "medication_id": subject_id,
+                    "question_id": question_id,
+                    "assertion_id": str(resulting_assertion.id),
+                    "assertion_ids": [str(row.id) for row in related_assertions],
+                    "confirmed_status": replay_status,
+                    "confirmed_instructions": normalized_replay_instructions,
+                    "answer_event_id": str(prior_answer.id),
+                    "review_event_id": str(prior_review.id),
+                    "care_continuity_execution": prior_review.care_continuity_execution,
+                    "record_status": "caregiver_reviewed_report",
+                    "clinical_verification": "not_independently_verified",
+                    "idempotent_replay": True,
+                    "message": "This medication confirmation was already saved. SolenOS has not independently verified the prescription.",
+                }
         raise HTTPException(status_code=409, detail="This medication question has already been answered or closed")
     if not question.claim_id:
         raise HTTPException(status_code=409, detail="This question is not linked to a current medication record")
