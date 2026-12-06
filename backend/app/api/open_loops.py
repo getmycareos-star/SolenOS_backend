@@ -20,7 +20,8 @@ from app.core.database import get_db, SessionLocal
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.models.anonymous_session import AnonymousSession
 from app.models.care import Evidence
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
+from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
@@ -265,6 +266,12 @@ def _healthcare_source_evidence_state(db: Session, person_id: str, loop: OpenLoo
         Evidence.id.in_(evidence_ids),
     ).all()
     by_id = {str(row[0]): row[1] for row in rows}
+    review_rows = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == str(person_id),
+        EvidenceReviewRecord.evidence_id.in_(evidence_ids),
+        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+    ).all()
+    review_blocked_ids = blocked_by_latest_source_reviews(review_rows, evidence_ids)
     linked = []
     requires_review = False
     for evidence_id in evidence_ids:
@@ -274,9 +281,14 @@ def _healthcare_source_evidence_state(db: Session, person_id: str, loop: OpenLoo
         else:
             raw_status = by_id[evidence_id]
             status = str(getattr(raw_status, "value", raw_status) or "active").casefold()
-            state = "retired_or_withdrawn" if status in RETIRED_EVIDENCE_STATUSES else status
-            if state == "retired_or_withdrawn":
+            if status in RETIRED_EVIDENCE_STATUSES:
+                state = "retired_or_withdrawn"
                 requires_review = True
+            elif evidence_id in review_blocked_ids:
+                state = "review_blocked"
+                requires_review = True
+            else:
+                state = status
         linked.append({"evidence_id": evidence_id, "state": state})
     return {
         "linked_evidence": linked,
