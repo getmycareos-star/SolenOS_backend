@@ -11,11 +11,15 @@ class CaregiverAdaptationProfile(Base):
         UniqueConstraint("person_id", "caregiver_id", name="uq_caregiver_adaptation_actor"),
         Index("ix_caregiver_adaptation_person_updated", "person_id", "updated_at"),
         CheckConstraint("version >= 1", name="ck_caregiver_adaptation_profile_version"),
+        CheckConstraint("care_profile_version >= 0", name="ck_caregiver_adaptation_care_profile_version"),
+        CheckConstraint("revision_version >= 0", name="ck_caregiver_adaptation_revision_counter"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
     version = Column(Integer, nullable=False, default=1, server_default="1")
+    care_profile_version = Column(Integer, nullable=False, default=0, server_default="0")
+    revision_version = Column(Integer, nullable=False, default=0, server_default="0")
     # Explicit preferences only. Inferred capacity and burden are stored as observations/events.
     preferences = Column(JSON, nullable=False, default=dict, server_default="{}")
     capacity_state = Column(JSON, nullable=False, default=dict, server_default="{}")
