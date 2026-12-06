@@ -2948,7 +2948,10 @@ def review_medication_change_question(
         CareAssertion.subject_id == subject_id,
         CareAssertion.field.in_(("medication_status", "status")),
         CareAssertion.assertion_kind == "current_state",
-        CareAssertion.assertion_status.in_(("reported", "review_required", "accepted", "caregiver_reviewed")),
+        # Only previously reviewed status claims may be superseded by this
+        # explicit review. Unreviewed reports from other sources must remain
+        # live so their disagreement is still visible after the confirmation.
+        CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
     ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).with_for_update().all()
     if not any(str(row.id) == str(source_claim.id) for row in live_status_claims):
         raise HTTPException(status_code=409, detail="The current medication status changed before this review")
