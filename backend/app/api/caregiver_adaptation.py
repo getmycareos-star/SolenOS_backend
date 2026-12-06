@@ -282,12 +282,9 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     profiles_truncated = len(profiles) > 50
     profiles = profiles[:50]
     profile_ids = [str(profile.id) for profile in profiles]
-    responsibilities = []
-    if profile_ids:
-        responsibilities = db.query(CaregiverResponsibility).filter(
-            CaregiverResponsibility.person_id == person_id,
-            CaregiverResponsibility.caregiver_id.in_(profile_ids),
-        ).order_by(CaregiverResponsibility.id.asc()).limit(501).all()
+    responsibilities = db.query(CaregiverResponsibility).filter(
+        CaregiverResponsibility.person_id == person_id,
+    ).order_by(CaregiverResponsibility.id.asc()).limit(501).all()
     responsibilities_truncated = len(responsibilities) > 500
     responsibilities = responsibilities[:500]
 
