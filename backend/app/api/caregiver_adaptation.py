@@ -127,7 +127,7 @@ def _validate_care_profile_state(value: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(relationships, dict) or set(relationships) != {"dependents", "sharedCareWith", "externalCaregivers"}:
             raise HTTPException(status_code=422, detail="The caregiver relationships are not valid.")
         for key, items in relationships.items():
-            if not isinstance(items, list) or len(items) > 20 or any(
+            if not isinstance(items, list) or len(items) > 12 or any(
                 not isinstance(item, str) or not item.strip() or len(item) > 120 for item in items
             ):
                 raise HTTPException(status_code=422, detail="A caregiver relationship entry is not valid.")
