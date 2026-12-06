@@ -3938,8 +3938,8 @@ def test_current_medication_projection_keeps_strength_separate_from_dose():
             ("medication_name", "Example tablet"),
             ("medication_status", "active"),
             ("strength", "250 mg per tablet"),
-            ("route", "by mouth"),
-            ("frequency", "once daily"),
+            ("medication_route", "by mouth"),
+            ("medication_frequency", "once daily"),
         ):
             db.add(CareAssertion(
                 person_id="person-daily-test",
