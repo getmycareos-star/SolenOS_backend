@@ -1,0 +1,162 @@
+"""Caregiver adaptation API.
+
+This state changes how SolenOS presents support. It is not care evidence and must
+never write to or alter the Living Care Record.
+"""
+from datetime import datetime, timezone
+from typing import Any, Literal
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from app.api.collaboration import _scope
+from app.core.database import get_db
+from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
+
+router = APIRouter(tags=["caregiver adaptation"])
+
+ALLOWED_PREFERENCE_KEYS = {
+    "communication_style", "response_length", "interaction_density",
+    "reminder_tolerance", "preferred_check_in", "accessibility_needs",
+}
+ALLOWED_EVENT_TYPES = {
+    "capacity_check_in", "burden_source_reported", "support_changed",
+    "responsibility_changed", "adaptation_feedback", "workflow_abandoned",
+    "workflow_completed", "recovery_reported", "profile_corrected",
+}
+ALLOWED_SOURCES = {"caregiver_report", "explicit_preference", "product_observation"}
+
+
+class AdaptationProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=1)
+    preferences: dict[str, Any] = Field(default_factory=dict, max_length=12)
+    capacity_state: dict[str, Any] | None = None
+
+
+class AdaptationEventCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_type: str
+    source: str = "caregiver_report"
+    event_data: dict[str, Any] = Field(default_factory=dict, max_length=12)
+    occurred_at: datetime | None = None
+
+
+def _validate_small_json(value: Any, *, depth: int = 0) -> None:
+    if depth > 3:
+        raise HTTPException(status_code=422, detail="Please keep this update short and simple.")
+    if isinstance(value, dict):
+        if len(value) > 12:
+            raise HTTPException(status_code=422, detail="Too many details in one update.")
+        for key, child in value.items():
+            if not isinstance(key, str) or len(key) > 64:
+                raise HTTPException(status_code=422, detail="An update field is not valid.")
+            _validate_small_json(child, depth=depth + 1)
+    elif isinstance(value, list):
+        if len(value) > 12:
+            raise HTTPException(status_code=422, detail="Too many details in one update.")
+        for child in value:
+            _validate_small_json(child, depth=depth + 1)
+    elif isinstance(value, str) and len(value) > 240:
+        raise HTTPException(status_code=422, detail="Please keep each detail under 240 characters.")
+    elif value is not None and not isinstance(value, (str, int, float, bool)):
+        raise HTTPException(status_code=422, detail="An update value is not supported.")
+
+
+def _profile_json(row: CaregiverAdaptationProfile) -> dict:
+    return {
+        "version": row.version,
+        "preferences": row.preferences or {},
+        "capacity_state": row.capacity_state or {},
+        "adaptation_state": row.adaptation_state or {},
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+@router.get("/caregiver/adaptation")
+def get_caregiver_adaptation(request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    row = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id
+    ).first()
+    if row is None:
+        return {"version": 0, "preferences": {}, "capacity_state": {}, "adaptation_state": {}, "updated_at": None}
+    return _profile_json(row)
+
+
+@router.put("/caregiver/adaptation")
+def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    unknown = set(payload.preferences) - ALLOWED_PREFERENCE_KEYS
+    if unknown:
+        raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+    _validate_small_json(payload.preferences)
+    if payload.capacity_state is not None:
+        _validate_small_json(payload.capacity_state)
+    row = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id
+    ).with_for_update().first()
+    if row is None:
+        if payload.expected_version != 0:
+            raise HTTPException(status_code=409, detail="Your settings changed. Refresh and try again.")
+        row = CaregiverAdaptationProfile(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            version=1, preferences=payload.preferences,
+            capacity_state=payload.capacity_state or {}, adaptation_state={},
+        )
+        db.add(row)
+    else:
+        if row.version != payload.expected_version:
+            raise HTTPException(status_code=409, detail="Your settings changed. Refresh and try again.")
+        row.preferences = payload.preferences
+        if payload.capacity_state is not None:
+            # Capacity values are caregiver-reported or explicitly reviewed; no
+            # model-generated estimate is accepted through this settings endpoint.
+            row.capacity_state = payload.capacity_state
+        row.version += 1
+    db.commit()
+    db.refresh(row)
+    return _profile_json(row)
+
+
+@router.post("/caregiver/adaptation/events", status_code=201)
+def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    if payload.event_type not in ALLOWED_EVENT_TYPES or payload.source not in ALLOWED_SOURCES:
+        raise HTTPException(status_code=422, detail="This update type is not supported.")
+    _validate_small_json(payload.event_data)
+    occurred_at = payload.occurred_at or datetime.now(timezone.utc)
+    if occurred_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
+    event = CaregiverAdaptationEvent(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+        event_type=payload.event_type, source=payload.source,
+        event_data=payload.event_data, occurred_at=occurred_at,
+    )
+    db.add(event)
+    db.commit()
+    return {"id": event.id, "event_type": event.event_type, "recorded_at": event.recorded_at.isoformat()}
+
+
+@router.get("/caregiver/adaptation/events")
+def list_caregiver_adaptation_events(
+    request: Request, limit: int = 50, before: datetime | None = None,
+    db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    limit = max(1, min(limit, 100))
+    query = db.query(CaregiverAdaptationEvent).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id
+    )
+    if before is not None:
+        if before.tzinfo is None:
+            raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
+        query = query.filter(CaregiverAdaptationEvent.recorded_at < before)
+    rows = query.order_by(CaregiverAdaptationEvent.recorded_at.desc()).limit(limit).all()
+    return {"items": [{
+        "id": item.id, "event_type": item.event_type, "source": item.source,
+        "event_data": item.event_data, "occurred_at": item.occurred_at.isoformat(),
+        "recorded_at": item.recorded_at.isoformat(),
+    } for item in rows]}
