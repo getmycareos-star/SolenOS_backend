@@ -76,6 +76,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
         allowed = {
             "record_id", "source_type", "subject_type", "subject_id", "field",
             "claim_type", "content", "epistemic_status", "information_status",
+            "information_visibility", "is_promoted_to_shared",
             "reported_by", "event_time", "recorded_at", "baseline_state",
             "state_value", "coverage_status", "history_completeness",
             "interpretation_limit",
