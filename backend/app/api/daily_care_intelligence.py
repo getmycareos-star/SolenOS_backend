@@ -141,7 +141,8 @@ def _wellbeing_assessment_from_lcr(lcr_context: dict[str, Any], as_of: datetime 
         }
     patterns = evaluate_wellbeing_patterns(records, as_of or datetime.now(timezone.utc))
     history_complete = bool(
-        source.get("candidate_scan_complete")
+        source_status in {"available", "empty"}
+        and source.get("candidate_scan_complete")
         and source.get("returned_history_complete")
         and not source.get("has_more")
     )
