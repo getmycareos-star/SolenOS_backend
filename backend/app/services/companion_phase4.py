@@ -454,12 +454,13 @@ def extract_person_identity_context_records(
         if (
             len(status_values) > 1
             or status_values.intersection(_RETIRED_STATUSES | _NON_CURRENT_STATUSES)
+            or "contradictory" in status_values
             or information_status in (_RETIRED_STATUSES | _NON_CURRENT_STATUSES | _NON_CURRENT_INFORMATION_STATUSES)
             or (status_values and not status_values.issubset(_CURRENT_SOURCE_STATUSES | {"recorded", "reported"}))
         ):
             continue
         epistemic = str(item.get("epistemic_state") or item.get("epistemic_status") or "").strip().casefold()
-        if epistemic in {"inferred", "assumed", "unsupported"}:
+        if epistemic in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}:
             continue
         detail = str(item.get("asserted_value") or "").strip()
         if not detail:
