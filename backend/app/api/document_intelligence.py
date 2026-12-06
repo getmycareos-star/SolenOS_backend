@@ -573,12 +573,12 @@ def _match_exact_medication_record(
     medication_records: list[dict[str, Any]],
 ) -> tuple[dict[str, Any] | None, int]:
     """Match only one exact normalized name; return ambiguity count instead of guessing."""
-    normalized_subject = re.sub(r"[^a-z0-9]+", "", str(candidate_subject or "").casefold())
+    normalized_subject = " ".join(str(candidate_subject or "").casefold().split())
     if not normalized_subject:
         return None, 0
     matches = [
         item for item in medication_records
-        if normalized_subject == re.sub(r"[^a-z0-9]+", "", str(item.get("name") or "").casefold())
+        if normalized_subject == " ".join(str(item.get("name") or "").casefold().split())
     ]
     return (matches[0] if len(matches) == 1 else None), len(matches)
 
