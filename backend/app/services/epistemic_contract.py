@@ -73,3 +73,23 @@ def assertion_information_status(
         "caregiver_reported_assertion",
         "Caregiver-attributed report admitted to the LCR as unverified; do not present it as established fact.",
     )
+
+
+def assertion_is_current_for_intelligence(item: object) -> bool:
+    """Fail closed unless the shared LCR dependency overlay marks a claim current.
+
+    This checks currentness only. It does not convert a caregiver report,
+    inference, observation, or verification label into clinical truth.
+    """
+    if not isinstance(item, dict):
+        return False
+    lifecycle = str(item.get("assertion_status") or "").strip().casefold()
+    if lifecycle in {"rejected", "superseded", "retracted", "withdrawn"}:
+        return False
+    dependency_currentness = str(item.get("dependency_currentness") or "").strip().casefold()
+    if dependency_currentness != "current":
+        return False
+    information_status = str(item.get("information_status") or "").strip().casefold()
+    if information_status.startswith("historical") or "blocked" in information_status or "unknown" in information_status:
+        return False
+    return True
