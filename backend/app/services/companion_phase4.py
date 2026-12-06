@@ -46,6 +46,11 @@ _INTENT_PATTERNS = (
         r"\b(prefer(?:s|ence|ences)?|likes?|dislikes?|comfort preference|"
         r"communication preference|what (?:would )?make .* comfortable|feel at ease)\b", re.I,
     )),
+    ("person_identity", re.compile(
+        r"\b(who is (?:this )?person|tell me about (?:him|her|them|this person)|"
+        r"life story|personal background|personal history|interests and roles|"
+        r"what makes (?:him|her|them) who (?:he|she|they) (?:is|are))\b", re.I,
+    )),
     ("person_wishes", re.compile(
         r"\b(wish(?:es)?|want(?:s|ed)?|would like|would rather|values?|"
         r"what matters|personal goals?|hopes?)\b", re.I,
@@ -74,7 +79,7 @@ def classify_companion_question_intent(question: str) -> str:
 
 _PHASE4_HISTORICAL_INTENTS = frozenset({
     "recent_changes", "recorded_patterns", "uncertainty", "missing_information",
-    "person_preferences", "person_wishes", "caregiver_clarification",
+    "person_preferences", "person_identity", "person_wishes", "caregiver_clarification",
     "professional_discussion",
 })
 
