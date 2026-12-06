@@ -123,7 +123,7 @@ def _validate_items(items: Any, field: str, *, required_text: str, statuses: set
                 or len({value.strip() for value in evidence_ids if isinstance(value, str)}) != len(evidence_ids)
             ):
                 raise HTTPException(status_code=422, detail=f"{prefix}.evidence_ids must contain unique non-empty strings")
-        for key in ("owner", "owner_role", "provider", "facility", "result_summary", "next_action", "source_quote", "intended_answerer_role", "intended_answerer_label"):
+        for key in ("owner", "owner_role", "provider", "facility", "result_summary", "next_action", "source_quote", "source_document_id", "intended_answerer_role", "intended_answerer_label"):
             if key in item:
                 _text(item.get(key), f"{prefix}.{key}")
 
@@ -192,6 +192,9 @@ def validate_healthcare_interaction_evidence_references(db, person_id: str, payl
     if not isinstance(interaction, dict):
         return set()
     evidence_ids: set[str] = set()
+    top_level_source_document_id = interaction.get("source_document_id")
+    if isinstance(top_level_source_document_id, str) and top_level_source_document_id.strip():
+        evidence_ids.add(top_level_source_document_id.strip())
     for collection in ("recommendations", "investigations", "referrals", "discharge_instructions", "questions"):
         items = interaction.get(collection)
         if not isinstance(items, list):
@@ -201,6 +204,9 @@ def validate_healthcare_interaction_evidence_references(db, person_id: str, payl
                 continue
             for raw_id in item.get("evidence_ids") or []:
                 evidence_ids.add(raw_id.strip())
+            raw_source_document_id = item.get("source_document_id")
+            if isinstance(raw_source_document_id, str) and raw_source_document_id.strip():
+                evidence_ids.add(raw_source_document_id.strip())
     if not evidence_ids:
         return set()
     found = {
