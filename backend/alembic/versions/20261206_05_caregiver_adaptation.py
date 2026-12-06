@@ -49,6 +49,25 @@ def upgrade():
             sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         )
+    # Defense in depth: enforce both care-record and caregiver ownership in
+    # PostgreSQL. The API still performs grant/permission checks; RLS is not a
+    # substitute for the application authorization boundary.
+    for table in ("caregiver_adaptation_profiles", "caregiver_adaptation_events"):
+        bind.execute(sa.text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
+        bind.execute(sa.text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
+        policy = table + "_scope_policy"
+        bind.execute(sa.text(f"DROP POLICY IF EXISTS {policy} ON {table}"))
+        bind.execute(sa.text(f"""
+            CREATE POLICY {policy} ON {table}
+            USING (
+                person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+            WITH CHECK (
+                person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+        """))
     # History may be erased through the privacy deletion path, but ordinary
     # application writes cannot rewrite a previously recorded report.
     bind.execute(sa.text("""
