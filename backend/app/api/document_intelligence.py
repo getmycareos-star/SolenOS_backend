@@ -608,7 +608,7 @@ def _persist_medication_document_conflict_question(
     analysis_id: str,
     upload: EvidenceUpload,
     candidate: dict,
-    active_medication: dict,
+    medication_record: dict,
 ) -> str | None:
     """Record a professional clarification when source text conflicts with a current LCR medication."""
     if candidate.get("field_type") != "medication":
@@ -623,12 +623,12 @@ def _persist_medication_document_conflict_question(
         (quote + " " + observation).casefold(),
     )
     normalize = lambda value: re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
-    if normalize(subject) != normalize(active_medication.get("name")):
+    if normalize(subject) != normalize(medication_record.get("name")):
         return None
     instruction_conflicts = _medication_document_instruction_conflicts(candidate, active_medication)
     if not change_language and not instruction_conflicts:
         return None
-    medication_id = str(active_medication.get("medication_id") or "")
+    medication_id = str(medication_record.get("medication_id") or "")
     if not medication_id:
         return None
     current_status_claims = db.query(CareAssertion).filter(
@@ -698,7 +698,7 @@ def _persist_medication_document_conflict_question(
 
     evidence_ids = list(dict.fromkeys([
         evidence_id,
-        *(str(value) for value in (active_medication.get("evidence_ids") or [])),
+        *(str(value) for value in (medication_record.get("evidence_ids") or [])),
         *(str(value) for value in (current_status_claim.evidence_ids or [])),
     ]))
     necessity_rationale = (
@@ -725,15 +725,15 @@ def _persist_medication_document_conflict_question(
         "candidate_observation": observation,
         "source_quote": quote,
         "existing_medication_assertion_id": current_status_claim.id,
-        "existing_medication_name": active_medication.get("name"),
-        "existing_medication_dose": active_medication.get("dose"),
-        "existing_medication_strength": active_medication.get("strength"),
+        "existing_medication_name": medication_record.get("name"),
+        "existing_medication_dose": medication_record.get("dose"),
+        "existing_medication_strength": medication_record.get("strength"),
         "candidate_medication_details": (
             (candidate.get("canonical_candidate") or {}).get("medication_details")
             if isinstance(candidate.get("canonical_candidate"), dict) else None
         ),
         "instruction_conflict_fields": instruction_conflicts,
-        "existing_medication_review_after_days": active_medication.get("review_after_days"),
+        "existing_medication_review_after_days": medication_record.get("review_after_days"),
         "interpretation": "unconfirmed_document_candidate_against_current_lcr_medication",
     }]
     question = OpenQuestion(
