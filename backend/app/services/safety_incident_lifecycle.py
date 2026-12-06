@@ -416,7 +416,11 @@ def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Describe the mitigation action (up to 2000 characters)")
     if status not in {"planned", "in_progress", "reported_complete", "verified_complete", "not_effective"}:
         raise ValueError("Invalid mitigation status")
-    verifier_note = str(payload.get("verification_note") or "").strip() or None
+    raw_verifier_note = payload.get("verification_note")
+    if raw_verifier_note is not None and not isinstance(raw_verifier_note, str):
+        raise ValueError("The verification note must be text")
+    verifier_note = raw_verifier_note.strip() if isinstance(raw_verifier_note, str) else None
+    verifier_note = verifier_note or None
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 100:
         raise ValueError("Verification evidence must be a list of at most 100 IDs")
@@ -777,7 +781,10 @@ def validate_incident_assignment(payload: dict[str, Any]) -> dict[str, Any]:
     caregiver_id = payload.get("caregiver_id")
     if caregiver_id is not None and (not isinstance(caregiver_id, str) or not caregiver_id.strip()):
         raise ValueError("A caregiver ID must be a non-empty string or null")
-    note = str(payload.get("assignment_note") or "").strip()
+    raw_note = payload.get("assignment_note")
+    if raw_note is not None and not isinstance(raw_note, str):
+        raise ValueError("The assignment note must be text")
+    note = raw_note.strip() if isinstance(raw_note, str) else ""
     if len(note) > 1000:
         raise ValueError("The assignment note is too long")
     if caregiver_id is None and not note:
