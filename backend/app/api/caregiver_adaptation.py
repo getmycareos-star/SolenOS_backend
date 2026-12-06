@@ -153,7 +153,14 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
         "accessibility_needs": {"large_text", "reduced_motion", "high_contrast", "screen_reader"},
     }
     for key, value in payload.preferences.items():
-        if key not in preference_values or isinstance(value, (dict, list)) or value not in preference_values[key]:
+        if key not in preference_values:
+            raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+        if key == "accessibility_needs":
+            if not isinstance(value, list) or len(value) > 4 or any(
+                not isinstance(item, str) or item not in preference_values[key] for item in value
+            ):
+                raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
+        elif isinstance(value, (dict, list)) or value not in preference_values[key]:
             raise HTTPException(status_code=422, detail="One or more preferences are not supported.")
     if payload.capacity_state is not None:
         _validate_small_json(payload.capacity_state)
