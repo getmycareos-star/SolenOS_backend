@@ -855,6 +855,8 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
             baseline = baselines[0]
             assert baseline["baseline_id"] is None
             assert baseline["baseline_source"] == "derived_read_only_from_accepted_lcr_observations"
+            assert baseline["provisional"] is True
+            assert baseline["documentation_bias_assessed"] is False
             assert baseline["level"] == "independent"
             assert baseline["event_count"] == 5
             assert baseline["distinct_observation_days"] == 3
