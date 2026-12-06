@@ -3978,6 +3978,12 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
                 "status": "result_available",
                 "evidence_ids": [foreign_id],
             }],
+            "questions": [{
+                "id": "foreign-consultation-question",
+                "question": "What did the clinician mean?",
+                "status": "open",
+                "evidence_ids": [foreign_id],
+            }],
         }},
     })
     assert foreign.status_code == 404, foreign.text
@@ -3992,6 +3998,12 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
                 "id": "own-lab-result",
                 "name": "Blood test",
                 "status": "result_available",
+                "evidence_ids": [own_id],
+            }],
+            "questions": [{
+                "id": "own-consultation-question",
+                "question": "When will the result be ready?",
+                "status": "awaiting_response",
                 "evidence_ids": [own_id],
             }],
         }},
