@@ -65,6 +65,10 @@ class ChangeBase(BaseModel):
     comparison_window_end: Optional[datetime] = None
     persistence_days: Optional[int] = None
     is_persistent: Optional[bool] = None
+    related_observation_count: Optional[int] = Field(default=None, ge=0)
+    first_observed_at: Optional[datetime] = None
+    last_observed_at: Optional[datetime] = None
+    reported_timing: Optional[str] = None
     confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     baseline_coverage_status: Optional[str] = None
     current_coverage_status: Optional[str] = None
