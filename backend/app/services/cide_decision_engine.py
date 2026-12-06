@@ -1307,7 +1307,7 @@ def _functional_independence_candidates_legacy(
                 ),
                 "functional_independence",
                 activity,
-                conflict_evidence_ids,
+                conflict_provenance.get("source_evidence_ids") or conflict_evidence_ids,
                 [],
                 conflict_snapshot,
                 severity="not_clinically_scored",
