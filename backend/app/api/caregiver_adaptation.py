@@ -320,3 +320,39 @@ def list_caregiver_adaptation_revisions(
         "change_source": item.change_source,
         "created_at": item.created_at.isoformat(),
     } for item in rows]}
+
+
+@router.get("/caregiver/adaptation/outcomes")
+def get_caregiver_adaptation_outcomes(
+    request: Request, db: Session = Depends(get_db),
+):
+    """Return caregiver-reported usefulness signals, not a causal burden score."""
+    from datetime import timedelta
+
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    rows = db.query(CaregiverAdaptationEvent).filter(
+        CaregiverAdaptationEvent.person_id == person_id,
+        CaregiverAdaptationEvent.caregiver_id == caregiver_id,
+        CaregiverAdaptationEvent.recorded_at >= since,
+    ).all()
+    feedback = [
+        row for row in rows
+        if row.event_type == "adaptation_feedback"
+        and isinstance(row.event_data, dict)
+        and row.event_data.get("usefulness") in {"helpful", "not_helpful", "uncertain"}
+    ]
+    helpful = sum(1 for row in feedback if row.event_data.get("usefulness") == "helpful")
+    not_helpful = sum(1 for row in feedback if row.event_data.get("usefulness") == "not_helpful")
+    return {
+        "window_days": 30,
+        "caregiver_reported_feedback_count": len(feedback),
+        "caregiver_reported_helpful": helpful,
+        "caregiver_reported_not_helpful": not_helpful,
+        "latest_feedback_at": max((row.recorded_at for row in feedback), default=None).isoformat()
+            if feedback else None,
+        "capacity_check_ins": sum(1 for row in rows if row.event_type == "capacity_check_in"),
+        "burden_reports": sum(1 for row in rows if row.event_type == "burden_source_reported"),
+        "recovery_reports": sum(1 for row in rows if row.event_type == "recovery_reported"),
+        "interpretation": "These are caregiver-reported signals. They do not prove that SolenOS caused a change in caregiver burden.",
+    }
