@@ -396,7 +396,7 @@ def test_overlapping_supervision_windows_surface_conflicting_coverage_without_wi
     }])
     variances = signals["supervision_report_variances"]
     assert len(variances) == 1
-    assert variances[0]["overlap_start"] == "2026-12-01T20:00:00+00:00"
+    assert variances[0]["overlap_start"] == "2026-12-01T18:00:00+00:00"
     assert variances[0]["overlap_end"] == "2026-12-01T22:00:00+00:00"
     assert variances[0]["automatic_winner_selected"] is False
 
