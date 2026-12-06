@@ -3221,6 +3221,95 @@ def build_lcr_context(
     return result
 
 
+def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
+    """Expose a bounded domain map to Companion without duplicating raw LCR history."""
+    if not isinstance(value, dict):
+        return {"engine_version": None, "status": "unavailable", "dimensions": {}}
+
+    def compact(rows, limit=1):
+        output = []
+        if not isinstance(rows, list):
+            return output
+        for row in rows[:limit]:
+            if not isinstance(row, dict):
+                continue
+            item = {}
+            for key in (
+                "record_id", "source_type", "subject_type", "subject_id", "field",
+                "content", "claim_type", "epistemic_status", "reported_by",
+                "event_time", "recorded_at", "evidence_ids", "source_record_ids",
+                "baseline_state", "state_value", "coverage_status",
+                "history_completeness", "interpretation_limit",
+            ):
+                if key not in row:
+                    continue
+                field = row[key]
+                if key in {"content", "state_value", "interpretation_limit"} and isinstance(field, str):
+                    field = field[:320]
+                elif key in {"evidence_ids", "source_record_ids"} and isinstance(field, list):
+                    field = field[:4]
+                item[key] = field
+            output.append(item)
+        return output
+
+    dimensions = {}
+    raw_dimensions = value.get("dimensions") if isinstance(value.get("dimensions"), dict) else {}
+    for name in MONITORING_DIMENSIONS:
+        row = raw_dimensions.get(name) if isinstance(raw_dimensions.get(name), dict) else {}
+        activity = row.get("reporting_activity") if isinstance(row.get("reporting_activity"), dict) else {}
+        dimensions[name] = {
+            "status": row.get("status", "unknown"),
+            "baseline_status": row.get("baseline_status", "unknown"),
+            "evidence_record_count": row.get("evidence_record_count", 0),
+            "reporting_activity": {
+                "record_count": activity.get("record_count", 0),
+                "distinct_event_days": activity.get("distinct_event_days", 0),
+                "distinct_reporters": activity.get("distinct_reporters", 0),
+                "is_observation_coverage": False,
+            },
+            "personal_baselines": compact(row.get("personal_baselines")),
+            "caregiver_designated_baselines": compact(row.get("caregiver_designated_baselines")),
+            "baseline_candidates_pending_review": compact(row.get("baseline_candidates_pending_review")),
+            "changes": compact(row.get("changes")),
+            "patterns": compact(row.get("patterns")),
+            "conflicts": compact(row.get("conflicts")),
+            "missing_information": compact(row.get("missing_information")),
+            "interpretation_limit": str(row.get("interpretation_limit") or "")[:320],
+        }
+
+    personhood = value.get("personhood") if isinstance(value.get("personhood"), dict) else {}
+    quality = value.get("quality") if isinstance(value.get("quality"), dict) else {}
+    relationships = value.get("relationships") if isinstance(value.get("relationships"), dict) else {}
+    return {
+        "engine_version": value.get("engine_version"),
+        "status": value.get("status", "unknown"),
+        "source_snapshot_sha256": value.get("source_snapshot_sha256"),
+        "dimensions": dimensions,
+        "personhood": {
+            key: compact(personhood.get(key), limit=2)
+            for key in (
+                "identity_and_individuality", "daily_routines",
+                "personal_priorities", "decision_participation", "preferences",
+            )
+        },
+        "relationships": {
+            "suspected_context_associations": compact(
+                relationships.get("suspected_context_associations"), limit=2
+            ),
+            "causation_established": False,
+        },
+        "quality": {
+            "retrieval_complete": quality.get("retrieval_complete", False),
+            "history_coverage": quality.get("history_coverage"),
+            "missing_information_count": quality.get("missing_information_count", 0),
+            "conflict_count": quality.get("conflict_count", 0),
+            "baseline_status": quality.get("baseline_status", "unknown"),
+            "unclassified_record_count": quality.get("unclassified_record_count", 0),
+        },
+        "interpretation_boundary": str(value.get("interpretation_boundary") or "")[:500],
+    }
+
+
 def _prompt_safe_personal_baseline_understanding(value: Any) -> dict[str, Any]:
     """Keep baseline context useful to Companion without forwarding full history."""
     if not isinstance(value, dict):
@@ -3706,6 +3795,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "limitations": (context.get("historical_understanding") or {}).get("limitations", [])[:6],
                 "interpretation_boundary": (context.get("historical_understanding") or {}).get("interpretation_boundary"),
             },
+            "person_understanding": _prompt_safe_person_understanding(context.get("person_understanding")),
             "behavioural_intelligence": _prompt_safe_behavioral_intelligence(context.get("behavioral_intelligence")),
         }, ensure_ascii=False, separators=(",", ":"))
     )
