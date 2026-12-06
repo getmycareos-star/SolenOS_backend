@@ -578,7 +578,8 @@ def structured_daily_capture_validation_error(detail: dict[str, Any]) -> str | N
         "given", "administered", "refused", "missed", "not_given",
         "withheld", "uncertain", "scheduled", "running_low", "out_of_stock",
         "refill_requested", "pharmacy_unavailable", "possible_side_effect",
-        "treatment_changed", "other",
+        "treatment_changed", "discontinued", "stopped", "started",
+        "dose_changed", "instructions_changed", "other",
     }
     for item in medications:
         if not isinstance(item, dict):
@@ -594,7 +595,10 @@ def structured_daily_capture_validation_error(detail: dict[str, Any]) -> str | N
         status = item.get("status")
         if not isinstance(status, str) or status.strip().lower() not in allowed_medication_statuses:
             return "Choose what happened with this medicine before saving."
-        if status.strip().lower() in {"possible_side_effect", "treatment_changed"} and not (
+        if status.strip().lower() in {
+            "possible_side_effect", "treatment_changed", "discontinued", "stopped",
+            "started", "dose_changed", "instructions_changed",
+        } and not (
             isinstance(item.get("note"), str) and item["note"].strip()
         ):
             return "Add a short note about the reported symptom or treatment change."
