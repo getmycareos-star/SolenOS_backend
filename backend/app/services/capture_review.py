@@ -381,6 +381,77 @@ def normalize_source_grounded_care_detail(
     }
 
 
+
+
+def normalize_source_grounded_wellbeing_detail(
+    *,
+    source_text: str,
+    observation_text: str,
+) -> dict[str, Any] | None:
+    """Classify only explicit wellbeing wording inside an exact caregiver quote.
+
+    This is a narrow extraction aid, not a clinical NLP classifier. It never
+    creates an event date, diagnosis, severity score, or inferred quantity.
+    """
+    source = str(source_text or "")
+    observation = " ".join(str(observation_text or "").split())
+    if not source or not observation or re.search(re.escape(observation), source, re.I) is None:
+        return None
+
+    text = observation.casefold()
+    attribute = None
+    normalized_value = None
+    units = None
+
+    quantity = re.search(r"\b(\d+(?:[.,]\d+)?)\s*(kg|kgs|kilograms?|lb|lbs|pounds?|ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|fl\s?oz|fluid ounces?|hours?|hrs?|h|minutes?|mins?)\b", text)
+    if quantity:
+        raw = quantity.group(1).replace(",", ".")
+        unit = quantity.group(2).replace(" ", "")
+        unit_key = unit.casefold()
+        if re.search(r"\b(weight|weighed|weighs|body weight)\b", text) and unit_key in {"kg", "kgs", "kilogram", "kilograms", "lb", "lbs", "pound", "pounds"}:
+            attribute = "weight"
+            normalized_value = raw
+            units = "kg" if unit_key.startswith("k") else "lb"
+        elif re.search(r"\b(drink|drank|drinking|fluid|water|intake)\b", text) and unit_key in {"ml", "milliliter", "milliliters", "millilitre", "millilitres", "l", "liter", "liters", "litre", "litres", "floz", "fluidounce", "fluidounces"}:
+            attribute = "fluid_intake"
+            normalized_value = raw
+            units = "fl_oz" if "oz" in unit_key else ("ml" if unit_key.startswith("m") else "litres" if unit_key in {"l", "liter", "liters", "litre", "litres"} else "ml")
+        elif re.search(r"\b(sleep|slept|sleeping|nap|napped|woke|awake)\b", text) and unit_key in {"hour", "hours", "hr", "hrs", "h", "minute", "minutes", "min", "mins"}:
+            attribute = "sleep_duration"
+            normalized_value = raw
+            units = "minutes" if unit_key.startswith("min") else "hours"
+
+    if attribute is None:
+        patterns = (
+            ("eating_difficulty", r"\b(?:chew(?:ing)?|swallow(?:ing)?|chok(?:e|ing)|difficulty eating|feeding assistance)\b"),
+            ("nutrition", r"\b(?:appetite|ate|eating|eat|meal|food|hungry|refused food|refused a meal|not eating)\b"),
+            ("hydration", r"\b(?:drinking|drink|thirst|water|fluids|fluid intake|refused fluids)\b"),
+            ("sleep", r"\b(?:sleep|slept|sleeping|night waking|woke up|awake overnight|insomnia)\b"),
+            ("energy_fatigue", r"\b(?:tired|fatigue|low energy|exhausted|lethargic|energy)\b"),
+            ("bowel_discomfort", r"\b(?:constipat(?:ed|ion)|bowel movement|stool|bowels)\b"),
+            ("physical_discomfort", r"\b(?:pain|aches?|sore|discomfort|nausea|stomach ache|abdominal pain)\b"),
+        )
+        attribute = next((name for name, pattern in patterns if re.search(pattern, text)), None)
+    if attribute is None:
+        return None
+
+    hedge = _source_hedge_for_observation(source, observation)
+    negated = bool(re.search(
+        r"\b(?:no|not|never|denies?|denied|without|did not|didn't|does not|doesn't|has not|hasn't)\b",
+        text,
+    ))
+    return {
+        "attribute": attribute,
+        "normalized_value": normalized_value,
+        "units": units,
+        "context": "Exact wording from a caregiver report. This is not a clinical assessment.",
+        "epistemic_status": "uncertain" if hedge else "reported",
+        "hedge_marker": hedge.group(0) if hedge else None,
+        "negated": negated,
+        "ambiguity_note": None,
+    }
+
+
 def persist_source_grounded_daily_observations(
     db: Session,
     *,
@@ -448,6 +519,10 @@ def persist_source_grounded_daily_observations(
         if existing:
             continue
 
+        wellbeing_detail = normalize_source_grounded_wellbeing_detail(
+            source_text=quote,
+            observation_text=observation_text,
+        )
         weight_detail = normalize_source_grounded_care_detail(
             source_text=quote,
             observation_text=observation_text,
@@ -456,7 +531,7 @@ def persist_source_grounded_daily_observations(
             source_text=quote,
             observation_text=observation_text,
         )
-        normalized_detail = weight_detail or functional_detail
+        normalized_detail = wellbeing_detail or weight_detail or functional_detail
         if normalized_detail is not None and db.query(EvidenceObservation.id).filter(
             EvidenceObservation.person_id == person_id,
             EvidenceObservation.evidence_id == evidence_id,
@@ -507,6 +582,7 @@ def persist_source_grounded_daily_observations(
             attribute=normalized_detail["attribute"] if normalized_detail else "caregiver_reported_observation",
             value_text=observation_text[:2000],
             normalized_value=normalized_detail["normalized_value"] if normalized_detail else None,
+            units=normalized_detail.get("units") if normalized_detail else None,
             context=(
                 functional_detail["context"]
                 if functional_detail is not None and weight_detail is None
