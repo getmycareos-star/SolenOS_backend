@@ -153,6 +153,53 @@ def _healthcare_followups(payload: dict) -> list[dict]:
                 "healthcare_source_category": collection,
                 "healthcare_source_status": "follow_up_required",
             })
+    # Unanswered consultation questions are continuity work too. Preserve
+    # who is expected to answer and do not mark a reported answer verified.
+    question_actions = {
+        "open": "Ask the recorded answerer about this question",
+        "awaiting_response": "Follow up with the recorded answerer about this question",
+        "answered": "Review the reported answer and confirm whether the question is resolved",
+        "unable_to_confirm": "Record what remains unknown and agree the next step",
+        "withdrawn": "Confirm whether this question is no longer relevant",
+        "unknown": "Clarify whether this question still needs an answer",
+    }
+    questions = interaction.get("questions")
+    if isinstance(questions, list):
+        for question in questions:
+            if not isinstance(question, dict):
+                continue
+            question_text = question.get("question")
+            if not isinstance(question_text, str) or not question_text.strip():
+                continue
+            raw_status = question.get("status", "unknown")
+            status = raw_status.strip().casefold() if isinstance(raw_status, str) else "unknown"
+            explicit_action = question.get("next_action")
+            action = explicit_action.strip() if isinstance(explicit_action, str) and explicit_action.strip() else (
+                question_actions.get(status, "Clarify the status of this question")
+            )
+            if not (isinstance(explicit_action, str) and explicit_action.strip()):
+                action = f"{action}: {question_text.strip()}"
+            raw_id = question.get("id")
+            stable_id = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else hashlib.sha256(
+                f"questions:{question_text.strip().casefold()}".encode("utf-8")
+            ).hexdigest()[:24]
+            evidence_ids = question.get("evidence_ids") or []
+            if isinstance(evidence_ids, str):
+                evidence_ids = [evidence_ids]
+            if not isinstance(evidence_ids, list):
+                evidence_ids = []
+            derived.append({
+                "id": f"healthcare-questions-{stable_id}",
+                "action": action[:4000],
+                "owner": question.get("owner") or question.get("intended_answerer_label"),
+                "owner_role": question.get("owner_role") or question.get("intended_answerer_role"),
+                "due": question.get("due_at"),
+                "timezone": question.get("timezone"),
+                "status": "completed" if status == "answered" else "open",
+                "evidence_ids": evidence_ids,
+                "healthcare_source_category": "questions",
+                "healthcare_source_status": status,
+            })
     return derived
 
 
