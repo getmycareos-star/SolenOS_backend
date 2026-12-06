@@ -491,7 +491,7 @@ def test_responsibility_transfer_is_marked_stale_when_source_changes_after_propo
         assert stored.status == "stale"
         assert stored.stale_at is not None
         assert stored.stale_reason
-        assert source.status.value == "active"
+        assert getattr(source.status, "value", source.status) == "active"
         assert source.caregiver_id == primary["caregiver"]["profile_id"]
         assert db.query(CaregiverResponsibility).filter_by(
             person_id=primary["person"]["id"],
