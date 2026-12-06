@@ -250,6 +250,16 @@ def validate_incident_creation(payload: dict[str, Any]) -> dict[str, Any]:
                 datetime.fromisoformat(str(event_time).replace("Z", "+00:00"))
         except ValueError:
             raise ValueError("Event time must be a valid ISO 8601 date or timestamp")
+    window_start_raw = payload.get("coverage_window_start")
+    window_end_raw = payload.get("coverage_window_end")
+    if bool(window_start_raw) != bool(window_end_raw):
+        raise ValueError("Provide both coverage window start and end")
+    window_start = _parse_aware_timestamp(window_start_raw) if window_start_raw else None
+    window_end = _parse_aware_timestamp(window_end_raw) if window_end_raw else None
+    if window_start_raw and (window_start is None or window_end is None or window_end <= window_start):
+        raise ValueError("Coverage window must use timezone-aware ISO 8601 timestamps with end after start")
+    if window_start and (window_end - window_start).total_seconds() > 31 * 24 * 60 * 60:
+        raise ValueError("A supervision coverage window cannot exceed 31 days")
     evidence_ids = payload.get("evidence_ids") or []
     if not isinstance(evidence_ids, list) or len(evidence_ids) > 100 or any(not isinstance(item, str) or not item for item in evidence_ids):
         raise ValueError("Evidence references must be a list of at most 100 IDs")
@@ -323,52 +333,67 @@ SUPPORT_REVIEW_CATEGORIES = {
 }
 
 
+def _parse_aware_timestamp(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
 def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Find disagreement only where distinct reporters supplied the same explicit time anchor."""
-    anchored: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    """Find disagreement across overlapping, explicitly reported supervision windows."""
+    comparable = []
     for review in reviews:
-        precision = review.get("event_time_precision")
-        raw_time = review.get("event_occurred_at")
-        anchor = None
-        if precision == "date_only" and raw_time:
-            try:
-                anchor = ("date_only", datetime.strptime(str(raw_time), "%Y-%m-%d").date().isoformat())
-            except ValueError:
-                anchor = None
-        elif precision == "exact" and raw_time:
-            try:
-                parsed = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
-                if parsed.tzinfo is not None:
-                    anchor = ("exact", parsed.astimezone(timezone.utc).isoformat())
-            except ValueError:
-                anchor = None
-        if anchor:
-            anchored.setdefault(anchor, []).append(review)
+        start = _parse_aware_timestamp(review.get("coverage_window_start"))
+        end = _parse_aware_timestamp(review.get("coverage_window_end"))
+        if start and end and end > start:
+            comparable.append((start, end, review))
+            continue
+
+        # Legacy point-in-time reports are comparable only at the same explicit instant.
+        if review.get("event_time_precision") == "exact":
+            point = _parse_aware_timestamp(review.get("event_occurred_at"))
+            if point:
+                comparable.append((point, point, review))
 
     variances = []
     fields = ("supervision_need", "coverage_status", "left_alone_outcome")
-    for (precision, anchor), items in anchored.items():
-        reporters = {item.get("reported_by_caregiver_id") for item in items}
-        if len(reporters) < 2:
-            continue
-        differences = {}
-        for field in fields:
-            values = {
-                (item.get("reported_by_caregiver_id"), item.get(field))
-                for item in items if item.get(field) not in {None, "unknown"}
-            }
-            distinct_values = {value for _, value in values}
-            if len(distinct_values) > 1:
-                differences[field] = [
-                    {"caregiver_id": reporter, "reported_value": value}
-                    for reporter, value in sorted(values, key=lambda pair: (str(pair[0]), str(pair[1])))
-                ]
-        if differences:
+    seen = set()
+    for index, (start_a, end_a, first) in enumerate(comparable):
+        for start_b, end_b, second in comparable[index + 1:]:
+            reporter_a = first.get("reported_by_caregiver_id")
+            reporter_b = second.get("reported_by_caregiver_id")
+            if not reporter_a or not reporter_b or reporter_a == reporter_b:
+                continue
+            overlap_start = max(start_a, start_b)
+            overlap_end = min(end_a, end_b)
+            if overlap_end < overlap_start:
+                continue
+            differences = {}
+            for field in fields:
+                value_a, value_b = first.get(field), second.get(field)
+                if value_a not in {None, "unknown"} and value_b not in {None, "unknown"} and value_a != value_b:
+                    differences[field] = [
+                        {"caregiver_id": reporter_a, "reported_value": value_a},
+                        {"caregiver_id": reporter_b, "reported_value": value_b},
+                    ]
+            if not differences:
+                continue
+            key = (min(str(reporter_a), str(reporter_b)), max(str(reporter_a), str(reporter_b)),
+                   overlap_start.isoformat(), overlap_end.isoformat(), tuple(sorted(differences)))
+            if key in seen:
+                continue
+            seen.add(key)
             variances.append({
-                "time_anchor": anchor,
-                "time_precision": precision,
-                "differences": differences,
+                "overlap_start": overlap_start.isoformat(),
+                "overlap_end": overlap_end.isoformat(),
                 "status": "caregiver_reports_differ_review_required",
+                "differences": differences,
                 "automatic_winner_selected": False,
                 "care_plan_changed": False,
             })
@@ -488,6 +513,8 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
             "context": context or None,
             "event_occurred_at": str(event_time) if event_time else None,
             "event_time_precision": precision,
+            "coverage_window_start": payload.get("coverage_window_start"),
+            "coverage_window_end": payload.get("coverage_window_end"),
             "evidence_ids": evidence_ids,
             "reported_by_caregiver_id": caregiver_id,
             "recorded_at": datetime.now(timezone.utc).isoformat(),
