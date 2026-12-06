@@ -46,6 +46,11 @@ class AdaptationEventCreate(BaseModel):
     occurred_at: datetime | None = None
 
 
+class RestoreAdaptationRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+
+
 def _validate_small_json(value: Any, *, depth: int = 0) -> None:
     if depth > 3:
         raise HTTPException(status_code=422, detail="Please keep this update short and simple.")
@@ -356,3 +361,60 @@ def get_caregiver_adaptation_outcomes(
         "recovery_reports": sum(1 for row in rows if row.event_type == "recovery_reported"),
         "interpretation": "These are caregiver-reported signals. They do not prove that SolenOS caused a change in caregiver burden.",
     }
+
+
+@router.post("/caregiver/adaptation/revisions/{version}/restore")
+def restore_caregiver_adaptation_revision(
+    version: int, payload: RestoreAdaptationRevision,
+    request: Request, db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    if version < 1:
+        raise HTTPException(status_code=422, detail="That saved version is not valid.")
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text(
+            "SELECT pg_advisory_xact_lock(hashtextextended(:scope_key, 0))"
+        ), {"scope_key": f"{person_id}:{caregiver_id}"})
+    source = db.query(CaregiverAdaptationRevision).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id, version=version,
+    ).first()
+    if source is None:
+        raise HTTPException(status_code=404, detail="That saved version could not be found.")
+    row = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).with_for_update().first()
+    current_version = row.version if row is not None else 0
+    if current_version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="Your settings changed. Refresh and try again.")
+    snapshot = source.snapshot if isinstance(source.snapshot, dict) else {}
+    preferences = snapshot.get("preferences", {})
+    capacity_state = snapshot.get("capacity_state", {})
+    if not isinstance(preferences, dict) or not isinstance(capacity_state, dict):
+        raise HTTPException(status_code=409, detail="That saved version cannot be restored safely.")
+    if set(preferences) - ALLOWED_PREFERENCE_KEYS:
+        raise HTTPException(status_code=409, detail="That saved version contains unsupported preferences.")
+    if capacity_state:
+        _validate_capacity_state(capacity_state)
+    if row is None:
+        row = CaregiverAdaptationProfile(
+            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            version=1, preferences=preferences, capacity_state=capacity_state,
+            adaptation_state={},
+        )
+        db.add(row)
+        next_version = 1
+    else:
+        row.preferences = preferences
+        row.capacity_state = capacity_state
+        row.version += 1
+        next_version = row.version
+    db.flush()
+    db.add(CaregiverAdaptationRevision(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+        version=next_version,
+        snapshot={"preferences": preferences, "capacity_state": capacity_state},
+        change_source="restore",
+    ))
+    db.commit()
+    db.refresh(row)
+    return _profile_json(row)
