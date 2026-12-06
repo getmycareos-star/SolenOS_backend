@@ -16,6 +16,7 @@ from sqlalchemy import and_, or_
 
 from app.core.database import SessionLocal
 from app.models.collaboration import EvidenceUpload
+from app.models.care import Evidence
 from app.services.document_binary_storage import (
     verify_document_binary,
     verify_document_recovery_copy,
@@ -26,7 +27,13 @@ def _load_page(*, after, through, page_size: int):
     """Load and detach one keyset page; return it after releasing the DB session."""
     db = SessionLocal()
     try:
-        query = db.query(EvidenceUpload).order_by(
+        query = db.query(
+            EvidenceUpload,
+            Evidence.person_id.label("evidence_person_id"),
+        ).outerjoin(
+            Evidence,
+            Evidence.id == EvidenceUpload.evidence_id,
+        ).order_by(
             EvidenceUpload.created_at.asc(),
             EvidenceUpload.evidence_id.asc(),
         )
@@ -47,9 +54,15 @@ def _load_page(*, after, through, page_size: int):
                 EvidenceUpload.evidence_id <= through_evidence_id,
             ),
         ))
-        rows = query.limit(page_size).all()
-        for row in rows:
-            db.expunge(row)
+        pairs = query.limit(page_size).all()
+        rows = []
+        for upload, evidence_person_id in pairs:
+            # Transient attributes survive expunge and bind the S3 key to the
+            # authoritative Evidence owner without adding a database column.
+            upload.person_id = evidence_person_id
+            upload.evidence_parent_present = evidence_person_id is not None
+            db.expunge(upload)
+            rows.append(upload)
         return rows
     finally:
         db.close()
@@ -112,8 +125,19 @@ def main() -> int:
             backend = (upload.storage_backend or "postgres").strip().lower()
             backend_key = backend if backend in {"postgres", "s3"} else "unknown"
             rows_by_backend[backend_key] += 1
+            if not getattr(upload, "evidence_parent_present", False):
+                failures.append({
+                    "evidence_id": str(upload.evidence_id),
+                    "storage_backend": upload.storage_backend or "postgres",
+                    "storage_layer": "database_parent",
+                    "error_type": "MissingEvidenceParent",
+                    "error": "EvidenceUpload has no matching Evidence owner row",
+                })
             try:
-                verify_document_binary(upload)
+                verify_document_binary(
+                    upload,
+                    expected_person_id=getattr(upload, "person_id", None),
+                )
                 verified_by_backend[backend_key] += 1
             except Exception as exc:
                 failures.append({
