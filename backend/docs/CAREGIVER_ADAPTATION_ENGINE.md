@@ -22,7 +22,7 @@ The three tables use PostgreSQL row-level security with both `app.current_person
 - `GET /api/v1/caregiver/adaptation/events`: bounded event history for the authenticated caregiver.
 - `GET /api/v1/caregiver/adaptation/revisions`: bounded preference revision history.
 - `POST /api/v1/caregiver/adaptation/revisions/{version}/restore`: restore an earlier presentation preference snapshot as a new version. It deliberately preserves the current capacity report so an old snapshot cannot resurrect stale burden.
-- `GET /api/v1/caregiver/adaptation/family-capacity`: aggregate care-team availability and responsibility counts. Only explicitly accepted responsibilities count as accepted; inferred/unconfirmed assignments remain pending.
+- `GET /api/v1/caregiver/adaptation/family-capacity`: aggregate care-team responsibility counts. Caregiver profile availability currently remains unknown because its source/provenance is not reliable enough to treat as explicit willingness; only explicitly accepted responsibilities count as accepted, while inferred/unconfirmed assignments remain pending.
 - `GET /api/v1/caregiver/adaptation/outcomes`: 30-day caregiver-reported usefulness signals. This endpoint explicitly does not claim causal burden reduction.
 
 All writes use caregiver/person scope from the authenticated request. The client cannot supply a target caregiver or person ID.
@@ -51,7 +51,7 @@ The policy has standard, simplified, and minimal levels. It limits optional choi
 
 - Capacity and burden inputs are caregiver reports, not clinical measurements or burnout diagnoses.
 - Product usage or silence is not treated as evidence of caregiver capacity.
-- Family membership is not treated as availability or willingness.
+- Family membership and unproven profile availability fields are not treated as availability or willingness.
 - Usefulness feedback is subjective and cannot establish causal burden reduction.
 - The frontend policy currently has its own 21-day expiry rule; the backend Companion context applies the same 21-day lookback to explicit capacity reports.
 - Broader adaptation across Documents, Appointments, Handoffs, and notification dispatch remains incomplete. Their current workflows must not be described as fully adaptive.
