@@ -818,15 +818,31 @@ async def ask_daily_care_qwen(
         "interpretation_limit": wellbeing_view.get("interpretation_limit"),
         "patterns": [
             {
-                key: pattern.get(key)
-                for key in (
-                    "title", "reason", "pattern_type", "wellbeing_domain",
-                    "wellbeing_domains", "reported_states", "record_count",
-                    "first_observed_at", "last_observed_at", "interpretation_limit",
-                )
-                if key in pattern
+                **{
+                    key: pattern.get(key)
+                    for key in (
+                        "title", "reason", "pattern_type", "wellbeing_domain",
+                        "wellbeing_domains", "reported_states", "record_count",
+                        "first_observed_at", "last_observed_at", "interpretation_limit",
+                    )
+                    if key in pattern
+                },
+                "evidence_ids": list(pattern.get("evidence_ids") or [])[:8],
+                "records": [
+                    {
+                        key: record.get(key)
+                        for key in (
+                            "record_id", "attribute", "value", "units",
+                            "occurred_at", "reported_at", "observer_label",
+                            "epistemic_status", "evidence_ids",
+                        )
+                        if key in record
+                    }
+                    for record in pattern.get("records", [])[:6]
+                    if isinstance(record, dict)
+                ],
             }
-            for pattern in (wellbeing_view.get("patterns") or [])
+            for pattern in (wellbeing_view.get("patterns") or [])[:12]
             if isinstance(pattern, dict)
         ],
     }
