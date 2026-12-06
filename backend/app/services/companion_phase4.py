@@ -1466,7 +1466,7 @@ def _augment_person_voice_context_from_database(
         )
         combined_has_more = bool(has_more or identity_has_more or base_incomplete)
         combined_status = (
-            "partial" if base_incomplete or has_more
+            "partial" if combined_has_more
             else "available" if items else "empty"
         )
         assertion_source.update({
