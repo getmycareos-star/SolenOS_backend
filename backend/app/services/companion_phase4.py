@@ -1473,7 +1473,9 @@ def build_companion_phase4_context_lines(
         "Caregiver opinion, observed behaviour and AI inference are not the person's voice. If a caregiver entered the record, describe the expression as caregiver-recorded or caregiver-reported, not direct capture. "
         "Unless the source explicitly establishes current validity, describe an expression as recorded or historical; do not call it the person's current wish or preference. "
         "Do not put recorded wording in quotation marks unless its source explicitly marks it as verbatim. "
-        "No matching record in this retrieval does not prove the person has no preference or wish."
+        "No matching record in this retrieval does not prove the person has no preference or wish. "
+        "For care-decision participation records, distinguish the decision considered, the person's recorded participation, caregiver-recorded expression, outcome and unresolved questions. "
+        "Never infer consent, agreement, assent or decision-making capacity from silence, no response, gesture, caregiver interpretation or a reported outcome. A recorded relationship-to-wishes label remains an attributed report, not proof."
     )
     lines = [
         "Companion question intent and Person's Voice retrieval boundary: " + json.dumps({
