@@ -631,7 +631,7 @@ def _persist_medication_document_conflict_question(
     medication_id = str(active_medication.get("medication_id") or "")
     if not medication_id:
         return None
-    active_status_claim = db.query(CareAssertion).filter(
+    current_status_claims = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
         CareAssertion.subject_id == medication_id,
         CareAssertion.subject_type.in_(("medication", "medications")),
@@ -639,15 +639,17 @@ def _persist_medication_document_conflict_question(
         CareAssertion.assertion_kind == "current_state",
         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
     ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.desc()).all()
-    active_status_claim = next(
+    # A hospital document may concern a medicine currently recorded as active,
+    # paused, held, or discontinued. Reconciliation must not silently skip it
+    # merely because the current caregiver-reviewed status is not "active".
+    current_status_claim = next(
         (
-            row for row in active_status_claim
-            if str(row.asserted_value or "").strip().casefold() == "active"
-            and row.epistemic_state in {"reported", "observed", "verified"}
+            row for row in current_status_claims
+            if row.epistemic_state in {"reported", "observed", "verified"}
         ),
         None,
     )
-    if active_status_claim is None:
+    if current_status_claim is None:
         return None
 
     existing_questions = db.query(OpenQuestion).filter(
@@ -697,7 +699,7 @@ def _persist_medication_document_conflict_question(
     evidence_ids = list(dict.fromkeys([
         evidence_id,
         *(str(value) for value in (active_medication.get("evidence_ids") or [])),
-        *(str(value) for value in (active_status_claim.evidence_ids or [])),
+        *(str(value) for value in (current_status_claim.evidence_ids or [])),
     ]))
     necessity_rationale = (
         "A source-grounded hospital document candidate conflicts with a current, caregiver-reviewed medication record. "
@@ -722,7 +724,7 @@ def _persist_medication_document_conflict_question(
         "candidate_subject": subject,
         "candidate_observation": observation,
         "source_quote": quote,
-        "existing_medication_assertion_id": active_status_claim.id,
+        "existing_medication_assertion_id": current_status_claim.id,
         "existing_medication_name": active_medication.get("name"),
         "existing_medication_dose": active_medication.get("dose"),
         "existing_medication_strength": active_medication.get("strength"),
@@ -1410,17 +1412,17 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
         canonical = candidate["canonical_candidate"]
         canonical["warnings"] = list(candidate.get("warnings") or canonical.get("warnings") or [])
 
-    # Compare medication candidates only against the existing current-medication
-    # projection, which already enforces same-person review windows and explicit
-    # active status. A match creates a professional clarification, never a
-    # medication change or an inferred administration instruction.
+    # Compare source candidates against all person-scoped medication records
+    # returned by the continuity projection, not only records labelled active.
+    # A match creates a professional clarification, never a medication change
+    # or an inferred administration instruction.
     try:
         from app.api.care_continuity import current_medication_records
         medication_projection = current_medication_records(request, db)
-        active_medications = medication_projection.get("medications", [])
+        medication_records = medication_projection.get("medications", [])
     except Exception:
         logger.exception("Current medication projection unavailable during document reconciliation")
-        active_medications = []
+        medication_records = []
         for candidate in grounded:
             if candidate.get("field_type") == "medication":
                 candidate.setdefault("warnings", []).append(
@@ -1430,14 +1432,16 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
         if candidate.get("field_type") != "medication":
             continue
         candidate_subject = re.sub(r"[^a-z0-9]+", "", str(candidate.get("subject") or "").casefold())
-        matching_medication = next(
-            (
-                item for item in active_medications
-                if candidate_subject
-                and candidate_subject == re.sub(r"[^a-z0-9]+", "", str(item.get("name") or "").casefold())
-            ),
-            None,
-        )
+        matching_medications = [
+            item for item in medication_records
+            if candidate_subject
+            and candidate_subject == re.sub(r"[^a-z0-9]+", "", str(item.get("name") or "").casefold())
+        ]
+        matching_medication = matching_medications[0] if len(matching_medications) == 1 else None
+        if len(matching_medications) > 1:
+            candidate.setdefault("warnings", []).append(
+                "More than one medication record has this exact name. SolenOS did not choose one. Review the records and confirm which prescription the document refers to."
+            )
         # An exact duplicate upload may arrive after the first copy already
         # created a conflict question and the medication projection stopped
         # presenting either side as a current choice. Reuse that question's
