@@ -19,6 +19,7 @@ from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 from app.models.caregiver_availability import CaregiverAvailabilityReport
+from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 
 router = APIRouter(tags=["caregiver adaptation"])
 
@@ -69,6 +70,15 @@ class AdaptationEventCreate(BaseModel):
     source: Literal["caregiver_report"] = "caregiver_report"
     event_data: dict[str, Any] = Field(default_factory=dict, max_length=12)
     occurred_at: datetime | None = None
+
+
+class WorkflowDurationBaselineInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workflow: Literal["daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"]
+    task_key: str = Field(min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_]{1,63}$")
+    baseline_seconds: int = Field(ge=5, le=14400)
+    baseline_method: Literal["caregiver_estimate", "timed_observation"]
+    sample_count: int = Field(default=1, ge=1, le=10)
 
 
 class FamilyAvailabilityReportInput(BaseModel):
@@ -672,6 +682,50 @@ def list_caregiver_adaptation_revisions(
     } for item in rows]}
 
 
+@router.post("/caregiver/adaptation/duration-baselines", status_code=201)
+def record_workflow_duration_baseline(
+    payload: WorkflowDurationBaselineInput, request: Request, db: Session = Depends(get_db),
+):
+    """Append a caregiver's consented pre-adaptation task-duration baseline."""
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    consent = db.query(ConsentRecord).filter_by(person_id=person_id, caregiver_id=caregiver_id).first()
+    if not (
+        consent is not None and consent.revoked_at is None
+        and consent.data_improvement_consent is True
+        and consent.medical_disclaimer_acknowledged is True
+        and consent.privacy_model_acknowledged is True
+        and consent.multi_caregiver_acknowledged is True
+        and consent.no_advertising_acknowledged is True
+    ):
+        raise HTTPException(status_code=403, detail="Duration measurement requires optional improvement consent.")
+    row = CaregiverWorkflowBaseline(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+        workflow=payload.workflow, task_key=payload.task_key,
+        baseline_seconds=payload.baseline_seconds,
+        baseline_method=payload.baseline_method, sample_count=payload.sample_count,
+    )
+    db.add(row)
+    db.commit()
+    return {
+        "id": row.id, "workflow": row.workflow, "task_key": row.task_key,
+        "baseline_seconds": row.baseline_seconds, "baseline_method": row.baseline_method,
+        "sample_count": row.sample_count, "recorded_at": row.recorded_at.isoformat(),
+    }
+
+
+@router.get("/caregiver/adaptation/duration-baselines")
+def list_workflow_duration_baselines(request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    rows = db.query(CaregiverWorkflowBaseline).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).order_by(CaregiverWorkflowBaseline.recorded_at.desc()).limit(100).all()
+    return {"items": [{
+        "workflow": row.workflow, "task_key": row.task_key,
+        "baseline_seconds": row.baseline_seconds, "baseline_method": row.baseline_method,
+        "sample_count": row.sample_count, "recorded_at": row.recorded_at.isoformat(),
+    } for row in rows]}
+
+
 @router.get("/caregiver/adaptation/outcomes")
 def get_caregiver_adaptation_outcomes(
     request: Request, db: Session = Depends(get_db),
@@ -708,10 +762,11 @@ def get_caregiver_adaptation_outcomes(
         and consent.multi_caregiver_acknowledged is True
         and consent.no_advertising_acknowledged is True
     )
-    # Workflow counts are friction indicators only. Without a reliable task
-    # duration baseline, this endpoint deliberately does not estimate minutes
-    # saved, work avoided, or causal burden reduction.
+    # Workflow counts are friction indicators. Task durations are only
+    # compared when the caregiver has supplied an explicit baseline and the
+    # consented event stream contains matched start/completion pairs.
     workflow_activity: dict[str, dict[str, int]] = {}
+    duration_comparisons: list[dict[str, Any]] = []
     if learning_consent_active:
         usage_rows = db.query(
             ProductUsageEvent.workflow,
@@ -747,6 +802,52 @@ def get_caregiver_adaptation_outcomes(
             if metric:
                 workflow_activity.setdefault(workflow, {})[metric] = int(count)
 
+        usage_events = db.query(ProductUsageEvent).filter(
+            ProductUsageEvent.person_id == person_id,
+            ProductUsageEvent.caregiver_id == caregiver_id,
+            ProductUsageEvent.occurred_at >= since,
+            ProductUsageEvent.event_name.in_(["workflow_started", "workflow_completed"]),
+        ).order_by(ProductUsageEvent.occurred_at.asc()).limit(2001).all()
+        starts: dict[tuple[str, str, str], datetime] = {}
+        durations: dict[tuple[str, str], list[int]] = {}
+        for usage in usage_events[:2000]:
+            properties = usage.properties if isinstance(usage.properties, dict) else {}
+            task_key = properties.get("task_key")
+            instance_id = properties.get("task_instance_id")
+            if not isinstance(task_key, str) or not isinstance(instance_id, str):
+                continue
+            instance_key = (usage.workflow, task_key, instance_id)
+            if usage.event_name == "workflow_started":
+                starts[instance_key] = usage.occurred_at
+            elif instance_key in starts:
+                seconds = int((usage.occurred_at - starts.pop(instance_key)).total_seconds())
+                if 5 <= seconds <= 14400:
+                    durations.setdefault((usage.workflow, task_key), []).append(seconds)
+
+        baselines = db.query(CaregiverWorkflowBaseline).filter(
+            CaregiverWorkflowBaseline.person_id == person_id,
+            CaregiverWorkflowBaseline.caregiver_id == caregiver_id,
+        ).order_by(CaregiverWorkflowBaseline.recorded_at.desc()).limit(100).all()
+        latest_baselines = {}
+        for baseline in baselines:
+            latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
+        for key, baseline in latest_baselines.items():
+            samples = sorted(durations.get(key, []))
+            if len(samples) < 3 or baseline.sample_count < 3:
+                continue
+            median = samples[len(samples) // 2] if len(samples) % 2 else int((samples[len(samples) // 2 - 1] + samples[len(samples) // 2]) / 2)
+            duration_comparisons.append({
+                "workflow": baseline.workflow,
+                "task_key": baseline.task_key,
+                "baseline_seconds": baseline.baseline_seconds,
+                "baseline_method": baseline.baseline_method,
+                "baseline_sample_count": baseline.sample_count,
+                "observed_median_seconds": median,
+                "observed_sample_count": len(samples),
+                "difference_seconds": baseline.baseline_seconds - median,
+                "interpretation": "descriptive_comparison_not_causal_time_saved",
+            })
+
     return {
         "window_days": 30,
         "sample_truncated": sample_truncated,
@@ -759,9 +860,10 @@ def get_caregiver_adaptation_outcomes(
         "burden_reports": sum(1 for row in rows if row.event_type == "burden_source_reported"),
         "recovery_reports": sum(1 for row in rows if row.event_type == "recovery_reported"),
         "workflow_activity": workflow_activity,
+        "duration_comparisons": duration_comparisons,
         "workflow_activity_consent": "active" if learning_consent_active else "not_enabled",
-        "time_saved_measurement": "not_available",
-        "interpretation": "These are caregiver-reported signals and consented interaction counts. They do not prove that SolenOS caused a change in caregiver burden. Time saved is not calculated because reliable task-duration baselines are not yet recorded.",
+        "time_saved_measurement": "matched_task_duration_comparisons_only" if duration_comparisons else "not_available",
+        "interpretation": "These are caregiver-reported signals and consented interaction counts. They do not prove that SolenOS caused a change in caregiver burden. Task-duration comparisons are shown only when at least three baseline samples and three matched, consented start/completion observations exist; differences are descriptive and do not establish causal time saved or work avoided.",
     }
 
 
