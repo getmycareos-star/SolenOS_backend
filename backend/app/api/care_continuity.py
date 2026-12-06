@@ -31,6 +31,7 @@ from app.services.temporal import parse_occurred_at, OCCURRED_AT_PRECISIONS
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
 from app.services.care_attention_intelligence import build_care_attention_assessment, CARE_ATTENTION_POLICY_VERSION
 from app.services.care_continuity import get_freshness
+from app.services.medication_continuity_intelligence import assess_medication_continuity
 from app.models.care import Evidence, Caregiver, CareEvent
 from app.models.collaboration import EvidenceUpload
 from app.models.privacy_delivery import AuditLogEvent
@@ -2315,6 +2316,60 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
         ),
     }
 
+
+
+@router.get("/medications/intelligence")
+def medication_treatment_continuity_intelligence(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Read-only, person-scoped medication and treatment continuity assessment."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+
+    assertion_rows = (
+        db.query(CareAssertion)
+        .filter(
+            CareAssertion.person_id == person_id,
+            func.lower(CareAssertion.subject_type).in_(("medication", "medications")),
+            CareAssertion.assertion_kind == "current_state",
+        )
+        .order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.desc())
+        .limit(2000)
+        .all()
+    )
+    medication_events = (
+        db.query(CareEvent)
+        .filter(
+            CareEvent.person_id == person_id,
+            or_(
+                CareEvent.event_type.ilike("%medication%"),
+                CareEvent.title.ilike("%medication%"),
+                CareEvent.description.ilike("%medication%"),
+                CareEvent.title.ilike("%dose%"),
+                CareEvent.description.ilike("%dose%"),
+            ),
+        )
+        .order_by(desc(CareEvent.recorded_at), desc(CareEvent.id))
+        .limit(500)
+        .all()
+    )
+    result = assess_medication_continuity(assertion_rows, medication_events)
+    result["source_coverage"] = {
+        "assertions_returned": len(assertion_rows),
+        "assertions_limit": 2000,
+        "assertions_may_be_truncated": len(assertion_rows) == 2000,
+        "events_returned": len(medication_events),
+        "events_limit": 500,
+        "events_may_be_truncated": len(medication_events) == 500,
+        "scope": "authenticated_person_only",
+    }
+    if result["source_coverage"]["assertions_may_be_truncated"] or result["source_coverage"]["events_may_be_truncated"]:
+        result["status"] = "partial"
+        result["limitations"].append(
+            "A source reached its retrieval limit. This assessment is partial and must not be treated as a complete medication history."
+        )
+    return result
 
 
 @router.post("/medications", status_code=201)
