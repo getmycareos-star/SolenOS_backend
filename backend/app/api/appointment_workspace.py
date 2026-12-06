@@ -2006,11 +2006,11 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
     # match can create a professional clarification after caregiver acceptance;
     # it never changes the medication assertion itself.
     medication_change_pattern = re.compile(
-        r"\\b(discontinued|discontinue|stopped|stop|held|hold|suspend|"
+        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|"
         r"dose changed|new dose|dose increased|dose decreased|dose reduced|"
         r"dose lowered|dose raised|dose adjusted|strength changed|new strength|"
         r"route changed|frequency changed|schedule changed|new prescription|"
-        r"new medication|medication changed|medicine changed)\\b",
+        r"new medication|medication changed|medicine changed)\b",
         re.I,
     )
     active_medication_matches = []
