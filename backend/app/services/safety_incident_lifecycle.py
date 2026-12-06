@@ -60,6 +60,7 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
         "evidence_linked": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "follow_up_recorded": SafetyEventType.HUMAN_REVIEW_REQUESTED,
         "follow_up_status_changed": SafetyEventType.HUMAN_REVIEW_REQUESTED,
+        "follow_up_reassigned": SafetyEventType.HUMAN_REVIEW_REQUESTED,
     }.get(action)
     if expected_event_type is None or event.event_type != expected_event_type:
         return None
@@ -156,6 +157,15 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
         if value.get("status") in {"completed", "blocked", "cancelled"} and not str(status_note or "").strip():
             return None
+    elif action == "follow_up_reassigned":
+        if (
+            not isinstance(value.get("follow_up_id"), str) or not value["follow_up_id"].strip()
+            or not isinstance(value.get("assigned_to"), str) or not value["assigned_to"].strip()
+            or not isinstance(value.get("assignment_note"), str) or not value["assignment_note"].strip()
+            or len(value["assignment_note"]) > 1000
+            or not isinstance(value.get("updated_by_caregiver_id"), str)
+        ):
+            return None
     return value
 
 
@@ -224,6 +234,15 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                     if follow_up.get("follow_up_id") == payload["follow_up_id"]:
                         follow_up["status"] = payload["status"]
                         follow_up["status_note"] = payload.get("status_note")
+                        follow_up["updated_by_caregiver_id"] = payload.get("updated_by_caregiver_id")
+                        follow_up["updated_at"] = event.timestamp.isoformat() if event.timestamp else None
+                        break
+            elif action == "follow_up_reassigned":
+                for follow_up in projection["follow_ups"]:
+                    if follow_up.get("follow_up_id") == payload["follow_up_id"]:
+                        follow_up["assigned_to"] = payload["assigned_to"]
+                        follow_up["status"] = "awaiting_acceptance"
+                        follow_up["assignment_note"] = payload["assignment_note"]
                         follow_up["updated_by_caregiver_id"] = payload.get("updated_by_caregiver_id")
                         follow_up["updated_at"] = event.timestamp.isoformat() if event.timestamp else None
                         break
@@ -782,6 +801,29 @@ def validate_follow_up_creation(payload: dict[str, Any], creator_id: str) -> dic
         "status_note": None,
     }
     return {"action": "follow_up_recorded", "follow_up": follow_up}
+
+
+def validate_follow_up_reassignment(
+    follow_up: dict[str, Any], payload: dict[str, Any], actor_id: str,
+) -> dict[str, Any]:
+    if follow_up.get("status") in {"completed", "cancelled"}:
+        raise ValueError("A completed or cancelled follow-up cannot be reassigned")
+    assigned_to = payload.get("assigned_to")
+    if not isinstance(assigned_to, str) or not assigned_to.strip():
+        raise ValueError("Choose a caregiver to receive the follow-up")
+    if assigned_to == follow_up.get("assigned_to"):
+        raise ValueError("Choose a different caregiver for reassignment")
+    raw_note = payload.get("assignment_note")
+    note = raw_note.strip() if isinstance(raw_note, str) else ""
+    if not note or len(note) > 1000:
+        raise ValueError("Explain why this follow-up is being reassigned")
+    return {
+        "action": "follow_up_reassigned",
+        "follow_up_id": follow_up["follow_up_id"],
+        "assigned_to": assigned_to,
+        "assignment_note": note,
+        "updated_by_caregiver_id": actor_id,
+    }
 
 
 def validate_follow_up_status_change(
