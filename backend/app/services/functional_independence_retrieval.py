@@ -84,17 +84,8 @@ def load_functional_independence_baselines(
                 ).strip()
         except (TypeError, ValueError):
             pass
-        normalized_level = " ".join(raw_state.casefold().replace("_", " ").replace("-", " ").split())
-        level_aliases = {
-            "independent": "independent",
-            "independent with difficulty": "independent_with_difficulty",
-            "verbal prompting": "verbal_prompting",
-            "supervision": "supervision",
-            "partial physical assistance": "partial_physical_assistance",
-            "substantial assistance": "substantial_assistance",
-            "fully dependent": "fully_dependent",
-        }
-        level = level_aliases.get(normalized_level)
+        from app.services.functional_independence import _level
+        level = _level(raw_state)
         if not level:
             continue
         evidence_ids = [str(value) for value in (row.evidence_ids or []) if value]
