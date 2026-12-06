@@ -59,7 +59,14 @@ def upgrade():
         CREATE OR REPLACE FUNCTION {FUNCTION}()
         RETURNS trigger AS $$
         BEGIN
-            RAISE EXCEPTION 'Significance assessment review history is append-only'
+            -- Match the reviewed privacy-erasure workflow: only DELETE may
+            -- use its transaction-local capability. UPDATE and TRUNCATE are
+            -- never permitted, including during erasure.
+            IF TG_OP = 'DELETE'
+               AND current_setting('solenos.privacy_erasure', true) = 'on' THEN
+                RETURN OLD;
+            END IF;
+            RAISE EXCEPTION 'Significance assessment review history is append-only outside approved privacy erasure'
                 USING ERRCODE = '55000';
         END;
         $$ LANGUAGE plpgsql
