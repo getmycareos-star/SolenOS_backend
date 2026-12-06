@@ -158,3 +158,39 @@ def test_weight_sequence_requires_two_distinct_source_ids():
         item["pattern_type"] == "wellbeing_weight_measurement_sequence"
         for item in evaluate_wellbeing_patterns(rows, NOW)
     )
+
+
+
+def test_cross_domain_cluster_requires_a_bounded_shared_window():
+    rows = [
+        observation("old-appetite", "appetite", 29),
+        observation("recent-fluid", "fluid_intake", 3),
+        observation("recent-sleep", "sleep", 1),
+    ]
+    assert not any(
+        item["pattern_type"] == "wellbeing_cross_domain_cooccurrence"
+        for item in evaluate_wellbeing_patterns(rows, NOW)
+    )
+
+
+def test_care_attention_exposes_wellbeing_pattern_as_physical_wellbeing():
+    from app.services.care_attention_intelligence import build_care_attention_assessment
+
+    rows = [
+        observation("a1", "appetite", 5),
+        observation("h1", "fluid_intake", 3),
+        observation("s1", "sleep_disturbance", 1),
+    ]
+    assessment = build_care_attention_assessment(
+        records=rows,
+        open_loops=[],
+        uncertainties=[],
+        missing_information=[],
+        as_of=NOW,
+    )
+    match = next(
+        item for item in assessment["important_to_address"]
+        if item.get("pattern_type") == "wellbeing_cross_domain_cooccurrence"
+    )
+    assert match["attention_category"] == "physical_wellbeing"
+    assert match["attention_category_status"] == "classified_from_structured_record"
