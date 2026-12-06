@@ -1510,7 +1510,7 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
                 analysis_id="analysis-copy-" + suffix,
                 upload=duplicate_upload,
                 candidate=candidate,
-                active_medication=active_medication,
+                medication_record=medication_record,
             )
             assert first_question_id == duplicate_question_id
             db.commit()
