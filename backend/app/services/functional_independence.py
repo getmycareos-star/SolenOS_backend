@@ -181,6 +181,67 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+
+def _functional_follow_up_candidates(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Offer optional, evidence-linked questions without creating tasks or facts."""
+    candidates: list[dict[str, Any]] = []
+    for profile in profiles:
+        activity = str(profile.get("activity") or "").replace("_", " ")
+        if not activity:
+            continue
+        conflicts = profile.get("same_time_disagreements") or []
+        evidence_ids = list(profile.get("evidence_ids") or [])
+        question = None
+        reason = None
+        priority = "routine"
+        if conflicts:
+            conflict = conflicts[0]
+            if conflict.get("conflict_type") == "same_date_reports_differ":
+                question = (
+                    "The reports about " + activity + " differ for the same date. "
+                    "Were they describing the same occasion or different occasions?"
+                )
+            else:
+                question = (
+                    "The reports about help with " + activity + " differ for the same time. "
+                    "What did you personally see, and were the reports about the same occasion?"
+                )
+            reason = "Different source reports cannot be reconciled from the record alone."
+            priority = "important"
+        elif profile.get("potential_support_gap") == "potential_support_gap":
+            question = "Was the help needed with " + activity + " available at the time?"
+            reason = "The same observation records different levels of help needed and help received."
+            priority = "important"
+        elif profile.get("change") == "increased_assistance":
+            question = (
+                "Did the person start needing more help with " + activity
+                + " suddenly, or did it happen gradually?"
+            )
+            reason = "The recorded help-needed level is higher than the earliest available report."
+        elif profile.get("change") == "variable_assistance":
+            question = (
+                "What was different between the occasions when more help was needed with "
+                + activity + " and the occasions when less help was needed?"
+            )
+            reason = "The recorded level of help varies; the reason is not established."
+        if not question:
+            continue
+        candidates.append({
+            "activity": profile.get("activity"),
+            "question": question,
+            "reason": reason,
+            "priority": priority,
+            "evidence_ids": evidence_ids[:8],
+            "answerer": "caregiver_if_known",
+            "source": "functional_independence_projection",
+            "conversation_only": True,
+            "persisted_question": False,
+            "creates_task": False,
+        })
+    candidates.sort(key=lambda item: (item["priority"] != "important", item["activity"]))
+    return candidates[:5]
+
+
 def build_functional_independence_intelligence(
     observations: list[dict[str, Any]], *, person_id: str,
     as_of: datetime | None = None, truncated: bool = False,
@@ -466,7 +527,7 @@ def build_functional_independence_intelligence(
         primary = measure_profiles.get(primary_measure) if primary_measure else None
         required_rows = [item for item in rows if item.get("assistance_required") in LEVELS]
         ability_rows = [item for item in rows if item.get("demonstrated_ability") in LEVELS]
-        received_rows = [item for item in rows if item.get("assistance_received") in LEVELS]
+        received_rows = [item for item in rows if item.get("assistance_received")]
         latest_received = received_rows[-1] if received_rows else None
         latest_primary = None
         if primary and primary.get("current"):
@@ -619,6 +680,14 @@ def build_functional_independence_intelligence(
         "observation_count_considered": min(len(observations), MAX_OBSERVATIONS),
         "excluded_counts": excluded,
         "profiles": profiles,
+        "caregiver_follow_up_candidates": _functional_follow_up_candidates(profiles),
+        "follow_up_policy": {
+            "maximum_questions_per_companion_turn": 1,
+            "conversation_only": True,
+            "persisted_questions_created": False,
+            "tasks_created": False,
+            "existing_necessary_open_questions_take_priority": True,
+        },
         "support_implications": {
             "activities_with_physical_assistance": sum(
                 1 for profile in profiles
@@ -646,7 +715,7 @@ def build_functional_independence_intelligence(
             if (
                 profile["measure_profiles"].get("demonstrated_ability")
                 and profile["measure_profiles"]["demonstrated_ability"].get("current")
-                and profile["measure_profiles"]["demonstrated_ability"]["current"]["level"] == "independent"
+                and profile["measure_profiles"]["demonstrated_ability"]["current"]["level"] in {"independent", "independent_with_difficulty"}
             )
         ],
         "overall_interpretation": {

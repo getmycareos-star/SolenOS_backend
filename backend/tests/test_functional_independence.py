@@ -424,3 +424,35 @@ def test_recorded_coverage_is_not_misrepresented_as_observation_coverage():
     assert coverage["span_days"] == 60
     assert coverage["observation_frequency_known"] is False
     assert coverage["coverage_fraction"] is None
+
+
+
+def test_conflicting_functional_reports_produce_optional_source_linked_question_not_a_task():
+    occurred = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="a", evidence_id="e-a", occurred=occurred, value="verbal prompting"),
+        _row(obs_id="b", evidence_id="e-b", occurred=occurred, value="substantial assistance"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    candidates = result["caregiver_follow_up_candidates"]
+    assert len(candidates) == 1
+    assert "same occasion" in candidates[0]["question"].lower()
+    assert candidates[0]["evidence_ids"] == ["e-a", "e-b"]
+    assert candidates[0]["conversation_only"] is True
+    assert candidates[0]["persisted_question"] is False
+    assert candidates[0]["creates_task"] is False
+    assert result["follow_up_policy"]["maximum_questions_per_companion_turn"] == 1
+
+
+def test_single_increased_assistance_change_offers_temporal_question_without_claiming_cause():
+    first = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(obs_id="base", evidence_id="e1", occurred=first, value="independent"),
+        _row(obs_id="later", evidence_id="e2", occurred=first + timedelta(days=30),
+             value="partial physical assistance"),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    question = result["caregiver_follow_up_candidates"][0]
+    assert "suddenly" in question["question"].lower()
+    assert "cause" not in question["question"].lower()
+    assert question["creates_task"] is False
