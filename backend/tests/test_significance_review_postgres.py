@@ -191,6 +191,18 @@ def test_postgres_significance_review_rejects_foreign_evidence_and_stale_review_
     owner, headers = _session(client, "Significance review validation owner")
     assessment_id, source_id = _assessment(owner["person"]["id"])
 
+    blank_reason = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+        json={
+            "action": "acknowledge",
+            "reason": "        ",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert blank_reason.status_code == 422, blank_reason.text
+
     invalid = client.post(
         f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
         headers=headers,
