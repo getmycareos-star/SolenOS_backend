@@ -443,10 +443,18 @@ def evaluate_wellbeing_patterns(
             if kg is not None:
                 measurements.append((row[2], row[3], row[4], kg))
         # One measurement is a point, not a trend. Require separate dates and sources.
-        by_day = {}
-        for measurement in sorted(measurements, key=lambda item: item[0]):
-            by_day[measurement[0].date()] = measurement
-        ordered = list(by_day.values())
+        by_day: dict[Any, list[tuple]] = defaultdict(list)
+        for measurement in measurements:
+            by_day[measurement[0].date()].append(measurement)
+        # A same-day set may represent separate drinks, naps, or overlapping
+        # intervals. Do not silently choose one or sum them. Only dates with
+        # exactly one explicit measurement can enter this conservative
+        # first-to-latest comparison.
+        ordered = [
+            day_rows[0]
+            for _, day_rows in sorted(by_day.items())
+            if len(day_rows) == 1
+        ]
         if len(ordered) < 2 or len({source for item in ordered for source in item[2]}) < 2:
             continue
         first, latest = ordered[0], ordered[-1]
