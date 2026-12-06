@@ -829,10 +829,19 @@ def _create_change(
             ("current_coverage_fraction", comparison.get("current_coverage_fraction")),
             ("persistence_days", persistence_days),
             ("is_persistent", is_persistent),
+            ("related_observation_count", related_observation_count),
+            ("first_observed_at", first_observed_at),
+            ("last_observed_at", last_observed_at),
+            ("reported_timing", reported_timing),
         )
         for field, expected in comparisons:
             actual = getattr(candidate, field, None)
-            if isinstance(actual, (float, int)) and isinstance(expected, (float, int)):
+            if field in {"first_observed_at", "last_observed_at"}:
+                if (_ensure_utc(actual) if actual is not None else None) != (
+                    _ensure_utc(expected) if expected is not None else None
+                ):
+                    return False
+            elif isinstance(actual, (float, int)) and isinstance(expected, (float, int)):
                 # Window endpoints move with reference_time. Ignore tiny fraction
                 # drift caused only by request-time movement; a status transition
                 # (unknown -> covered) or meaningful coverage change still rebuilds.
