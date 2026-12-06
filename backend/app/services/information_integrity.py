@@ -451,6 +451,97 @@ def build_information_integrity_overview(
         )
     )
 
+    evidence_references_by_family = {
+        "assertions": referenced_evidence_ids,
+        "conflicts": {
+            str(value) for row in conflicts for value in (row.evidence_ids or []) if value
+        },
+        "information_gaps": {
+            str(value) for row in gaps for value in (row.evidence_ids or []) if value
+        },
+        "open_questions": {
+            str(value) for row in open_questions for value in (row.evidence_ids or []) if value
+        },
+        "observations": {
+            str(row.evidence_id) for row in observations if row.evidence_id
+        },
+        "freshness_assessments": {
+            str(row.evidence_id) for row in freshness if row.evidence_id
+        },
+        "completeness_assessments": {
+            str(value) for row in completeness for value in (row.evidence_ids or []) if value
+        },
+        "evidence_reference_integrity": {
+            "references_by_source_family": {family: len(values) for family, values in evidence_references_by_family.items()},
+            "unresolvable_references_by_source_family": invalid_evidence_references_by_family,
+            "unresolvable_reference_total_across_families": invalid_evidence_reference_total,
+            "interpretation_limit": "Unresolvable means the evidence ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
+        },
+        "evidence_reviews": {
+            str(row.evidence_id) for row in evidence_reviews if row.evidence_id
+        },
+        "care_state_revisions": {
+            str(value) for row in revisions for value in (row.evidence_ids or []) if value
+        },
+    }
+    all_evidence_references = set().union(*evidence_references_by_family.values())
+    all_valid_person_evidence = set()
+    if all_evidence_references:
+        all_valid_person_evidence = {
+            str(row[0]) for row in db.query(Evidence.id).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(list(all_evidence_references)),
+            ).all()
+        }
+    invalid_evidence_references_by_family = {
+        family: len(references - all_valid_person_evidence)
+        for family, references in evidence_references_by_family.items()
+    }
+    invalid_evidence_reference_total = sum(invalid_evidence_references_by_family.values())
+
+    # Do not let a review or freshness/completeness assessment attached to
+    # another person's evidence contribute to this person's integrity picture.
+    for key in list(latest_reviews):
+        if key[0] not in all_valid_person_evidence:
+            del latest_reviews[key]
+    review_outcomes_by_type = {}
+    for row in latest_reviews.values():
+        review_outcomes_by_type.setdefault(str(row.review_type), {})
+        outcome = str(row.outcome or "unclassified").casefold()
+        review_outcomes_by_type[str(row.review_type)][outcome] = (
+            review_outcomes_by_type[str(row.review_type)].get(outcome, 0) + 1
+        )
+    reviewed_evidence_ids = {key[0] for key in latest_reviews}
+    evidence_without_any_review = max(0, len(evidence_inventory) - len(reviewed_evidence_ids))
+    latest_reviews_needing_attention = sum(
+        1 for row in latest_reviews.values()
+        if str(row.outcome or "unclassified").casefold()
+        in attention_review_outcomes.get(str(row.review_type), set())
+    )
+
+    for key in list(latest_freshness):
+        if key[0] not in all_valid_person_evidence:
+            del latest_freshness[key]
+    freshness_counts = Counter(
+        str(row.freshness_status or "unclassified") for row in latest_freshness.values()
+    )
+
+    for key, row in list(latest_completeness.items()):
+        if any(str(value) not in all_valid_person_evidence for value in (row.evidence_ids or [])):
+            del latest_completeness[key]
+    completeness_status_counts = Counter(
+        str(row.assessment_status or "unclassified").casefold()
+        for row in latest_completeness.values()
+    )
+    semantic_sufficiency_counts = Counter(
+        str(row.semantic_sufficiency or "unclassified").casefold()
+        for row in latest_completeness.values()
+    )
+    incomplete_completeness_assessments = sum(
+        count for status, count in completeness_status_counts.items()
+        if status in {"partial", "missing", "undetermined", "unclassified"}
+    )
+
     warnings = []
     if assertions_without_source_anchor or missing_evidence_references:
         warnings.append("Some active assertions lack a declared source anchor or contain an unresolved evidence reference.")
@@ -472,6 +563,8 @@ def build_information_integrity_overview(
         warnings.append("One or more purpose-specific evidence completeness assessments are partial, missing, or undetermined.")
     if invalid_dependency_edges:
         warnings.append("One or more claim dependency edges do not resolve inside this person's record.")
+    if invalid_evidence_reference_total:
+        warnings.append("One or more source families reference evidence that is missing or belongs to another care record.")
     if unassessed_independence:
         warnings.append("Some recorded source relationships have unknown or unclassified independence; they must not be counted as independent corroboration.")
     if pending_receipts:
