@@ -3429,6 +3429,8 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                 "demonstrated_ability_label": current.get("demonstrated_ability_label"),
                 "assistance_received_label": current.get("assistance_received_label"),
                 "observed_at": current.get("observed_at"),
+                "recorded_at": current.get("recorded_at"),
+                "observer_label": current.get("observer_label"),
             } if current else None,
             "change": profile.get("change", "unknown"),
             "preserved_ability_observed": profile.get("preserved_ability_observed", False),
