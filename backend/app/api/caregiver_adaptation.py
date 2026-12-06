@@ -541,7 +541,7 @@ def restore_caregiver_adaptation_revision(
     db.add(CaregiverAdaptationRevision(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
         version=next_version,
-        snapshot={"preferences": preferences, "capacity_state": capacity_state},
+        snapshot={"preferences": preferences, "capacity_state": capacity_state, "care_profile_state": row.care_profile_state if row is not None else None},
         change_source="restore",
     ))
     db.commit()
