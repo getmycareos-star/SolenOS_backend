@@ -7,14 +7,15 @@ Medication current-state information remains represented by append-only `care_as
 ## Read-only intelligence projection
 
 `GET /api/v1/care-continuity/medications/intelligence` returns:
-- medication assertions grouped by stable medication subject ID;
+- medication assertions grouped by stable medication subject ID, including caregiver-reported strength, formulation, route, frequency, schedule, prescriber, effective dates and pharmacy when supplied at initial capture;
+- caregiver-entered instruction details remain reported assertions until explicitly reviewed;
 - unresolved same-field conflicts without choosing a winner by recency;
 - absent instruction fields as information gaps, not clinical deficiencies;
 - explicit reported administration, missed/not-taken, possible side-effect, and availability events;
 - source event/assertion identifiers, event time and recorded time;
 - explicit safety boundaries and interpretation limitations.
 
-The projection is person-scoped from the authenticated session and requires `view_lcr`. It does not write or mutate the LCR.
+The projection is person-scoped from the authenticated session and requires `view_lcr`. It does not write or mutate the LCR. The existing `POST /api/v1/care-continuity/medications` endpoint accepts an optional `attributes` object containing `strength`, `formulation`, `route`, `frequency`, `schedule`, `prescriber`, `effective_from`, `effective_to`, and `pharmacy`; each value is persisted as its own reported assertion in the same transaction as the medication identity, status and optional dose.
 
 ## Interpretation rules
 
