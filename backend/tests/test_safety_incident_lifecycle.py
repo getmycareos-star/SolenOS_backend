@@ -11,6 +11,7 @@ from app.services.safety_incident_lifecycle import (
     list_incidents,
     validate_hazard_mitigation,
     validate_supervision_review,
+    hazard_resolution_block_reason,
     validate_incident_assignment,
     validate_incident_creation,
     validate_status_change,
@@ -476,3 +477,33 @@ def test_supervision_review_correction_requires_a_nonempty_prior_review_id():
             "supersedes_review_id": "   ",
             "coverage_status": "confirmed",
         }, "caregiver-a")
+
+
+def test_hazard_resolution_requires_current_verification_evidence():
+    verified = {
+        "category": "environmental_hazard",
+        "source_review_state": "linked_sources_current",
+        "hazard_mitigation": {
+            "status": "verified_complete",
+            "verification_evidence_ids": ["evidence-current"],
+        },
+    }
+    assert hazard_resolution_block_reason(verified) is None
+
+    withdrawn = {
+        **verified,
+        "source_review_state": "review_required",
+    }
+    assert "sources need review" in hazard_resolution_block_reason(withdrawn)
+
+    missing_evidence = {
+        **verified,
+        "hazard_mitigation": {"status": "verified_complete", "verification_evidence_ids": []},
+    }
+    assert "retain linked evidence" in hazard_resolution_block_reason(missing_evidence)
+
+    reported_only = {
+        **verified,
+        "hazard_mitigation": {"status": "reported_complete", "verification_evidence_ids": ["evidence-current"]},
+    }
+    assert "requires verified mitigation" in hazard_resolution_block_reason(reported_only)
