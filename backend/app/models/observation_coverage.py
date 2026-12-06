@@ -14,7 +14,7 @@ class ObservationCoverage(Base):
     subject_type = Column(String(120), nullable=False, index=True)
     # NULL means domain-wide coverage; a non-NULL value is specific to one care subject.
     subject_id = Column(String(128), nullable=True)
-    supersedes_coverage_id = Column(String, ForeignKey("observation_coverage.id", ondelete="RESTRICT"), nullable=True)
+    supersedes_coverage_id = Column(String, ForeignKey("observation_coverage.id", ondelete="RESTRICT", name="fk_observation_coverage_supersedes"), nullable=True)
     window_start = Column(DateTime(timezone=True), nullable=False, index=True)
     window_end = Column(DateTime(timezone=True), nullable=False, index=True)
     coverage_status = Column(String(16), nullable=False, index=True)
