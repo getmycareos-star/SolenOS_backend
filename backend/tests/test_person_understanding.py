@@ -18,6 +18,7 @@ def test_person_understanding_composes_seven_dimensions_without_guessing_unknown
                 "subject_type": "daily_activity",
                 "subject_id": "dressing",
                 "baseline_state": "established",
+                "state_value": "independent",
                 "source_record_ids": ["event-1", "event-2"],
                 "interpretation_limit": "Coverage-qualified baseline.",
             }],
@@ -70,6 +71,7 @@ def test_person_understanding_composes_seven_dimensions_without_guessing_unknown
     assert result["status"] == "available"
     assert result["source_snapshot_sha256"] == "a" * 64
     assert result["dimensions"]["daily_function_independence"]["personal_baselines"][0]["record_id"] == "baseline-dressing"
+    assert result["dimensions"]["daily_function_independence"]["personal_baselines"][0]["content"] == "independent"
     assert result["dimensions"]["daily_function_independence"]["baseline_status"] == "established"
     assert result["dimensions"]["daily_function_independence"]["baseline_candidates_pending_review"][0]["record_id"] == "baseline-candidate"
     assert result["dimensions"]["physical_condition"]["caregiver_designated_baselines"][0]["record_id"] == "baseline-sleep"
