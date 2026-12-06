@@ -4,6 +4,7 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from app.core.database import get_db
 from app.models.care import Evidence, Caregiver
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.api.care_delta import _scoped_identity
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.schemas.safety import (
@@ -690,16 +691,27 @@ def list_safety_follow_up_caregivers(
     if person_id != authorized_person_id:
         raise HTTPException(status_code=403, detail="Caregiver choices are scoped to the authenticated care record")
     rows = (
-        db.query(Caregiver.id, Caregiver.name, Caregiver.relationship)
-        .filter(Caregiver.person_id == authorized_person_id)
+        db.query(Caregiver, CaregiverAccessGrant)
+        .join(CaregiverAccessGrant, CaregiverAccessGrant.caregiver_id == Caregiver.id)
+        .filter(
+            Caregiver.person_id == authorized_person_id,
+            CaregiverAccessGrant.person_id == authorized_person_id,
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+            CaregiverAccessGrant.access_scope == "full_record",
+        )
         .order_by(Caregiver.name.asc(), Caregiver.id.asc())
         .all()
     )
+    eligible = [
+        caregiver for caregiver, grant in rows
+        if "manage_handoffs" in (grant.permissions or [])
+    ]
     return {
         "person_id": authorized_person_id,
         "caregivers": [
             {"id": str(row.id), "name": row.name, "relationship": row.relationship}
-            for row in rows
+            for row in eligible
         ],
     }
 
@@ -851,12 +863,17 @@ def update_safety_incident(
             follow_up_payload = validate_follow_up_creation(payload, caregiver_id)
             follow_up = follow_up_payload["follow_up"]
             if follow_up["assigned_to"]:
-                owner = db.query(Caregiver.id).filter(
-                    Caregiver.id == follow_up["assigned_to"],
-                    Caregiver.person_id == authorized_person_id,
+                owner = db.query(CaregiverAccessGrant).filter(
+                    CaregiverAccessGrant.caregiver_id == follow_up["assigned_to"],
+                    CaregiverAccessGrant.person_id == authorized_person_id,
+                    CaregiverAccessGrant.status == "active",
+                    CaregiverAccessGrant.revoked_at.is_(None),
+                    CaregiverAccessGrant.access_scope == "full_record",
                 ).first()
                 if owner is None:
-                    raise HTTPException(status_code=404, detail="The selected follow-up owner is not part of this care record")
+                    raise HTTPException(status_code=404, detail="The selected follow-up owner does not have active access to this care record")
+                if "manage_handoffs" not in (owner.permissions or []):
+                    raise HTTPException(status_code=403, detail="The selected caregiver cannot accept or update safety follow-ups")
             follow_up_evidence_ids = follow_up["evidence_ids"]
             if follow_up_evidence_ids:
                 evidence_rows = db.query(Evidence).filter(
