@@ -297,12 +297,16 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     pending = 0
     unassigned = 0
     gaps = 0
+    rejected = 0
+    ambiguous_or_conflicting = 0
     distribution: dict[str, int] = {}
     for item in responsibilities:
         status = getattr(item.status, "value", item.status)
         acceptance = getattr(item.acceptance_status, "value", item.acceptance_status)
         if status == "gap":
             gaps += 1
+        elif status in {"ambiguous", "conflicting"}:
+            ambiguous_or_conflicting += 1
         elif status == "unassigned":
             unassigned += 1
         elif status in {"active", "joint", "temporary"} and acceptance == "explicit":
@@ -310,6 +314,8 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
             distribution[item.responsibility_type] = distribution.get(item.responsibility_type, 0) + 1
         elif status in {"active", "joint", "temporary"} and acceptance in {"inferred", "unconfirmed", "unknown"}:
             pending += 1
+        elif status in {"active", "joint", "temporary"} and acceptance == "rejected":
+            rejected += 1
 
     return {
         "caregiver_count": len(profiles),
@@ -321,6 +327,8 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
             "pending_confirmation": pending,
             "unassigned": unassigned,
             "identified_gaps": gaps,
+            "rejected": rejected,
+            "ambiguous_or_conflicting": ambiguous_or_conflicting,
             "by_type": distribution,
         },
         "interpretation": "Availability has not yet been captured with caregiver-confirmed provenance, so it remains unknown. Only explicitly accepted responsibilities are counted; being listed as a caregiver does not mean someone is available to help.",
