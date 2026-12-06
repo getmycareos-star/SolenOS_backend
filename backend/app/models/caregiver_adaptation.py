@@ -20,6 +20,7 @@ class CaregiverAdaptationProfile(Base):
     preferences = Column(JSON, nullable=False, default=dict, server_default="{}")
     capacity_state = Column(JSON, nullable=False, default=dict, server_default="{}")
     adaptation_state = Column(JSON, nullable=False, default=dict, server_default="{}")
+    care_profile_state = Column(JSON, nullable=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
