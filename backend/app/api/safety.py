@@ -47,7 +47,7 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
-from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals
+from app.services.safety_incident_lifecycle import list_incidents, build_incident_downstream_signals, validate_supervision_review
 import uuid
 import os
 import hmac
@@ -777,6 +777,24 @@ def update_safety_incident(
             event_payload = mitigation
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(verification_ids))
+        elif action == "record_supervision_review":
+            review_payload = validate_supervision_review(payload, caregiver_id)
+            review_ids = review_payload["review"]["evidence_ids"]
+            if review_ids:
+                review_rows = db.query(Evidence).filter(
+                    Evidence.person_id == authorized_person_id,
+                    Evidence.id.in_(review_ids),
+                ).all()
+                if len(review_rows) != len(review_ids):
+                    raise HTTPException(status_code=404, detail="One or more supervision evidence records were not found in this care record")
+                if any(
+                    str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+                    for row in review_rows
+                ):
+                    raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot support a current supervision review")
+            event_payload = review_payload
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+            evidence_ids = sorted(set(incident["evidence_ids"]) | set(review_ids))
         elif action == "link_evidence":
             evidence_ids = payload.get("evidence_ids")
             if not isinstance(evidence_ids, list) or not evidence_ids or len(evidence_ids) > 100:
