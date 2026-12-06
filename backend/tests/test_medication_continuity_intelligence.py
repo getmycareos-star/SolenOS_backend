@@ -354,3 +354,24 @@ def test_same_name_active_medication_records_are_flagged_without_merging():
     assert set(duplicate["medication_ids"]) == {"med-1", "med-2"}
     assert duplicate["requires_confirmation"] is True
     assert len(result["medications"]) == 2
+
+
+def test_dose_and_strength_spacing_is_normalized_without_erasing_schedule_conflicts():
+    equivalent = assess_medication_continuity([
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+        assertion("dose", "5mg once daily"),
+        assertion("dose", "5.0 mg once daily", status="reported"),
+        assertion("strength", "250 mg per tablet"),
+        assertion("strength", "250mg/tablet", status="reported"),
+    ])
+    assert equivalent["discrepancies"] == []
+
+    different_schedule = assess_medication_continuity([
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+        assertion("dose", "5 mg once daily"),
+        assertion("dose", "5 mg twice daily", status="reported"),
+    ])
+    assert len(different_schedule["discrepancies"]) == 1
+    assert different_schedule["discrepancies"][0]["field"] == "dose"
