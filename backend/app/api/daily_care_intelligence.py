@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -35,7 +35,6 @@ from app.services.caregiver_language_boundary import contains_internal_caregiver
 from app.services.lcr_context import build_lcr_context, _expanded_search_terms
 from app.services.response_length_policy import resolve_response_length_policy, response_exceeds_hard_maximum, is_critical_safety_message
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-from app.services.medication_continuity_intelligence import assess_medication_continuity
 
 logger = logging.getLogger(__name__)
 
@@ -507,69 +506,6 @@ def daily_care_history(
         "history": bundle,
         "identity_scope": "server_session_person_and_caregiver",
         "notice": "History is paginated. LCR context also includes a bounded subset of facts, assertions, decisions, and unresolved items; see history.lcr_context for source coverage and truncation metadata.",
-    }
-
-
-@router.get("/medication-continuity")
-def daily_care_medication_continuity(
-    request: Request,
-    limit: int = Query(default=500, ge=1, le=1000),
-    db: Session = Depends(get_db),
-):
-    """Read-only, person-scoped medication continuity view over accepted LCR assertions and reports."""
-    person_id, caregiver_id = _identity(request, db)
-    assertions_query = db.query(CareAssertion).filter(
-        CareAssertion.person_id == person_id,
-        CareAssertion.subject_type.in_(["medication", "medications"]),
-        CareAssertion.assertion_kind == "current_state",
-    )
-    assertions_total = assertions_query.order_by(None).count()
-    assertions = assertions_query.order_by(
-        CareAssertion.recorded_at.desc().nullslast(),
-        CareAssertion.id.asc(),
-    ).limit(limit).all()
-
-    medication_event_filter = or_(
-        CareEvent.event_type.ilike("%medication%"),
-        CareEvent.event_type.ilike("%medicine%"),
-        CareEvent.event_type.ilike("%prescription%"),
-        CareEvent.title.ilike("%medication%"),
-        CareEvent.title.ilike("%medicine%"),
-        CareEvent.description.ilike("%medication%"),
-        CareEvent.description.ilike("%medicine%"),
-        CareEvent.description.ilike('%"medications"%'),
-    )
-    events_query = db.query(CareEvent).filter(
-        CareEvent.person_id == person_id,
-        medication_event_filter,
-    )
-    events_total = events_query.order_by(None).count()
-    events = events_query.order_by(
-        CareEvent.occurred_at.desc().nullslast(),
-        CareEvent.recorded_at.desc().nullslast(),
-        CareEvent.id.asc(),
-    ).limit(limit).all()
-
-    assessment = assess_medication_continuity(assertions, events)
-    return {
-        **assessment,
-        "identity_scope": "server_session_person_and_caregiver",
-        "read_only": True,
-        "source_coverage": {
-            "assertions_total": assertions_total,
-            "assertions_returned": len(assertions),
-            "assertions_truncated": assertions_total > len(assertions),
-            "medication_events_total": events_total,
-            "medication_events_returned": len(events),
-            "medication_events_truncated": events_total > len(events),
-            "limit_per_source": limit,
-        },
-        "notice": (
-            "Medication instructions and caregiver reports are shown separately. "
-            "A report that a dose was given is not independent confirmation. "
-            "Conflicting or unclear changes need confirmation with the prescriber or pharmacist. "
-            "This view does not recommend or make medication changes."
-        ),
     }
 
 
