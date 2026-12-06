@@ -642,6 +642,91 @@ def _build_decision_outcome_understanding(sources: dict[str, Any]) -> dict[str, 
     }
 
 
+
+def _build_caregiver_perspective_understanding(sources: dict[str, Any]) -> dict[str, Any]:
+    """Preserve shared caregiver viewpoints without manufacturing consensus.
+
+    Only perspectives explicitly promoted to shared care information are
+    included in the comparison. Private perspectives remain outside this
+    cross-caregiver projection. Different wording is not treated as a factual
+    contradiction; groups are review signals, not adjudications.
+    """
+    source = sources.get("caregiver_perspectives") if isinstance(sources.get("caregiver_perspectives"), dict) else {}
+    rows = source.get("items") if isinstance(source.get("items"), list) else []
+    statements: list[dict[str, Any]] = []
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    private_count = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("is_promoted_to_shared") is not True:
+            private_count += 1
+            continue
+        content = str(row.get("claim_content") or "").strip()
+        claim_type = str(row.get("claim_type") or "").strip()
+        if not content or not claim_type:
+            continue
+        caregiver_id = str(row.get("caregiver_id") or "").strip() or None
+        item = {
+            "record_id": str(row.get("id") or ""),
+            "claim_type": claim_type[:120],
+            "content": content[:1600],
+            "caregiver_id": caregiver_id,
+            "recorded_at": _iso(row.get("timestamp") or row.get("created_at")),
+            "context": str(row.get("context") or "")[:800] or None,
+            "evidence_ref": str(row.get("evidence_ref") or "")[:240] or None,
+            "promoted_at": _iso(row.get("promoted_at")),
+            "promoted_by_caregiver_id": row.get("promoted_by_caregiver_id"),
+            "interpretation_limit": (
+                "This is one caregiver's shared perspective. Sharing does not make it "
+                "verified, and it does not replace another caregiver's account."
+            ),
+        }
+        statements.append(item)
+        groups[claim_type.casefold()].append(item)
+
+    differences: list[dict[str, Any]] = []
+    for claim_type, entries in groups.items():
+        reporters = {entry.get("caregiver_id") for entry in entries if entry.get("caregiver_id")}
+        distinct_content = {entry.get("content", "").strip().casefold() for entry in entries}
+        if len(reporters) < 2 or len(distinct_content) < 2:
+            continue
+        differences.append({
+            "claim_type": claim_type,
+            "status": "different_shared_perspectives",
+            "caregiver_count": len(reporters),
+            "statement_count": len(entries),
+            "statements": entries[:20],
+            "interpretation_limit": (
+                "Caregivers have shared different perspectives on this topic. The system "
+                "does not decide which account is correct, combine them into a consensus, "
+                "or treat different wording as proof that either account is false."
+            ),
+        })
+
+    source_status = str(source.get("status") or "unavailable")
+    history_complete = (
+        source_status in {"available", "empty"}
+        and source.get("returned_history_complete") is True
+        and len(statements) <= 50
+    )
+    statements.sort(key=lambda item: (item.get("recorded_at") or "", item.get("record_id") or ""), reverse=True)
+    return {
+        "status": "available" if history_complete else "partial" if statements or source_status != "empty" else "unknown",
+        "history_complete": history_complete,
+        "statement_count": len(statements),
+        "private_perspective_count_not_included": private_count,
+        "different_perspective_count": len(differences),
+        "statements": statements[:50],
+        "differences": differences[:20],
+        "has_more": bool(source.get("has_more") or len(statements) > 50 or len(differences) > 20),
+        "interpretation_limit": (
+            "Only perspectives explicitly shared by their authors are compared. "
+            "Different perspectives remain attributed to their authors and are not "
+            "automatically resolved into a single account."
+        ),
+    }
+
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
@@ -1209,6 +1294,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "personal_baseline_understanding": _build_personal_baseline_understanding(sources),
         "relationships": _build_relationship_understanding(sources),
         "decision_support": _build_decision_outcome_understanding(sources),
+        "caregiver_perspectives": _build_caregiver_perspective_understanding(sources),
         "changes": changes[:projection_limits["changes"]],
         "conflicts": conflicts[:projection_limits["conflicts"]],
         "corrections": corrections[:projection_limits["corrections"]],
