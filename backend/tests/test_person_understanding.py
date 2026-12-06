@@ -595,3 +595,111 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
         for rows in compacted["personhood"].values()
         for row in rows
     )
+
+
+
+def test_person_understanding_integrates_functional_independence_without_claiming_historical_baseline():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "history_coverage": "complete",
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={"status": "unavailable"},
+        functional_independence={
+            "person_id": "person-1",
+            "version": "functional-independence.v1",
+            "retrieval_status": "available",
+            "history_complete": False,
+            "truncated": True,
+            "profiles": [{
+                "activity": "dressing",
+                "activity_label": "Dressing",
+                "baseline": {
+                    "level": "independent",
+                    "label": "Independent",
+                    "basis": "earliest_explicit_observation",
+                    "provisional": True,
+                    "evidence_ids": ["evidence-old"],
+                },
+                "current": {
+                    "assistance_required": "verbal_prompting",
+                    "assistance_required_label": "Needs verbal prompting",
+                    "demonstrated_ability": None,
+                    "demonstrated_ability_label": None,
+                    "assistance_received": "verbal_prompting",
+                    "assistance_received_label": "Needs verbal prompting",
+                    "observed_at": "2026-12-01T09:00:00+00:00",
+                    "evidence_ids": ["evidence-current"],
+                },
+                "change": "increased_assistance",
+                "preserved_ability_observed": False,
+                "potential_support_gap": None,
+                "evidence_ids": ["evidence-old", "evidence-current"],
+                "limitations": ["Earliest available observation is provisional."],
+            }],
+            "preserved_abilities": [],
+            "support_implications": {"caregiver_burden_measured": False},
+            "overall_interpretation": {
+                "status": "evidence_available",
+                "statement": "Only explicitly recorded activities are described.",
+                "unobserved_activities_are_unknown": True,
+                "causation_assessed": False,
+                "clinical_diagnosis_made": False,
+            },
+            "limitations": ["No observation does not establish inability."],
+        },
+    )
+    functional = result["functional_ability_intelligence"]
+    assert result["status"] == "available"
+    assert functional["status"] == "partial"
+    assert functional["history_complete"] is False
+    assert functional["profiles"][0]["baseline"]["provisional"] is True
+    assert functional["profiles"][0]["change"] == "increased_assistance"
+    assert functional["overall_interpretation"]["unobserved_activities_are_unknown"] is True
+    assert functional["overall_interpretation"]["causation_assessed"] is False
+
+
+def test_person_understanding_rejects_foreign_functional_independence_projection():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        functional_independence={
+            "person_id": "person-2",
+            "retrieval_status": "available",
+            "history_complete": True,
+            "profiles": [{
+                "activity": "dressing",
+                "activity_label": "Dressing",
+            }],
+            "overall_interpretation": {"status": "evidence_available"},
+        },
+    )
+    assert result["functional_ability_intelligence"]["status"] == "unavailable"
+    assert result["functional_ability_intelligence"]["profiles"] == []
