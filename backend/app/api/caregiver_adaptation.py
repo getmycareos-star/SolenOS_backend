@@ -78,6 +78,27 @@ def _validate_small_json(value: Any, *, depth: int = 0) -> None:
         raise HTTPException(status_code=422, detail="An update value is not supported.")
 
 
+def _validate_care_profile_value(value: Any, *, depth: int = 0) -> None:
+    if depth > 3:
+        raise HTTPException(status_code=422, detail="The caregiver profile contains too many nested details.")
+    if isinstance(value, dict):
+        if len(value) > 12:
+            raise HTTPException(status_code=422, detail="The caregiver profile contains too many details.")
+        for key, child in value.items():
+            if not isinstance(key, str) or len(key) > 64:
+                raise HTTPException(status_code=422, detail="A caregiver profile field is not valid.")
+            _validate_care_profile_value(child, depth=depth + 1)
+    elif isinstance(value, list):
+        if len(value) > 20:
+            raise HTTPException(status_code=422, detail="A caregiver profile list is too long.")
+        for child in value:
+            _validate_care_profile_value(child, depth=depth + 1)
+    elif isinstance(value, str) and len(value) > 240:
+        raise HTTPException(status_code=422, detail="A caregiver profile detail is too long.")
+    elif value is not None and not isinstance(value, (str, int, float, bool)):
+        raise HTTPException(status_code=422, detail="A caregiver profile value is not supported.")
+
+
 def _validate_preferences(value: dict[str, Any]) -> None:
     unknown = set(value) - ALLOWED_PREFERENCE_KEYS
     if unknown:
@@ -126,7 +147,7 @@ def _validate_care_profile_state(value: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(relationships, dict) or set(relationships) != {"dependents", "sharedCareWith", "externalCaregivers"}:
             raise HTTPException(status_code=422, detail="The caregiver relationships are not valid.")
         for key, items in relationships.items():
-            if not isinstance(items, list) or len(items) > 12 or any(
+            if not isinstance(items, list) or len(items) > 20 or any(
                 not isinstance(item, str) or not item.strip() or len(item) > 120 for item in items
             ):
                 raise HTTPException(status_code=422, detail="A caregiver relationship entry is not valid.")
@@ -165,8 +186,8 @@ def _validate_care_profile_state(value: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(status_code=422, detail="A caregiver profile conflict is not valid.")
         if not isinstance(conflict["field"], str) or conflict["field"] not in conflict_fields or not isinstance(conflict["detectedAt"], str) or len(conflict["detectedAt"]) > 64 or not isinstance(conflict["resolved"], bool):
             raise HTTPException(status_code=422, detail="A caregiver profile conflict is not valid.")
-        _validate_small_json(conflict["storedValue"])
-        _validate_small_json(conflict["inferredValue"])
+        _validate_care_profile_value(conflict["storedValue"])
+        _validate_care_profile_value(conflict["inferredValue"])
 
     counts = value["inferenceSignalCounts"]
     if not isinstance(counts, dict) or len(counts) > 100:
