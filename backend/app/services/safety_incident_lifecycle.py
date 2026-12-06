@@ -498,7 +498,11 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                         "evidence_id": verification_id,
                         "state": "not_in_current_accepted_care_record",
                     })
-                elif existing["state"] not in RETIRED_EVIDENCE_STATUSES:
+                elif existing["state"] not in {
+                    "retired_or_withdrawn",
+                    "missing_or_not_accessible",
+                    "blocked_by_source_review",
+                }:
                     existing["state"] = "not_in_current_accepted_care_record"
                 requires_review = True
         item["linked_evidence"] = linked
