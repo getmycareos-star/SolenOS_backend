@@ -1289,7 +1289,7 @@ jobs:
           print("CAREGIVER_TIMEZONE_PROVENANCE_MIGRATION=PASS")
           PY
 
-      - name: Run privacy request reviewer workflow tests against PostgreSQL
+      - name: Run privacy review and approved erasure workflows against PostgreSQL
         env:
           PGPASSWORD: postgres
           TEST_POSTGRES_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/solenos_privacy_requests
