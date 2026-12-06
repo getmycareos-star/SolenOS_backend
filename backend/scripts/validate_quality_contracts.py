@@ -170,6 +170,8 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         state = contract.get("verification_state")
         if state not in {"mapped_unverified", "partially_mapped", "verified"}:
             errors.append(f"{prefix}.verification_state is unsupported: {state!r}")
+        if isinstance(known_gaps, list) and known_gaps and state != "partially_mapped":
+            errors.append(f"{prefix} with known_gaps must remain partially_mapped")
         if state == "verified":
             if known_gaps:
                 errors.append(f"{prefix} cannot be verified while known_gaps remain")
