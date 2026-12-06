@@ -467,7 +467,7 @@ def correct_person_voice_entry(
                 subject_type="person",
                 subject_id=person_id,
                 field=f"persons_voice.{payload.category}",
-                assertion_kind="current_state",
+                assertion_kind=str(previous.assertion_kind or "current_state"),
                 epistemic_state="uncertain" if source_kind == "caregiver_interpretation" else "reported",
                 asserted_value=value,
                 source_label="Person's Voice",
