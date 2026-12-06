@@ -988,10 +988,16 @@ def screen_cide_emergency_safety(
     db.info["cide_emergency_scan_truncated"] = scan_truncated
     created, existing = _persist_candidates(db, candidates, now)
     return {
+        "status": "incomplete" if scan_truncated else "complete",
         "candidate_count": len(candidates),
         "source_scan_truncated": scan_truncated,
         "created_count": len(created),
         "decision_ids": created + existing,
+        "interpretation": (
+            "Some saved records could not be checked. Do not treat this result as a clear safety screen; retry the review."
+            if scan_truncated else
+            "The configured phrase screen completed. It is not a medical assessment and cannot rule out an emergency."
+        ),
         "automatic_actions_taken": [],
         "care_record_writes": 0,
     }
@@ -1526,6 +1532,7 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "engine_version": ENGINE_VERSION,
         "evaluated_at": now.isoformat(),
         "status": "partial" if source_scan_truncated else "complete",
+        "emergency_screen_status": "incomplete" if emergency_truncated else "complete",
         "source_scan_truncated": source_scan_truncated,
         "functional_observations_truncated": functional_scan_truncated,
         "source_scan_counts": source_scan_counts,
