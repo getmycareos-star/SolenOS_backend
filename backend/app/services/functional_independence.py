@@ -473,7 +473,10 @@ def build_functional_independence_intelligence(
                     "report_count": int(qualified_baseline.get("event_count") or 0),
                     "baseline_id": qualified_baseline.get("baseline_id"),
                     "baseline_qualification": qualified_baseline.get("qualification") or "provisional_coverage_qualified_historical_reference",
-                    "baseline_provisional": qualified_baseline.get("provisional", True),
+                    "baseline_provisional": qualified_baseline.get(
+                        "provisional",
+                        qualified_baseline.get("qualification") != "coverage_qualified_personal_historical_baseline",
+                    ),
                     "baseline_source": qualified_baseline.get("baseline_source"),
                     "coverage_limitations": qualified_baseline.get("coverage_limitations") or [],
                 }
@@ -711,7 +714,9 @@ def build_functional_independence_intelligence(
         )
         review_flags = []
         primary_change_needs_review = bool(
-            primary and (
+            primary
+            and primary.get("baseline_qualification") == "coverage_qualified_personal_historical_baseline"
+            and (
                 (primary_measure == "assistance_required" and primary.get("change") == "increased_assistance")
                 or (primary_measure == "demonstrated_ability" and primary.get("change") == "reduced_ability")
             )
