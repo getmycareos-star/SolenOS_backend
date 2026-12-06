@@ -2695,6 +2695,10 @@ def current_care_projection(
             "title": title[:240],
             "description": description[:1600],
             "status": status,
+            # Keep the canonical epistemic-state field alongside the legacy
+            # presentation alias. Caregiver review must not upgrade a reported
+            # assertion to independently verified information.
+            "epistemic_state": epistemic_status,
             "epistemic_status": epistemic_status,
             "source_collection": source_name,
             "source_event_type": row.get("event_type") if source_name == "events" else None,
