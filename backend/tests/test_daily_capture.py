@@ -4423,7 +4423,6 @@ def test_unmatched_medication_report_can_be_explicitly_linked_to_an_exact_name_r
 
         db = TestingSessionLocal()
         try:
-            db.refresh(question)
             question = db.query(OpenQuestion).filter_by(id=question_id, person_id="person-daily-test").one()
             assert question.subject_type == "medication"
             assert question.subject_id == medication_id
