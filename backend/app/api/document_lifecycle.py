@@ -64,10 +64,10 @@ def _identity(request: Request, db: Session) -> tuple[str, str]:
     return str(session.person_id), str(session.caregiver_id)
 
 
-def _verified_content(upload: EvidenceUpload) -> bytes:
+def _verified_content(upload: EvidenceUpload, expected_person_id: str | None = None) -> bytes:
     """Verify the persisted original before both first extraction and cached retries."""
     try:
-        return read_document_binary(upload)
+        return read_document_binary(upload, expected_person_id=expected_person_id)
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Stored evidence failed its integrity check") from exc
 
@@ -479,7 +479,7 @@ def _extract(
     retry_only_pages: set[int] | None = None,
     previous_source_text: str | None = None,
 ) -> tuple[str, str]:
-    content = _verified_content(upload) if content is None else content
+    content = _verified_content(upload, evidence.person_id if evidence is not None else None) if content is None else content
     mime = (upload.mime_type or "").split(";", 1)[0].lower()
     filename = (upload.filename or "").lower()
     if mime == "application/pdf" or filename.endswith(".pdf"):
@@ -757,7 +757,7 @@ def _verify_persisted_extraction(
     content: bytes | None = None,
 ) -> bytes:
     """Verify binary and extracted-text integrity without re-running OCR on every read."""
-    content = _verified_content(upload) if content is None else content
+    content = _verified_content(upload, analysis.person_id) if content is None else content
     binary_digest = hashlib.sha256(content).hexdigest()
     metadata = analysis.candidates if isinstance(analysis.candidates, dict) else {}
     if metadata.get("kind") != "document_extraction_v1" or metadata.get("binary_sha256") != binary_digest:
@@ -813,7 +813,7 @@ def _response(analysis: CaptureAnalysis, upload: EvidenceUpload | None = None) -
             page_count = raw_page_count
         elif upload is not None:
             try:
-                page_count = len(PdfReader(io.BytesIO(read_document_binary(upload)), strict=True).pages)
+                page_count = len(PdfReader(io.BytesIO(read_document_binary(upload, expected_person_id=analysis.person_id)), strict=True).pages)
                 page_count_verified = 1 <= page_count <= MAX_PDF_PAGES
             except Exception:
                 page_count = max(observed_pages, default=1)
@@ -961,7 +961,7 @@ def _apply_capture_page_number(source_text: str, evidence: Evidence) -> str:
     return source_text
 
 
-def _extraction_metadata(upload: EvidenceUpload, source_text: str, method: str) -> tuple[str, dict]:
+def _extraction_metadata(upload: EvidenceUpload, source_text: str, method: str, expected_person_id: str | None = None) -> tuple[str, dict]:
     # Page markers carry source page numbers. Counting markers misreports a
     # sparse/retried extraction (for example pages 1 and 3) as a two-page file.
     # Derive the document extent from the highest observed page number and only
@@ -982,7 +982,7 @@ def _extraction_metadata(upload: EvidenceUpload, source_text: str, method: str) 
     # page number without containing the preceding pages.
     if is_paginated_pdf:
         try:
-            original_bytes = read_document_binary(upload)
+            original_bytes = read_document_binary(upload, expected_person_id=expected_person_id)
             total_pages = len(PdfReader(io.BytesIO(original_bytes), strict=True).pages)
         except Exception as exc:
             raise HTTPException(
@@ -1056,7 +1056,7 @@ def extract_saved_document(evidence_id: str, request: Request, db: Session = Dep
 
     # Verify the immutable original on every request, including idempotent retries.
     # A cached analysis must never hide later byte corruption or source replacement.
-    content = _verified_content(upload)
+    content = _verified_content(upload, person_id)
     existing = db.query(CaptureAnalysis).filter(
         CaptureAnalysis.person_id == person_id,
         CaptureAnalysis.source_evidence_id == evidence_id,
@@ -1160,7 +1160,7 @@ def extract_saved_document(evidence_id: str, request: Request, db: Session = Dep
                 if int(page_retry_attempts.get(str(page)) or 1) >= MAX_DOCUMENT_PAGE_EXTRACTION_ATTEMPTS
             )
             if retry_text.strip() != (row.source_text or "").strip() or retry_method != metadata.get("extraction_method"):
-                retry_status, retry_metadata = _extraction_metadata(upload, retry_text, retry_method)
+                retry_status, retry_metadata = _extraction_metadata(upload, retry_text, retry_method, expected_person_id=person_id)
                 retry_metadata["extraction_attempt_count"] = attempt_count
                 retry_metadata["page_retry_attempts"] = page_retry_attempts
                 retry_metadata["retry_exhausted_page_numbers"] = retry_exhausted_pages
@@ -1246,7 +1246,7 @@ def extract_saved_document(evidence_id: str, request: Request, db: Session = Dep
         if current_metadata.get("kind") == "document_extraction_v1":
             db.rollback()
             return _response(current_row, upload)
-    extraction_status, extraction_metadata = _extraction_metadata(current_upload, source_text, method)
+    extraction_status, extraction_metadata = _extraction_metadata(current_upload, source_text, method, expected_person_id=person_id)
     analysis = CaptureAnalysis(
         person_id=person_id,
         caregiver_id=caregiver_id,
