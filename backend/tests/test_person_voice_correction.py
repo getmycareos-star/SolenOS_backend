@@ -587,6 +587,13 @@ def test_postgres_person_voice_review_window_requires_fresh_state_and_does_not_v
     client = TestClient(app)
     session, headers = _create_session(client, "Person Voice review window")
     assertion_id = _seed_voice_entry(session)
+    db = SessionLocal()
+    try:
+        original = db.query(CareAssertion).filter_by(id=assertion_id).one()
+        original_recorded_at = original.recorded_at
+        original_event_time_text = original.event_time_text
+    finally:
+        db.close()
 
     stale = client.patch(
         f"/api/v1/care-continuity/assertions/{assertion_id}/status",
@@ -622,6 +629,8 @@ def test_postgres_person_voice_review_window_requires_fresh_state_and_does_not_v
         assert stored.assertion_status == "accepted"
         assert stored.epistemic_state == "reported"
         assert stored.review_after_days == 90
+        assert stored.recorded_at == original_recorded_at
+        assert stored.event_time_text == original_event_time_text == "2026-12-04"
     finally:
         db.close()
 
