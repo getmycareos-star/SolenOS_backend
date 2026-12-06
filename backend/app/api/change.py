@@ -1817,6 +1817,7 @@ def record_observation_coverage(
 ):
     _require_change_permission(request, db, payload.person_id, "add_evidence")
     session = _require_person_scope(request, db, payload.person_id)
+    caregiver_id = str(session.caregiver_id)
     if payload.window_end > datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Coverage windows cannot end in the future")
     source_ids = list(dict.fromkeys(payload.source_evidence_ids))
@@ -1855,7 +1856,7 @@ def record_observation_coverage(
         if existing_successor is not None:
             same_retry = (
                 existing_successor.person_id == payload.person_id
-                and existing_successor.recorded_by_caregiver_id == session.caregiver_id
+                and existing_successor.recorded_by_caregiver_id == caregiver_id
                 and existing_successor.subject_type == payload.subject_type.strip()
                 and existing_successor.subject_id == normalized_subject_id
                 and _coverage_utc(existing_successor.window_start) == window_start_utc
@@ -1880,7 +1881,7 @@ def record_observation_coverage(
         coverage_status=payload.coverage_status,
         source_evidence_ids=source_ids,
         rationale=payload.rationale.strip(),
-        recorded_by_caregiver_id=session.caregiver_id,
+        recorded_by_caregiver_id=caregiver_id,
     )
     db.add(row)
     try:
@@ -1895,7 +1896,7 @@ def record_observation_coverage(
             if concurrent_successor is not None:
                 same_retry = (
                     concurrent_successor.person_id == payload.person_id
-                    and concurrent_successor.recorded_by_caregiver_id == session.caregiver_id
+                    and concurrent_successor.recorded_by_caregiver_id == caregiver_id
                     and concurrent_successor.subject_type == payload.subject_type.strip()
                     and concurrent_successor.subject_id == normalized_subject_id
                     and _coverage_utc(concurrent_successor.window_start) == window_start_utc
