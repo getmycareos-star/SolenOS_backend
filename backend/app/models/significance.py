@@ -55,8 +55,8 @@ class SignificanceAssessmentReviewEvent(Base):
             name="uq_sig_review_person_actor_request",
         ),
         Index(
-            "ix_sig_review_assessment_person_created",
-            "assessment_id", "person_id", "created_at",
+            "ix_sig_review_assessment_person_sequence",
+            "assessment_id", "person_id", "sequence_number",
         ),
     )
 
