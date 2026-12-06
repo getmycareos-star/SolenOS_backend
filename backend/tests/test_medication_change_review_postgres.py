@@ -164,7 +164,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 assert new_claim.epistemic_state == "reported"
                 assert new_claim.source_event_id is not None
                 assert saved_question.status == "answered"
-                assert answer_event.answer == "discontinued"
+                assert answer_event.answer == "Medication status: discontinued."
                 assert review_event.decision == "accepted"
                 assert review_event.resulting_claim_id == new_claim.id
             finally:
