@@ -13,6 +13,7 @@ import json
 from datetime import datetime, timezone
 
 from sqlalchemy import and_, or_
+from sqlalchemy.orm import load_only
 
 from app.core.database import SessionLocal
 from app.models.collaboration import EvidenceUpload
@@ -30,7 +31,16 @@ def _load_page(*, after, through, page_size: int):
         query = db.query(
             EvidenceUpload,
             Evidence.person_id.label("evidence_person_id"),
-        ).outerjoin(
+        ).options(load_only(
+            EvidenceUpload.evidence_id,
+            EvidenceUpload.filename,
+            EvidenceUpload.mime_type,
+            EvidenceUpload.storage_backend,
+            EvidenceUpload.storage_key,
+            EvidenceUpload.size_bytes,
+            EvidenceUpload.sha256,
+            EvidenceUpload.created_at,
+        )).outerjoin(
             Evidence,
             Evidence.id == EvidenceUpload.evidence_id,
         ).order_by(
@@ -64,6 +74,17 @@ def _load_page(*, after, through, page_size: int):
             db.expunge(upload)
             rows.append(upload)
         return rows
+    finally:
+        db.close()
+
+
+def _load_document_content(evidence_id: str):
+    """Fetch one binary in a short-lived session to bound audit memory use."""
+    db = SessionLocal()
+    try:
+        return db.query(EvidenceUpload.content).filter(
+            EvidenceUpload.evidence_id == evidence_id
+        ).scalar()
     finally:
         db.close()
 
@@ -122,6 +143,10 @@ def main() -> int:
         # S3 calls therefore cannot pin a PostgreSQL connection for their duration.
         for upload in rows:
             checked += 1
+            # Do not materialize an entire page of large document binaries.
+            # Each original/recovery copy is loaded separately and its session
+            # is closed before object-storage I/O begins.
+            upload.content = _load_document_content(str(upload.evidence_id))
             backend = (upload.storage_backend or "postgres").strip().lower()
             backend_key = backend if backend in {"postgres", "s3"} else "unknown"
             rows_by_backend[backend_key] += 1
