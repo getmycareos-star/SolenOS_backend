@@ -74,4 +74,5 @@ class CoverageAssessment(BaseModel):
     window_seconds: int
     coverage_fraction: Optional[float]
     records: List[ObservationCoverageRecord]
+    history_records: List[ObservationCoverageRecord] = Field(default_factory=list)
     limitations: List[str]
