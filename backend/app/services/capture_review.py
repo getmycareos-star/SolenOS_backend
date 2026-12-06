@@ -594,6 +594,10 @@ def structured_daily_capture_validation_error(detail: dict[str, Any]) -> str | N
         status = item.get("status")
         if not isinstance(status, str) or status.strip().lower() not in allowed_medication_statuses:
             return "Choose what happened with this medicine before saving."
+        if status.strip().lower() in {"possible_side_effect", "treatment_changed"} and not (
+            isinstance(item.get("note"), str) and item["note"].strip()
+        ):
+            return "Add a short note about the reported symptom or treatment change."
         dose = item.get("dose")
         if dose not in (None, "") and not isinstance(dose, str):
             return "Check the dose and its unit before saving."
