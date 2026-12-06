@@ -325,6 +325,8 @@ def sync_appointment_followups(
             "appointment_id": appointment_id,
             "source_type": SOURCE_TYPE, "reported_owner": owner_label,
             "reported_owner_role": owner_role,
+            "healthcare_source_category": item.get("healthcare_source_category"),
+            "healthcare_source_status": item.get("healthcare_source_status"),
             "reported_due": due_text, "reported_status": source_status,
             "evidence_ids": clarification_evidence_ids,
             "clarification_assessment": ({
