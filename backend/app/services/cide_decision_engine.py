@@ -221,11 +221,17 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         "persistence_days": change.persistence_days,
         "is_persistent": change.is_persistent,
     }
+    if confirmation in {"rejected", "resolved"}:
+        return None
     if confirmation in {"conflicting", "disputed", "contradictory"}:
         classification, urgency = "conflicting_evidence", "unknown"
         action = "The reports do not agree. Review the original observations and clarify what happened before treating this as an established change."
         missing = ["Which observation best reflects what happened, and when?"]
         conflicts = [change.explanation or "The change has an explicitly conflicting confirmation state."]
+    elif confirmation in {"inconclusive", "awaiting_confirmation"}:
+        classification, urgency = "clarification_required", "unknown"
+        action = "This change has not been confirmed. Review the linked notes and clarify what happened before treating it as established."
+        missing, conflicts = ["A caregiver review is still needed to confirm what happened."], []
     elif verdict == "insufficient_evidence" or ((verdict == "meaningful_candidate" or change_type == "recovery") and not baseline_usable):
         if not (bool(change.attention_candidate) or bool(change.follow_up_candidate)):
             return None

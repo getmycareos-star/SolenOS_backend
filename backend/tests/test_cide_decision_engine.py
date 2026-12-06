@@ -144,3 +144,26 @@ def test_linked_emergency_sources_are_merged_into_one_decision_thread():
     assert merged[0]["evidence_ids"] == ["evidence-1"]
     assert merged[0]["source_event_ids"] == ["event-1"]
     assert len(merged[0]["source_snapshot"]["source_records"]) == 2
+
+
+def test_rejected_change_is_not_reissued_and_inconclusive_change_requires_clarification():
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    class DB:
+        def get(self, *_args):
+            return None
+    change = SimpleNamespace(
+        significance_verdict="meaningful_candidate", change_type="increase",
+        change_direction="increasing", confirmation_status="rejected",
+        baseline_id=None, current_coverage_status="unknown",
+        previous_state="usual mobility", current_state="more difficulty",
+        persistence_days=None, is_persistent=None, evidence_ids=["e1"],
+        subject_type="mobility", subject_id="person-1", id="change-review-1",
+        person_id="person-1", explanation="More difficulty was reported.",
+        attention_candidate=False, follow_up_candidate=False, confidence=0.5,
+        comparison_window_start=None, comparison_window_end=now, created_at=now,
+    )
+    assert _change_candidate(DB(), change, now) is None
+    change.confirmation_status = "inconclusive"
+    candidate = _change_candidate(DB(), change, now)
+    assert candidate["classification"] == "clarification_required"
+    assert candidate["urgency"] == "unknown"

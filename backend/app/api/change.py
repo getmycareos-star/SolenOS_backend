@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 import hashlib
 import json
 import uuid
-from sqlalchemy import inspect, func, select, insert, MetaData, Table, or_
+from sqlalchemy import inspect, func, select, insert, MetaData, Table, or_, case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import Any, List, Optional
@@ -2217,8 +2217,15 @@ def list_cide_decisions(
     # Only the current decision for each source thread is shown. Earlier
     # decisions remain immutable and their outcome history follows the thread.
     query = query.where(~decisions.c.id.in_(superseded_ids))
+    urgency_order = case(
+        (decisions.c.urgency == "immediate", 0),
+        (decisions.c.urgency == "prompt", 1),
+        (decisions.c.urgency == "routine", 2),
+        else_=3,
+    )
     rows = db.execute(
-        query.order_by(decisions.c.created_at.desc(), decisions.c.id.asc()).offset(offset).limit(limit)
+        query.order_by(urgency_order, decisions.c.created_at.desc(), decisions.c.id.asc())
+        .offset(offset).limit(limit)
     ).mappings().all()
     scope_keys = list(dict.fromkeys(
         row["decision_scope_key"] for row in rows if row["decision_scope_key"]
