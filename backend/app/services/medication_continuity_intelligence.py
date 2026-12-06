@@ -142,7 +142,9 @@ def assess_medication_continuity(
                         or _value(review_claim, "recorded_at")
                     )
                     review_days = _value(review_claim, "review_after_days")
-                    age_days = max(0, (now - review_reference).days) if isinstance(review_reference, datetime) else None
+                    normalized_reference = _iso(review_reference)
+                    parsed_reference = datetime.fromisoformat(normalized_reference) if normalized_reference else None
+                    age_days = max(0, (now - parsed_reference).days) if parsed_reference else None
                     if review_days is None or age_days is None or age_days > int(review_days):
                         field_review_states[field] = "caregiver_review_expired_needs_confirmation"
                     else:
