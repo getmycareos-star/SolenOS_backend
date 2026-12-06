@@ -16,7 +16,7 @@ from app.core.safety_enums import SafetyEventType
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care import Evidence
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care_continuity import EvidenceReviewRecord
+from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.safety import SafetyEventModel
 
 JOURNAL_PREFIX = "solenos_safety_incident_v1:"
@@ -444,6 +444,28 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
         if all_evidence_ids else []
     )
     blocked_sources = blocked_by_latest_source_reviews(review_rows, all_evidence_ids)
+    verified_hazard_evidence_ids = {
+        str(evidence_id)
+        for item in result
+        for evidence_id in ((item.get("hazard_mitigation") or {}).get("verification_evidence_ids") or [])
+    }
+    accepted_hazard_evidence_ids = set()
+    accepted_assertion_lookup_truncated = False
+    if verified_hazard_evidence_ids:
+        accepted_assertion_rows = db.query(CareAssertion.evidence_ids).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+            CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+        ).limit(5001).all()
+        if len(accepted_assertion_rows) > 5000:
+            accepted_assertion_lookup_truncated = True
+        else:
+            accepted_hazard_evidence_ids = {
+                str(evidence_id)
+                for row in accepted_assertion_rows
+                for evidence_id in (row[0] or [])
+                if evidence_id
+            }
     for item in result:
         linked = []
         requires_review = False
@@ -463,6 +485,22 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 else:
                     state = status
             linked.append({"evidence_id": str(evidence_id), "state": state})
+        mitigation = item.get("hazard_mitigation") or {}
+        for verification_id in mitigation.get("verification_evidence_ids") or []:
+            verification_id = str(verification_id)
+            if accepted_assertion_lookup_truncated or verification_id not in accepted_hazard_evidence_ids:
+                existing = next(
+                    (source for source in linked if source["evidence_id"] == verification_id),
+                    None,
+                )
+                if existing is None:
+                    linked.append({
+                        "evidence_id": verification_id,
+                        "state": "not_in_current_accepted_care_record",
+                    })
+                elif existing["state"] not in RETIRED_EVIDENCE_STATUSES:
+                    existing["state"] = "not_in_current_accepted_care_record"
+                requires_review = True
         item["linked_evidence"] = linked
         item["source_review_state"] = (
             "review_required" if requires_review
