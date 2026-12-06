@@ -171,3 +171,42 @@ These additions improve the trust boundary but do not prove semantic entailment 
 - Run the new PostgreSQL claim-assessment span/qualifier regression.
 - Run exact-main full backend tests, migration validation, backup/restore, and frontend typecheck/browser journeys against the final exact SHAs.
 - Exercise real Qwen responses using messy caregiver records and verify caregiver-visible wording. No general semantic accuracy or clinical safety claim is made by these deterministic checks.
+
+
+## Information integrity overview — implementation slice (2026-12-06)
+
+A read-only, authenticated overview is now exposed at
+`GET /api/v1/care-continuity/information-integrity/overview`.
+It derives the person exclusively from the bearer session and requires
+`view_lcr`; callers cannot select another person.
+
+The service reuses the existing LCR records and reports bounded counts and
+explicit limitations for:
+
+- Assertion epistemic/lifecycle states and unresolved source references.
+- Evidence reporter/author attribution without substituting uploader identity.
+- Open and partially resolved contradictions and information gaps.
+- Direct observations missing observer attribution or observation method.
+- Claim dependency edges whose upstream claim was withdrawn/rejected/superseded
+  or whose latest recorded upstream revision is newer than the dependent claim.
+- Person-scoped source-independence relationship assessments.
+- Latest freshness assessments per evidence/policy pair.
+- Unknown/approximate/legacy event-time precision and late-recorded evidence.
+- Pending/failed care-continuity execution receipts and assertion revision coverage.
+
+This is an operational diagnostic, **not** a clinical assessment or a trust
+score. It does not resolve conflicts, promote assertions, mutate the LCR,
+invalidate derived artifacts, or certify complete historical reconstruction.
+Potentially affected dependent claims are flagged for reassessment; the
+endpoint does not claim that downstream recomputation has happened. A clean
+result is deliberately labelled `no_detected_blocker_with_partial_coverage`,
+not `healthy` or `complete`.
+
+Regression coverage was added for reported-versus-verified separation,
+open conflict and information-gap visibility, missing source anchors,
+cross-person evidence references without disclosing the foreign identifier,
+and dependent-claim reassessment after an upstream withdrawal.
+
+**Verification state:** implementation committed to `main`; exact-main
+backend/PostgreSQL workflow execution remains pending. This slice must not be
+represented as completion of the full information-integrity workstream.
