@@ -109,3 +109,59 @@ def test_person_understanding_marks_partial_retrieval_instead_of_assuming_empty_
     assert result["status"] == "partial"
     assert result["dimensions"]["mobility"]["status"] == "partial"
     assert result["quality"]["retrieval_complete"] is False
+
+
+
+def test_person_understanding_includes_source_evidence_and_non_causal_relationships():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "reproducibility": {"source_snapshot_sha256": "b" * 64},
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [
+                {
+                    "record_id": "sleep-observation",
+                    "source_type": "events",
+                    "subject_type": "sleep",
+                    "subject_id": "night_sleep",
+                    "information_status": "reported",
+                    "epistemic_status": "reported",
+                    "content": "Woke repeatedly overnight",
+                },
+                {
+                    "record_id": "unmapped-evidence",
+                    "source_type": "events",
+                    "subject_type": "custom_unknown",
+                },
+            ],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={
+            "status": "evidence_bounded_assessment",
+            "behavioural_findings": [],
+            "suspected_context_associations": [{
+                "context_dimension": "supervision_requirement",
+                "association_status": "suspected",
+                "evidence_ids": ["obs-1"],
+            }],
+            "possible_physical_or_medical_contributors": [{
+                "contributor": "reported discomfort",
+                "causation_established": False,
+            }],
+        },
+    )
+    assert result["dimensions"]["physical_condition"]["evidence"][0]["record_id"] == "sleep-observation"
+    assert any(row["record_id"] == "unmapped-evidence" for row in result["unclassified_records"])
+    assert result["relationships"]["causation_established"] is False
+    assert result["relationships"]["suspected_context_associations"][0]["association_status"] == "suspected"
+    assert result["care_support_considerations"]["caregiver_context_associations"][0]["context_dimension"] == "supervision_requirement"
