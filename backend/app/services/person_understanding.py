@@ -76,7 +76,12 @@ def _person_voice_attribution(row: dict[str, Any]) -> dict[str, Any] | None:
 
 def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
     return {
-        "record_id": str(row.get("record_id") or row.get("baseline_id") or row.get("id") or ""),
+        "record_id": str(
+            row.get("record_id") or row.get("baseline_id")
+            or row.get("decision_id") or row.get("outcome_id") or row.get("id") or ""
+        ),
+        "decision_id": row.get("decision_id"),
+        "outcome_id": row.get("outcome_id"),
         "source_type": source_type,
         "underlying_source_type": row.get("source_type"),
         "subject_type": row.get("subject_type"),
@@ -94,7 +99,10 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "promoted_at": row.get("promoted_at"),
         "promoted_by_caregiver_id": row.get("promoted_by_caregiver_id"),
         "reported_by": row.get("reported_by") or row.get("recorded_by"),
-        "event_time": row.get("event_time") or row.get("first_observed_at"),
+        "event_time": (
+            row.get("event_time") or row.get("first_observed_at")
+            or row.get("decided_at") or row.get("observed_at")
+        ),
         "recorded_at": row.get("recorded_at") or row.get("last_observed_at"),
         "evidence_ids": list(row.get("evidence_ids") or []),
         "source_record_ids": list(row.get("source_record_ids") or []),
