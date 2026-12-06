@@ -1266,6 +1266,8 @@ def _functional_independence_candidates_legacy(
                 conflict_evidence_ids, source_lookup,
                 source_ids_total_count=len(conflict_evidence_ids_all),
             )
+            if source_lookup is not None and not conflict_provenance.get("source_evidence_ids"):
+                continue
             conflict_snapshot = {
                 "source_type": "functional_independence",
                 "activity": activity,
@@ -1359,6 +1361,8 @@ def _functional_independence_candidates_legacy(
             evidence_ids, source_lookup,
             source_ids_total_count=int(profile.get("evidence_ids_total_count", len(evidence_ids))),
         )
+        if source_lookup is not None and not source_provenance.get("source_evidence_ids"):
+            continue
         flags = profile.get("review_flags") or []
         material_change = any(
             isinstance(flag, dict) and flag.get("type") == "material_functional_change"
