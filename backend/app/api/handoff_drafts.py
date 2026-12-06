@@ -1139,7 +1139,7 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
                     stale.append(f"{source_table}:{source_id}")
                     continue
                 try:
-                    read_document_binary(upload)
+                    read_document_binary(upload, expected_person_id=draft.person_id)
                 except Exception:
                     stale.append(f"{source_table}:{source_id}")
                     continue
@@ -2095,7 +2095,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
                 missing_originals += 1
                 continue
             try:
-                read_document_binary(upload)
+                read_document_binary(upload, expected_person_id=person_id)
             except Exception:
                 return {"status": "failed", "reason": "original_document_integrity_check_failed", "label": "Uploaded documents and extracted text", "count": 0}, []
             extraction = db.query(CaptureAnalysis).filter(
