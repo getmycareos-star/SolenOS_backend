@@ -69,6 +69,14 @@ def upgrade():
         f"CREATE TRIGGER {TRIGGER} BEFORE UPDATE OR DELETE ON {TABLE} "
         f"FOR EACH ROW EXECUTE FUNCTION {FUNCTION}()"
     ))
+    truncate_trigger = "trg_significance_assessment_review_no_truncate"
+    bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {truncate_trigger} ON {TABLE}"))
+    bind.execute(sa.text(
+        f"CREATE TRIGGER {truncate_trigger} BEFORE TRUNCATE ON {TABLE} "
+        f"FOR EACH STATEMENT EXECUTE FUNCTION {FUNCTION}()"
+    ))
+    # PUBLIC must never acquire a bulk-delete capability through default grants.
+    bind.execute(sa.text(f"REVOKE TRUNCATE ON TABLE {TABLE} FROM PUBLIC"))
 
 
 def downgrade():
@@ -84,6 +92,7 @@ def downgrade():
             "Cannot discard caregiver significance review history; export and reconcile it first."
         )
     bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {TRIGGER} ON {TABLE}"))
+    bind.execute(sa.text(f"DROP TRIGGER IF EXISTS trg_significance_assessment_review_no_truncate ON {TABLE}"))
     bind.execute(sa.text(f"DROP FUNCTION IF EXISTS {FUNCTION}()"))
     indexes = {item["name"] for item in inspect(bind).get_indexes(TABLE)}
     if "ix_sig_review_assessment_person_created" in indexes:
