@@ -53,7 +53,7 @@ def _assess_pattern_coverage(
     A broad domain record never establishes coverage for a narrower subject.
     """
     return assess_observation_coverage(
-        db, person_id, subject_type, window_start, window_end, subject_id
+        db, person_id, subject_type, window_start, window_end, subject_id or None
     )
 
 
