@@ -1,7 +1,6 @@
 """Caregiver-scoped product learning APIs; never mutate the Living Care Record."""
 import hashlib
 import os
-import uuid
 import math
 import re
 import uuid
