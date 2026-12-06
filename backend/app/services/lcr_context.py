@@ -3671,6 +3671,31 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     ],
                     "interpretation_limit": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("interpretation_limit"),
                 },
+                "decision_support": {
+                    "status": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("status", "unknown"),
+                    "history_complete": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("history_complete", False),
+                    "decision_count": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("decision_count", 0),
+                    "outcome_count": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("outcome_count", 0),
+                    "decisions": [
+                        {key: item.get(key) for key in (
+                            "decision_id", "title", "decision_text", "decision_status",
+                            "lifecycle_status", "decided_at", "recorded_at",
+                            "evidence_ids", "evidence_reference_status", "outcome_status",
+                        )}
+                        for item in ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("decisions", [])[:4]
+                    ],
+                    "outcomes": [
+                        {key: item.get(key) for key in (
+                            "outcome_id", "decision_id", "decision_link_status",
+                            "outcome_status", "description", "observed_at", "recorded_at",
+                            "is_intended_outcome", "evidence_ids", "evidence_reference_status",
+                            "source_event_ids", "source_event_reference_status",
+                        )}
+                        for item in ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("outcomes", [])[:4]
+                    ],
+                    "follow_up_candidates": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("follow_up_candidates", [])[:3],
+                    "interpretation_limit": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("interpretation_limit"),
+                },
                 "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
