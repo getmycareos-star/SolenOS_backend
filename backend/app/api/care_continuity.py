@@ -5681,13 +5681,35 @@ def list_person_assertion_freshness(person_id: str, request: Request, limit: int
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
     require_caregiver_permission(db, scoped_person_id, caregiver_id, "view_lcr")
     rows = _person_scoped_rows("assertions", person_id, request, db, limit)
+    reviewed_at_by_assertion = {}
+    if rows and inspect(db.connection()).has_table("care_assertion_revisions"):
+        revision_table = _table(db, "care_assertion_revisions")
+        assertion_ids = [str(row.get("id")) for row in rows if row.get("id")]
+        if assertion_ids:
+            review_rows = db.execute(
+                select(
+                    revision_table.c.assertion_id,
+                    revision_table.c.changed_at,
+                ).where(
+                    revision_table.c.person_id == scoped_person_id,
+                    revision_table.c.assertion_id.in_(assertion_ids),
+                    revision_table.c.revision_reason == "Caregiver explicitly reviewed the source-attributed assertion",
+                ).order_by(
+                    revision_table.c.changed_at.asc(),
+                    revision_table.c.id.asc(),
+                )
+            ).mappings().all()
+            for review_row in review_rows:
+                reviewed_at_by_assertion[str(review_row["assertion_id"])] = review_row["changed_at"]
     now = datetime.now(timezone.utc)
     output = []
     for row in rows:
         kind = str(row.get("assertion_kind") or "current_state")
         status = str(row.get("assertion_status") or "reported")
         window = row.get("review_after_days")
-        timestamp = row.get("recorded_at") or row.get("observed_at")
+        reviewed_at = reviewed_at_by_assertion.get(str(row.get("id")))
+        is_reviewed = status in {"accepted", "caregiver_reviewed"}
+        timestamp = reviewed_at if is_reviewed else (row.get("recorded_at") or row.get("observed_at"))
         age_days = None
         if timestamp:
             try:
@@ -5703,9 +5725,15 @@ def list_person_assertion_freshness(person_id: str, request: Request, limit: int
         elif kind == "time_bound_observation":
             freshness_status = "time_bound_observation"
             explanation = "This is a time-bound observation, not a claim of current state."
+        elif not is_reviewed:
+            freshness_status = "not_reviewed"
+            explanation = "A caregiver has not reviewed this report as a current care detail."
+        elif reviewed_at is None:
+            freshness_status = "undetermined"
+            explanation = "The caregiver review date is not available in the saved history; freshness cannot be determined."
         elif age_days is None:
             freshness_status = "undetermined"
-            explanation = "The persisted assertion has no parseable recorded time; freshness cannot be determined."
+            explanation = "The saved caregiver review time cannot be read; freshness cannot be determined."
         elif window is None:
             freshness_status = "undetermined"
             explanation = "No caregiver-selected review interval is recorded; freshness is undetermined."
@@ -5720,6 +5748,7 @@ def list_person_assertion_freshness(person_id: str, request: Request, limit: int
             "status": freshness_status,
             "age_days": age_days,
             "review_after_days": window,
+            "reviewed_at": _jsonable(reviewed_at),
             "explanation": explanation,
         })
     return output
