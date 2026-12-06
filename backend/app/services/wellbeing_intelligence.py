@@ -305,4 +305,85 @@ def evaluate_wellbeing_patterns(
             "last_observed_at": refs[-1]["occurred_at"],
             "interpretation_limit": "Unit-normalized arithmetic only; not a malnutrition diagnosis or threshold.",
         })
+    # Explicit fluid-volume and sleep-duration values are compared only when
+    # their units are recognized. These are measurement sequences, not daily
+    # totals: isolated drinks or sleep intervals must not be summed or guessed.
+    for (subject, domain), rows in by_subject_domain.items():
+        if domain not in {"hydration", "sleep"}:
+            continue
+        measurements = []
+        for row in rows:
+            raw = row[3].get("normalized_value")
+            if raw is None:
+                raw = row[3].get("value_text")
+            try:
+                amount = Decimal(str(raw).strip())
+            except (InvalidOperation, ValueError, TypeError):
+                continue
+            if not amount.is_finite() or amount <= 0:
+                continue
+            unit = _key(row[3].get("units"))
+            if domain == "hydration":
+                if unit in {"ml", "milliliter", "milliliters", "millilitre", "millilitres"}:
+                    normalized, label = amount, "mL"
+                elif unit in {"l", "liter", "liters", "litre", "litres"}:
+                    normalized, label = amount * Decimal("1000"), "mL"
+                elif unit in {"fl_oz", "fluid_ounce", "fluid_ounces"}:
+                    normalized, label = amount * Decimal("29.5735295625"), "mL"
+                else:
+                    continue
+            else:
+                if unit in {"min", "minute", "minutes"}:
+                    normalized, label = amount, "minutes"
+                elif unit in {"h", "hr", "hrs", "hour", "hours"}:
+                    normalized, label = amount * Decimal("60"), "minutes"
+                else:
+                    continue
+            measurements.append((row[2], row[3], row[4], normalized, label))
+        by_day = {}
+        for measurement in sorted(measurements, key=lambda item: item[0]):
+            by_day[measurement[0].date()] = measurement
+        ordered = list(by_day.values())
+        if len(ordered) < 2 or len({source for item in ordered for source in item[2]}) < 2:
+            continue
+        first, latest = ordered[0], ordered[-1]
+        change_pct = ((latest[3] - first[3]) / first[3]) * Decimal("100")
+        refs = [_record_reference(item[1], domain) for item in ordered]
+        if domain == "hydration":
+            pattern_type = "wellbeing_fluid_volume_measurement_sequence"
+            title = "More than one fluid-volume measurement is recorded"
+            reason = (
+                "Separate fluid-volume measurements are recorded. Check what each one covers "
+                "before comparing them. These values do not establish total daily fluid intake "
+                "or dehydration."
+            )
+            first_key, latest_key = "first_volume_ml", "latest_volume_ml"
+        else:
+            pattern_type = "wellbeing_sleep_duration_measurement_sequence"
+            title = "More than one sleep-duration measurement is recorded"
+            reason = (
+                "Separate sleep-duration measurements are recorded. Check that the same time "
+                "period and recording method were used before comparing them. These values do "
+                "not establish a sleep disorder or its cause."
+            )
+            first_key, latest_key = "first_duration_minutes", "latest_duration_minutes"
+        reviews.append({
+            "id": f"wellbeing-measurement-sequence:{subject}:{domain}",
+            "source": "wellbeing_intelligence",
+            "record_id": subject,
+            "category": "important_to_address",
+            "title": title,
+            "reason": reason,
+            "pattern_type": pattern_type,
+            first_key: str(first[3].quantize(Decimal("0.01"))),
+            latest_key: str(latest[3].quantize(Decimal("0.01"))),
+            "change_percent": str(change_pct.quantize(Decimal("0.01"))),
+            "measurement_unit": first[4],
+            "record_count": len(refs),
+            "records": refs,
+            "evidence_ids": sorted({source for item in ordered for source in item[2]}),
+            "first_observed_at": refs[0]["occurred_at"],
+            "last_observed_at": refs[-1]["occurred_at"],
+            "interpretation_limit": "Unit-normalized arithmetic only; not a diagnosis or clinical threshold.",
+        })
     return reviews
