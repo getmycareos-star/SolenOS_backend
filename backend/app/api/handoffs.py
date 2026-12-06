@@ -159,7 +159,8 @@ def _stable_handoff_source_value(value):
 
 
 def _capture_handoff_source_fingerprints(
-    db: Session, person_id: str, resolved_sources: dict[str, list[str]],
+    db: Session, person_id: str, resolved_sources: dict[str, list[str]], *,
+    allow_missing: bool = False,
 ) -> dict[str, str]:
     """Fingerprint the exact same-record source rows included in a handoff."""
     allowed_tables = {
@@ -185,6 +186,9 @@ def _capture_handoff_source_fingerprints(
             select(table).where(table.c.id == source_id, table.c.person_id == person_id)
         ).mappings().first()
         if row is None:
+            if allow_missing:
+                fingerprints[source_id] = "__missing__"
+                continue
             raise HTTPException(status_code=409, detail="A handoff source changed or is no longer available")
         canonical = json.dumps(
             _stable_handoff_source_value(dict(row)),
@@ -219,7 +223,7 @@ def _handoff_summary_source_freshness(
         }
     try:
         current = _capture_handoff_source_fingerprints(
-            db, person_id, snapshot.get("source_record_tables") or {},
+            db, person_id, snapshot.get("source_record_tables") or {}, allow_missing=True,
         )
     except HTTPException as exc:
         return {
@@ -238,11 +242,11 @@ def _handoff_summary_source_freshness(
             "changed_source_ids": [],
             "missing_source_ids": [],
         }
+    missing = sorted(source_id for source_id in source_ids if current.get(source_id) == "__missing__")
     changed = sorted(
         source_id for source_id in source_ids
-        if source_id in current and current[source_id] != stored.get(source_id)
+        if source_id in current and source_id not in missing and current[source_id] != stored.get(source_id)
     )
-    missing = sorted(source_id for source_id in source_ids if source_id not in current)
     return {
         "status": "stale" if changed or missing else "current",
         "checked_at": datetime.now(timezone.utc).isoformat(),
