@@ -15,7 +15,7 @@ RETIRED = {"historical_event", "historical_observation", "historical_evidence", 
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
 UNACCEPTED_REVIEW_STATES = {"pending", "pending_review", "proposed", "draft", "unreviewed", "awaiting_review", "declined"}
 DECISION_CLOSED_STATES = {"completed", "closed", "resolved", "cancelled", "canceled"}
-HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v2"
+HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v3-person-voice-attribution"
 
 
 def _canonical_json(value: Any) -> str:
@@ -1171,7 +1171,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     historical_projection_complete = not truncated_sections
     reproducibility = _build_source_snapshot_manifest(context)
     return {
-        "contract_version": "historical-understanding.v2",
+        "contract_version": "historical-understanding.v3-person-voice-attribution",
         "reproducibility": reproducibility,
         "query": (query or "")[:1000],
         "retrieval_status": (
