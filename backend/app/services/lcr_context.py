@@ -2707,20 +2707,71 @@ def build_lcr_context(
                         if endpoint_table and endpoint_id and endpoint_table in metadata.tables:
                             endpoint_ids_by_table.setdefault(endpoint_table, set()).add(endpoint_id)
                 verified_endpoint_ids: dict[str, set[str]] = {}
+                endpoint_details_by_table: dict[str, dict[str, dict[str, Any]]] = {}
                 endpoint_table_checked: set[str] = set()
                 for endpoint_table_name, endpoint_ids in endpoint_ids_by_table.items():
                     endpoint_table = metadata.tables[endpoint_table_name]
                     if not {"id", "person_id"}.issubset(endpoint_table.c.keys()):
                         continue
                     endpoint_table_checked.add(endpoint_table_name)
-                    verified_endpoint_ids[endpoint_table_name] = {
-                        str(row[0]) for row in db.execute(
-                            select(endpoint_table.c.id).where(
-                                endpoint_table.c.person_id == str(person_id),
-                                endpoint_table.c.id.in_(sorted(endpoint_ids)),
-                            )
-                        ).all()
-                    }
+                    label_fields = (
+                        "title", "name", "label", "subject_label", "subject",
+                        "field", "attribute", "fact_type", "event_type",
+                    )
+                    description_fields = (
+                        "description", "decision_text", "source_text", "value_text",
+                        "fact_value", "asserted_value", "summary", "notes",
+                    )
+                    event_time_fields = ("occurred_at", "observed_at", "decided_at", "scheduled_at", "effective_at")
+                    recorded_time_fields = ("recorded_at", "reported_at", "created_at", "uploaded_at")
+                    status_fields = ("status", "record_status", "assertion_status", "decision_status", "epistemic_status", "epistemic_state")
+                    selected_names = ["id"] + [
+                        name for name in (*label_fields, *description_fields, *event_time_fields, *recorded_time_fields, *status_fields)
+                        if name in endpoint_table.c
+                    ]
+                    endpoint_rows = db.execute(
+                        select(*(endpoint_table.c[name] for name in dict.fromkeys(selected_names))).where(
+                            endpoint_table.c.person_id == str(person_id),
+                            endpoint_table.c.id.in_(sorted(endpoint_ids)),
+                        )
+                    ).mappings().all()
+                    verified_endpoint_ids[endpoint_table_name] = set()
+                    endpoint_details_by_table[endpoint_table_name] = {}
+                    for endpoint_row in endpoint_rows:
+                        endpoint_id = str(endpoint_row.get("id") or "")
+                        if not endpoint_id:
+                            continue
+                        verified_endpoint_ids[endpoint_table_name].add(endpoint_id)
+                        label = next(
+                            (str(endpoint_row.get(name)).strip() for name in label_fields
+                             if endpoint_row.get(name) is not None and str(endpoint_row.get(name)).strip()),
+                            None,
+                        )
+                        kind = next(
+                            (str(endpoint_row.get(name)).strip() for name in ("event_type", "fact_type", "assertion_kind")
+                             if endpoint_row.get(name) is not None and str(endpoint_row.get(name)).strip()),
+                            None,
+                        )
+                        if not label and kind:
+                            label = kind.replace("_", " ").strip().capitalize() + " record"
+                        if not label:
+                            label = "Care record item"
+                        description = next(
+                            (str(endpoint_row.get(name)).strip() for name in description_fields
+                             if endpoint_row.get(name) is not None and str(endpoint_row.get(name)).strip()),
+                            None,
+                        )
+                        def _relationship_iso(value: Any):
+                            return value.isoformat() if hasattr(value, "isoformat") else str(value) if value is not None else None
+                        endpoint_details_by_table[endpoint_table_name][endpoint_id] = {
+                            "id": endpoint_id,
+                            "record_type": endpoint_table_name,
+                            "label": label[:120],
+                            "description": description[:240] if description else None,
+                            "event_time": next((_relationship_iso(endpoint_row.get(name)) for name in event_time_fields if endpoint_row.get(name) is not None), None),
+                            "recorded_time": next((_relationship_iso(endpoint_row.get(name)) for name in recorded_time_fields if endpoint_row.get(name) is not None), None),
+                            "status": next((str(endpoint_row.get(name)) for name in status_fields if endpoint_row.get(name) is not None), None),
+                        }
                 for relationship in relationship_rows:
                     for side in ("source", "target"):
                         endpoint_type = str(relationship.get(f"{side}_type") or "").casefold()
@@ -2735,6 +2786,10 @@ def build_lcr_context(
                         else:
                             state = "not_found_in_same_person"
                         relationship[f"{side}_endpoint_status"] = state
+                        relationship[f"{side}_endpoint"] = (
+                            endpoint_details_by_table.get(endpoint_table_name, {}).get(endpoint_id)
+                            if endpoint_table_name and state == "verified_same_person" else None
+                        )
                 relationship_has_more = relationship_count > relationship_offset + len(relationship_rows)
                 sources["relationships"] = {
                     "status": (
