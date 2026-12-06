@@ -580,6 +580,8 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
                         "observer_label": "Daughter",
                     },
                     "change": "increased_assistance",
+                    "change_basis": "same_measure_observation_sequence",
+                    "observations_compared": 3,
                     "preserved_ability_observed": False,
                     "potential_support_gap": None,
                     "review_flags": [{
@@ -648,6 +650,7 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert functional["history_complete"] is False
     assert functional["profiles"][0]["baseline"]["provisional"] is True
     assert functional["profiles"][0]["change"] == "increased_assistance"
+    assert functional["profiles"][0]["observations_compared"] == 3
     assert functional["profiles"][0]["review_flags"][0]["clinical_urgency"] == "not_assessed"
     assert functional["profiles"][0]["current"]["observer_label"] == "Daughter"
     assert functional["profiles"][0]["current"]["recorded_at"] == "2026-12-01T09:15:00+00:00"
