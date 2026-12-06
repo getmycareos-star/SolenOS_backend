@@ -19,7 +19,10 @@ FIELD_ALIASES = {
     "status": "medication_status",
     "medication_status": "medication_status",
     "dose": "dose",
+    "medication_dose": "dose",
+    "prescribed_dose": "dose",
     "strength": "strength",
+    "medication_strength": "strength",
     "formulation": "formulation",
     "route": "route",
     "frequency": "frequency",
@@ -154,10 +157,13 @@ def assess_medication_continuity(
             "interpretation_limit": "A caregiver-reviewed report is not independent clinical verification or proof that a medicine was administered.",
         })
 
+    medication_events: list[dict[str, Any]] = []
     administration: list[dict[str, Any]] = []
     missed: list[dict[str, Any]] = []
+    withheld: list[dict[str, Any]] = []
     side_effects: list[dict[str, Any]] = []
     availability: list[dict[str, Any]] = []
+    treatment_changes: list[dict[str, Any]] = []
     for event in events:
         event_type = _normal(_value(event, "event_type"))
         event_type_words = event_type.replace("_", " ")
@@ -165,7 +171,7 @@ def assess_medication_continuity(
         description = str(_value(event, "description") or "")
         text = (title + " " + description).strip()
         text_norm = _normal(text).replace("_", " ")
-        if not ("medication" in event_type_words or "medication" in text_norm or "dose" in text_norm):
+        if not ("medication" in event_type_words or "medicine" in text_norm or "medication" in text_norm or "prescription" in text_norm or "dose" in text_norm):
             continue
         item = {
             "event_id": str(_value(event, "id") or ""),
@@ -174,37 +180,53 @@ def assess_medication_continuity(
             "description": description[:800],
             "occurred_at": _iso(_value(event, "occurred_at")),
             "recorded_at": _iso(_value(event, "recorded_at")),
+            "reported_by_caregiver_id": str(_value(event, "created_by_caregiver_id") or "") or None,
             "evidence_ids": list(_value(event, "evidence_ids") or [])[:20],
+            "event_time_precision": str(_value(event, "occurred_at_precision") or "unknown"),
         }
-        administration.append(item)
-        if any(term in event_type_words or term in text_norm for term in ("missed", "not taken", "not given", "not administered")):
+        medication_events.append({**item, "classification": "reported_medication_event"})
+        is_missed = any(term in event_type_words or term in text_norm for term in ("missed dose", "dose missed", "not taken", "not given", "not administered"))
+        is_withheld = any(term in event_type_words or term in text_norm for term in ("withheld dose", "dose withheld", "medication withheld"))
+        is_administration_report = is_missed or is_withheld or any(
+            term in event_type_words or term in text_norm
+            for term in ("dose given", "dose administered", "medication taken", "medicine taken", "administered", "refused dose", "dose refused")
+        )
+        if is_administration_report:
+            administration.append({**item, "classification": "reported_administration_status"})
+        if is_missed:
             missed.append({**item, "classification": "explicitly_reported_missed_or_not_taken"})
+        if is_withheld:
+            withheld.append({**item, "classification": "explicitly_reported_withheld"})
         if any(term in event_type_words or term in text_norm for term in ("side effect", "adverse effect", "reaction after")):
-            side_effects.append({
-                **item,
-                "classification": "reported_possible_side_effect",
-                "causation_established": False,
-            })
-        if any(term in event_type_words or term in text_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage")):
+            side_effects.append({**item, "classification": "reported_possible_side_effect", "causation_established": False})
+        if any(term in event_type_words or term in text_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage", "supply issue")):
             availability.append({**item, "classification": "reported_availability_issue"})
+        if any(term in event_type_words or term in text_norm for term in ("medication started", "medicine started", "prescription started", "medication stopped", "medicine stopped", "discontinued", "medication changed", "prescription changed", "dose changed")):
+            treatment_changes.append({**item, "classification": "reported_treatment_change", "requires_confirmation": True})
 
     return {
         "engine": ENGINE_VERSION,
         "as_of": _iso(now),
-        "status": "assessed" if grouped or administration else "insufficient_recorded_information",
+        "status": "assessed" if grouped or medication_events else "insufficient_recorded_information",
         "medications": sorted(medications, key=lambda x: ((x["name"] or "").casefold(), x["medication_id"])),
         "discrepancies": discrepancies,
         "information_gaps": information_gaps,
+        "reported_medication_events": medication_events,
         "reported_administration_events": administration,
         "reported_missed_or_not_taken_doses": missed,
+        "reported_withheld_doses": withheld,
+        "reported_treatment_changes": treatment_changes,
         "reported_possible_side_effects": side_effects,
         "reported_availability_issues": availability,
         "counts": {
             "medications": len(medications),
             "discrepancies": len(discrepancies),
             "information_gaps": len(information_gaps),
+            "medication_events": len(medication_events),
             "administration_events": len(administration),
             "reported_missed_or_not_taken_doses": len(missed),
+            "reported_withheld_doses": len(withheld),
+            "reported_treatment_changes": len(treatment_changes),
             "reported_possible_side_effects": len(side_effects),
             "reported_availability_issues": len(availability),
         },
