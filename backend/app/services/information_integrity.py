@@ -26,6 +26,11 @@ from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 POLICY_VERSION = "information-integrity-overview.v1"
 MAX_ROWS = 5000
 _TERMINAL_ASSERTION_STATES = {"rejected", "superseded", "retracted", "withdrawn"}
+_INCOMPLETE_EXECUTION_STATUSES = {
+    "pending", "failed", "awaiting_reconciliation", "reconciliation_failed",
+    "blocked_by_failed_source_stage", "awaiting_source_processing", "awaiting_review",
+    "reconciliation_staged",
+}
 _ACTIVE_CONFLICT_STATES = {"unresolved", "reopened", "partially_resolved", "qualified"}
 _UNKNOWN_TIME_STATES = {"unknown", "legacy_unverified", "approximate", "date", "week", "month", "year"}
 _REVISION_TARGET_ALIASES = {
@@ -385,7 +390,7 @@ def build_information_integrity_overview(
     pending_receipts = _count(
         db.query(func.count(CareContinuityExecutionReceipt.id)).filter(
             CareContinuityExecutionReceipt.person_id == person_id,
-            CareContinuityExecutionReceipt.status.in_(["pending", "failed", "reconciliation_pending", "reconciliation_failed"]),
+            CareContinuityExecutionReceipt.status.in_(sorted(_INCOMPLETE_EXECUTION_STATUSES)),
         )
     )
 
@@ -411,7 +416,7 @@ def build_information_integrity_overview(
     if unassessed_independence:
         warnings.append("Some recorded source relationships have unknown or unclassified independence; they must not be counted as independent corroboration.")
     if pending_receipts:
-        warnings.append("One or more care-continuity executions have pending or failed stages.")
+        warnings.append("One or more care-continuity executions are pending, failed, blocked, or awaiting review.")
     if assertions_without_revision:
         warnings.append("Some active assertions have no matching care-state revision in the available revision history.")
     if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated)):
@@ -515,7 +520,7 @@ def build_information_integrity_overview(
             "interpretation_limit": "Counts identify non-exact, approximate, date-only, unknown, or legacy precision; they do not prove that exact timestamps are accurate. Recording delay compares the event clock with the best available report/record clock and does not infer when a caregiver first knew the information.",
         },
         "reconciliation": {
-            "pending_or_failed_execution_receipts": pending_receipts,
+            "incomplete_execution_receipts": pending_receipts,
         },
         "warnings": warnings,
         "limitations": [
