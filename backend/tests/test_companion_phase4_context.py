@@ -1426,6 +1426,45 @@ def test_person_voice_topic_filter_includes_identity_routines_priorities_and_dec
 
 
 
+def test_person_voice_retrieval_keeps_older_identity_when_newer_preferences_fill_the_limit():
+    items = []
+    for index in range(9):
+        items.append({
+            "id": f"new-preference-{index}",
+            "field": "persons_voice.personal_preferences",
+            "asserted_value": f"I prefer option {index}.",
+            "recorded_at": f"2026-12-{6-index:02d}T10:00:00+00:00",
+            "source_context": {
+                "kind": "persons_voice",
+                "category": "personal_preferences",
+                "source_kind": "direct_expression",
+            },
+            "assertion_status": "reported",
+            "epistemic_state": "reported",
+        })
+    items.append({
+        "id": "older-identity",
+        "field": "persons_voice.identity_individuality",
+        "asserted_value": "Gardening and old jazz records have always mattered to this person.",
+        "recorded_at": "2024-01-01T10:00:00+00:00",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "direct_expression",
+        },
+        "assertion_status": "reported",
+        "epistemic_state": "reported",
+    })
+    result = extract_explicit_person_voice_records(
+        {"sources": {"assertions": {"items": items}}},
+        limit=8,
+    )
+    result_ids = [item["source_id"] for item in result]
+    assert len(result) == 8
+    assert "older-identity" in result_ids
+    assert "new-preference-8" not in result_ids
+
+
 def test_companion_phase4_context_includes_caregiver_recorded_person_expression_and_communication_support():
     shared_context = {
         "sources": {
