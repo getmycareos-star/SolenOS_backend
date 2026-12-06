@@ -464,6 +464,7 @@ def test_companion_context_includes_only_explicit_caregiver_capacity_reports():
         _caregiver(), _grant(), adaptation_capacity=report,
     )
     assert context["caregiver_capacity"] == {
+        "kind": "capacity_report",
         "capacity": "very_limited",
         "available_time": "very_limited",
         "reported_at": "2026-12-06T10:00:00+00:00",
@@ -481,3 +482,23 @@ def test_companion_context_includes_only_explicit_caregiver_capacity_reports():
         _caregiver(), _grant(), adaptation_capacity=inferred,
     )
     assert without_report["caregiver_capacity"] is None
+
+
+def test_companion_context_uses_recent_moderate_or_high_burden_report_without_inventing_capacity():
+    report = SimpleNamespace(
+        event_type="burden_source_reported",
+        source="caregiver_report",
+        event_data={"source": "night_supervision", "intensity": "high"},
+        occurred_at=datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc),
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), adaptation_capacity=report,
+    )
+    assert context["caregiver_capacity"] == {
+        "kind": "burden_report",
+        "intensity": "high",
+        "burden_source": "night_supervision",
+        "reported_at": "2026-12-06T10:00:00+00:00",
+        "source": "caregiver_report",
+    }
+    assert context["caregiver_capacity"].get("capacity") is None
