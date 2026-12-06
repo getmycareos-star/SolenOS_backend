@@ -1061,18 +1061,19 @@ def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, st
                 "This source was withdrawn, superseded, or archived. Keep it only to explain the record history; do not treat it as current evidence.",
             )
     if source_name == "evidence_observations":
-        source_status = str(item.get("evidence_status") or item.get("source_status") or "").casefold()
-        if source_status == "source_review_blocked":
+        evidence_status = str(item.get("evidence_status") or "").casefold()
+        review_status = str(item.get("source_status") or "").casefold()
+        if review_status == "source_review_blocked":
             return (
                 "observation_source_review_blocked",
                 "A source review found this document insufficient or contested. Keep the observation for context, but do not use it to support a current wellbeing pattern.",
             )
-        if source_status in RETIRED_EVIDENCE_STATUSES:
+        if evidence_status in RETIRED_EVIDENCE_STATUSES or review_status in RETIRED_EVIDENCE_STATUSES:
             return (
                 "historical_observation_source_retired",
                 "The document or source behind this observation has been withdrawn, superseded, or retired. Keep the observation only as history; do not use it as current care evidence.",
             )
-        if source_status in {"missing_source", "source_status_unknown"}:
+        if evidence_status in {"missing_source", "source_status_unknown"} or review_status in {"missing_source", "source_status_unknown"}:
             return (
                 "observation_source_currentness_unknown",
                 "The original source could not be confirmed. Do not rely on this structured observation as current evidence until its source is checked.",
