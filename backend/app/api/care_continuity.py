@@ -2348,6 +2348,13 @@ def medication_treatment_continuity_intelligence(
                 CareEvent.description.ilike("%medication%"),
                 CareEvent.title.ilike("%dose%"),
                 CareEvent.description.ilike("%dose%"),
+                CareEvent.event_type.ilike("%side_effect%"),
+                CareEvent.title.ilike("%side effect%"),
+                CareEvent.description.ilike("%side effect%"),
+                CareEvent.title.ilike("%refill%"),
+                CareEvent.description.ilike("%refill%"),
+                CareEvent.title.ilike("%supply%"),
+                CareEvent.description.ilike("%supply%"),
             ),
         )
         .order_by(desc(CareEvent.recorded_at), desc(CareEvent.id))
@@ -2386,6 +2393,27 @@ def create_medication_record(payload: dict[str, Any], request: Request, db: Sess
     name = str(payload.get("name") or "").strip()
     dose = str(payload.get("dose") or "").strip() or None
     note = str(payload.get("note") or "").strip()
+    attributes = payload.get("attributes") or {}
+    allowed_medication_attributes = {
+        "strength", "formulation", "route", "frequency", "schedule",
+        "prescriber", "effective_from", "effective_to", "pharmacy",
+    }
+    if not isinstance(attributes, dict):
+        raise HTTPException(status_code=422, detail="Medication attributes must be an object")
+    unsupported_attributes = set(attributes) - allowed_medication_attributes
+    if unsupported_attributes:
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported medication instruction fields: " + ", ".join(sorted(unsupported_attributes)),
+        )
+    normalized_attributes: dict[str, str] = {}
+    for field_name, raw_value in attributes.items():
+        if isinstance(raw_value, bool) or not isinstance(raw_value, (str, int, float)):
+            raise HTTPException(status_code=422, detail=f"{field_name} must be a plain text value")
+        value = str(raw_value).strip()
+        if not value or len(value) > 240:
+            raise HTTPException(status_code=422, detail=f"{field_name} must contain 1 to 240 characters")
+        normalized_attributes[field_name] = value
     try:
         review_days = int(payload.get("review_after_days", 30))
     except (TypeError, ValueError) as exc:
@@ -2403,6 +2431,11 @@ def create_medication_record(payload: dict[str, Any], request: Request, db: Sess
     source_text = (
         f"Caregiver reported {name!r} as currently being used."
         + (f" Reported dose: {dose}." if dose else "")
+        + (
+            " Additional caregiver-reported instruction details: "
+            + "; ".join(f"{key}={value}" for key, value in normalized_attributes.items()) + "."
+            if normalized_attributes else ""
+        )
         + (f" Caregiver note: {note}" if note else "")
     )
     base = {
@@ -2421,11 +2454,13 @@ def create_medication_record(payload: dict[str, Any], request: Request, db: Sess
     previous_defer = db.info.get("defer_document_review_commit")
     db.info["defer_document_review_commit"] = True
     try:
-        for field_name, value in (
+        assertion_values = [
             ("medication_name", name),
             ("medication_status", "active"),
             ("dose", dose),
-        ):
+            *normalized_attributes.items(),
+        ]
+        for field_name, value in assertion_values:
             if value is None:
                 continue
             assertion = create_resource(
