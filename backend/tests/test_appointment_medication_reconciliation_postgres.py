@@ -124,6 +124,32 @@ def test_postgres_appointment_medication_change_opens_professional_question_with
                 if medication_id == item.get("subject_id") or "Synthetic appointment medicine" in item["question"]
             )
             assert "confirm the current instructions" in question["question"].lower()
+
+            reviewed_change = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question['question_id']}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "discontinued",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed this medicine was discontinued.",
+                    "review_after_days": 30,
+                },
+            )
+            assert reviewed_change.status_code == 200, reviewed_change.text
+            assert reviewed_change.json()["clinical_verification"] == "not_independently_verified"
+
+            after_review = client.get(
+                "/api/v1/care-continuity/medications/intelligence",
+                headers=headers,
+            )
+            assert after_review.status_code == 200, after_review.text
+            updated_medication = next(
+                item for item in after_review.json()["medications"]
+                if item["medication_id"] == medication_id
+            )
+            assert updated_medication["reported_status"] == "discontinued"
+            assert updated_medication["conflict_count"] == 0
+            assert after_review.json()["counts"]["unresolved_treatment_questions"] == 0
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
