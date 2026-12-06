@@ -8,7 +8,8 @@ from app.services.functional_independence import (
 
 def _row(*, obs_id, evidence_id, attribute="bathing.assistance_level",
          value="independent", occurred=None, person_id="person-1",
-         status="reported", context=None, value_text=None, negated=False):
+         status="reported", context=None, value_text=None, negated=False,
+         source_span_start=None, source_span_end=None):
     now = occurred or datetime(2026, 1, 1, tzinfo=timezone.utc)
     return {
         "id": obs_id, "person_id": person_id, "evidence_id": evidence_id,
@@ -17,6 +18,7 @@ def _row(*, obs_id, evidence_id, attribute="bathing.assistance_level",
         "occurred_at": now, "occurred_at_precision": "exact", "recorded_at": now,
         "context": context or {}, "source_passage": "caregiver source statement",
         "observer_label": "Family caregiver", "negated": negated,
+        "source_span_start": source_span_start, "source_span_end": source_span_end,
     }
 
 
@@ -214,3 +216,22 @@ def test_variable_assistance_history_is_not_reduced_to_endpoint_direction():
     assert profile["change_basis"] == "same_measure_observation_sequence"
     assert profile["observations_compared"] == 3
     assert profile["observations_compared"] == 3
+
+
+
+def test_same_day_distinct_source_spans_are_not_collapsed_as_duplicate_observations():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        _row(
+            obs_id="morning", evidence_id="same-document", occurred=start,
+            value="independent", source_span_start=0, source_span_end=42,
+        ),
+        _row(
+            obs_id="evening", evidence_id="same-document", occurred=start,
+            value="partial physical assistance", source_span_start=100, source_span_end=160,
+        ),
+    ]
+    result = build_functional_independence_intelligence(rows, person_id="person-1")
+    profile = result["profiles"][0]
+    assert profile["observation_count"] == 2
+    assert profile["change"] == "increased_assistance"

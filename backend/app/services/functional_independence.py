@@ -198,7 +198,18 @@ def build_functional_independence_intelligence(
         if event_time and event_time > reference:
             excluded["future_dated"] += 1
             continue
-        identity = (parsed["evidence_id"], parsed["activity"], parsed["occurred_at"])
+        # Distinct source spans on the same date can describe separate
+        # occasions. Keep them separate when the extractor preserved spans;
+        # exact duplicate extraction of the same span remains idempotent.
+        span_start = row.get("source_span_start")
+        span_end = row.get("source_span_end")
+        identity = (
+            parsed["evidence_id"], parsed["activity"], parsed["occurred_at"],
+            span_start, span_end,
+        ) if span_start is not None or span_end is not None else (
+            parsed["evidence_id"], parsed["activity"], parsed["occurred_at"],
+            str(row.get("source_passage") or ""),
+        )
         if identity in seen:
             excluded["duplicate_source_occurrence"] += 1
             continue
