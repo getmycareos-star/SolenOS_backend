@@ -747,12 +747,15 @@ def create_claim_assessment(
                 passage and observation_passage
                 and (observation_passage in passage or passage in observation_passage)
             )
+            observation_span_start = int(observation.source_span_start or 0)
+            observation_span_end = int(observation.source_span_end or 0)
             span_overlap = bool(
                 span_start is not None and span_end is not None
-                and max(span_start, int(observation.source_span_start or 0))
-                < min(span_end, int(observation.source_span_end or 0))
+                and span_start <= observation_span_start
+                and span_end >= observation_span_end
             )
-            if passage_overlap or span_overlap:
+            matched = span_overlap if span_start is not None and span_end is not None else passage_overlap
+            if matched:
                 if str(observation.id) in superseded_observation_ids:
                     historical_observation_match = True
                 elif observation in current_observations:
