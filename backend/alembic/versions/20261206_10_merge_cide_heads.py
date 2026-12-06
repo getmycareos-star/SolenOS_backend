@@ -18,4 +18,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise RuntimeError("Refusing to split coordinated CIDE and caregiver-adaptation schema history.")
+    # A no-op merge revision may be reversed safely; its parent migrations
+    # retain their own data-aware downgrade protections.
+    pass

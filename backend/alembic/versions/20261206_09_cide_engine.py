@@ -118,7 +118,56 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise RuntimeError(
-        "CIDE decision and outcome history is data-bearing. Use a reviewed forward migration; "
-        "automatic downgrade would risk destroying audit history."
-    )
+    bind = op.get_bind()
+    if bind.dialect.name != "postgresql":
+        raise RuntimeError("CIDE decision persistence requires PostgreSQL.")
+    inspector = inspect(bind)
+    if inspector.has_table("care_decisions"):
+        count = bind.execute(sa.text(
+            "SELECT COUNT(*) FROM care_decisions WHERE decision_engine_version IS NOT NULL"
+        )).scalar() or 0
+        if count:
+            raise RuntimeError("Refusing to remove CIDE decision history; export/reconcile it first.")
+    if inspector.has_table("decision_outcomes"):
+        count = bind.execute(sa.text(
+            "SELECT COUNT(*) FROM decision_outcomes WHERE cide_event_type IS NOT NULL"
+        )).scalar() or 0
+        if count:
+            raise RuntimeError("Refusing to remove CIDE outcome history; export/reconcile it first.")
+
+    op.execute("DROP TRIGGER IF EXISTS trg_cide_outcomes_append_only ON decision_outcomes")
+    op.execute("DROP FUNCTION IF EXISTS reject_cide_outcome_mutation()")
+    op.execute("DROP TRIGGER IF EXISTS trg_cide_decisions_immutable ON care_decisions")
+    op.execute("DROP FUNCTION IF EXISTS reject_cide_decision_mutation()")
+
+    if "uq_decision_outcomes_person_decision_cide_key" in {
+        item["name"] for item in inspect(bind).get_unique_constraints("decision_outcomes")
+    }:
+        op.drop_constraint(
+            "uq_decision_outcomes_person_decision_cide_key",
+            "decision_outcomes", type_="unique",
+        )
+    if "ix_decision_outcomes_person_decision_created" in {
+        item["name"] for item in inspect(bind).get_indexes("decision_outcomes")
+    }:
+        op.drop_index("ix_decision_outcomes_person_decision_created", table_name="decision_outcomes")
+    if "uq_care_decisions_person_fingerprint" in {
+        item["name"] for item in inspect(bind).get_unique_constraints("care_decisions")
+    }:
+        op.drop_constraint("uq_care_decisions_person_fingerprint", "care_decisions", type_="unique")
+    for name in ("ix_care_decisions_person_scope_created", "ix_care_decisions_person_classification_created"):
+        if name in {item["name"] for item in inspect(bind).get_indexes("care_decisions")}:
+            op.drop_index(name, table_name="care_decisions")
+
+    for name in (
+        "supersedes_decision_id", "source_snapshot", "escalation_reason", "recommended_action",
+        "conflicting_information", "missing_information", "known_information", "contextual_factors",
+        "temporal_assessment", "evidence_assessment", "baseline_comparison", "confidence",
+        "severity", "urgency", "classification", "decision_engine_version",
+        "decision_fingerprint", "decision_scope_key",
+    ):
+        if name in {column["name"] for column in inspect(bind).get_columns("care_decisions")}:
+            op.drop_column("care_decisions", name)
+    for name in ("cide_response_payload", "cide_idempotency_key", "cide_event_type"):
+        if name in {column["name"] for column in inspect(bind).get_columns("decision_outcomes")}:
+            op.drop_column("decision_outcomes", name)
