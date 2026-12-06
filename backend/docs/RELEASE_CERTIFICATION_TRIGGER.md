@@ -20,7 +20,7 @@ A commit that changes this file causes the following main-branch verification wo
 - Backup and recovery verification
 - PostgreSQL change-pattern integration
 - Backend main validation, followed by live Companion and Delta Engine Qwen acceptance
-- Quality Engine backend certification, which aggregates the exact-SHA results from all five required backend workflows and publishes a separate commit status
+- Quality Engine backend certification, which aggregates the exact-SHA results from all seven required backend workflows and publishes a separate commit status
 
 The frontend release-certification workflow records the exact backend and frontend SHAs and requires the corresponding workflow runs to finish successfully before publishing its evidence artifact.
 
