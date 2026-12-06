@@ -63,16 +63,32 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
     if expected_event_type is None or event.event_type != expected_event_type:
         return None
     if action == "created":
-        if value.get("category") not in VALID_CATEGORIES or not str(value.get("summary") or "").strip():
+        if value.get("category") not in VALID_CATEGORIES or not isinstance(value.get("summary"), str) or not value["summary"].strip() or len(value["summary"]) > 2000:
+            return None
+        source_ids = value.get("evidence_ids", [])
+        if not isinstance(source_ids, list) or any(not isinstance(item, str) or not item for item in source_ids) or len(set(source_ids)) != len(source_ids):
             return None
     elif action == "status_changed":
         if value.get("status") not in VALID_STATUSES:
+            return None
+        note = value.get("resolution_note")
+        if value.get("status") in {"resolved", "dismissed"} and (not isinstance(note, str) or not note.strip()):
+            return None
+        if note is not None and (not isinstance(note, str) or len(note) > 2000):
             return None
     elif action == "hazard_mitigation_recorded":
         mitigation = value.get("mitigation")
         if not isinstance(mitigation, dict) or mitigation.get("status") not in {
             "planned", "in_progress", "reported_complete", "verified_complete", "not_effective"
-        }:
+        } or not isinstance(mitigation.get("action_taken"), str) or not mitigation["action_taken"].strip() or len(mitigation["action_taken"]) > 2000:
+            return None
+        verification_ids = mitigation.get("verification_evidence_ids", [])
+        if not isinstance(verification_ids, list) or any(not isinstance(item, str) or not item for item in verification_ids) or len(set(verification_ids)) != len(verification_ids):
+            return None
+        verification_note = mitigation.get("verification_note")
+        if verification_note is not None and (not isinstance(verification_note, str) or len(verification_note) > 2000):
+            return None
+        if mitigation.get("status") == "verified_complete" and (not verification_ids or not str(verification_note or "").strip()):
             return None
     elif action == "supervision_review_recorded":
         review = value.get("review")
@@ -91,12 +107,16 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             start, end = _parse_aware_timestamp(start_raw), _parse_aware_timestamp(end_raw)
             if start is None or end is None or end <= start or (end - start).total_seconds() > 31 * 24 * 60 * 60:
                 return None
+        review_evidence = review.get("evidence_ids", [])
+        if not isinstance(review_evidence, list) or any(not isinstance(item, str) or not item for item in review_evidence) or len(set(review_evidence)) != len(review_evidence):
+            return None
     elif action == "assignment_changed":
         assigned_to = value.get("assigned_to")
         if assigned_to is not None and not isinstance(assigned_to, str):
             return None
     elif action == "evidence_linked":
-        if not isinstance(value.get("evidence_ids"), list):
+        linked_ids = value.get("evidence_ids")
+        if not isinstance(linked_ids, list) or any(not isinstance(item, str) or not item for item in linked_ids) or len(set(linked_ids)) != len(linked_ids):
             return None
     elif action == "follow_up_recorded":
         follow_up = value.get("follow_up")
