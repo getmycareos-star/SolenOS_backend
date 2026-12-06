@@ -486,6 +486,38 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
                 "interpretation_limit": "No supported mobility information was retrieved.",
             },
         },
+        "functional_ability_intelligence": {
+            "status": "partial",
+            "history_complete": False,
+            "truncated": True,
+            "profiles": [
+                {
+                    "activity": "dressing",
+                    "activity_label": "Dressing",
+                    "baseline": {
+                        "label": "Independent",
+                        "provisional": True,
+                        "basis": "earliest_explicit_observation",
+                    },
+                    "current": {
+                        "assistance_required_label": "Needs verbal prompting",
+                        "demonstrated_ability_label": None,
+                        "assistance_received_label": "Needs verbal prompting",
+                        "observed_at": "2026-12-01T09:00:00+00:00",
+                    },
+                    "change": "increased_assistance",
+                    "preserved_ability_observed": False,
+                    "potential_support_gap": None,
+                    "evidence_ids": ["evidence-old", "evidence-current"],
+                    "limitations": ["Earliest observation is provisional."],
+                }
+            ],
+            "overall_interpretation": {
+                "statement": "Only explicitly recorded activities are described.",
+                "unobserved_activities_are_unknown": True,
+            },
+            "limitations": ["No observation does not establish inability."],
+        },
         "personhood": {
             "identity_and_individuality": [
                 {
@@ -519,6 +551,13 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert len(projection["personhood"]["identity_and_individuality"][0]["content"]) == 320
     assert projection["personhood"]["identity_and_individuality"][0]["information_visibility"] == "private"
     assert projection["personhood"]["identity_and_individuality"][1]["information_visibility"] == "shared"
+    functional = projection["functional_ability_intelligence"]
+    assert functional["status"] == "partial"
+    assert functional["history_complete"] is False
+    assert functional["profiles"][0]["baseline"]["provisional"] is True
+    assert functional["profiles"][0]["change"] == "increased_assistance"
+    assert functional["unobserved_activities_are_unknown"] is True
+    assert functional["causation_assessed"] is False
     assert "source_snapshot_sha256" not in projection
 
 
