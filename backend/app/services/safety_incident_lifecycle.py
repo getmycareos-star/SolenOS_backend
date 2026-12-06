@@ -82,6 +82,10 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             "no_concern_reported", "concern_reported", "unsafe_situation_reported", "unknown"
         }:
             return None
+    elif action == "assignment_changed":
+        assigned_to = value.get("assigned_to")
+        if assigned_to is not None and not isinstance(assigned_to, str):
+            return None
     elif action == "evidence_linked":
         if not isinstance(value.get("evidence_ids"), list):
             return None
