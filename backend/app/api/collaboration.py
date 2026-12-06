@@ -9946,6 +9946,7 @@ async def companion_message(
     caregiver_profile = db.query(CaregiverProfile).filter_by(
         person_id=person_id, session_caregiver_id=caregiver_id,
     ).first()
+    context_now = datetime.now(timezone.utc)
     adaptation_profile = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
@@ -9955,7 +9956,6 @@ async def companion_message(
         CaregiverAdaptationEvent.event_type.in_(("capacity_check_in", "recovery_reported")),
         CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
     ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).first()
-    context_now = datetime.now(timezone.utc)
     active_roles = []
     active_roles_truncated = False
     active_responsibilities = []
