@@ -530,6 +530,15 @@ def _event_payload_matches(event, event_type: str, payload: BaseModel) -> bool:
     if not isinstance(payload, EvidenceAction):
         return False
     evidence = payload.evidence or []
+    if event_type == "dependency_review_confirmed":
+        saved = saved_evidence[-1] if saved_evidence else None
+        return bool(
+            saved
+            and saved.get("kind") == "human_dependency_review"
+            and saved.get("text") == payload.text
+            and saved.get("evidence", []) == evidence
+            and after.get("dependency_review_required") is False
+        )
     if saved_evidence != evidence:
         return False
 
