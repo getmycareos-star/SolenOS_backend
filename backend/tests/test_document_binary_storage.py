@@ -326,6 +326,14 @@ def test_s3_storage_key_is_bound_to_evidence_and_expected_person(monkeypatch):
     assert storage.verify_document_binary(row, expected_person_id="person-owner") == payload
     with pytest.raises(RuntimeError, match="care-recipient owner"):
         storage.verify_document_binary(row, expected_person_id="different-person")
+    with pytest.raises(RuntimeError, match="care-recipient owner"):
+        storage.restore_document_binary_from_database(
+            row, expected_person_id="different-person"
+        )
+    with pytest.raises(RuntimeError, match="care-recipient owner"):
+        storage.delete_document_binary(row, expected_person_id="different-person")
+    assert len(client.put_calls) == 1
+    assert client.delete_calls == []
 
     row.storage_key = "care-records/person-owner/documents/different-evidence"
     with pytest.raises(RuntimeError, match="evidence identifier"):
