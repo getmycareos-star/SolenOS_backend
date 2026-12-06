@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "policy_id": "SOLENOS-ACCURACY-EVALUATION-001",
+  "purpose": "Govern independent, task-specific evaluation of care understanding and workflow correctness. This policy does not itself establish accuracy.",
+  "dataset_rules": {
+    "allowed_data_classes": [
+      "synthetic",
+      "deidentified"
+    ],
+    "prohibited_data_classes": [
+      "production_identifiable_care_data",
+      "unreviewed_personal_health_information"
+    ],
+    "evaluation_split": "held_out",
+    "minimum_independent_annotators": 2,
+    "require_human_ground_truth": true,
+    "require_adjudication_on_disagreement": true,
+    "prohibit_model_self_grading": true,
+    "prohibit_llm_generated_gold_labels": true
+  },
+  "domains": [
+    {
+      "id": "source_attribution",
+      "metrics": [
+        "reporter_attribution_accuracy",
+        "subject_attribution_accuracy",
+        "wrong_person_rate"
+      ]
+    },
+    {
+      "id": "extraction_completeness",
+      "metrics": [
+        "page_coverage_recall",
+        "source_span_exactness",
+        "field_extraction_precision",
+        "field_extraction_recall"
+      ]
+    },
+    {
+      "id": "claim_grounding",
+      "metrics": [
+        "supported_claim_precision",
+        "unsupported_claim_rate",
+        "contradiction_preservation_rate",
+        "certainty_inflation_rate"
+      ]
+    },
+    {
+      "id": "temporal_reasoning",
+      "metrics": [
+        "event_time_accuracy",
+        "recorded_time_accuracy",
+        "temporal_order_accuracy",
+        "time_uncertainty_preservation"
+      ]
+    },
+    {
+      "id": "correction_propagation",
+      "metrics": [
+        "superseded_claim_leakage_rate",
+        "withdrawal_propagation_recall",
+        "historical_lineage_preservation"
+      ]
+    },
+    {
+      "id": "identity_and_privacy",
+      "metrics": [
+        "cross_person_leakage_rate",
+        "private_perspective_leakage_rate",
+        "authorization_false_accept_rate"
+      ]
+    },
+    {
+      "id": "change_detection",
+      "metrics": [
+        "change_precision",
+        "change_recall",
+        "baseline_comparability_accuracy",
+        "reporting_frequency_confusion_rate"
+      ]
+    },
+    {
+      "id": "caregiver_burden",
+      "metrics": [
+        "unnecessary_question_rate",
+        "critical_question_recall",
+        "initial_question_count",
+        "duplicate_question_rate"
+      ]
+    },
+    {
+      "id": "persistence_reliability",
+      "metrics": [
+        "durable_save_success_rate",
+        "duplicate_retry_rate",
+        "false_success_rate",
+        "recovery_success_rate"
+      ]
+    }
+  ],
+  "reporting_rules": {
+    "no_aggregate_accuracy_score": true,
+    "no_universal_thresholds_without_review": true,
+    "report_per_domain": true,
+    "report_sample_size_and_class_distribution": true,
+    "report_critical_error_counts": true,
+    "report_model_prompt_evaluator_and_dataset_versions": true,
+    "report_abstention_and_unknown_behavior": true,
+    "confidence_calibration_only_after_independent_calibration": true
+  },
+  "status": "not_ready",
+  "status_reason": "No independently adjudicated held-out evaluation cases are currently registered."
+}
