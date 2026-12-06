@@ -115,7 +115,8 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
     """
     prior_burden = None
     burden_signal_active = False
-    if isinstance(event, (list, tuple)):
+    history_supplied = isinstance(event, (list, tuple))
+    if history_supplied:
         instant = now or datetime.now(timezone.utc)
         if instant.tzinfo is None:
             instant = instant.replace(tzinfo=timezone.utc)
@@ -210,7 +211,6 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
             "burden_source": burden_source,
             "reported_at": occurred_at,
             "source": "caregiver_report",
-            "burden_signal_active": True,
         }
     capacity = data.get("capacity")
     available_time = data.get("available_time")
@@ -226,8 +226,9 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
         "available_time": available_time,
         "reported_at": occurred_at,
         "source": "caregiver_report",
-        "burden_signal_active": burden_signal_active,
     }
+    if history_supplied:
+        result["burden_signal_active"] = burden_signal_active
     if prior_burden is not None:
         result["prior_burden"] = prior_burden
     return result
