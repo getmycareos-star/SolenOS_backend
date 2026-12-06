@@ -315,7 +315,7 @@ def extract_explicit_person_voice_records(
                 "unresolved_questions", "decision_record_version",
             ):
                 record["person_voice_" + key] = source_context.get(key)
-            record["person_voice_expression"] = (
+            record["person_voice_recorded_expression"] = (
                 source_context.get("person_expression")
                 if source_context.get("source_kind") == "direct_expression" else None
             )
@@ -1216,18 +1216,22 @@ def _safe_person_voice_source_context(raw_context: Any) -> dict[str, Any]:
     """Keep only the explicit, bounded Person's Voice fields needed for reasoning."""
     if not isinstance(raw_context, dict) or raw_context.get("kind") != "persons_voice":
         return {}
-    return {
-        key: raw_context.get(key)
-        for key in (
-            "kind", "category", "source_kind", "contributor_label",
-            "communication_method", "support_used", "record_kind",
-            "decision_under_consideration", "decision_context", "participation",
-            "person_expression", "support_provided", "outcome",
-            "relationship_to_wishes", "rationale", "unresolved_questions",
-            "assent_inferred", "decision_record_version",
-        )
-        if raw_context.get(key) is not None
+    limits = {
+        "kind": 40, "category": 80, "source_kind": 48, "contributor_label": 160,
+        "communication_method": 48, "support_used": 500, "record_kind": 80,
+        "decision_under_consideration": 1000, "decision_context": 1200,
+        "participation": 48, "person_expression": 1000, "support_provided": 500,
+        "outcome": 48, "relationship_to_wishes": 48, "rationale": 1000,
+        "unresolved_questions": 1000, "decision_record_version": 80,
     }
+    safe = {}
+    for key, limit in limits.items():
+        value = raw_context.get(key)
+        if isinstance(value, str) and value.strip():
+            safe[key] = value.strip()[:limit]
+    if raw_context.get("assent_inferred") is False:
+        safe["assent_inferred"] = False
+    return safe
 
 
 def _sanitize_person_voice_context_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -1495,7 +1499,8 @@ def build_companion_phase4_context_lines(
                     "relationship_to_wishes": item["record"].get("person_voice_relationship_to_wishes"),
                     "decision_rationale": item["record"].get("person_voice_rationale"),
                     "unresolved_decision_questions": item["record"].get("person_voice_unresolved_questions"),
-                    "person_expression": item["record"].get("person_voice_expression"),
+                    "caregiver_recorded_person_expression": item["record"].get("person_voice_recorded_expression"),
+                    "explicit_speaker_expression": item["record"].get("person_voice_expression"),
                     "support_provided": item["record"].get("person_voice_support_provided"),
                     "assent_inferred": False,
                     "expression": item["record"].get("person_voice_expression"),
