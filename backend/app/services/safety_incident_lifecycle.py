@@ -456,6 +456,8 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
             CareAssertion.person_id == person_id,
             CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
             CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+            CareAssertion.field.in_(("care_observation", "hazard_mitigation")),
+            CareAssertion.subject_type.in_(("person", "environment", "home", "safety")),
         ).limit(5001).all()
         if len(accepted_assertion_rows) > 5000:
             accepted_assertion_lookup_truncated = True
