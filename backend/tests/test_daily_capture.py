@@ -4601,13 +4601,14 @@ def test_multiple_open_medication_questions_rebase_and_remain_independently_revi
             )
             db.add(sibling)
             db.commit()
+            first_question_id = str(first.id)
             sibling_id = str(sibling.id)
             original_claim_id = str(first.claim_id)
         finally:
             db.close()
 
         first_review = client.post(
-            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{first.id}/review",
+            f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{first_question_id}/review",
             headers=headers,
             json={
                 "confirmed_status": "held",
@@ -4645,7 +4646,7 @@ def test_multiple_open_medication_questions_rebase_and_remain_independently_revi
         db = TestingSessionLocal()
         try:
             assert db.query(OpenQuestion).filter_by(id=sibling_id).one().status == "answered"
-            assert db.query(OpenQuestion).filter_by(id=first.id).one().status == "answered"
+            assert db.query(OpenQuestion).filter_by(id=first_question_id).one().status == "answered"
         finally:
             db.close()
     finally:
