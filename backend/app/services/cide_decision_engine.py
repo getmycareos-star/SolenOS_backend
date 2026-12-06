@@ -1459,7 +1459,7 @@ def _functional_independence_candidates_legacy(
                 "level": baseline.get("level"),
                 "label": baseline.get("label"),
                 "basis": baseline.get("basis"),
-                "provisional": True,
+                "provisional": baseline.get("provisional", True),
                 "comparison": change,
             },
             evidence_assessment={
@@ -1535,7 +1535,7 @@ def _functional_independence_candidates(
                 "level": baseline_event.get("level"),
                 "label": baseline_event.get("label"),
                 "basis": "earliest_explicit_observation",
-                "provisional": True,
+                "provisional": track.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline",
                 "measure": measure,
                 "qualification": track.get("baseline_qualification"),
             } if baseline_event else {}

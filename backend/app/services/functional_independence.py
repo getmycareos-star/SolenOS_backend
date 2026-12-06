@@ -407,6 +407,9 @@ def build_functional_independence_intelligence(
                     "evidence_ids": item["evidence_ids"],
                     "reporters": item["reporters"],
                     "report_count": item["report_count"],
+                    "baseline_id": item.get("baseline_id"),
+                    "baseline_qualification": item.get("baseline_qualification"),
+                    "provisional": item.get("baseline_provisional", True),
                     "conflict_type": (
                         "same_date_reports_differ"
                         if item["occurred_at_precision"] == "date_or_mixed"
@@ -490,7 +493,7 @@ def build_functional_independence_intelligence(
                 baseline_rank = LEVELS[baseline_event["level"]]
                 repeated_increase_days = len({
                     str(item["occurred_at"])[:10]
-                    for item in usable_occasions[1:]
+                    for item in comparison_events
                     if LEVELS[item["level"]] > baseline_rank
                 })
 
@@ -515,12 +518,14 @@ def build_functional_independence_intelligence(
                 "current": _event_view(current_event),
                 "change": change,
                 "change_basis": (
-                    "unresolved_same_occasion_disagreement" if conflicts
+                    "unresolved_same_occasion_disagreement" if trend_conflicts
+                    else "coverage_qualified_activity_baseline"
+                    if baseline_qualification == "coverage_qualified_personal_historical_baseline" and len(levels_by_occasion) >= 2
                     else "ordered_same_measure_observations"
-                    if len(usable_occasions) >= 2
+                    if len(levels_by_occasion) >= 2
                     else "insufficient_distinct_occasions"
                 ),
-                "observations_compared": len(usable_occasions),
+                "observations_compared": len(levels_by_occasion),
                 "observation_count": len(measured_rows),
                 "distinct_occasion_count": len(occasions),
                 "distinct_observation_days": len(event_days),
@@ -537,13 +542,7 @@ def build_functional_independence_intelligence(
                     for item in measured_rows
                     if item["observer_label"] or item["observer_caregiver_id"]
                 )),
-                "baseline_qualification": (
-                    "provisional_first_recorded_observation"
-                    if baseline_event and not truncated
-                    else "provisional_incomplete_history"
-                    if baseline_event and truncated
-                    else "not_established"
-                ),
+                "baseline_qualification": baseline_qualification,
                 "coverage": {
                     "recorded_observation_days": len(event_days),
                     "first_recorded_day": first_day,
@@ -567,7 +566,7 @@ def build_functional_independence_intelligence(
                     ),
                     "net_level_change": (
                         levels_by_occasion[-1] - levels_by_occasion[0]
-                        if len(levels_by_occasion) >= 2 and not conflicts else None
+                        if len(levels_by_occasion) >= 2 and not trend_conflicts else None
                     ),
                     "repeated_increase_days": repeated_increase_days,
                     "persistence_established": False,
@@ -682,10 +681,15 @@ def build_functional_independence_intelligence(
             "baseline": {
                 "level": baseline["level"],
                 "label": baseline["label"],
-                "basis": "earliest_explicit_observation",
+                "basis": (
+                    "coverage_qualified_personal_historical_baseline"
+                    if primary.get("baseline_qualification") == "coverage_qualified_personal_historical_baseline"
+                    else "earliest_explicit_observation"
+                ),
                 "measure": primary_measure,
-                "provisional": True,
+                "provisional": primary.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline",
                 "qualification": primary.get("baseline_qualification"),
+                "baseline_id": baseline.get("baseline_id"),
                 "evidence_ids": baseline["evidence_ids"],
                 "observed_at": baseline["observed_at"],
             } if baseline else None,
