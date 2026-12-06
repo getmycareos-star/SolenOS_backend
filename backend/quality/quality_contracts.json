@@ -495,7 +495,8 @@
       "test_files": [
         "backend/tests/test_person_understanding.py",
         "backend/tests/test_companion_conversation_postgres.py",
-        "backend/tests/test_appointment_workspace.py"
+        "backend/tests/test_appointment_workspace.py",
+        "backend/tests/test_functional_independence_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -510,7 +511,8 @@
         "backend/tests/test_appointment_workspace.py::test_current_care_projection_is_read_only_and_person_scoped",
         "backend/tests/test_person_understanding.py::test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status",
         "backend/tests/test_person_understanding.py::test_person_understanding_integrates_functional_independence_without_claiming_historical_baseline",
-        "backend/tests/test_person_understanding.py::test_person_understanding_rejects_foreign_functional_independence_projection"
+        "backend/tests/test_person_understanding.py::test_person_understanding_rejects_foreign_functional_independence_projection",
+        "backend/tests/test_functional_independence_postgres.py::test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr_slice"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
