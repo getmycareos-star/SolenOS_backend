@@ -834,3 +834,84 @@ def test_handoff_source_freshness_detects_changed_and_missing_records():
     finally:
         db.close()
 
+def test_postgres_handoff_acceptance_is_blocked_when_source_changes_after_sharing():
+    from app.models.care import Evidence
+    from app.models.privacy_delivery import HandoffRecipient
+
+    client = TestClient(app)
+    owner = _create_session(client, "Freshness sender")
+    recipient_id, recipient_token = _add_linked_recipient(client, owner)
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    recipient_headers = {"Authorization": f"Bearer {recipient_token}"}
+    _accept_consent(client, owner["person"]["id"], owner["caregiver"]["id"], owner["access_token"])
+    _accept_consent(client, owner["person"]["id"], recipient_id, recipient_token)
+
+    source_id = str(uuid.uuid4())
+    db = SessionLocal()
+    try:
+        db.add(Evidence(
+            id=source_id,
+            person_id=owner["person"]["id"],
+            type="caregiver_observation",
+            source_text="The person ate half of lunch.",
+            uploaded_by_caregiver_id=owner["caregiver"]["id"],
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    expiry = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    created = client.post(
+        "/api/v1/handoffs",
+        headers=owner_headers,
+        json={
+            "person_id": owner["person"]["id"],
+            "recipient_caregiver_ids": [recipient_id],
+            "scope": ["lcr_summary"],
+            "expires_at": expiry,
+        },
+    )
+    assert created.status_code == 201, created.text
+    handoff_id = created.json()["id"]
+    attached = client.put(
+        f"/api/v1/handoffs/{handoff_id}/summary",
+        headers=owner_headers,
+        json={
+            "sections": {"lcr_summary": "The person ate half of lunch, according to a caregiver report."},
+            "source_record_ids": [source_id],
+            "caregiver_reviewed": True,
+        },
+    )
+    assert attached.status_code == 200, attached.text
+
+    db = SessionLocal()
+    try:
+        source = db.query(Evidence).filter_by(id=source_id).one()
+        source.source_text = "The person ate almost all of lunch."
+        db.commit()
+    finally:
+        db.close()
+
+    inbox = client.get("/api/v1/handoffs/inbox", headers=recipient_headers)
+    assert inbox.status_code == 200, inbox.text
+    inbox_item = next(item for item in inbox.json()["items"] if item["id"] == handoff_id)
+    assert inbox_item["source_freshness"] == "stale"
+    assert inbox_item["requires_review"] is True
+
+    summary = client.get(f"/api/v1/handoffs/{handoff_id}/summary", headers=recipient_headers)
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["source_freshness"]["status"] == "stale"
+
+    accepted = client.post(f"/api/v1/handoffs/{handoff_id}/accept", headers=recipient_headers)
+    assert accepted.status_code == 409, accepted.text
+    db = SessionLocal()
+    try:
+        recipient = db.query(HandoffRecipient).filter_by(
+            handoff_id=handoff_id,
+            recipient_id=recipient_id,
+        ).one()
+        assert recipient.access_status == "pending"
+        assert recipient.accepted_at is None
+    finally:
+        db.close()
+
