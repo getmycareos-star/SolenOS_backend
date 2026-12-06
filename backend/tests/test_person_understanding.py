@@ -1182,6 +1182,8 @@ def test_companion_context_preserves_qualified_activity_baseline_and_measure_sco
                             "label": "Does it without help",
                             "observed_at": "2026-10-01T00:00:00+00:00",
                             "baseline_id": "baseline-bathing-help",
+                            "baseline_source": "derived_read_only_from_accepted_lcr_observations",
+                            "coverage_limitations": ["Coverage is a caregiver-recorded statement, not continuous monitoring."],
                             "evidence_ids": ["baseline-evidence"],
                         },
                         "current": {
@@ -1230,5 +1232,7 @@ def test_companion_context_preserves_qualified_activity_baseline_and_measure_sco
     ability = functional["profiles"][0]["measure_profiles"]["demonstrated_ability"]
     assert required["baseline"]["provisional"] is False
     assert required["baseline"]["qualification"] == "coverage_qualified_personal_historical_baseline"
+    assert required["baseline"]["baseline_source"] == "derived_read_only_from_accepted_lcr_observations"
+    assert required["baseline"]["coverage_limitations"]
     assert ability["baseline"]["provisional"] is True
     assert functional["caregiver_follow_up_candidates"][0]["persisted_question"] is False
