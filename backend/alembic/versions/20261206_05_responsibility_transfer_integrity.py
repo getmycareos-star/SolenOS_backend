@@ -29,7 +29,7 @@ def upgrade() -> None:
         ("source_fingerprint", sa.String(length=64), None),
         ("rejection_reason", sa.Text(), None),
         ("rejected_at", sa.DateTime(timezone=True), None),
-        ("rejected_by_caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="SET NULL")),
+        ("rejected_by_caregiver_id", sa.String(), None),
         ("stale_reason", sa.Text(), None),
         ("stale_at", sa.DateTime(timezone=True), None),
     )
@@ -40,6 +40,21 @@ def upgrade() -> None:
         if foreign_key is not None:
             column.append_foreign_key(foreign_key)
         op.add_column(TABLE, column)
+
+    foreign_keys = inspect(bind).get_foreign_keys(TABLE)
+    if not any(
+        fk.get("constrained_columns") == ["rejected_by_caregiver_id"]
+        and fk.get("referred_table") == "caregivers"
+        for fk in foreign_keys
+    ):
+        op.create_foreign_key(
+            "fk_caregiver_responsibility_transfers_rejected_by",
+            TABLE,
+            "caregivers",
+            ["rejected_by_caregiver_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
 
     # The API serializes proposals by locking the source responsibility. Keep a
     # database-level invariant as the final guard against alternate writers.
