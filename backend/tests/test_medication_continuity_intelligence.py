@@ -180,3 +180,66 @@ def test_reported_dose_reduction_is_a_treatment_change_not_an_instruction_update
     assert result["counts"]["reported_treatment_changes"] == 1
     assert result["reported_treatment_changes"][0]["requires_confirmation"] is True
     assert result["medications"] == []
+
+
+def test_structured_daily_care_supply_issue_is_classified_and_linked_to_same_person_medication():
+    import json
+
+    event = SimpleNamespace(
+        id="daily-care-supply-event",
+        event_type="daily_care_entry",
+        title="Daily Care entry",
+        description=json.dumps({
+            "original_capture": {
+                "medications": [{
+                    "medication_id": "med-1",
+                    "medication_name": "Example medicine",
+                    "status": "out_of_stock",
+                    "note": "The pharmacy had no supply.",
+                }]
+            }
+        }),
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=["evidence-1"],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="unknown",
+    )
+    result = assess_medication_continuity([
+        assertion("medication_name", "Example medicine"),
+        assertion("medication_status", "active"),
+    ], [event])
+    issue = result["reported_availability_issues"][0]
+    assert result["counts"]["reported_availability_issues"] == 1
+    assert issue["medication_id"] == "med-1"
+    assert issue["medication_link_status"] == "linked_to_same_person_medication_assertion"
+    assert issue["reported_status"] == "out_of_stock"
+
+
+def test_structured_daily_care_missed_and_withheld_doses_remain_distinct():
+    import json
+
+    event = SimpleNamespace(
+        id="daily-care-administration-event",
+        event_type="daily_care_entry",
+        title="Daily Care entry",
+        description=json.dumps({
+            "original_capture": {
+                "medications": [
+                    {"medication_name": "Medicine A", "status": "missed", "dose": "5 mg"},
+                    {"medication_name": "Medicine B", "status": "withheld", "dose": "2 mg"},
+                    {"medication_name": "Medicine C", "status": "scheduled"},
+                ]
+            }
+        }),
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-1",
+        occurred_at_precision="unknown",
+    )
+    result = assess_medication_continuity([], [event])
+    assert result["counts"]["reported_missed_or_not_taken_doses"] == 1
+    assert result["counts"]["reported_withheld_doses"] == 1
+    assert result["counts"]["scheduled_doses_not_confirmed_as_given"] == 1
+    assert result["counts"]["administration_events"] == 2
