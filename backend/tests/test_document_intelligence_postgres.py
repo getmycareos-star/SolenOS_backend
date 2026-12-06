@@ -1711,7 +1711,10 @@ def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_obse
     person_id = f"doc-wellbeing-person-{suffix}"
     caregiver_id = f"doc-wellbeing-caregiver-{suffix}"
     evidence_id = f"doc-wellbeing-evidence-{suffix}"
-    source_text = "[Page 1]\nPatient drank 500 ml of water on 2026-12-04."
+    source_text = (
+        "[Page 1]\nPatient drank 500 ml of water on 2026-12-04.\n"
+        "Spouse drank 250 ml of water on 2026-12-04."
+    )
     quote = "Patient drank 500 ml of water on 2026-12-04."
     candidate = {
         "subject": "Patient",
@@ -1804,6 +1807,23 @@ def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_obse
                 source_text=source_text,
                 candidate=candidate,
                 duplicate_source=True,
+            ) is None
+            spouse_quote = "Spouse drank 250 ml of water on 2026-12-04."
+            spouse_candidate = {
+                "subject": "Spouse",
+                "observation": "Spouse drank 250 ml of water",
+                "source_quote": spouse_quote,
+            }
+            spouse_candidate["canonical_candidate"] = canonical_candidate(
+                spouse_candidate, document_id=evidence_id, source_text=source_text,
+            )
+            assert persist_document_wellbeing_observation(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                evidence_id=evidence_id,
+                source_text=source_text,
+                candidate=spouse_candidate,
             ) is None
             assert db.query(EvidenceObservation.id).filter(
                 EvidenceObservation.person_id == person_id,
