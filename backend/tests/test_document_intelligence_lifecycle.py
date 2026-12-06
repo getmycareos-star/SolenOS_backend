@@ -1477,3 +1477,20 @@ def test_unmatched_document_medication_question_is_not_created_without_explicit_
     finally:
         app.dependency_overrides.pop(get_db, None)
         Base.metadata.drop_all(bind=engine)
+
+
+@pytest.mark.parametrize(
+    ("source_text", "expected"),
+    [
+        ("The discharge summary says Metformin was discontinued.", "discontinuation_reported"),
+        ("The discharge summary says Metformin was restarted.", "restart_or_resumption_reported"),
+        ("The medicine was held pending review.", "temporary_hold_reported"),
+        ("Metformin was not discontinued.", None),
+        ("Do not stop Metformin.", None),
+        ("There was no discontinuation of Metformin.", None),
+        ("Metformin was not discontinued, but the dose changed to 10 mg.", "medication_instruction_change_reported"),
+        ("The dose was increased to 10 mg.", "medication_instruction_change_reported"),
+    ],
+)
+def test_reported_medication_change_kind_preserves_negation(source_text, expected):
+    assert intelligence_module._reported_medication_change_kind(source_text) == expected
