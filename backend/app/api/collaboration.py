@@ -11335,6 +11335,29 @@ async def companion_message(
             "An assigned open loop is unresolved while its status is open, waiting, deferred, blocked, review_abandoned, or pending_closure_verification; review_abandoned is not closure. "
             "A no_rows_returned or truncated status does not prove that no responsibilities or open loops exist."
         )
+        adaptation_preferences = caregiver_context.get("adaptation_preferences") or {}
+        if not greeting_only and isinstance(adaptation_preferences, dict):
+            if adaptation_preferences.get("response_length") == "short":
+                system_prompt += (
+                    " CAREGIVER PREFERENCE: Keep explanations brief and direct. "
+                    "Do not omit material safety information, uncertainty, or source attribution."
+                )
+            elif adaptation_preferences.get("response_length") == "expanded":
+                system_prompt += (
+                    " CAREGIVER PREFERENCE: Give fuller explanations when relevant, while keeping the answer focused "
+                    "and avoiding repeated information."
+                )
+            if adaptation_preferences.get("interaction_density") == "reduced":
+                system_prompt += (
+                    " CAREGIVER PREFERENCE: Reduce mental effort. Ask at most one focused question and offer at most "
+                    "one optional next step. Do not create a checklist unless the caregiver asks for one. "
+                    "Never hide urgent or safety-critical information."
+                )
+            if adaptation_preferences.get("reminder_tolerance") == "low":
+                system_prompt += (
+                    " CAREGIVER PREFERENCE: Do not suggest non-urgent reminders unless the caregiver asks. "
+                    "This preference never suppresses an urgent safety concern."
+                )
         language_names = {"en": "English", "es": "Spanish", "fr": "French"}
         selected_language = language_names[payload.language]
         system_prompt += (
