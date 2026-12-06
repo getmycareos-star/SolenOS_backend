@@ -2278,11 +2278,13 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                     },
                 })
             continue
-        dose_claim = accepted_current(("dose", "strength"))
+        dose_claim = accepted_current(("dose",))
+        strength_claim = accepted_current(("strength",))
         active_records.append({
             "medication_id": subject_id,
             "name": str(name_claim.asserted_value).strip(),
             "dose": str(dose_claim.asserted_value).strip() if dose_claim else None,
+            "strength": str(strength_claim.asserted_value).strip() if strength_claim else None,
             "status": "active",
             "record_status": "caregiver_reviewed_current_report",
             "epistemic_state": name_claim.epistemic_state,
@@ -2295,6 +2297,7 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                 "name": str(name_claim.id),
                 "status": str(status_claim.id),
                 "dose": str(dose_claim.id) if dose_claim else None,
+                "strength": str(strength_claim.id) if strength_claim else None,
             },
             "interpretation_limit": (
                 "Caregiver-reviewed report within its review window; this is not independent "
@@ -2361,7 +2364,27 @@ def medication_treatment_continuity_intelligence(
         .limit(500)
         .all()
     )
-    result = assess_medication_continuity(assertion_rows, medication_events)
+    reviewed_at_by_assertion: dict[str, datetime] = {}
+    assertion_ids = [str(row.id) for row in assertion_rows]
+    if assertion_ids and inspect(db.connection()).has_table("care_assertion_revisions"):
+        revisions = _table(db, "care_assertion_revisions")
+        revision_rows = db.execute(
+            select(
+                revisions.c.assertion_id,
+                revisions.c.changed_at,
+                revisions.c.revision_number,
+            ).where(
+                revisions.c.person_id == person_id,
+                revisions.c.assertion_id.in_(assertion_ids),
+            ).order_by(desc(revisions.c.revision_number))
+        ).mappings().all()
+        for revision in revision_rows:
+            reviewed_at_by_assertion.setdefault(str(revision["assertion_id"]), revision["changed_at"])
+    result = assess_medication_continuity(
+        assertion_rows,
+        medication_events,
+        reviewed_at_by_assertion=reviewed_at_by_assertion,
+    )
     result["source_coverage"] = {
         "assertions_returned": len(assertion_rows),
         "assertions_limit": 2000,
@@ -2503,7 +2526,7 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
         func.lower(CareAssertion.subject_type).in_(("medication", "medications")),
         CareAssertion.subject_id == subject_id,
         CareAssertion.assertion_kind == "current_state",
-    ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).all()
+    ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).with_for_update().all()
     if not rows:
         raise HTTPException(status_code=404, detail="Medication report not found or incomplete in this care record")
     if not caregiver_id:
@@ -2515,14 +2538,50 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
             detail="Medication review history is unavailable until the care-record revision migration is applied",
         )
     fields: dict[str, list[CareAssertion]] = {}
+    aliases = {
+        "name": "medication_name",
+        "medication_name": "medication_name",
+        "status": "medication_status",
+        "medication_status": "medication_status",
+        "medication_dose": "dose",
+        "prescribed_dose": "dose",
+        "medication_strength": "strength",
+    }
     for row in rows:
-        fields.setdefault(str(row.field).strip().lower(), []).append(row)
-    name_claims = fields.get("medication_name") or fields.get("name") or []
-    status_claims = fields.get("medication_status") or fields.get("status") or []
-    name_values = {" ".join(str(row.asserted_value or "").casefold().split()) for row in name_claims if row.assertion_status not in {"rejected", "superseded", "retracted", "withdrawn"}}
-    status_values = {" ".join(str(row.asserted_value or "").casefold().split()) for row in status_claims if row.assertion_status not in {"rejected", "superseded", "retracted", "withdrawn"}}
-    if len(name_values) > 1 or len(status_values) > 1:
-        raise HTTPException(status_code=409, detail="Conflicting medication reports must be resolved before review")
+        field = str(row.field).strip().lower()
+        fields.setdefault(aliases.get(field, field), []).append(row)
+    live_statuses = {"reported", "review_required", "accepted", "caregiver_reviewed"}
+    terminal_statuses = {"rejected", "superseded", "retracted", "withdrawn"}
+    conflicts = []
+    for field, claims in fields.items():
+        live_claims = [row for row in claims if str(row.assertion_status or "").casefold() in live_statuses]
+        values = {
+            " ".join(str(row.asserted_value or "").casefold().split())
+            for row in live_claims
+            if row.asserted_value is not None and str(row.asserted_value).strip()
+        }
+        if len(values) > 1:
+            conflicts.append(field)
+    if conflicts:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "medication_instruction_conflict",
+                "message": "Different live medication instructions are recorded. Confirm the current instructions with the prescriber or pharmacist before reviewing this record.",
+                "conflicting_fields": sorted(conflicts),
+            },
+        )
+    if any(str(row.assertion_status or "").casefold() not in live_statuses | terminal_statuses for row in rows):
+        raise HTTPException(status_code=409, detail="This medication report contains an unsupported review state")
+    if any(
+        str(row.epistemic_state or "").casefold() not in {"reported", "observed", "verified"}
+        for row in rows if str(row.assertion_status or "").casefold() in live_statuses
+    ):
+        raise HTTPException(status_code=409, detail="Uncertain or inferred medication details cannot be accepted as current")
+    name_claims = fields.get("medication_name") or []
+    status_claims = fields.get("medication_status") or []
+    name_values = {" ".join(str(row.asserted_value or "").casefold().split()) for row in name_claims if str(row.assertion_status or "").casefold() in live_statuses}
+    status_values = {" ".join(str(row.asserted_value or "").casefold().split()) for row in status_claims if str(row.assertion_status or "").casefold() in live_statuses}
     name_claim = name_claims[0] if name_claims else None
     status_claim = status_claims[0] if status_claims else None
     if not name_claim or not status_claim:
