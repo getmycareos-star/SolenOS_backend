@@ -16,6 +16,7 @@ from app.models.care import Evidence
 from app.models.care_continuity import CareAssertion, CareDeltaRun
 from app.models.collaboration import EvidenceUpload
 from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
+from app.models.uncertainty import OpenQuestion
 
 main_module = importlib.import_module("app.main")
 intelligence_module = importlib.import_module("app.api.document_intelligence")
@@ -1341,3 +1342,115 @@ def test_document_medication_comparison_does_not_infer_missing_frequency_or_rout
         {"strength": "250 mg", "dose": "5 mg"},
     )
     assert conflicts == []
+
+
+def test_unmatched_discharge_medication_change_creates_idempotent_professional_question_without_promoting_medication():
+    Base.metadata.create_all(bind=engine)
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+        session_data = create_record(client, "Unmatched discharge medication caregiver")
+        source_text = "The discharge plan says the prescriber discontinued Example medicine."
+        evidence_id = save_original(session_data, source_text)
+        db = Session()
+        try:
+            upload = db.query(EvidenceUpload).filter_by(evidence_id=evidence_id).one()
+            candidate = {
+                "field_type": "medication",
+                "subject": "Example medicine",
+                "observation": "The prescriber discontinued Example medicine.",
+                "source_quote": "The prescriber discontinued Example medicine.",
+                "page_number": 2,
+                "canonical_candidate": {
+                    "candidate_id": "candidate-discharge-medication-1",
+                    "medication_details": {"strength": None, "dosage_instructions": None},
+                },
+            }
+            question_id = intelligence_module._persist_unmatched_document_medication_question(
+                db,
+                person_id=session_data["person"]["id"],
+                caregiver_id=session_data["caregiver"]["id"],
+                evidence_id=evidence_id,
+                analysis_id="analysis-discharge-medication-1",
+                upload=upload,
+                candidate=candidate,
+                matching_status="no_exact_name_match",
+            )
+            assert question_id
+            db.commit()
+
+            question = db.query(OpenQuestion).filter_by(id=question_id).one()
+            assert question.subject_type == "medication_report"
+            assert question.claim_id is None
+            assert question.status == "open"
+            assert question.evidence_ids == [evidence_id]
+            assert question.context[0]["reported_medication_name"] == "Example medicine"
+            assert question.context[0]["matching_status"] == "no_exact_name_match"
+            assert "has not been matched" in question.question
+
+            replay_id = intelligence_module._persist_unmatched_document_medication_question(
+                db,
+                person_id=session_data["person"]["id"],
+                caregiver_id=session_data["caregiver"]["id"],
+                evidence_id=evidence_id,
+                analysis_id="analysis-discharge-medication-1",
+                upload=upload,
+                candidate=candidate,
+                matching_status="no_exact_name_match",
+            )
+            db.commit()
+            assert replay_id == question_id
+            assert db.query(OpenQuestion).filter_by(
+                person_id=session_data["person"]["id"],
+                subject_type="medication_report",
+                status="open",
+            ).count() == 1
+            assert db.query(CareAssertion).filter_by(
+                person_id=session_data["person"]["id"],
+                subject_type="medication",
+                field="medication_status",
+            ).count() == 0
+        finally:
+            db.close()
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=engine)
+
+
+def test_unmatched_document_medication_question_is_not_created_without_explicit_change_language():
+    Base.metadata.create_all(bind=engine)
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+        session_data = create_record(client, "Unchanged discharge medication caregiver")
+        source_text = "The discharge plan lists Example medicine."
+        evidence_id = save_original(session_data, source_text)
+        db = Session()
+        try:
+            upload = db.query(EvidenceUpload).filter_by(evidence_id=evidence_id).one()
+            question_id = intelligence_module._persist_unmatched_document_medication_question(
+                db,
+                person_id=session_data["person"]["id"],
+                caregiver_id=session_data["caregiver"]["id"],
+                evidence_id=evidence_id,
+                analysis_id="analysis-discharge-medication-2",
+                upload=upload,
+                candidate={
+                    "field_type": "medication",
+                    "subject": "Example medicine",
+                    "observation": "The discharge plan lists Example medicine.",
+                    "source_quote": "The discharge plan lists Example medicine.",
+                    "canonical_candidate": {"candidate_id": "candidate-discharge-medication-2"},
+                },
+                matching_status="no_exact_name_match",
+            )
+            assert question_id is None
+            assert db.query(OpenQuestion).filter_by(
+                person_id=session_data["person"]["id"],
+                subject_type="medication_report",
+            ).count() == 0
+        finally:
+            db.close()
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=engine)
