@@ -105,6 +105,28 @@ def _open_loop_context(row) -> dict:
     }
 
 
+def _safe_adaptation_capacity(event) -> dict | None:
+    """Expose only a recent, explicitly caregiver-reported capacity check-in."""
+    if event is None or _enum_value(getattr(event, "source", None)) != "caregiver_report":
+        return None
+    data = getattr(event, "event_data", None)
+    if not isinstance(data, dict):
+        return None
+    capacity = data.get("capacity")
+    available_time = data.get("available_time")
+    if capacity not in {"very_limited", "limited", "normal", "unknown"}:
+        return None
+    if available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
+        return None
+    occurred_at = _iso_value(getattr(event, "occurred_at", None))
+    return {
+        "capacity": capacity,
+        "available_time": available_time,
+        "reported_at": occurred_at,
+        "source": "caregiver_report",
+    }
+
+
 def _safe_adaptation_preferences(value) -> dict:
     """Return only caregiver-selected presentation preferences, never inferred burden."""
     if not isinstance(value, dict):
@@ -137,6 +159,7 @@ def build_companion_caregiver_context(
     authenticated_account_id: str | None = None,
     notification_preferences=None,
     adaptation_profile=None,
+    adaptation_capacity=None,
     active_roles=None,
     active_roles_truncated: bool = False,
     active_responsibilities=None,
@@ -245,6 +268,7 @@ def build_companion_caregiver_context(
         "measurement_system": _clean(getattr(caregiver, "measurement_system", None), limit=24),
         "communication_style": _clean(getattr(caregiver, "communication_style", None), limit=24),
         "adaptation_preferences": _safe_adaptation_preferences(getattr(adaptation_profile, "preferences", None)),
+        "caregiver_capacity": _safe_adaptation_capacity(adaptation_capacity),
         "notification_preferences": ({
             "quiet_hours_enabled": bool(getattr(notification_preferences, "quiet_hours_enabled", False)),
             "quiet_hours_start": _clean(getattr(notification_preferences, "quiet_hours_start", None), limit=5),
