@@ -2585,8 +2585,6 @@ def _wellbeing_projection(db, person_id):
 
 
 def test_postgres_wellbeing_patterns_preserve_person_scope_and_correction_lineage():
-    from app.core.database import SessionLocal as DefaultSessionLocal
-
     db = TestingSessionLocal()
     try:
         person_a, caregiver_a = make_person(db, "wellbeing-a")
@@ -2632,11 +2630,13 @@ def test_postgres_wellbeing_patterns_preserve_person_scope_and_correction_lineag
         )
         db.commit()
         corrected = evaluate_wellbeing_patterns(_wellbeing_projection(db, person_a.id), NOW)
-        for item in corrected:
-            if item.get("pattern_type") == "wellbeing_domain_recurrence":
-                assert "obs-wb-a-appetite-1" not in {
-                    record["record_id"] for record in item["records"]
-                }
+        corrected_refs = [
+            record["record_id"]
+            for item in corrected
+            for record in item.get("records", [])
+        ]
+        assert "obs-wb-a-appetite-1" not in corrected_refs
+        assert "obs-wb-a-appetite-corrected" in corrected_refs
     finally:
         db.close()
 
