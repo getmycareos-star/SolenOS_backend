@@ -17,9 +17,10 @@ from app.models.care import Evidence, CareEvent
 from app.models.care_continuity import (
     CareAssertion, CareContinuityExecutionReceipt, CareStateRevision,
     EvidenceClaimDependency, EvidenceFreshnessAssessment,
-    EvidenceObservation, EvidenceSourceRelationship, TRACKED_TABLES,
+    EvidenceCompletenessAssessment, EvidenceObservation,
+    EvidenceSourceRelationship, TRACKED_TABLES,
 )
-from app.models.uncertainty import Contradiction, InformationGap
+from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 
 
 POLICY_VERSION = "information-integrity-overview.v1"
@@ -165,6 +166,49 @@ def build_information_integrity_overview(
         if str(getattr(row.lifecycle_status, "value", row.lifecycle_status) or "").casefold()
         in {"open", "reopened", "partially_resolved"}
     ]
+
+    open_questions = (
+        db.query(OpenQuestion)
+        .filter(OpenQuestion.person_id == person_id)
+        .order_by(OpenQuestion.asked_at.desc(), OpenQuestion.id.asc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    open_questions_truncated = len(open_questions) > bounded_limit
+    open_questions = open_questions[:bounded_limit]
+    question_status_counts = Counter(str(row.status or "unclassified").casefold() for row in open_questions)
+    terminal_question_statuses = {"answered", "closed", "dismissed", "withdrawn", "cancelled", "not_applicable"}
+    unresolved_questions = [
+        row for row in open_questions
+        if str(row.status or "unclassified").casefold() not in terminal_question_statuses
+    ]
+
+    completeness = (
+        db.query(EvidenceCompletenessAssessment)
+        .filter(EvidenceCompletenessAssessment.person_id == person_id)
+        .order_by(EvidenceCompletenessAssessment.assessed_at.desc(), EvidenceCompletenessAssessment.id.desc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    completeness_truncated = len(completeness) > bounded_limit
+    completeness = completeness[:bounded_limit]
+    latest_completeness: dict[tuple[str, str, str], Any] = {}
+    for row in completeness:
+        latest_completeness.setdefault(
+            (str(row.subject_type), str(row.subject_id), str(row.policy_id)), row
+        )
+    completeness_status_counts = Counter(
+        str(row.assessment_status or "unclassified").casefold()
+        for row in latest_completeness.values()
+    )
+    semantic_sufficiency_counts = Counter(
+        str(row.semantic_sufficiency or "unclassified").casefold()
+        for row in latest_completeness.values()
+    )
+    incomplete_completeness_assessments = sum(
+        count for status, count in completeness_status_counts.items()
+        if status in {"partial", "missing", "undetermined", "unclassified"}
+    )
 
     observations = (
         db.query(EvidenceObservation)
@@ -358,13 +402,17 @@ def build_information_integrity_overview(
         warnings.append("Conflicting information remains unresolved or only partly resolved.")
     if open_gaps:
         warnings.append("The record contains open or partly resolved information gaps.")
+    if unresolved_questions:
+        warnings.append("The record contains open or unclassified questions that may represent unresolved information needs.")
+    if incomplete_completeness_assessments:
+        warnings.append("One or more purpose-specific evidence completeness assessments are partial, missing, or undetermined.")
     if invalid_dependency_edges:
         warnings.append("One or more claim dependency edges do not resolve inside this person's record.")
     if pending_receipts:
         warnings.append("One or more care-continuity executions have pending or failed stages.")
     if assertions_without_revision:
         warnings.append("Some active assertions have no matching care-state revision in the available revision history.")
-    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated)):
+    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated)):
         warnings.append("One or more integrity collections reached the requested bound; counts are incomplete.")
 
     return {
@@ -413,6 +461,20 @@ def build_information_integrity_overview(
         "information_gaps": {
             "examined": len(gaps),
             "open_or_partial": len(open_gaps),
+        },
+        "open_questions": {
+            "examined": len(open_questions),
+            "status_counts": dict(question_status_counts),
+            "unresolved_or_unclassified": len(unresolved_questions),
+            "truncated": open_questions_truncated,
+        },
+        "completeness": {
+            "latest_assessments_by_subject_policy": len(latest_completeness),
+            "latest_status_counts": dict(completeness_status_counts),
+            "semantic_sufficiency_counts": dict(semantic_sufficiency_counts),
+            "partial_missing_or_undetermined": incomplete_completeness_assessments,
+            "assessments_truncated": completeness_truncated,
+            "interpretation_limit": "Completeness assessments measure the declared purpose-specific linked-field checklist only; semantic sufficiency remains separately classified and is not inferred.",
         },
         "observations": {
             "examined": len(observations),
