@@ -824,7 +824,11 @@ def fulfil_approved_correction(
     if isinstance(pending_storage_keys, list) and pending_storage_keys:
         try:
             for storage_key in pending_storage_keys:
-                delete_document_object("s3", str(storage_key))
+                delete_document_object(
+                    "s3",
+                    str(storage_key),
+                    expected_person_id=row.person_id,
+                )
         except Exception as exc:
             raise HTTPException(
                 status_code=503,
@@ -1469,7 +1473,11 @@ def fulfil_approved_deletion(
         if storage_cleanup_keys:
             try:
                 for storage_key in storage_cleanup_keys:
-                    delete_document_object("s3", storage_key)
+                    delete_document_object(
+                        "s3",
+                        storage_key,
+                        expected_person_id=person_id,
+                    )
             except Exception as exc:
                 raise HTTPException(
                     status_code=503,
