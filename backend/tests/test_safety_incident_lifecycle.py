@@ -12,6 +12,7 @@ from app.services.safety_incident_lifecycle import (
     validate_hazard_mitigation,
     validate_supervision_review,
     hazard_resolution_block_reason,
+    incident_follow_up_resolution_block_reason,
     validate_follow_up_creation,
     validate_follow_up_status_change,
     validate_follow_up_reassignment,
@@ -851,3 +852,26 @@ def test_orphan_safety_update_is_not_silently_discarded():
     assert len(incidents) == 1
     assert incidents[0]["category"] == "unknown"
     assert incidents[0]["journal_integrity_status"] == "review_required"
+def incident_follow_ups_closed(incident):
+    return incident_follow_up_resolution_block_reason(incident) is None
+
+
+
+
+def test_incident_cannot_be_resolved_or_dismissed_while_follow_ups_are_open():
+    incident = {
+        "follow_ups": [
+            {"follow_up_id": "f1", "status": "completed"},
+            {"follow_up_id": "f2", "status": "awaiting_acceptance"},
+            {"follow_up_id": "f3", "status": "blocked"},
+        ],
+    }
+    reason = incident_follow_up_resolution_block_reason(incident)
+    assert reason is not None
+    assert "2 safety follow-up(s) are still open" in reason
+    assert incident_follow_ups_closed({
+        "follow_ups": [
+            {"status": "completed"},
+            {"status": "cancelled"},
+        ],
+    }) is True
