@@ -154,7 +154,7 @@ def validate_healthcare_interaction_evidence_references(db, person_id: str, payl
     if not isinstance(interaction, dict):
         return set()
     evidence_ids: set[str] = set()
-    for collection in ("recommendations", "investigations", "referrals", "discharge_instructions"):
+    for collection in ("recommendations", "investigations", "referrals", "discharge_instructions", "questions"):
         items = interaction.get(collection)
         if not isinstance(items, list):
             continue
