@@ -116,6 +116,13 @@ def build_information_integrity_overview(
         and not row.source_conversation_id
         and not row.source_message_id
         and not row.source_proposal_id
+        and not (
+            str(row.assertion_status or "").casefold() in {"accepted", "caregiver_reviewed"}
+            and str(row.epistemic_state or "reported").casefold() == "reported"
+            and bool(row.created_by_caregiver_id)
+            and bool(str(row.source_label or "").strip())
+            and bool(str(row.source_text or "").strip())
+        )
     )
     active_unverified_reports = sum(
         1 for row in active_assertions
