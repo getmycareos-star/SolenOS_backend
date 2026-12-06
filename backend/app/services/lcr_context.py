@@ -21,9 +21,9 @@ from sqlalchemy import MetaData, String, Table, and_, case, cast, desc, exists, 
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.models.care_continuity import CareStateRevision
+from app.models.care_continuity import CareStateRevision, EvidenceReviewRecord
 from app.models.care import Evidence
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.services.epistemic_contract import assertion_information_status
 from app.core.personal_baseline_taxonomy import MONITORING_DIMENSIONS
 
@@ -1062,6 +1062,11 @@ def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, st
             )
     if source_name == "evidence_observations":
         source_status = str(item.get("evidence_status") or item.get("source_status") or "").casefold()
+        if source_status == "source_review_blocked":
+            return (
+                "observation_source_review_blocked",
+                "A source review found this document insufficient or contested. Keep the observation for context, but do not use it to support a current wellbeing pattern.",
+            )
         if source_status in RETIRED_EVIDENCE_STATUSES:
             return (
                 "historical_observation_source_retired",
@@ -2609,6 +2614,12 @@ def build_lcr_context(
                         str(row.id): (str(row.person_id), row.evidence_status)
                         for row in source_rows
                     }
+                    review_rows = db.query(EvidenceReviewRecord).filter(
+                        EvidenceReviewRecord.person_id == str(person_id),
+                        EvidenceReviewRecord.evidence_id.in_(source_ids),
+                        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+                    ).order_by(EvidenceReviewRecord.created_at.asc()).all()
+                    blocked_source_ids = blocked_by_latest_source_reviews(review_rows, source_ids)
                 for item in items:
                     evidence_id = str(item.get("evidence_id") or "")
                     source_row = source_status_by_id.get(evidence_id)
@@ -2618,6 +2629,8 @@ def build_lcr_context(
                     else:
                         item["evidence_person_id"] = source_row[0]
                         item["evidence_status"] = source_row[1]
+                        if evidence_id in blocked_source_ids:
+                            item["source_status"] = "source_review_blocked"
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         source_name, item
                     )
