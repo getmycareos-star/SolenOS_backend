@@ -1175,8 +1175,9 @@ def test_functional_extraction_does_not_infer_assistance_severity_from_generic_h
         observation_text="I helped her bathe this morning.",
     )
     assert result is not None
-    assert result["attribute"] == "bathing.assistance_received"
+    assert result["attribute"] == "bathing.assistance_level"
     assert result["normalized_value"] == "assistance_unspecified"
+    assert "assistance_required" in json.loads(result["context"])
     assert "assistance_required" not in json.loads(result["context"])
 
 
@@ -1189,3 +1190,36 @@ def test_functional_extraction_does_not_treat_refusal_or_nonperformance_as_inabi
         assert normalize_source_grounded_functional_detail(
             source_text=statement, observation_text=statement,
         ) is None
+
+
+
+def test_functional_extraction_does_not_misread_negated_independence_as_independent():
+    for statement in (
+        "Mum is not independent when dressing.",
+        "Dad is no longer independent when bathing.",
+        "She cannot dress herself independently.",
+    ):
+        result = normalize_source_grounded_functional_detail(
+            source_text=statement, observation_text=statement,
+        )
+        assert result is None
+
+
+def test_functional_extraction_recognizes_caregiver_prompting_and_oral_hygiene():
+    statement = "I have to remind Mum to brush her teeth every morning."
+    result = normalize_source_grounded_functional_detail(
+        source_text=statement, observation_text=statement,
+    )
+    assert result is not None
+    assert result["attribute"] == "bathing.assistance_level"
+    assert result["normalized_value"] == "verbal_prompting"
+
+
+def test_functional_extraction_records_help_received_without_inventing_required_level():
+    statement = "I had to help her wash this morning."
+    result = normalize_source_grounded_functional_detail(
+        source_text=statement, observation_text=statement,
+    )
+    assert result is not None
+    assert result["attribute"] == "bathing.assistance_received"
+    assert result["normalized_value"] == "assistance_unspecified"

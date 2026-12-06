@@ -215,7 +215,7 @@ def normalize_source_grounded_functional_detail(
         return None
 
     activities = {
-        "bathing": r"\b(?:bathing|bathe|bath|showering|shower|washing|wash herself|wash himself|personal hygiene)\b",
+        "bathing": r"\b(?:bathing|bathe|bath|showering|shower|washing|wash herself|wash himself|personal hygiene|brushing (?:her|his|their) teeth|brush (?:her|his|their) teeth|oral hygiene|grooming)\b",
         "dressing": r"\b(?:dressing|dress herself|dress himself|get dressed|get herself dressed|get himself dressed|getting dressed|put on (?:her|his|their) clothes)\b",
         "eating": r"\b(?:eating|eat|feeding|feed herself|feed himself|using utensils|use utensils|swallowing)\b",
         "mobility": r"\b(?:walking|walk|standing|stand|transferring|transfer|getting out of bed|getting up|moving around|stairs)\b",
@@ -239,12 +239,18 @@ def normalize_source_grounded_functional_detail(
     normalized_value = None
 
     # Explicit statements about the person's ability take precedence over
-    # assistance supplied by a caregiver. They are retained as separate fields.
-    if re.search(r"\b(?:independent(?:ly)? with difficulty|with difficulty but (?:did it|completed it) (?:alone|independently))\b", text):
+    # assistance supplied by a caregiver. A negated ability statement must
+    # never be mistaken for a positive independent observation.
+    ability_negated = bool(re.search(
+        r"\b(?:not independent|is not independent|isn't independent|no longer independent|"
+        r"cannot .*? independently|can't .*? independently|unable to .*? independently)\b",
+        text,
+    ))
+    if not ability_negated and re.search(r"\b(?:independent(?:ly)? with difficulty|with difficulty but (?:did it|completed it) (?:alone|independently))\b", text):
         attribute_suffix = "ability"
         normalized_value = "independent_with_difficulty"
         functional_context["demonstrated_ability"] = normalized_value
-    elif re.search(r"\b(?:independent(?:ly)?|without (?:any )?(?:help|assistance)|does not need help|doesn't need help|no assistance required)\b", text):
+    elif not ability_negated and re.search(r"\b(?:independent(?:ly)?|without (?:any )?(?:help|assistance)|does not need help|doesn't need help|no assistance required)\b", text):
         attribute_suffix = "ability"
         normalized_value = "independent"
         functional_context["demonstrated_ability"] = normalized_value
@@ -254,8 +260,8 @@ def normalize_source_grounded_functional_detail(
             ("substantial_assistance", r"\b(?:needs substantial assistance|requires substantial assistance|caregiver does most of the|caregiver performs most of the)\b"),
             ("partial_physical_assistance", r"\b(?:needs physical help|requires physical assistance|needs hands-on help|requires hands-on assistance|needs help with (?:some|part of) the steps)\b"),
             ("supervision", r"\b(?:needs supervision|requires supervision|must be supervised|needs someone to stay with (?:her|him|them))\b"),
-            ("verbal_prompting", r"\b(?:needs reminders|requires reminders|needs prompting|requires prompting|needs verbal prompts|requires verbal prompts|must be reminded)\b"),
-            ("assistance_unspecified", r"\b(?:needs help|needed help|requires help|requires assistance|needed assistance|had to help|helped (?:her|him|them)|assisted (?:her|him|them)|guided (?:her|him|them) through)\b"),
+            ("verbal_prompting", r"\b(?:needs reminders|requires reminders|needs prompting|requires prompting|needs verbal prompts|requires verbal prompts|must be reminded|(?:i|we|caregiver) (?:have|has|had) to (?:remind|prompt) (?:her|him|them|mum|mom|dad|the person|my (?:mother|father|parent))|(?:i|we) need to (?:remind|prompt) (?:her|him|them|mum|mom|dad|the person|my (?:mother|father|parent)))\b"),
+            ("assistance_unspecified", r"\b(?:needs help|needed help|requires help|requires assistance|needed assistance|had to help|have to help|has to help|help(?:ed)? (?:her|him|them)|assist(?:ed)? (?:her|him|them)|guid(?:e|ed) (?:her|him|them) through)\b"),
         )
         required = next(
             (level for level, pattern in required_patterns if re.search(pattern, text)),
