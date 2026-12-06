@@ -504,6 +504,13 @@ def compute_learning_aggregates(
         fingerprint = hashlib.sha256(
             f"{workflow}:{event_name}:{window_end.date().isoformat()}".encode()
         ).hexdigest()
+        existing = db.query(LearningAggregate).filter_by(fingerprint=fingerprint).with_for_update().first()
+        if existing and (
+            existing.event_count != int(event_count)
+            or existing.distinct_people != int(distinct_people)
+        ):
+            db.query(LearningImprovement).filter_by(aggregate_id=existing.id).delete(synchronize_session=False)
+            existing.status = "needs_review"
         statement = pg_insert(LearningAggregate.__table__).values(
             id=str(uuid.uuid4()), workflow=workflow, event_name=event_name,
             event_count=int(event_count), distinct_people=int(distinct_people),
@@ -540,6 +547,13 @@ def compute_learning_aggregates(
         fingerprint = hashlib.sha256(
             f"{workflow}:{event_name}:{window_end.date().isoformat()}".encode()
         ).hexdigest()
+        existing = db.query(LearningAggregate).filter_by(fingerprint=fingerprint).with_for_update().first()
+        if existing and (
+            existing.event_count != int(event_count)
+            or existing.distinct_people != int(distinct_people)
+        ):
+            db.query(LearningImprovement).filter_by(aggregate_id=existing.id).delete(synchronize_session=False)
+            existing.status = "needs_review"
         statement = pg_insert(LearningAggregate.__table__).values(
             id=str(uuid.uuid4()), workflow=workflow, event_name=event_name,
             event_count=int(event_count), distinct_people=int(distinct_people),
