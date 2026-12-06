@@ -619,7 +619,7 @@ def _persist_medication_document_conflict_question(
     if not subject or not quote:
         return None
     change_language = re.search(
-        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|strength changed|new strength|different strength|new formulation|route changed|frequency changed|schedule changed|new instructions|new prescription|new medication)\b",
+        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|strength changed|new strength|different strength|new formulation|route changed|frequency changed|schedule changed|new instructions|new prescription|new medication|restart|restarted|resume|resumed)\b",
         (quote + " " + observation).casefold(),
     )
     normalize = lambda value: re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
