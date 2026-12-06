@@ -687,3 +687,39 @@ def test_care_profile_inference_state_is_durable_scoped_and_server_identified():
     isolated = client.get("/api/v1/caregiver/adaptation/care-profile", headers=other_headers)
     assert isolated.status_code == 200
     assert isolated.json() == {"version": 0, "care_profile_state": None}
+
+
+def test_duration_baselines_require_consent_and_are_caregiver_scoped():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Duration baseline recipient", "caregiver_name": "Duration baseline caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    first = created.json()
+    headers = {"Authorization": f"Bearer {first['access_token']}"}
+    payload = {
+        "workflow": "daily_care", "task_key": "record_daily_update",
+        "baseline_seconds": 180, "baseline_method": "timed_observation",
+        "sample_count": 3,
+    }
+    denied = client.post("/api/v1/caregiver/adaptation/duration-baselines", headers=headers, json=payload)
+    assert denied.status_code == 403
+
+    with Session() as db:
+        db.add(ConsentRecord(
+            id=str(uuid.uuid4()), person_id=first["person"]["id"],
+            caregiver_id=first["caregiver"]["id"],
+            medical_disclaimer_acknowledged=True, privacy_model_acknowledged=True,
+            multi_caregiver_acknowledged=True, no_advertising_acknowledged=True,
+            data_improvement_consent=True, accepted_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+
+    saved = client.post("/api/v1/caregiver/adaptation/duration-baselines", headers=headers, json=payload)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["baseline_seconds"] == 180
+    listed = client.get("/api/v1/caregiver/adaptation/duration-baselines", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["items"][0]["task_key"] == "record_daily_update"
+    assert listed.json()["items"][0]["baseline_method"] == "timed_observation"
