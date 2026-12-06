@@ -15,6 +15,7 @@ from sqlalchemy import text
 from app.api.collaboration import _scope
 from app.core.database import get_db
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 
 router = APIRouter(tags=["caregiver adaptation"])
 
@@ -233,3 +234,59 @@ def list_caregiver_adaptation_events(
         "event_data": item.event_data, "occurred_at": item.occurred_at.isoformat(),
         "recorded_at": item.recorded_at.isoformat(),
     } for item in rows]}
+
+
+@router.get("/caregiver/adaptation/family-capacity")
+def get_family_capacity_summary(request: Request, db: Session = Depends(get_db)):
+    """Summarize only explicit availability and accepted responsibilities.
+
+    Membership in a care team is not evidence that somebody is available or
+    willing to take on work. Inferred and unconfirmed assignments stay separate.
+    """
+    person_id, _caregiver_id = _scope(request, db, required_permission="view_lcr")
+    profiles = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id
+    ).all()
+    profile_ids = [str(profile.id) for profile in profiles]
+    responsibilities = []
+    if profile_ids:
+        responsibilities = db.query(CaregiverResponsibility).filter(
+            CaregiverResponsibility.person_id == person_id,
+            CaregiverResponsibility.caregiver_id.in_(profile_ids),
+        ).all()
+
+    availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": 0}
+    for profile in profiles:
+        status = getattr(profile.availability_status, "value", profile.availability_status)
+        availability[status if status in availability else "unknown"] += 1
+
+    accepted = 0
+    pending = 0
+    unassigned = 0
+    gaps = 0
+    distribution: dict[str, int] = {}
+    for item in responsibilities:
+        status = getattr(item.status, "value", item.status)
+        acceptance = getattr(item.acceptance_status, "value", item.acceptance_status)
+        if status == "gap":
+            gaps += 1
+        elif status == "unassigned":
+            unassigned += 1
+        elif status in {"active", "joint", "temporary"} and acceptance == "explicit":
+            accepted += 1
+            distribution[item.responsibility_type] = distribution.get(item.responsibility_type, 0) + 1
+        elif status in {"active", "joint", "temporary"} and acceptance in {"inferred", "unconfirmed", "unknown"}:
+            pending += 1
+
+    return {
+        "caregiver_count": len(profiles),
+        "availability": availability,
+        "responsibilities": {
+            "explicitly_accepted": accepted,
+            "pending_confirmation": pending,
+            "unassigned": unassigned,
+            "identified_gaps": gaps,
+            "by_type": distribution,
+        },
+        "interpretation": "Only explicitly stated availability and accepted responsibilities are counted. Being listed as a caregiver does not mean someone is available to help.",
+    }
