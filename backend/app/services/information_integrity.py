@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy import func
 
-from app.models.care import Evidence, CareEvent
+from app.models.care import Evidence, CareEvent, Correction
 from app.models.care_continuity import (
     CareAssertion, CareContinuityExecutionReceipt, CareStateRevision,
     EvidenceClaimDependency, EvidenceFreshnessAssessment,
@@ -302,6 +302,25 @@ def build_information_integrity_overview(
         latest_freshness.setdefault((str(row.evidence_id), str(row.policy_id)), row)
     freshness_counts = Counter(str(row.freshness_status or "unclassified") for row in latest_freshness.values())
 
+    corrections = (
+        db.query(Correction)
+        .filter(Correction.person_id == person_id)
+        .order_by(Correction.created_at.desc(), Correction.id.asc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    corrections_truncated = len(corrections) > bounded_limit
+    corrections = corrections[:bounded_limit]
+    correction_status_counts = Counter(
+        str(row.processing_status or "legacy_unverified").casefold()
+        for row in corrections
+    )
+    correction_attention_statuses = {"queued", "processing", "retry_scheduled", "failed", "legacy_unverified"}
+    corrections_needing_attention = sum(
+        count for status, count in correction_status_counts.items()
+        if status in correction_attention_statuses
+    )
+
     revisions = (
         db.query(CareStateRevision)
         .filter(CareStateRevision.person_id == person_id)
@@ -419,7 +438,9 @@ def build_information_integrity_overview(
         warnings.append("One or more care-continuity executions are pending, failed, blocked, or awaiting review.")
     if assertions_without_revision:
         warnings.append("Some active assertions have no matching care-state revision in the available revision history.")
-    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated)):
+    if corrections_needing_attention:
+        warnings.append("Some corrections are queued, processing, failed, or have legacy-unverified application status.")
+    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated)):
         warnings.append("One or more integrity collections reached the requested bound; counts are incomplete.")
 
     return {
@@ -432,7 +453,7 @@ def build_information_integrity_overview(
         "trust_score": None,
         "coverage": {
             "bounded_limit": bounded_limit,
-            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated)),
+            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated)),
             "revision_tables_declared_tracked": len(TRACKED_TABLES),
             "revision_rows_examined": len(revisions),
             "active_assertions_without_revision": len(assertions_without_revision),
@@ -518,6 +539,13 @@ def build_information_integrity_overview(
             "late_recorded_assertions_after_observation": late_recorded_assertions,
             "late_recorded_observations_after_event": late_recorded_observations,
             "interpretation_limit": "Counts identify non-exact, approximate, date-only, unknown, or legacy precision; they do not prove that exact timestamps are accurate. Recording delay compares the event clock with the best available report/record clock and does not infer when a caregiver first knew the information.",
+        },
+        "corrections": {
+            "examined": len(corrections),
+            "processing_status_counts": dict(correction_status_counts),
+            "queued_processing_failed_or_legacy_unverified": corrections_needing_attention,
+            "truncated": corrections_truncated,
+            "interpretation_limit": "A saved correction is not assumed to have completed downstream reassessment; inspect its processing state and linked revision history.",
         },
         "reconciliation": {
             "incomplete_execution_receipts": pending_receipts,
