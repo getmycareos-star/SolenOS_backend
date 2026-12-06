@@ -19,6 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db, SessionLocal
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.models.anonymous_session import AnonymousSession
+from app.models.care import Evidence
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
@@ -234,6 +236,53 @@ def _scope(request: Request, db: Session) -> tuple[str, str]:
     if session is None:
         raise HTTPException(status_code=401, detail="Session is invalid or expired")
     return str(session.person_id), str(session.caregiver_id)
+
+
+def _healthcare_source_evidence_state(db: Session, person_id: str, loop: OpenLoopRecord) -> dict[str, Any]:
+    """Expose whether healthcare follow-through still relies on usable source evidence."""
+    if loop.source_type != "appointment_workspace_follow_up":
+        return {}
+    evidence_ids = list(dict.fromkeys(
+        str(value)
+        for item in (loop.evidence or [])
+        if isinstance(item, dict)
+        for value in (
+            list(item.get("evidence_ids") or [])
+            + list((item.get("clarification_assessment") or {}).get("evidence_ids") or [])
+            if isinstance(item.get("clarification_assessment") or {}, dict)
+            else list(item.get("evidence_ids") or [])
+        )
+        if value
+    ))
+    if not evidence_ids:
+        return {
+            "linked_evidence": [],
+            "source_review_state": "no_linked_source",
+            "requires_source_review": False,
+        }
+    rows = db.query(Evidence.id, Evidence.evidence_status).filter(
+        Evidence.person_id == str(person_id),
+        Evidence.id.in_(evidence_ids),
+    ).all()
+    by_id = {str(row[0]): row[1] for row in rows}
+    linked = []
+    requires_review = False
+    for evidence_id in evidence_ids:
+        if evidence_id not in by_id:
+            state = "missing_or_not_accessible"
+            requires_review = True
+        else:
+            raw_status = by_id[evidence_id]
+            status = str(getattr(raw_status, "value", raw_status) or "active").casefold()
+            state = "retired_or_withdrawn" if status in RETIRED_EVIDENCE_STATUSES else status
+            if state == "retired_or_withdrawn":
+                requires_review = True
+        linked.append({"evidence_id": evidence_id, "state": state})
+    return {
+        "linked_evidence": linked,
+        "source_review_state": "review_required" if requires_review else "linked_sources_current",
+        "requires_source_review": requires_review,
+    }
 
 
 def _snapshot(loop):
@@ -891,7 +940,9 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
                     "dependency_review_required": bool(prerequisite.dependency_review_required),
                 })
         loop._mandatory_blockers = blockers
-        items.append(_snapshot(loop))
+        item = _snapshot(loop)
+        item.update(_healthcare_source_evidence_state(db, person_id, loop))
+        items.append(item)
     return {"items": items, "limit": limit, "offset": offset, "count": total}
 
 
@@ -912,7 +963,9 @@ def get_loop(loop_id: str, request: Request, db: Session = Depends(get_db)):
                 "dependency_review_required": bool(prerequisite.dependency_review_required),
             })
     loop._mandatory_blockers = blockers
-    return {"loop": _snapshot(loop), "history": [
+    loop_payload = _snapshot(loop)
+    loop_payload.update(_healthcare_source_evidence_state(db, person_id, loop))
+    return {"loop": loop_payload, "history": [
         {"id": e.id, "event_type": e.event_type, "before_state": e.before_state, "after_state": e.after_state,
          "evidence": e.evidence, "actor": e.actor, "created_at": e.created_at}
         for e in db.query(OpenLoopEvent).filter(OpenLoopEvent.loop_id == loop.id).order_by(OpenLoopEvent.created_at.asc()).limit(500).all()
