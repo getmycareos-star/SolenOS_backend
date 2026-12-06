@@ -16,7 +16,7 @@ Current flow:
 6. The existing `functional_independence.py` engine is reused through `functional_independence_retrieval.py`, which loads up to 2,000 active, same-person, non-superseded structured observations independently of the smaller recent LCR prompt slice. When the cap is exceeded, retrieval preserves both the earliest and latest observations, samples out the middle, and marks the result partial.
 7. `build_person_understanding_projection` composes the retrieved material into seven monitoring dimensions and explicit personhood, functional-ability profiles, health/treatment, behavioural, relationship, care-support, and quality views.
 
-The projection is rebuilt from the scoped LCR retrieval. It does not independently write or accept care facts. Functional ability comparisons keep demonstrated ability, help required, and help received as separate measures; the engine refuses to compare unlike measures. Its earliest available structured observation is provisional, not a verified historical baseline. Superseded observations and retired evidence are excluded by the shared retrieval helper.
+The projection is rebuilt from the scoped LCR retrieval. It does not independently write or accept care facts. Functional ability comparisons keep demonstrated ability, help required, and help received as separate measures; the engine refuses to compare unlike measures. It examines the comparable observation sequence so fluctuating support is not flattened into a false monotonic trend. Its earliest available structured observation is provisional, not a verified historical baseline. Superseded observations and retired evidence are excluded by the shared retrieval helper.
 
 ## Seven monitoring dimensions
 
