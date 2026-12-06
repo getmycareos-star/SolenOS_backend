@@ -32,6 +32,7 @@ from app.models.care import Evidence, CareEvent, Caregiver, Correction
 from app.models.time_location import Appointment
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.collaboration import EvidenceUpload
+from app.models.caregiver_adaptation import CaregiverAdaptationProfile
 from app.models.care_continuity import EvidenceSourceRelationship, CareAssertion, EvidenceObservation, CareRecordRelationship
 from app.services.qwen_gateway import get_ollama_config, qwen_chat, qwen_prompt_context_budget
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
@@ -2866,6 +2867,17 @@ def _generate_grounded_handoff(
         if audience == "professional" else
         "For a family caregiver: plain, calm, practical language without clinical jargon."
     )
+    response_preference = adaptation_preferences.get("response_length")
+    if response_preference == "short":
+        audience_guidance += (
+            " Prefer shorter sentences and remove repetition. Do not omit required sections, "
+            "source attribution, safety-relevant information, unresolved concerns, or uncertainty."
+        )
+    elif response_preference == "expanded":
+        audience_guidance += (
+            " Add brief context where the supplied records support it. Do not add unsupported "
+            "interpretation or expand by repeating the same information."
+        )
     purpose_guidance = (
         "Appointment briefing: prioritize appointment context, relevant changes, recorded decisions, caregiver questions, and items needing confirmation."
         if appointment_mode else
@@ -3111,6 +3123,21 @@ def prepare_handoff_draft(
     db: Session = Depends(get_db),
 ):
     person_id, caregiver_id = _scoped_identity(request, db)
+    # Handoff drafting reads the same caregiver-private adaptation preferences
+    # used by Companion. Apply transaction-local RLS scope before reading them.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(sql_text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": str(person_id), "caregiver_id": str(caregiver_id)})
+    adaptation_profile = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).first()
+    adaptation_preferences = (
+        adaptation_profile.preferences
+        if adaptation_profile is not None and isinstance(adaptation_profile.preferences, dict)
+        else {}
+    )
     require_caregiver_permission(db, person_id, caregiver_id, "manage_handoffs")
     require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
     now = datetime.now(timezone.utc)
