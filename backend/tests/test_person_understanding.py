@@ -212,7 +212,11 @@ def test_person_understanding_preserves_decisions_and_outcomes_without_claiming_
                     "description": "Caregiver reported a calmer evening.",
                     "interpretation_limit": "A reported outcome does not prove causation.",
                 }],
-                "follow_up_candidates": [],
+                "follow_up_candidates": [{
+                    "decision_id": "decision-2",
+                    "reason": "No outcome was found in the complete retrieved outcome history.",
+                    "caregiver_action": "Check whether an outcome needs to be recorded.",
+                }],
                 "interpretation_limit": "Timing does not establish causation.",
             },
             "relationships": [{
@@ -240,6 +244,10 @@ def test_person_understanding_preserves_decisions_and_outcomes_without_claiming_
     assert support["decision_support_status"] == "available"
     assert support["recorded_decisions"][0]["decision_id"] == "decision-1"
     assert support["reported_outcomes"][0]["decision_link_status"] == "verified_same_person"
+    assert support["recorded_decisions"][0]["lifecycle_status"] == "recorded"
+    assert support["reported_outcomes"][0]["content"] == "Caregiver reported a calmer evening."
+    assert support["follow_up_candidates"][0]["content"].startswith("No outcome was found")
+    assert support["follow_up_candidates"][0]["caregiver_action"] == "Check whether an outcome needs to be recorded."
     assert "does not prove causation" in support["decision_outcome_interpretation_limit"]
     assert result["relationships"]["source_relationships"][0]["relationship_id"] == "relationship-1"
     assert result["relationships"]["causation_established"] is False
