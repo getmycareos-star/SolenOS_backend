@@ -7,7 +7,7 @@ from app.core.database import Base
 class ProductUsageEvent(Base):
     __tablename__ = "product_usage_events"
     __table_args__ = (
-        UniqueConstraint("person_id", "idempotency_key", name="uq_product_usage_person_idem"),
+        UniqueConstraint("person_id", "caregiver_id", "idempotency_key", name="uq_product_usage_person_caregiver_idem"),
         Index("ix_product_usage_person_time", "person_id", "occurred_at"),
         Index("ix_product_usage_person_workflow_time", "person_id", "workflow", "occurred_at"),
         Index("ix_product_usage_event_time", "event_name", "occurred_at"),
