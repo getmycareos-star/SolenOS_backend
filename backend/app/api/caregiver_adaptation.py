@@ -833,7 +833,7 @@ def get_caregiver_adaptation_outcomes(
             latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
         for key, baseline in latest_baselines.items():
             samples = sorted(durations.get(key, []))
-            if len(samples) < 3 or baseline.sample_count < 3:
+            if len(samples) < 3 or (baseline.baseline_method == "timed_observation" and baseline.sample_count < 3):
                 continue
             median = samples[len(samples) // 2] if len(samples) % 2 else int((samples[len(samples) // 2 - 1] + samples[len(samples) // 2]) / 2)
             duration_comparisons.append({
