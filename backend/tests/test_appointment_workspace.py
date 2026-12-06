@@ -4000,9 +4000,10 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
 
 
 def test_structured_healthcare_items_reject_duplicate_ids_and_invalid_timezones():
+    from fastapi import HTTPException
     from app.services.healthcare_interaction_contract import validate_healthcare_interaction_payload
 
-    with pytest.raises(Exception):
+    with pytest.raises(HTTPException) as duplicate_error:
         validate_healthcare_interaction_payload({
             "healthcareInteraction": {
                 "investigations": [
@@ -4011,7 +4012,9 @@ def test_structured_healthcare_items_reject_duplicate_ids_and_invalid_timezones(
                 ],
             },
         })
-    with pytest.raises(Exception):
+    assert duplicate_error.value.status_code == 422
+
+    with pytest.raises(HTTPException) as timezone_error:
         validate_healthcare_interaction_payload({
             "healthcareInteraction": {
                 "referrals": [{
@@ -4022,3 +4025,4 @@ def test_structured_healthcare_items_reject_duplicate_ids_and_invalid_timezones(
                 }],
             },
         })
+    assert timezone_error.value.status_code == 422
