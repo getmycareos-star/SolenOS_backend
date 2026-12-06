@@ -157,6 +157,11 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
         if follow_up.get("status") not in {"awaiting_acceptance", "unassigned"}:
             return None
+        related_review_id = follow_up.get("related_supervision_review_id")
+        if related_review_id is not None and (
+            not isinstance(related_review_id, str) or not related_review_id.strip()
+        ):
+            return None
         if (
             not isinstance(follow_up.get("next_step"), str)
             or not follow_up["next_step"].strip()
@@ -660,6 +665,47 @@ def hazard_resolution_block_reason(incident: dict[str, Any]) -> str | None:
     return None
 
 
+def incident_resolution_block_reason(incident: dict[str, Any]) -> str | None:
+    if incident.get("journal_integrity_status") == "review_required":
+        return "This safety history needs an integrity review before the incident can be resolved"
+    if incident.get("source_review_state") == "review_required":
+        return "Linked safety evidence needs review before the incident can be resolved"
+    follow_up_reason = incident_follow_up_resolution_block_reason(incident)
+    if follow_up_reason:
+        return follow_up_reason
+
+    supervision_reviews = list(
+        incident.get("current_supervision_reviews")
+        or incident.get("supervision_reviews") or []
+    )
+    if _supervision_report_variances(supervision_reviews):
+        return (
+            "Caregiver reports differ for an overlapping supervision period. "
+            "Correct or reconcile the reports before resolving this incident."
+        )
+    supervision_gaps = [
+        item for item in supervision_reviews
+        if item.get("coverage_status") == "gap"
+        or item.get("left_alone_outcome") == "unsafe_situation_reported"
+    ]
+    follow_ups = list(incident.get("follow_ups") or [])
+    for review in supervision_gaps:
+        review_id = review.get("review_id")
+        if not review_id or not any(
+            item.get("related_supervision_review_id") == review_id
+            and item.get("status") == "completed"
+            for item in follow_ups
+        ):
+            return (
+                "A reported supervision gap still needs a completed follow-up "
+                "linked to that specific report before the incident can be resolved."
+            )
+
+    if incident.get("category") == "environmental_hazard":
+        return hazard_resolution_block_reason(incident)
+    return None
+
+
 def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
     raw_action = payload.get("action_taken")
     action = raw_action.strip() if isinstance(raw_action, str) else ""
@@ -1009,6 +1055,7 @@ def validate_follow_up_creation(payload: dict[str, Any], creator_id: str) -> dic
         "next_step": next_step,
         "assigned_to": assigned_to,
         "status": "awaiting_acceptance" if assigned_to else "unassigned",
+        "related_supervision_review_id": payload.get("related_supervision_review_id"),
         "due_at": due_at.isoformat() if due_at else None,
         "evidence_ids": evidence_ids,
         "created_by_caregiver_id": creator_id,
