@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Evidence, Person
@@ -884,6 +884,20 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
             assert cide_result["decision_ids"]
             assert cide_result["care_record_writes"] == 0
             assert cide_result["automatic_actions_taken"] == []
+            decision_rows = db.execute(text(
+                "SELECT decision_scope_key, source_snapshot, evidence_ids "
+                "FROM care_decisions WHERE person_id = :person_id"
+            ), {"person_id": person_id}).mappings().all()
+            functional_decisions = [
+                row for row in decision_rows
+                if str(row["decision_scope_key"] or "").startswith("functional_independence:bathing:")
+            ]
+            assert functional_decisions
+            decision_snapshot = functional_decisions[0]["source_snapshot"]
+            assert decision_snapshot["baseline"]["provisional"] is True
+            assert decision_snapshot["baseline"]["documentation_bias_assessed"] is False
+            assert set(evidence_ids[:5]).issubset(set(decision_snapshot["source_evidence_ids"]))
+            assert set(evidence_ids[:5]).issubset(set(functional_decisions[0]["evidence_ids"]))
 
             assert db.query(Baseline).filter(
                 Baseline.person_id == person_id,
