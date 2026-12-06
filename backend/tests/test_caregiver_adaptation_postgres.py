@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -100,13 +100,14 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert isolated.json()["version"] == 0
 
     with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": first["person"]["id"], "caregiver_id": first["caregiver"]["id"]})
         row = db.query(CaregiverAdaptationProfile).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
         assert row.version == 1
-        assert db.query(CaregiverAdaptationEvent).filter_by(
-            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
-        ).count() == 1
         immutable = db.query(CaregiverAdaptationEvent).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
@@ -114,7 +115,15 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         with pytest.raises(Exception):
             db.commit()
         db.rollback()
-        assert db.query(CaregiverAdaptationEvent).filter_by(id=immutable.id).one().event_data["source"] == "night_supervision"
+
+    with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": first["person"]["id"], "caregiver_id": first["caregiver"]["id"]})
+        assert db.query(CaregiverAdaptationEvent).filter_by(
+            id=event.json()["id"]
+        ).one().event_data["source"] == "night_supervision"
 
 
 def test_adaptation_rejects_unknown_preferences_and_unbounded_event_payloads():
