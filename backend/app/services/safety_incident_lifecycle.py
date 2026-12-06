@@ -890,8 +890,22 @@ def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[st
                     and value_a != value_b
                 ):
                     differences[field] = [
-                        {"caregiver_id": reporter_a, "reported_value": value_a},
-                        {"caregiver_id": reporter_b, "reported_value": value_b},
+                        {
+                            "caregiver_id": reporter_a,
+                            "reported_value": value_a,
+                            "context": first.get("context"),
+                            "event_occurred_at": first.get("event_occurred_at"),
+                            "coverage_window_start": first.get("coverage_window_start"),
+                            "coverage_window_end": first.get("coverage_window_end"),
+                        },
+                        {
+                            "caregiver_id": reporter_b,
+                            "reported_value": value_b,
+                            "context": second.get("context"),
+                            "event_occurred_at": second.get("event_occurred_at"),
+                            "coverage_window_start": second.get("coverage_window_start"),
+                            "coverage_window_end": second.get("coverage_window_end"),
+                        },
                     ]
             if not differences:
                 continue
