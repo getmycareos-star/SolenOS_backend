@@ -448,7 +448,7 @@ def test_functional_cide_records_repeated_no_change_as_bounded_continuity_not_re
     candidate = _functional_independence_candidates(intelligence, now)[0]
     assert candidate["classification"] == "continue_monitoring"
     assert candidate["urgency"] == "routine"
-    assert "does not prove" in candidate["decision_text"]
+    assert "does not prove" in candidate["recommended_action"]
 
 
 def test_functional_cide_supersedes_prior_decision_when_source_is_no_longer_eligible():
