@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
 from app.main import app
+from app.models.care_continuity import CareAssertion
 import app.main as main_module
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
@@ -170,6 +171,19 @@ def test_postgres_appointment_medication_change_opens_professional_question_with
                 json={},
             )
             assert dose_reviewed.status_code == 200, dose_reviewed.text
+            person_id = session.json()["person"]["id"]
+            db = test_session_local()
+            try:
+                original_dose_claim = db.query(CareAssertion).filter(
+                    CareAssertion.person_id == person_id,
+                    CareAssertion.subject_id == dose_medication_id,
+                    CareAssertion.field == "dose",
+                    CareAssertion.asserted_value == "5 mg once daily",
+                    CareAssertion.assertion_status == "accepted",
+                ).one()
+                original_dose_claim_id = original_dose_claim.id
+            finally:
+                db.close()
 
             dose_workspace = client.post(
                 "/api/v1/appointment-workspaces",
@@ -237,6 +251,25 @@ def test_postgres_appointment_medication_change_opens_professional_question_with
             )
             assert confirmed_dose.status_code == 200, confirmed_dose.text
             assert confirmed_dose.json()["confirmed_instructions"] == {"dose": "10 mg once daily"}
+            assert original_dose_claim_id in confirmed_dose.json()["superseded_assertion_ids"]
+            db = test_session_local()
+            try:
+                previous_dose = db.query(CareAssertion).filter_by(
+                    id=original_dose_claim_id,
+                    person_id=person_id,
+                ).one()
+                replacement_dose = db.query(CareAssertion).filter(
+                    CareAssertion.person_id == person_id,
+                    CareAssertion.subject_id == dose_medication_id,
+                    CareAssertion.field == "dose",
+                    CareAssertion.asserted_value == "10 mg once daily",
+                    CareAssertion.assertion_status == "accepted",
+                ).one()
+                assert previous_dose.assertion_status == "superseded"
+                assert replacement_dose.epistemic_state == "reported"
+                assert replacement_dose.source_event_id is not None
+            finally:
+                db.close()
             current_after_dose = client.get("/api/v1/care-continuity/medications", headers=headers)
             assert current_after_dose.status_code == 200, current_after_dose.text
             updated_dose_medication = next(
