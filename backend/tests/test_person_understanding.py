@@ -105,6 +105,19 @@ def test_person_understanding_marks_partial_retrieval_instead_of_assuming_empty_
             "preferences": [],
             "conflicts": [],
             "missing_information": [],
+            "corrections": [{
+                "record_id": "person-voice-correction",
+                "source_type": "assertions",
+                "status": "superseded",
+                "correction_refs": ["person-voice-decision"],
+                "recorded_at": "2026-12-06T10:00:00+00:00",
+                "person_voice_category": "decision_participation",
+                "person_voice_attribution": {
+                    "source_kind": "caregiver_observation",
+                    "person_expression": "This must not be treated as the person's words.",
+                },
+                "interpretation_limit": "Earlier version retained for history.",
+            }],
         },
         behavioral_intelligence={"status": "unavailable", "behavioural_findings": []},
     )
@@ -856,3 +869,7 @@ def test_person_understanding_preserves_person_voice_attribution_and_decision_li
     identity_item = result["personhood"]["identity_and_individuality"][0]
     assert identity_item["person_voice_attribution"]["source_kind"] == "caregiver_observation"
     assert identity_item["person_voice_attribution"]["person_expression"] is None
+    correction = result["correction_history"][0]
+    assert correction["status"] == "superseded"
+    assert correction["person_voice_attribution"]["source_kind"] == "caregiver_observation"
+    assert correction["person_voice_attribution"]["person_expression"] is None
