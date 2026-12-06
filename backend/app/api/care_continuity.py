@@ -87,7 +87,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             item = {key: row[key] for key in allowed if key in row}
             for key in ("content", "state_value", "interpretation_limit"):
                 if isinstance(item.get(key), str):
-                    item[key] = item[key][:320]
+                    item[key] = item[key][:240]
             output.append(item)
         return output
     raw_dimensions = value.get("dimensions")
@@ -111,16 +111,18 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
                 "distinct_reporters": activity.get("distinct_reporters", 0),
                 "is_observation_coverage": False,
             },
-            "evidence": compact(row.get("evidence"), 6),
-            "personal_baselines": compact(row.get("personal_baselines"), 3),
-            "caregiver_designated_baselines": compact(row.get("caregiver_designated_baselines"), 3),
-            "baseline_candidates_pending_review": compact(row.get("baseline_candidates_pending_review"), 3),
-            "changes": compact(row.get("changes"), 3),
-            "patterns": compact(row.get("patterns"), 3),
-            "behavioural_findings": compact(row.get("behavioural_findings"), 3),
-            "preferences": compact(row.get("preferences"), 3),
-            "conflicts": compact(row.get("conflicts"), 3),
-            "missing_information": compact(row.get("missing_information"), 3),
+            "evidence": compact(row.get("evidence"), 1),
+            "personal_baselines": compact(row.get("personal_baselines"), 1),
+            "caregiver_designated_baselines": compact(row.get("caregiver_designated_baselines"), 1),
+            "baseline_candidates_pending_review": compact(row.get("baseline_candidates_pending_review"), 1),
+            # Changes and patterns already have dedicated timeline projections.
+            # Do not duplicate their full payload in the first-screen summary.
+            "changes": [],
+            "patterns": [],
+            "behavioural_findings": [],
+            "preferences": [],
+            "conflicts": compact(row.get("conflicts"), 2),
+            "missing_information": compact(row.get("missing_information"), 2),
             "interpretation_limit": str(row.get("interpretation_limit") or "")[:320],
         }
     personhood = value.get("personhood") if isinstance(value.get("personhood"), dict) else {}
@@ -133,7 +135,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
         "status": value.get("status", "unknown"),
         "dimensions": dimensions,
         "personhood": {
-            key: compact(personhood.get(key), 5)
+            key: compact(personhood.get(key), 3)
             for key in ("identity_and_individuality", "daily_routines", "personal_priorities",
                         "decision_participation", "preferences", "reported_context")
         },
@@ -146,9 +148,9 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
         },
         "care_support_considerations": {
             "decision_support_status": support.get("decision_support_status", "unknown"),
-            "recorded_decisions": compact(support.get("recorded_decisions"), 5),
-            "reported_outcomes": compact(support.get("reported_outcomes"), 5),
-            "follow_up_candidates": compact(support.get("follow_up_candidates"), 5),
+            "recorded_decisions": compact(support.get("recorded_decisions"), 3),
+            "reported_outcomes": compact(support.get("reported_outcomes"), 3),
+            "follow_up_candidates": compact(support.get("follow_up_candidates"), 3),
         },
         "quality": {
             "retrieval_complete": quality.get("retrieval_complete", False),
