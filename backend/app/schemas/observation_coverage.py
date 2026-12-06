@@ -17,12 +17,24 @@ class ObservationCoverageCreate(BaseModel):
     source_evidence_ids: List[str] = Field(default_factory=list, max_length=100)
     rationale: str = Field(min_length=3, max_length=2000)
 
+    @field_validator("source_evidence_ids")
+    @classmethod
+    def validate_source_evidence_ids(cls, values):
+        normalized = [str(value).strip() for value in values]
+        if any(not value for value in normalized):
+            raise ValueError("source_evidence_ids cannot contain blank identifiers")
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("source_evidence_ids must be unique")
+        return normalized
+
     @model_validator(mode="after")
     def validate_window(self):
         if not self.subject_type.strip():
             raise ValueError("subject_type must not be blank")
         if self.subject_id is not None and not self.subject_id.strip():
             raise ValueError("subject_id must be omitted or contain a real care-subject identifier")
+        if self.supersedes_coverage_id is not None and not self.supersedes_coverage_id.strip():
+            raise ValueError("supersedes_coverage_id must be omitted or contain a real record identifier")
         if not self.rationale.strip():
             raise ValueError("rationale must not be blank")
         for name, value in (("window_start", self.window_start), ("window_end", self.window_end)):
