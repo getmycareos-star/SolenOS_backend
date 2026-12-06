@@ -12,7 +12,7 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_ro
 
 
 LONGITUDINAL_FETCH_BATCH_SIZE = 500
-BASELINE_ANALYSIS_VERSION = "longitudinal-baseline-v5-subject-coverage"
+BASELINE_ANALYSIS_VERSION = "longitudinal-baseline-v6-subject-scope-temporal-confidence"
 
 
 def _utc_now() -> datetime:
