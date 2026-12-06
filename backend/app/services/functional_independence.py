@@ -570,6 +570,8 @@ def build_functional_independence_intelligence(
                 "distinct_observation_days": len(event_days),
                 "observation_span_days": span_days,
                 "repeated_increase_days": repeated_increase_days,
+                "repeated_help_need_increase_days": repeated_increase_days if measure == "assistance_required" else None,
+                "repeated_ability_reduction_days": repeated_increase_days if measure == "demonstrated_ability" else None,
                 "conflict_count": len(trend_conflicts),
                 "historical_conflict_count": len(conflicts) - len(trend_conflicts),
                 "conflicts_truncated": len(trend_conflicts) > 20,
