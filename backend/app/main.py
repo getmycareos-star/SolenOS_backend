@@ -45,6 +45,7 @@ from app.api.appointment_workspace import router as appointment_workspace_router
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.time_location import Appointment as LegacyAppointmentModel
 from app.services.lcr_context import build_lcr_context, format_lcr_context_for_prompt
+from app.services.cide_decision_engine import load_current_cide_decision_context
 from app.services.response_length_policy import count_response_words, is_greeting_message, resolve_response_length_policy
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.care_continuity import (
@@ -1759,6 +1760,11 @@ async def generate_lcr_orientation(
         db, person_id, caregiver_id=str(authorized_session.caregiver_id),
         limit_per_source=12,
     )
+    # CIDE decisions are advisory context only. The LCR remains the source of
+    # care facts; the Companion may explain a decision but cannot alter it.
+    lcr_context["care_intelligence_decisions"] = load_current_cide_decision_context(
+        db, person_id, limit=8,
+    )
     authorized_context = format_lcr_context_for_prompt(lcr_context)
     sources = lcr_context.get("sources", {}) if isinstance(lcr_context, dict) else {}
     orientation_source_ids = {
@@ -1864,6 +1870,13 @@ async def generate_lcr_orientation(
         + "Use accessible, natural American English unless the caregiver writes in another language. Be attentive and specific, not sentimental or robotic. "
         "Do not argue, shame, demand an apology, or claim human feelings when responding to frustration. If the caregiver identifies an error, acknowledge it plainly and focus on correction. "
         "Do not diagnose, prescribe, or advise medication changes. Distinguish recorded facts from uncertainty. "
+        "CARE INTELLIGENCE DECISIONS: treat the CIDE section as advisory interpretation, not as a diagnosis or a new LCR fact. "
+        "If it contains an immediate safety concern, put its safety action first; do not delay it with questions, baseline checks, or further AI analysis, and never soften or contradict it. "
+        "For professional-review findings, explain the dated supporting observations and the recommended review without claiming a cause. "
+        "For clarification findings, ask at most one necessary, plain-English question. "
+        "For positive change, describe the observed improvement but never call it recovery. "
+        "A later outcome is a reported sequence, not proof that an earlier action caused it. "
+        "If CIDE context is unavailable or its source scan is partial, do not imply that no concern exists or that every care record was reviewed. "
         "This response is read-only and must not write to the care record or conversation history.\n\n"
         + f"Caregiver orientation stage (derived from returned care-domain rows): {caregiver_stage}.\n"
         + (f"Care recipient name from the authenticated record: {recipient_name}\n" if recipient_name else "")

@@ -137,12 +137,12 @@ SOURCES = {
     "decision_outcomes": {
         "label": "Recorded decision outcomes",
         "kind": "decision_outcome",
-        "fields": ("id", "decision_id", "outcome_status", "observed_at", "description", "evidence_ids", "is_intended_outcome", "created_at"),
-        "text_fields": ("description", "outcome_status"),
+        "fields": ("id", "decision_id", "outcome_status", "observed_at", "description", "evidence_ids", "is_intended_outcome", "created_at", "cide_event_type", "source_event_ids"),
+        "text_fields": ("description", "outcome_status", "cide_event_type"),
         "time_fields": ("observed_at", "created_at"),
         "event_time_fields": ("observed_at",),
         "recorded_time_fields": ("created_at",),
-        "detail_fields": ("decision_id", "outcome_status", "is_intended_outcome", "evidence_ids"),
+        "detail_fields": ("decision_id", "outcome_status", "is_intended_outcome", "evidence_ids", "cide_event_type", "source_event_ids"),
     },
     "care_action_outcomes": {
         "label": "Recorded care action outcomes",
@@ -204,14 +204,27 @@ SOURCES = {
     "care_decisions": {
         "label": "Care decisions",
         "kind": "care_decision",
-        "fields": ("id", "title", "decision_text", "decision_status", "decided_at", "created_at", "updated_at", "context"),
-        "text_fields": ("decision_text", "title", "context"),
+        "fields": (
+            "id", "title", "decision_text", "decision_status", "decided_at",
+            "created_at", "updated_at", "context", "classification", "urgency",
+            "baseline_comparison", "temporal_assessment", "known_information",
+            "missing_information", "conflicting_information", "recommended_action",
+            "escalation_reason", "evidence_ids",
+        ),
+        "text_fields": (
+            "decision_text", "title", "context", "recommended_action",
+            "escalation_reason", "known_information", "missing_information",
+            "conflicting_information",
+        ),
         "time_fields": ("created_at", "updated_at"),
         "recorded_time_fields": ("created_at", "updated_at"),
         "detail_fields": ("status",),
         "event_time_fields": ("decided_at",),
         "recorded_time_fields": ("created_at", "updated_at"),
-        "detail_fields": ("decision_status",),
+        "detail_fields": (
+            "decision_status", "classification", "urgency",
+            "baseline_comparison", "temporal_assessment", "evidence_ids",
+        ),
         "include_unresolved_outside_window": True,
     },
     "open_questions": {

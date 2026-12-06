@@ -7,13 +7,14 @@ writes accepted clinical facts into the Living Care Record.
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import MetaData, Table, func, insert, select, text
+from sqlalchemy import MetaData, Table, case, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,8 @@ from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
+
+logger = logging.getLogger(__name__)
 
 ENGINE_VERSION = "cide.deterministic.v1"
 
@@ -1079,6 +1082,136 @@ def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, de
         if existing:
             return str(existing[0]), False
         raise
+
+
+
+def load_current_cide_decision_context(
+    db: Session, person_id: str, *, limit: int = 8,
+) -> dict[str, Any]:
+    """Return a small, caregiver-scoped CIDE summary for Companion explanations.
+
+    This is a read-only projection. It never promotes a decision into LCR
+    evidence and deliberately omits raw source snapshots and internal IDs.
+    """
+    try:
+        metadata = MetaData()
+        decisions = Table("care_decisions", metadata, autoload_with=db.get_bind())
+        outcomes = Table("decision_outcomes", metadata, autoload_with=db.get_bind())
+        required_decision_columns = {
+            "id", "person_id", "decision_scope_key", "decision_engine_version",
+            "classification", "urgency", "title", "decision_text",
+            "recommended_action", "escalation_reason", "known_information",
+            "missing_information", "conflicting_information", "baseline_comparison",
+            "temporal_assessment", "evidence_ids", "source_snapshot", "created_at",
+            "supersedes_decision_id",
+        }
+        if not required_decision_columns.issubset(decisions.c.keys()):
+            return {
+                "status": "unavailable", "decisions": [],
+                "interpretation_limit": "The current care-decision schema is not available.",
+            }
+        superseded_ids = select(decisions.c.supersedes_decision_id).where(
+            decisions.c.person_id == str(person_id),
+            decisions.c.decision_engine_version.is_not(None),
+            decisions.c.supersedes_decision_id.is_not(None),
+        )
+        urgency_order = case(
+            (decisions.c.urgency == "immediate", 0),
+            (decisions.c.urgency == "prompt", 1),
+            (decisions.c.urgency == "routine", 2),
+            else_=3,
+        )
+        rows = db.execute(select(
+            decisions.c.id, decisions.c.decision_scope_key, decisions.c.classification,
+            decisions.c.urgency, decisions.c.title, decisions.c.decision_text,
+            decisions.c.recommended_action, decisions.c.escalation_reason,
+            decisions.c.known_information, decisions.c.missing_information,
+            decisions.c.conflicting_information, decisions.c.baseline_comparison,
+            decisions.c.temporal_assessment, decisions.c.evidence_ids,
+            decisions.c.source_snapshot, decisions.c.created_at,
+        ).where(
+            decisions.c.person_id == str(person_id),
+            decisions.c.decision_engine_version.is_not(None),
+            ~decisions.c.id.in_(superseded_ids),
+        ).order_by(
+            urgency_order, decisions.c.created_at.desc(), decisions.c.id.desc(),
+        ).limit(max(1, min(int(limit), 12)))).mappings().all()
+
+        scope_keys = list(dict.fromkeys(
+            str(row["decision_scope_key"]) for row in rows if row["decision_scope_key"]
+        ))
+        grouped_outcomes: dict[str, list[dict[str, Any]]] = {}
+        if scope_keys and {"decision_id", "person_id", "cide_event_type", "outcome_status", "created_at"}.issubset(outcomes.c.keys()):
+            history_rows = db.execute(select(
+                decisions.c.id, decisions.c.decision_scope_key,
+            ).where(
+                decisions.c.person_id == str(person_id),
+                decisions.c.decision_engine_version.is_not(None),
+                decisions.c.decision_scope_key.in_(scope_keys),
+            )).mappings().all()
+            id_to_scope = {
+                str(item["id"]): str(item["decision_scope_key"])
+                for item in history_rows if item["decision_scope_key"]
+            }
+            if id_to_scope:
+                observed_at_column = outcomes.c.observed_at if "observed_at" in outcomes.c else outcomes.c.created_at
+                outcome_rows = db.execute(select(
+                    outcomes.c.decision_id, outcomes.c.cide_event_type,
+                    outcomes.c.outcome_status, outcomes.c.description,
+                    observed_at_column, outcomes.c.created_at,
+                ).where(
+                    outcomes.c.person_id == str(person_id),
+                    outcomes.c.decision_id.in_(list(id_to_scope)),
+                    outcomes.c.cide_event_type.is_not(None),
+                ).order_by(outcomes.c.created_at.desc()).limit(120)).mappings().all()
+                for outcome in outcome_rows:
+                    scope = id_to_scope.get(str(outcome["decision_id"]))
+                    if scope:
+                        grouped_outcomes.setdefault(scope, []).append({
+                            "event_type": outcome["cide_event_type"],
+                            "status": outcome["outcome_status"],
+                            "description": str(outcome["description"] or "")[:400],
+                            "observed_at": _iso(outcome["observed_at"]),
+                            "recorded_at": _iso(outcome["created_at"]),
+                        })
+
+        summaries = []
+        for row in rows:
+            snapshot = row["source_snapshot"] if isinstance(row["source_snapshot"], dict) else {}
+            scope = str(row["decision_scope_key"] or "")
+            summaries.append({
+                "classification": row["classification"],
+                "urgency": row["urgency"],
+                "title": str(row["title"] or "")[:180],
+                "finding": str(row["decision_text"] or "")[:1000],
+                "recommended_action": str(row["recommended_action"] or "")[:800],
+                "escalation_reason": str(row["escalation_reason"] or "")[:500],
+                "known_information": list(row["known_information"] or [])[:5],
+                "missing_information": list(row["missing_information"] or [])[:5],
+                "conflicting_information": list(row["conflicting_information"] or [])[:5],
+                "baseline_comparison": row["baseline_comparison"] or {},
+                "temporal_assessment": row["temporal_assessment"] or {},
+                "supporting_source_count": len(row["evidence_ids"] or []),
+                "source_scan_truncated": snapshot.get("source_scan_truncated") is True,
+                "created_at": _iso(row["created_at"]),
+                "outcomes": grouped_outcomes.get(scope, [])[:3],
+            })
+        return {
+            "status": "available" if summaries else "no_current_decisions",
+            "decisions": summaries,
+            "source_scan_truncated": any(item["source_scan_truncated"] for item in summaries),
+            "interpretation_limit": (
+                "These are advisory care decisions, not diagnoses or accepted LCR facts. "
+                "Do not infer that an action caused a later outcome. Positive change is not proof of recovery. "
+                "Do not treat missing evidence as reassurance."
+            ),
+        }
+    except Exception:
+        logger.exception("CIDE decision context could not be loaded for Companion person %s", person_id)
+        return {
+            "status": "unavailable", "decisions": [],
+            "interpretation_limit": "CIDE decision context could not be checked. Do not imply that no care concerns exist.",
+        }
 
 
 def evaluate_cide_for_person(db: Session, person_id: str, reference_time: datetime | None = None, *, include_emergency: bool = True) -> dict[str, Any]:

@@ -3920,6 +3920,10 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "independent_corroboration_established": lineage.get("independent_corroboration_established", False),
                 "review_required": lineage.get("review_required", False),
             },
+            "care_intelligence_decisions": context.get(
+                "care_intelligence_decisions",
+                {"status": "not_provided", "decisions": []},
+            ),
             "assertion_conflicts": entity_resolution.get("assertion_conflicts", [])[:6],
             "contradiction_resolution_history_source": {
                 "status": (context.get("sources", {}).get("contradiction_resolution_events") or {}).get("status", "unavailable"),

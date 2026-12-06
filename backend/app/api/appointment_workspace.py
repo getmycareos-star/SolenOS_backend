@@ -45,6 +45,7 @@ from app.services.care_continuity import (
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.appointment_followup_sync import sync_appointment_followups
 from app.services.lcr_context import build_lcr_context
+from app.services.cide_decision_engine import load_current_cide_decision_context
 
 logger = logging.getLogger(__name__)
 
@@ -527,6 +528,9 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "missing_optional_sources": [], "sources": {},
             "retrieval_error": "shared_lcr_retrieval_failed",
         }
+
+    care_intelligence_decisions = load_current_cide_decision_context(db, person_id, limit=8)
+    living_care_record_context["care_intelligence_decisions"] = care_intelligence_decisions
 
     lcr_sources = (
         living_care_record_context.get("sources", {})
@@ -1526,6 +1530,14 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "status": decision_source.get("status", "unavailable"),
             "record_limit": decision_source.get("limit", 40),
         },
+        "care_intelligence_decisions": {
+            "returned_count": len(care_intelligence_decisions.get("decisions", [])),
+            "status": care_intelligence_decisions.get("status", "unavailable"),
+            "source_scan_truncated": care_intelligence_decisions.get("source_scan_truncated") is True,
+            "retrieval_complete": care_intelligence_decisions.get("status") in {"available", "no_current_decisions"}
+                and care_intelligence_decisions.get("source_scan_truncated") is not True,
+            "record_limit": 8,
+        },
         "decision_outcomes": {
             "returned_count": len(decision_outcomes),
             "has_more": outcome_source.get("has_more"),
@@ -1761,6 +1773,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "open_loops": open_loops,
         "prior_decisions": prior_decisions,
         "decision_outcomes": decision_outcomes,
+        "care_intelligence_decisions": care_intelligence_decisions,
         "assertions": assertion_items,
         "open_questions": question_items,
         "appointment_needs": appointment_need_items,
