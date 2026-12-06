@@ -66,6 +66,104 @@ NEAR_DUPLICATE_RATIO = 0.92
 NEAR_DUPLICATE_MAX_RECORDS = 200
 
 
+def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
+    """Return a bounded caregiver-scoped view of the read-only PUE projection."""
+    if not isinstance(value, dict):
+        return {"engine_version": None, "status": "unavailable", "dimensions": {}}
+    def compact(rows: Any, limit: int = 4) -> list[dict[str, Any]]:
+        if not isinstance(rows, list):
+            return []
+        allowed = {
+            "record_id", "source_type", "subject_type", "subject_id", "field",
+            "claim_type", "content", "epistemic_status", "information_status",
+            "reported_by", "event_time", "recorded_at", "baseline_state",
+            "state_value", "coverage_status", "history_completeness",
+            "interpretation_limit",
+        }
+        output = []
+        for row in rows[:limit]:
+            if not isinstance(row, dict):
+                continue
+            item = {key: row[key] for key in allowed if key in row}
+            for key in ("content", "state_value", "interpretation_limit"):
+                if isinstance(item.get(key), str):
+                    item[key] = item[key][:320]
+            output.append(item)
+        return output
+    raw_dimensions = value.get("dimensions")
+    raw_dimensions = raw_dimensions if isinstance(raw_dimensions, dict) else {}
+    dimensions = {}
+    for name, row in raw_dimensions.items():
+        if name not in {
+            "physical_condition", "cognitive_memory", "mood_behaviour", "mobility",
+            "daily_function_independence", "treatment_health", "lived_experience",
+        } or not isinstance(row, dict):
+            continue
+        activity = row.get("reporting_activity")
+        activity = activity if isinstance(activity, dict) else {}
+        dimensions[name] = {
+            "status": row.get("status", "unknown"),
+            "baseline_status": row.get("baseline_status", "unknown"),
+            "evidence_record_count": row.get("evidence_record_count", 0),
+            "reporting_activity": {
+                "record_count": activity.get("record_count", 0),
+                "distinct_event_days": activity.get("distinct_event_days", 0),
+                "distinct_reporters": activity.get("distinct_reporters", 0),
+                "is_observation_coverage": False,
+            },
+            "evidence": compact(row.get("evidence"), 6),
+            "personal_baselines": compact(row.get("personal_baselines"), 3),
+            "caregiver_designated_baselines": compact(row.get("caregiver_designated_baselines"), 3),
+            "baseline_candidates_pending_review": compact(row.get("baseline_candidates_pending_review"), 3),
+            "changes": compact(row.get("changes"), 3),
+            "patterns": compact(row.get("patterns"), 3),
+            "behavioural_findings": compact(row.get("behavioural_findings"), 3),
+            "preferences": compact(row.get("preferences"), 3),
+            "conflicts": compact(row.get("conflicts"), 3),
+            "missing_information": compact(row.get("missing_information"), 3),
+            "interpretation_limit": str(row.get("interpretation_limit") or "")[:320],
+        }
+    personhood = value.get("personhood") if isinstance(value.get("personhood"), dict) else {}
+    quality = value.get("quality") if isinstance(value.get("quality"), dict) else {}
+    relationships = value.get("relationships") if isinstance(value.get("relationships"), dict) else {}
+    support = value.get("care_support_considerations") if isinstance(value.get("care_support_considerations"), dict) else {}
+    return {
+        "engine_version": value.get("engine_version"),
+        "person_id": str(value.get("person_id") or ""),
+        "status": value.get("status", "unknown"),
+        "dimensions": dimensions,
+        "personhood": {
+            key: compact(personhood.get(key), 5)
+            for key in ("identity_and_individuality", "daily_routines", "personal_priorities",
+                        "decision_participation", "preferences", "reported_context")
+        },
+        "relationships": {
+            "source_relationship_count": len(relationships.get("source_relationships", []))
+                if isinstance(relationships.get("source_relationships"), list) else 0,
+            "suspected_context_association_count": len(relationships.get("suspected_context_associations", []))
+                if isinstance(relationships.get("suspected_context_associations"), list) else 0,
+            "causation_established": False,
+        },
+        "care_support_considerations": {
+            "decision_support_status": support.get("decision_support_status", "unknown"),
+            "recorded_decisions": compact(support.get("recorded_decisions"), 5),
+            "reported_outcomes": compact(support.get("reported_outcomes"), 5),
+            "follow_up_candidates": compact(support.get("follow_up_candidates"), 5),
+        },
+        "quality": {
+            "retrieval_complete": quality.get("retrieval_complete", False),
+            "history_coverage": quality.get("history_coverage"),
+            "missing_information_count": quality.get("missing_information_count", 0),
+            "conflict_count": quality.get("conflict_count", 0),
+            "unclassified_record_count": quality.get("unclassified_record_count", 0),
+            "dimensions_with_supported_records": quality.get("dimensions_with_supported_records", 0),
+            "dimensions_with_unknown_state": quality.get("dimensions_with_unknown_state", 0),
+            "limitations": [str(item)[:320] for item in (quality.get("limitations") or [])[:5]],
+        },
+        "interpretation_boundary": str(value.get("interpretation_boundary") or "")[:500],
+    }
+
+
 def _current_care_projection_sort_key(item: dict[str, Any]) -> tuple[int, float, float, str]:
     """Order same-priority care entries by when care happened, not when it was entered.
 
@@ -2868,6 +2966,9 @@ def current_care_projection(
             "follow_up_candidates": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("follow_up_candidates", [])[:3],
             "interpretation_limit": (context.get("decision_support_projection") or ((context.get("historical_understanding") or {}).get("decision_support") or {})).get("interpretation_limit"),
         },
+        "person_understanding": _caregiver_person_understanding_projection(
+            context.get("person_understanding")
+        ),
         "relationship_understanding": {
             "status": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("status", "unknown"),
             "history_complete": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("history_complete", False),
