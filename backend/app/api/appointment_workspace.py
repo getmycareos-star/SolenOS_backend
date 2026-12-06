@@ -2026,6 +2026,17 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
             continue
         quote = str(candidate.get("source_quote") or "")
         candidate["change_language_detected"] = bool(medication_change_pattern.search(quote))
+        candidate["reported_change_fields"] = [
+            field for field, pattern in (
+                ("dose", r"\\b(?:dose|dosage)\\b"),
+                ("strength", r"\\bstrength\\b"),
+                ("route", r"\\broute\\b"),
+                ("frequency", r"\\bfrequency\\b"),
+                ("schedule", r"\\bschedule\\b"),
+                ("formulation", r"\\bformulation\\b"),
+            )
+            if re.search(pattern, quote, re.I)
+        ]
         if not candidate["change_language_detected"]:
             candidate["medication_match_status"] = "no_change_language"
             continue
@@ -2078,6 +2089,7 @@ def create_appointment_outcome_proposals(record_id: str, request: Request, db: S
                     "matched_lcr_medication_name": candidate.get("matched_lcr_medication_name"),
                     "matched_lcr_medication_status_assertion_id": candidate.get("matched_lcr_medication_status_assertion_id"),
                     "change_language_detected": candidate.get("change_language_detected", False),
+                    "reported_change_fields": candidate.get("reported_change_fields", []),
                 },
                 source_event_ids_json=[],
                 source_evidence_ids_json=[],
@@ -2384,6 +2396,7 @@ def review_appointment_outcome_proposal(
                     "source_evidence_id": source_evidence.id,
                     "medication_name": original.get("matched_lcr_medication_name"),
                     "source_quote": source_quote,
+                    "reported_change_fields": list(original.get("reported_change_fields") or []),
                     "interpretation": "caregiver_reported_appointment_change_requires_professional_confirmation",
                 }]
                 question_evidence_ids = list(dict.fromkeys([
