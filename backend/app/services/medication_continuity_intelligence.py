@@ -230,6 +230,20 @@ def assess_medication_continuity(
             "field_review_timestamp_sources": field_review_timestamp_sources,
             "conflict_count": len(conflicts),
             "assertion_ids": [str(_value(r, "id")) for r in rows],
+            "assertion_sources": [
+                {
+                    "assertion_id": str(_value(row, "id")),
+                    "field": FIELD_ALIASES.get(_normal(_value(row, "field")), _normal(_value(row, "field"))),
+                    "source_label": str(_value(row, "source_label") or "Source not labelled")[:120],
+                    "source_evidence_ids": [str(value) for value in (_value(row, "evidence_ids") or []) if value][:20],
+                    "epistemic_state": str(_value(row, "epistemic_state") or "unknown"),
+                    "assertion_status": str(_value(row, "assertion_status") or "unknown"),
+                    "observed_at": _iso(_value(row, "observed_at")),
+                    "recorded_at": _iso(_value(row, "recorded_at")),
+                    "created_by_caregiver_id": str(_value(row, "created_by_caregiver_id") or "") or None,
+                }
+                for row in rows
+            ],
             "interpretation_limit": "A caregiver-reviewed report is not independent clinical verification or proof that a medicine was administered.",
         })
 
