@@ -245,7 +245,7 @@ def _snapshot(loop):
     return {
         "id": loop.id, "person_id": loop.person_id, "caregiver_id": loop.caregiver_id, "assigned_caregiver_id": loop.assigned_caregiver_id,
         "loop_type": loop.loop_type, "title": loop.title, "description": loop.description,
-        "status": loop.status, "outcome_status": loop.outcome_status,
+        "status": loop.status, "dependency_blocked": bool(loop.dependency_blocked), "outcome_status": loop.outcome_status,
         "owner_role": loop.owner_role, "owner_label": loop.owner_label,
         "source_type": loop.source_type, "source_id": loop.source_id,
         "appointment_id": next((
@@ -291,25 +291,14 @@ def _audit(
                 status_code=409,
                 detail="Idempotency key has already been used for this care record",
             )
-    # Preserve dependency-engine ownership through ordinary edits and
-    # explicit reassessment while a loop remains blocked. Without this carry
-    # forward, a harmless read/reassess or title edit could make a dependency
-    # block indistinguishable from a caregiver/source clarification block.
-    if event_context is None and loop.status == "blocked":
-        latest = db.query(OpenLoopEvent).filter(
-            OpenLoopEvent.person_id == loop.person_id,
-            OpenLoopEvent.loop_id == loop.id,
-        ).order_by(OpenLoopEvent.created_at.desc(), OpenLoopEvent.id.desc()).first()
-        latest_context = (
-            latest.after_state.get("event_context")
-            if latest is not None and isinstance(latest.after_state, dict)
-            else None
-        )
-        if isinstance(latest_context, dict) and latest_context.get("coordination_dependency_managed") is True:
-            event_context = {
-                "coordination_dependency_managed": True,
-                "ownership_carried_forward_by": event_type,
-            }
+    # Persist explicit block ownership in every subsequent event. The
+    # dependency_blocked column is authoritative; event context is its audit
+    # explanation, not a heuristic used to reconstruct ownership.
+    if event_context is None and loop.status == "blocked" and loop.dependency_blocked:
+        event_context = {
+            "coordination_dependency_managed": True,
+            "ownership_carried_forward_by": event_type,
+        }
     after_state = _snapshot(loop)
     if event_context:
         after_state["event_context"] = event_context
@@ -408,15 +397,8 @@ def _lock_dependency_graph(db: Session, person_id: str) -> None:
 
 
 def _last_dependency_engine_transition(db: Session, loop: OpenLoopRecord) -> bool:
-    """Only undo a blocked state when the dependency engine created that block."""
-    event = db.query(OpenLoopEvent).filter(
-        OpenLoopEvent.person_id == loop.person_id,
-        OpenLoopEvent.loop_id == loop.id,
-    ).order_by(OpenLoopEvent.created_at.desc(), OpenLoopEvent.id.desc()).first()
-    if event is None or not isinstance(event.after_state, dict):
-        return False
-    context = event.after_state.get("event_context")
-    return bool(isinstance(context, dict) and context.get("coordination_dependency_managed") is True)
+    """Read the explicit owner of a blocked state, never infer it from event order."""
+    return bool(getattr(loop, "dependency_blocked", False))
 
 
 def _reconcile_dependency_descendants(
@@ -467,12 +449,20 @@ def _reconcile_dependency_descendants(
             if unresolved and dependent.status == "open":
                 before = _snapshot(dependent)
                 dependent.status = "blocked"
+                dependent.dependency_blocked = True
                 event_type = "dependency_blocked"
                 event_evidence = [{"reason": "A mandatory prerequisite is not verified closed"}]
                 blocked += 1
-            elif not unresolved and dependent.status == "blocked" and _last_dependency_engine_transition(db, dependent):
+            elif (
+                not unresolved
+                and dependent.status == "blocked"
+                and _last_dependency_engine_transition(db, dependent)
+                and not dependent.missing_information
+                and dependent.loop_type != "contradiction"
+            ):
                 before = _snapshot(dependent)
                 dependent.status = "open"
+                dependent.dependency_blocked = False
                 event_type = "dependency_unblocked"
                 event_evidence = [{"reason": "All mandatory prerequisites are verified closed"}]
                 unblocked += 1
@@ -902,6 +892,24 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
             raise HTTPException(status_code=409, detail="Use the closure-verification or cancellation endpoint")
         if requested_status == "deferred" and not (changes.get("deferred_reason") or loop.deferred_reason):
             raise HTTPException(status_code=422, detail="Deferral requires an auditable reason")
+        if requested_status == "blocked":
+            # A caregiver/source-review block is distinct from a dependency
+            # block, even when the record also has dependency edges.
+            loop.dependency_blocked = False
+        else:
+            mandatory_edges = db.query(OpenLoopDependency).filter(
+                OpenLoopDependency.person_id == person_id,
+                OpenLoopDependency.dependent_id == loop.id,
+                OpenLoopDependency.removed_at.is_(None),
+                OpenLoopDependency.mandatory.is_(True),
+            ).all()
+            unresolved_prerequisite = any(
+                _get_scoped(db, person_id, caregiver_id, edge.prerequisite_id).status != "closed"
+                for edge in mandatory_edges
+            )
+            if unresolved_prerequisite:
+                raise HTTPException(status_code=409, detail="A mandatory prerequisite is still open. This matter cannot be moved out of blocked status yet.")
+            loop.dependency_blocked = False
         loop.status = requested_status
     if "deadline_at" in changes:
         deadline = _utc(changes["deadline_at"])
@@ -1341,6 +1349,7 @@ def add_dependency(loop_id: str, payload: DependencyInput, request: Request, db:
     )
     if dependency_blocked:
         dependent.status = "blocked"
+        dependent.dependency_blocked = True
     _reassess(db, dependent)
     _audit(
         db, dependent, "dependency_added", before, [{"prerequisite_id": prerequisite.id}],
@@ -1423,8 +1432,16 @@ def reassess_open_loops(request: Request, db: Session = Depends(get_db)):
         unresolved = any(_get_scoped(db, person_id, caregiver_id, dep.prerequisite_id).status != "closed" for dep in deps)
         if unresolved and loop.status == "open":
             loop.status = "blocked"
-        elif not unresolved and loop.status == "blocked" and _last_dependency_engine_transition(db, loop):
+            loop.dependency_blocked = True
+        elif (
+            not unresolved
+            and loop.status == "blocked"
+            and _last_dependency_engine_transition(db, loop)
+            and not loop.missing_information
+            and loop.loop_type != "contradiction"
+        ):
             loop.status = "open"
+            loop.dependency_blocked = False
         _reassess(db, loop)
         after = _snapshot(loop)
         state_changed = (
