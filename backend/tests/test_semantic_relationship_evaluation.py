@@ -1,5 +1,7 @@
 from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace
+import os
+import pytest
 
 from app.services.semantic_relationship_evaluation import evaluate_semantic_relationship_candidates
 
@@ -94,18 +96,15 @@ def test_not_eating_is_a_positive_reduced_intake_report_not_a_negation():
     assert result["candidates"][0]["candidate_relation"] != "possible_contradiction"
 
 
+@pytest.mark.skipif(
+    not os.environ.get("DATABASE_URL"),
+    reason="requires the migrated PostgreSQL integration database",
+)
 def test_postgres_adversarial_person_scope_conflict_correction_and_partial_retrieval():
-    import os
     import uuid
-
-    import pytest
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
-    pytestmark = pytest.mark.skipif(
-        not os.environ.get("DATABASE_URL"),
-        reason="requires the migrated PostgreSQL integration database",
-    )
     from app.models.care import Person
     from app.models.care_continuity import CareAssertion
 
