@@ -1632,6 +1632,11 @@ def detect_assertion_changes(
                 candidate for candidate in existing
                 if set(candidate.evidence_ids or []) == set(evidence_ids)
                 and candidate.source_snapshot_fingerprint == source_snapshot_fingerprint
+                and candidate.related_observation_count == len(evidence_ids)
+                and (_ensure_utc(candidate.first_observed_at) if candidate.first_observed_at else None)
+                    == _ensure_utc(ordered[run_start - 1][0])
+                and (_ensure_utc(candidate.last_observed_at) if candidate.last_observed_at else None)
+                    == _ensure_utc(current_run_groups[-1][0])
             ),
             None,
         )
@@ -1666,6 +1671,10 @@ def detect_assertion_changes(
             comparison_window_end=current_last_at,
             persistence_days=None,
             is_persistent=None,
+            related_observation_count=len(evidence_ids),
+            first_observed_at=prior_at,
+            last_observed_at=current_last_at,
+            reported_timing=None,
             confidence=None,
             evidence_ids=evidence_ids,
             source_snapshot_fingerprint=source_snapshot_fingerprint,
@@ -2031,6 +2040,11 @@ def detect_numeric_observation_changes(
             and old.previous_state == f"{prior_value} {units}"
             and old.current_state == f"{current_value} {units}"
             and old.source_snapshot_fingerprint == source_snapshot_fingerprint
+            and old.related_observation_count == 2
+            and (_ensure_utc(old.first_observed_at) if old.first_observed_at else None)
+                == _ensure_utc(prior_row.observed_at)
+            and (_ensure_utc(old.last_observed_at) if old.last_observed_at else None)
+                == _ensure_utc(current_row.observed_at)
         ), None)
         if matching is not None:
             results.append(matching)
@@ -2074,6 +2088,10 @@ def detect_numeric_observation_changes(
             comparison_window_end=_ensure_utc(current_row.observed_at),
             persistence_days=None,
             is_persistent=None,
+            related_observation_count=2,
+            first_observed_at=_ensure_utc(prior_row.observed_at),
+            last_observed_at=_ensure_utc(current_row.observed_at),
+            reported_timing=None,
             confidence=None,
             baseline_coverage_status="not_applicable",
             current_coverage_status="not_applicable",
