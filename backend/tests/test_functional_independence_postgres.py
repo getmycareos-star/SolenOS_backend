@@ -78,6 +78,15 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 reported_by_caregiver_id=caregiver_id,
                 evidence_status="active",
             )
+            retired_evidence = Evidence(
+                id=f"pue-functional-evidence-retired-{suffix}",
+                person_id=person_id,
+                type="note",
+                source_text=passage,
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="withdrawn",
+            )
             foreign_evidence = Evidence(
                 id=f"pue-functional-evidence-foreign-{suffix}",
                 person_id=foreign_person_id,
@@ -87,7 +96,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 reported_by_caregiver_id=foreign_caregiver_id,
                 evidence_status="active",
             )
-            db.add_all([original_evidence, corrected_evidence, later_evidence, foreign_evidence])
+            db.add_all([original_evidence, corrected_evidence, later_evidence, retired_evidence, foreign_evidence])
             db.flush()
 
             original = EvidenceObservation(
@@ -154,6 +163,27 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=caregiver_id,
             )
+            retired = EvidenceObservation(
+                id=f"pue-functional-observation-retired-{suffix}",
+                person_id=person_id,
+                evidence_id=retired_evidence.id,
+                observation_kind="caregiver_report",
+                epistemic_status="reported",
+                subject_label="Person",
+                attribute="dressing.assistance_level",
+                normalized_value="fully dependent",
+                context={},
+                occurred_at=now - timedelta(days=1),
+                occurred_at_precision="exact",
+                observer_label="Family caregiver",
+                observer_caregiver_id=caregiver_id,
+                source_passage=passage,
+                source_span_start=0,
+                source_span_end=len(passage),
+                extraction_method="caregiver_recorded",
+                extraction_version="pue-functional-test-v1",
+                created_by_caregiver_id=caregiver_id,
+            )
             foreign = EvidenceObservation(
                 id=f"pue-functional-observation-foreign-{suffix}",
                 person_id=foreign_person_id,
@@ -175,7 +205,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=foreign_caregiver_id,
             )
-            db.add_all([original, corrected, later, foreign])
+            db.add_all([original, corrected, later, retired, foreign])
             db.flush()
 
             context = build_lcr_context(
@@ -199,6 +229,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             assert profile["current"]["assistance_required"] == "partial_physical_assistance"
             assert profile["change"] == "increased_assistance"
             assert original.id not in profile["evidence_ids"]
+            assert retired.id not in profile["evidence_ids"]
             assert foreign.id not in profile["evidence_ids"]
             assert context["person_understanding"]["dimensions"]["daily_function_independence"]["status"] == "available"
             assert context["person_understanding"]["dimensions"]["daily_function_independence"]["functional_profile_count"] == 1
