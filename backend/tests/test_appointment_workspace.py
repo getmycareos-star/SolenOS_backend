@@ -4084,3 +4084,41 @@ def test_healthcare_follow_up_evidence_identifies_exact_workspace_revision(clien
             and item.get("record_id") == record_id
             for item in loop.evidence
         ), "the follow-up must identify the exact immutable workspace revision that produced it"
+
+    updated = test_client.patch(f"/api/v1/appointment-workspaces/{record_id}", headers=headers, json={
+        "expected_version": 1,
+        "status": "follow_up_pending",
+        "change_reason": "Clarify the clinic callback owner",
+        "payload": {"healthcareInteraction": {
+            "type": "consultation",
+            "provider": "Primary care clinician",
+            "questions": [{
+                "id": "revision-linked-question",
+                "question": "When should the clinic call back?",
+                "status": "awaiting_response",
+                "owner": "Family caregiver",
+                "intended_answerer_label": "Clinic",
+                "intended_answerer_role": "clinic",
+                "next_action": "Call the clinic if no response arrives",
+            }],
+        }},
+    })
+    assert updated.status_code == 200, updated.text
+    revisions_after_update = test_client.get(
+        f"/api/v1/appointment-workspaces/{record_id}/revisions",
+        headers=headers,
+    )
+    assert revisions_after_update.status_code == 200, revisions_after_update.text
+    latest_revision = revisions_after_update.json()["items"][-1]
+    assert latest_revision["revision_number"] == 2
+    with TestSessionLocal() as db:
+        loop = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == owner["person"]["id"],
+            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            OpenLoopRecord.source_id.like(f"{record_id}:%"),
+        ).one()
+        assert any(
+            item.get("workspace_revision_id") == latest_revision["id"]
+            and item.get("workspace_revision_number") == 2
+            for item in loop.evidence
+        ), "an updated follow-up must point to the exact new workspace revision"
