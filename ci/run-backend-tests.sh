@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-python -m pytest backend/tests -q
+mkdir -p reports
+PYTHONPATH="$PWD/backend/scripts${PYTHONPATH:+:$PYTHONPATH}" \
+  SOLENOS_QUALITY_TEST_REPORT="$PWD/reports/quality-test-results.json" \
+  python -m pytest -p quality_pytest_plugin backend/tests -q
+python backend/scripts/validate_quality_test_results.py reports/quality-test-results.json
 
 python -m pytest backend/tests/test_recommended_caregiver_questions.py::test_one_hundred_case_question_gate_benchmark -q -s | tee /tmp/question-selection-benchmark.log
 python - <<'PY'
