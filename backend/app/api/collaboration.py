@@ -11367,7 +11367,13 @@ async def companion_message(
                 )
         caregiver_capacity = caregiver_context.get("caregiver_capacity")
         if not greeting_only and isinstance(caregiver_capacity, dict):
-            if caregiver_capacity.get("capacity") == "very_limited":
+            if caregiver_capacity.get("kind") == "burden_report":
+                system_prompt += (
+                    " CAREGIVER CAPACITY: The caregiver recently reported a meaningful burden source. "
+                    "Keep the response focused, avoid unnecessary tasks, and ask at most one question. "
+                    "Do not assume the report is permanent. Preserve urgent safety information."
+                )
+            elif caregiver_capacity.get("capacity") == "very_limited":
                 system_prompt += (
                     " CAREGIVER CAPACITY: The caregiver recently reported having very little room for caregiving. "
                     "Keep the response brief, avoid checklists and multi-step plans, ask no more than one question, "
