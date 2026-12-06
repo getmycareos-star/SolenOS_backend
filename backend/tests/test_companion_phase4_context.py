@@ -13,6 +13,7 @@ from app.services.companion_phase4 import (
     load_relevant_significance_assessments_with_coverage,
 )
 from app.models.significance import SignificanceAssessment, SignificanceAssessmentEvidence
+from app.models.significance import SignificanceAssessmentReviewEvent
 from app.models.care_continuity import CareAssertion
 from app.models.capture_analysis import DocumentReviewEvent
 from app.models.care_continuity import EvidenceReviewRecord
@@ -157,7 +158,7 @@ class _SignificanceDB:
     def __init__(
         self, assessment, evidence_link, *,
         document_reviews=None, evidence_reviews=None, resolution_events=None,
-        person_voice_rows=None,
+        person_voice_rows=None, significance_review_events=None,
     ):
         self.assessments = assessment if isinstance(assessment, list) else [assessment]
         self.evidence_links = evidence_link if isinstance(evidence_link, list) else [evidence_link]
@@ -165,12 +166,15 @@ class _SignificanceDB:
         self.evidence_reviews = list(evidence_reviews or [])
         self.resolution_events = list(resolution_events or [])
         self.person_voice_rows = list(person_voice_rows or [])
+        self.significance_review_events = list(significance_review_events or [])
 
     def query(self, model):
         if model is SignificanceAssessment:
             return _QueryResult(self.assessments)
         if model is SignificanceAssessmentEvidence:
             return _QueryResult(self.evidence_links)
+        if model is SignificanceAssessmentReviewEvent:
+            return _QueryResult(self.significance_review_events)
         if model is DocumentReviewEvent:
             return _QueryResult(self.document_reviews)
         if model is EvidenceReviewRecord:
@@ -1537,3 +1541,81 @@ def test_companion_person_voice_database_scan_finds_older_records_outside_genera
     assert "quiet pause before morning activities" in joined
     assert "person_voice_database_scan" in joined
     assert "potentially_incomplete" in joined
+
+
+
+def test_companion_context_preserves_caregiver_correction_without_rewriting_assessment():
+    assessment = SimpleNamespace(
+        id="assessment-reviewed", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-reviewed", target_type="change",
+        target_id="change-reviewed", verdict="significant", evidence_status="supported",
+        explanation="Generated interpretation based on the recorded change.", dimensions=[],
+        algorithm_version="v1", version=1, reassessment_reason="source_review",
+        source_snapshot={},
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-reviewed", person_id="person-1",
+        source_type="assertion", source_id="assertion-reviewed",
+        evidence_role="supporting", source_status="accepted",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    review = SimpleNamespace(
+        id="review-1", assessment_id="assessment-reviewed", person_id="person-1",
+        actor_caregiver_id="caregiver-1", action="correct",
+        reason="The comparison period omitted a documented routine change.",
+        corrected_interpretation="The available records do not establish that the change is persistent.",
+        evidence_ids=["assertion-reviewed", "foreign-source-id"],
+        created_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+    )
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-reviewed", "record_status": "accepted",
+    }]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, link, significance_review_events=[review]),
+        "person-1", context, "What has changed recently?",
+    )
+    assert len(result) == 1
+    record = result[0]["record"]
+    assert record["explanation"] == "Generated interpretation based on the recorded change."
+    assert record["caregiver_review"]["status"] == "correct"
+    assert record["caregiver_review"]["corrected_interpretation"] == review.corrected_interpretation
+    assert record["caregiver_review"]["evidence_ids"] == ["assertion-reviewed"]
+
+
+def test_companion_context_does_not_choose_between_tied_latest_caregiver_reviews():
+    assessment = SimpleNamespace(
+        id="assessment-tied-reviews", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change", subject_id="change-tied", target_type="change",
+        target_id="change-tied", verdict="significant", evidence_status="supported",
+        explanation="Generated interpretation.", dimensions=[],
+        algorithm_version="v1", version=1, reassessment_reason="source_review",
+        source_snapshot={},
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-tied-reviews", person_id="person-1",
+        source_type="assertion", source_id="assertion-tied",
+        evidence_role="supporting", source_status="accepted",
+        occurred_at=None, recorded_at=None, temporal_precision="unknown",
+    )
+    tied_at = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    reviews = [
+        SimpleNamespace(
+            id=f"review-{action}", assessment_id="assessment-tied-reviews",
+            person_id="person-1", actor_caregiver_id=f"caregiver-{action}",
+            action=action, reason=f"Caregiver {action} review decision.",
+            corrected_interpretation=None, evidence_ids=[],
+            created_at=tied_at,
+        )
+        for action in ("acknowledge", "dispute")
+    ]
+    context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-tied", "record_status": "accepted",
+    }]}}}
+    result = load_relevant_significance_assessments(
+        _SignificanceDB(assessment, link, significance_review_events=reviews),
+        "person-1", context, "What has changed recently?",
+    )
+    assert len(result) == 1
+    review_context = result[0]["record"]["caregiver_review"]
+    assert review_context["status"] == "conflicting_review_history"
+    assert "does not choose between them" in review_context["interpretation"]
