@@ -452,3 +452,32 @@ def test_companion_context_includes_only_allowlisted_caregiver_adaptation_prefer
     assert care_prompt["adaptation_preferences"]["response_length"] == "short"
     greeting_prompt = build_companion_prompt_identity_context(context, "Mum", greeting_only=True)
     assert "adaptation_preferences" not in greeting_prompt
+
+
+def test_companion_context_includes_only_explicit_caregiver_capacity_reports():
+    report = SimpleNamespace(
+        source="caregiver_report",
+        event_data={"capacity": "very_limited", "available_time": "very_limited"},
+        occurred_at=datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc),
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), adaptation_capacity=report,
+    )
+    assert context["caregiver_capacity"] == {
+        "capacity": "very_limited",
+        "available_time": "very_limited",
+        "reported_at": "2026-12-06T10:00:00+00:00",
+        "source": "caregiver_report",
+    }
+    identity = build_companion_prompt_identity_context(context, "Mum")
+    assert identity["caregiver_capacity"]["capacity"] == "very_limited"
+
+    inferred = SimpleNamespace(
+        source="product_observation",
+        event_data={"capacity": "very_limited", "available_time": "very_limited"},
+        occurred_at=datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc),
+    )
+    without_report = build_companion_caregiver_context(
+        _caregiver(), _grant(), adaptation_capacity=inferred,
+    )
+    assert without_report["caregiver_capacity"] is None
