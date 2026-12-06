@@ -20,9 +20,10 @@ A commit that changes this file causes the following main-branch verification wo
 - Backup and recovery verification
 - PostgreSQL change-pattern integration
 - Backend main validation, followed by live Companion and Delta Engine Qwen acceptance
+- Quality Engine backend certification, which aggregates the exact-SHA results from all five required backend workflows and publishes a separate commit status
 
 The frontend release-certification workflow records the exact backend and frontend SHAs and requires the corresponding workflow runs to finish successfully before publishing its evidence artifact.
 
 All databases and object storage used by these workflows must be isolated CI resources. Live Qwen acceptance uses an isolated CI Ollama runtime. This trigger does not authorize or perform production deployment, production migration, production database access, or production data mutation.
 
-The marker itself is not evidence of a successful run. Only the workflow results and generated evidence artifacts for the exact commit are evidence.
+The marker itself is not evidence of a successful run. Only the workflow results and generated evidence artifacts for the exact commit are evidence. The Quality Engine backend certification remains pending until every required workflow for that exact SHA has completed successfully; a skipped or missing workflow is not a pass.
