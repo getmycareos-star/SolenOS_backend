@@ -406,6 +406,84 @@ def extract_explicit_person_voice_records(
     return selected[:maximum]
 
 
+def extract_person_identity_context_records(
+    shared_lcr_context: dict[str, Any] | None,
+    *,
+    limit: int = 4,
+) -> list[dict[str, Any]]:
+    """Retrieve attributed identity facts without mislabelling them as the person's words."""
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    source = sources.get("assertions")
+    items = source.get("items") if isinstance(source, dict) and isinstance(source.get("items"), list) else []
+    output: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    allowed_sources = {
+        "caregiver_observation",
+        "caregiver_interpretation",
+        "third_party_report",
+        "professional_documented_assessment",
+    }
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        record_id = str(item.get("id") or "").strip()
+        source_context = item.get("source_context") if isinstance(item.get("source_context"), dict) else {}
+        if (
+            not record_id
+            or record_id in seen
+            or source_context.get("kind") != "persons_voice"
+            or str(source_context.get("category") or "") != "identity_individuality"
+        ):
+            continue
+        source_kind = str(source_context.get("source_kind") or "").strip().casefold()
+        if source_kind not in allowed_sources:
+            continue
+        status_values = {
+            str(item.get(key)).strip().casefold()
+            for key in ("source_lifecycle_status", "record_status", "assertion_status", "status")
+            if item.get(key) is not None and str(item.get(key)).strip()
+        }
+        information_status = str(item.get("information_status") or "").strip().casefold()
+        if (
+            len(status_values) > 1
+            or status_values.intersection(_RETIRED_STATUSES | _NON_CURRENT_STATUSES)
+            or information_status in (_RETIRED_STATUSES | _NON_CURRENT_STATUSES | _NON_CURRENT_INFORMATION_STATUSES)
+            or (status_values and not status_values.issubset(_CURRENT_SOURCE_STATUSES | {"recorded", "reported"}))
+        ):
+            continue
+        epistemic = str(item.get("epistemic_state") or item.get("epistemic_status") or "").strip().casefold()
+        if epistemic in {"inferred", "assumed", "unsupported"}:
+            continue
+        detail = str(item.get("asserted_value") or "").strip()
+        if not detail:
+            continue
+        seen.add(record_id)
+        output.append({
+            "source_type": "care_assertion",
+            "source_id": record_id,
+            "record": {
+                "category": "identity_individuality",
+                "identity_detail": detail[:900],
+                "original_caregiver_wording": str(item.get("source_text") or "").strip()[:900] or None,
+                "source_kind": source_kind,
+                "contributor_label": str(source_context.get("contributor_label") or "")[:160] or None,
+                "source_label": str(item.get("source_label") or "")[:160] or None,
+                "epistemic_state": epistemic or "reported",
+                "event_time_text": str(item.get("event_time_text") or "")[:160] or None,
+                "recorded_at": _iso(item.get("recorded_at") or item.get("created_at")),
+                "currentness": "not_established",
+                "wording_status": "not_verified_verbatim",
+                "attribution_limit": (
+                    "Caregiver or third-party identity context; not the person's own words and not independently verified."
+                ),
+            },
+        })
+        if len(output) >= max(1, int(limit)):
+            break
+    return output
+
+
 def _resolve_retrieved_source_status(
     item: dict[str, Any],
     context_key: str | None = None,
