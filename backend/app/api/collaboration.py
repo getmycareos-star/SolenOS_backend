@@ -9961,7 +9961,7 @@ async def companion_message(
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
         CaregiverAdaptationEvent.event_type == "burden_source_reported",
         CaregiverAdaptationEvent.occurred_at >= context_now - timedelta(days=21),
-    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).limit(20).all()
+    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).limit(50).all()
     latest_burden_report = next((
         event for event in recent_burden_reports
         if isinstance(event.event_data, dict)
