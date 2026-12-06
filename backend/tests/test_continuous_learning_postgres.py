@@ -9,7 +9,7 @@ pytestmark = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires 
 
 from app.main import app
 from app.core.database import SessionLocal
-from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate
+from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement
 
 
 def _session(client, label):
