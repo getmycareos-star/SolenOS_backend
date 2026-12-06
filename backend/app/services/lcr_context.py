@@ -1061,6 +1061,17 @@ def _information_status(source_name: str, item: dict[str, Any]) -> tuple[str, st
                 "This source was withdrawn, superseded, or archived. Keep it only to explain the record history; do not treat it as current evidence.",
             )
     if source_name == "evidence_observations":
+        source_status = str(item.get("evidence_status") or item.get("source_status") or "").casefold()
+        if source_status in RETIRED_EVIDENCE_STATUSES:
+            return (
+                "historical_observation_source_retired",
+                "The document or source behind this observation has been withdrawn, superseded, or retired. Keep the observation only as history; do not use it as current care evidence.",
+            )
+        if source_status in {"missing_source", "source_status_unknown"}:
+            return (
+                "observation_source_currentness_unknown",
+                "The original source could not be confirmed. Do not rely on this structured observation as current evidence until its source is checked.",
+            )
         if item.get("superseded_by_observation_ids"):
             return (
                 "historical_observation",
@@ -2607,10 +2618,16 @@ def build_lcr_context(
                     else:
                         item["evidence_person_id"] = source_row[0]
                         item["evidence_status"] = source_row[1]
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        source_name, item
+                    )
             except SQLAlchemyError:
                 for item in items:
                     item["evidence_status"] = "source_status_unknown"
                     item["source_status"] = "source_status_unknown"
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        source_name, item
+                    )
 
         if source_name == "evidence_observations" and items and "supersedes_observation_id" in table.c:
             selected_ids = [
