@@ -45,7 +45,7 @@ from app.api.document_intelligence import (
 from app.models.care import Caregiver, Person, Evidence
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care_continuity import CareAssertion, CareDeltaRun, CareStateRevision
+from app.models.care_continuity import CareAssertion, CareDeltaRun, CareStateRevision, EvidenceObservation
 from app.models.qwen_background_job import QwenBackgroundJob
 from app.models.uncertainty import OpenQuestion
 from app.models.collaboration import EvidenceUpload
@@ -1697,4 +1697,97 @@ def test_postgres_hospital_discharge_medication_conflict_opens_professional_revi
         )
     finally:
         app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
+
+
+
+def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_observation():
+    from app.services.document_candidate_schema import canonical_candidate
+    from app.services.document_wellbeing import persist_document_wellbeing_observation
+
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"doc-wellbeing-person-{suffix}"
+    caregiver_id = f"doc-wellbeing-caregiver-{suffix}"
+    evidence_id = f"doc-wellbeing-evidence-{suffix}"
+    source_text = "[Page 1]\nPatient drank 500 ml of water on 2026-12-04."
+    quote = "Patient drank 500 ml of water on 2026-12-04."
+    candidate = {
+        "subject": "Patient",
+        "observation": "Patient drank 500 ml of water",
+        "source_quote": quote,
+    }
+    candidate["canonical_candidate"] = canonical_candidate(
+        candidate, document_id=evidence_id, source_text=source_text,
+    )
+    try:
+        with Session() as db:
+            person = Person(id=person_id, name="Document wellbeing fixture")
+            db.add(person)
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Document reviewer",
+                relationship="family", person_id=person_id,
+            ))
+            db.add(Evidence(
+                id=evidence_id, person_id=person_id, type="document",
+                source_text=source_text,
+                uploaded_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+
+        with Session() as db:
+            observation_id = persist_document_wellbeing_observation(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                evidence_id=evidence_id,
+                source_text=source_text,
+                candidate=candidate,
+                reported_at=datetime(2026, 12, 6, tzinfo=timezone.utc),
+                occurred_at=datetime(2026, 12, 4, tzinfo=timezone.utc),
+            )
+            assert observation_id
+            db.commit()
+
+        with Session() as db:
+            saved = db.query(EvidenceObservation).filter(
+                EvidenceObservation.id == observation_id,
+                EvidenceObservation.person_id == person_id,
+                EvidenceObservation.evidence_id == evidence_id,
+            ).one()
+            assert saved.attribute == "fluid_intake"
+            assert saved.normalized_value == "500"
+            assert saved.units == "ml"
+            assert saved.epistemic_status == "reported"
+            assert saved.occurred_at == datetime(2026, 12, 4, tzinfo=timezone.utc)
+            assert saved.occurred_at_precision == "date"
+            assert saved.source_passage == quote
+            assert source_text[saved.source_span_start:saved.source_span_end] == quote
+            assert saved.observer_caregiver_id is None
+
+        with Session() as db:
+            assert persist_document_wellbeing_observation(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                evidence_id=evidence_id,
+                source_text=source_text,
+                candidate=candidate,
+                duplicate_source=True,
+            ) is None
+            assert db.query(EvidenceObservation.id).filter(
+                EvidenceObservation.person_id == person_id,
+                EvidenceObservation.evidence_id == evidence_id,
+            ).count() == 1
+    finally:
+        with Session() as db:
+            db.query(EvidenceObservation).filter(
+                EvidenceObservation.person_id == person_id
+            ).delete(synchronize_session=False)
+            db.query(Evidence).filter(Evidence.id == evidence_id).delete(synchronize_session=False)
+            db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
+            db.query(Person).filter(Person.id == person_id).delete(synchronize_session=False)
+            db.commit()
         engine.dispose()
