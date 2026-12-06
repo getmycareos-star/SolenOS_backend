@@ -27,6 +27,7 @@ from app.schemas.safety import (
     SafetyEventType,
     SafetyPolicyRule,
 )
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.core.safety_enums import (
     EscalationStatus as EscalationStatusEnum,
     SourceAuthority,
@@ -753,13 +754,17 @@ def update_safety_incident(
             mitigation = validate_hazard_mitigation(payload)
             verification_ids = mitigation["mitigation"]["verification_evidence_ids"]
             if verification_ids:
-                found = db.query(Evidence.id).filter(
+                verification_rows = db.query(Evidence).filter(
                     Evidence.person_id == authorized_person_id,
                     Evidence.id.in_(verification_ids),
-                    Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
-                ).count()
-                if found != len(verification_ids):
+                ).all()
+                if len(verification_rows) != len(verification_ids):
                     raise HTTPException(status_code=404, detail="One or more verification records were not found in this care record")
+                if mitigation["mitigation"]["status"] == "verified_complete" and any(
+                    str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+                    for row in verification_rows
+                ):
+                    raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot verify hazard mitigation")
             mitigation["mitigation"]["verified_by_caregiver_id"] = (
                 caregiver_id if mitigation["mitigation"]["status"] == "verified_complete" else None
             )
