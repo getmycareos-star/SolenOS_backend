@@ -549,6 +549,52 @@ def _persist_document_follow_up(
     return str(loop.id)
 
 
+def _medication_quantity_signature(value: Any) -> tuple[str, str] | None:
+    """Extract one comparable amount/unit pair; never guess conversions or parse ambiguous text."""
+    text_value = str(value or "").casefold()
+    matches = re.findall(
+        r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(mcg|μg|ug|mg|g|ml|units?)\b",
+        text_value,
+    )
+    if len(matches) != 1:
+        return None
+    amount, unit = matches[0]
+    unit = {"μg": "mcg", "ug": "mcg", "unit": "units"}.get(unit, unit)
+    try:
+        from decimal import Decimal, InvalidOperation
+        normalized_amount = str(Decimal(amount).normalize())
+    except (InvalidOperation, ValueError):
+        return None
+    return normalized_amount, unit
+
+
+def _medication_document_instruction_conflicts(
+    candidate: dict[str, Any],
+    active_medication: dict[str, Any],
+) -> list[str]:
+    """Compare only explicit, single-quantity values with the same unit."""
+    canonical = candidate.get("canonical_candidate")
+    canonical = canonical if isinstance(canonical, dict) else candidate
+    details = canonical.get("medication_details")
+    details = details if isinstance(details, dict) else {}
+    comparisons = (
+        ("strength", details.get("strength"), active_medication.get("strength")),
+        ("dose", details.get("dosage_instructions"), active_medication.get("dose")),
+    )
+    conflicts = []
+    for field, source_value, current_value in comparisons:
+        source_signature = _medication_quantity_signature(source_value)
+        current_signature = _medication_quantity_signature(current_value)
+        if (
+            source_signature is not None
+            and current_signature is not None
+            and source_signature[1] == current_signature[1]
+            and source_signature[0] != current_signature[0]
+        ):
+            conflicts.append(field)
+    return conflicts
+
+
 def _persist_medication_document_conflict_question(
     db: Session,
     *,
@@ -569,13 +615,14 @@ def _persist_medication_document_conflict_question(
     if not subject or not quote:
         return None
     change_language = re.search(
-        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|dose increased|dose decreased|dose reduced)\b",
+        r"\b(discontinued|discontinue|stopped|stop|held|hold|suspend|dose changed|new dose|dose increased|dose decreased|dose reduced|dose lowered|dose raised|dose adjusted|strength changed|new strength|different strength|new formulation|route changed|frequency changed|schedule changed|new instructions|new prescription|new medication)\b",
         (quote + " " + observation).casefold(),
     )
-    if not change_language:
-        return None
     normalize = lambda value: re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
     if normalize(subject) != normalize(active_medication.get("name")):
+        return None
+    instruction_conflicts = _medication_document_instruction_conflicts(candidate, active_medication)
+    if not change_language and not instruction_conflicts:
         return None
     medication_id = str(active_medication.get("medication_id") or "")
     if not medication_id:
@@ -674,15 +721,20 @@ def _persist_medication_document_conflict_question(
         "existing_medication_assertion_id": active_status_claim.id,
         "existing_medication_name": active_medication.get("name"),
         "existing_medication_dose": active_medication.get("dose"),
+        "existing_medication_strength": active_medication.get("strength"),
+        "candidate_medication_details": (
+            (candidate.get("canonical_candidate") or {}).get("medication_details")
+            if isinstance(candidate.get("canonical_candidate"), dict) else None
+        ),
+        "instruction_conflict_fields": instruction_conflicts,
         "existing_medication_review_after_days": active_medication.get("review_after_days"),
         "interpretation": "unconfirmed_document_candidate_against_current_lcr_medication",
     }]
     question = OpenQuestion(
         person_id=person_id,
         question=(
-            f"The hospital document appears to list {subject} as changed or discontinued, "
-            f"while the current care record lists it as active. What is the current prescribing instruction? "
-            "Please confirm with the prescribing clinician or pharmacist before administering. "
+            f"The hospital document appears to contain a medication instruction that differs from the current care record for {subject}. "
+            "What are the current prescribing instructions? Please confirm with the prescribing clinician or pharmacist before administering. "
             "SolenOS has not advised stopping, restarting, or changing this medicine."
         ),
         subject_type="medication",
