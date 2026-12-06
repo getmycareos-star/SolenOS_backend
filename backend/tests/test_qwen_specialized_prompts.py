@@ -61,7 +61,7 @@ def test_all_ten_specialists_are_defined_and_have_distinct_responsibilities():
         "reconciliation": ("preserve each claim", "do not resolve"),
         "document_intelligence": ("page-level provenance", "OCR"),
         "companion": ("actual question", "follow-up"),
-        "handoff_appointment": ("recipient", "source-attributed"),
+        "handoff_appointment": ("recipient", "source-attributed", "product strength separate from prescribed dose", "prescriber or pharmacist"),
         "caregiver_continuity": ("does not prove", "without diagnosing"),
         "medication_continuity": ("discontinued", "Never recommend", "temporal order does not establish medication causation", "validated clinical knowledge source", "missing administration records as unknown"),
         "event_lifecycle": ("audit trail", "corrected"),
