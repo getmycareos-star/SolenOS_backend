@@ -3771,7 +3771,7 @@ def test_medication_continuity_intelligence_preserves_instruction_details_and_re
         assert created.status_code == 201, created.text
         medication_id = created.json()["medication_id"]
         assert created.json()["record_status"] == "awaiting_caregiver_review"
-        assert len(created.json()["assertions"]) == 9
+        assert len(created.json()["assertions"]) == 10
 
         db = TestingSessionLocal()
         try:
