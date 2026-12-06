@@ -1609,12 +1609,14 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
     # returned by the continuity projection, not only records labelled active.
     # A match creates a professional clarification, never a medication change
     # or an inferred administration instruction.
+    medication_projection_available = True
     try:
         from app.api.care_continuity import current_medication_records
         medication_projection = current_medication_records(request, db, include_inactive=True)
         medication_records = medication_projection.get("medications", [])
     except Exception:
         logger.exception("Current medication projection unavailable during document reconciliation")
+        medication_projection_available = False
         medication_records = []
         for candidate in grounded:
             if candidate.get("field_type") == "medication":
@@ -1666,6 +1668,8 @@ def analyze_saved_document(evidence_id: str, request: Request, db: Session = Dep
                 candidate["professional_confirmation_question_id"] = str(question.id)
                 break
         if matching_medication is None and existing_source_question is None:
+            if not medication_projection_available:
+                continue
             matching_status = "multiple_exact_name_matches" if exact_match_count > 1 else "no_exact_name_match"
             question_id = _persist_unmatched_document_medication_question(
                 db,
