@@ -61,25 +61,46 @@ def validate_report(
     if not isinstance(contract_results, list):
         errors.append("quality test report contract_results must be an array")
         contract_results = []
+
+    expected_contract_ids = [
+        item.get("id") for item in registry.get("contracts", [])
+        if isinstance(item, dict)
+    ]
+    if len(expected_contract_ids) != len(set(expected_contract_ids)):
+        errors.append("quality contract register contains duplicate contract IDs")
+
+    observed_ids = [
+        item.get("contract_id") for item in contract_results
+        if isinstance(item, dict)
+    ]
+    if len(observed_ids) != len(contract_results):
+        errors.append("quality test report contains a non-object contract result")
+    if len(observed_ids) != len(set(observed_ids)):
+        errors.append("quality test report contains duplicate contract result IDs")
+
     by_id = {
         item.get("contract_id"): item
         for item in contract_results
         if isinstance(item, dict) and isinstance(item.get("contract_id"), str)
     }
     for contract in registry.get("contracts", []):
-        item = by_id.get(contract.get("id"))
+        if not isinstance(contract, dict):
+            errors.append("quality contract register contains a non-object contract")
+            continue
+        contract_id = contract.get("id")
+        item = by_id.get(contract_id)
         if item is None:
-            errors.append(f"quality test report is missing contract {contract.get('id')}")
+            errors.append(f"quality test report is missing contract {contract_id}")
             continue
         expected_contract_nodes = set(contract.get("test_nodeids", []))
         actual_contract_nodes = item.get("test_results", {})
         if not isinstance(actual_contract_nodes, dict) or set(actual_contract_nodes) != expected_contract_nodes:
-            errors.append(f"quality test report node IDs differ for contract {contract.get('id')}")
+            errors.append(f"quality test report node IDs differ for contract {contract_id}")
         elif any(actual_contract_nodes.get(nodeid) != "passed" for nodeid in expected_contract_nodes):
-            errors.append(f"mapped tests did not all pass for contract {contract.get('id')}")
+            errors.append(f"mapped tests did not all pass for contract {contract_id}")
         if item.get("mapped_test_result") != "passed":
-            errors.append(f"mapped_test_result is not passed for contract {contract.get('id')}")
-    if set(by_id) != {item.get("id") for item in registry.get("contracts", [])}:
+            errors.append(f"mapped_test_result is not passed for contract {contract_id}")
+    if set(by_id) != set(expected_contract_ids):
         errors.append("quality test report contains missing or unexpected contract IDs")
     return errors
 
