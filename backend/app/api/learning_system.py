@@ -30,7 +30,7 @@ EVENTS = {
     "appointment_created", "handoff_shared", "navigation_repeated", "api_write_succeeded", "api_write_failed",
 }
 FAILURES = {"validation_failed", "save_failed", "retrieval_empty", "document_extraction_failed", "document_review_corrected", "ai_suggestion_corrected", "ai_suggestion_rejected", "api_write_failed"}
-PROPERTIES = {"stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point"}
+PROPERTIES = {"stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id", "adaptation_version", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point"}
 
 class UsageEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -289,6 +289,9 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             if has_task_instance and (
                 not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", str(properties["task_key"]))
                 or not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", str(properties["task_instance_id"]))
+                or isinstance(properties.get("adaptation_version"), bool)
+                or not isinstance(properties.get("adaptation_version"), int)
+                or not 0 <= properties["adaptation_version"] <= 10000
             ):
                 raise HTTPException(status_code=422, detail="The measured task reference is not valid.")
             event = ProductUsageEvent(
