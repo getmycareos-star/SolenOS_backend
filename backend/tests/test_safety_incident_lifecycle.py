@@ -803,3 +803,51 @@ def test_coordination_signals_surface_ineligible_follow_up_owner():
     candidate = signals["coordination_follow_up_candidates"][0]
     assert candidate["ineligible_follow_up_owner_count"] == 1
     assert candidate["follow_up_owner_reassignment_required"] is True
+
+
+def test_invalid_creation_event_surfaces_integrity_placeholder_instead_of_empty_history():
+    invalid = _event("created", payload={
+        "category": "fall_or_near_fall",
+        "summary": "Caregiver reported a fall",
+        "event_occurred_at": None,
+        "event_time_precision": "unknown",
+        "evidence_ids": [],
+    }, minute=0)
+    invalid.event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+    incidents = list_incidents(_DB([invalid]), "person-1")
+    assert len(incidents) == 1
+    assert incidents[0]["category"] == "unknown"
+    assert incidents[0]["journal_integrity_status"] == "review_required"
+    assert incidents[0]["journal_integrity_warning_count"] == 1
+    assert "could not be fully read" in incidents[0]["summary"]
+
+
+def test_invalid_event_after_valid_creation_marks_incident_history_incomplete():
+    created = _event("created", payload={
+        "category": "fall_or_near_fall",
+        "summary": "Caregiver reported a near-fall",
+        "event_occurred_at": None,
+        "event_time_precision": "unknown",
+        "evidence_ids": [],
+    }, minute=0)
+    invalid_update = _event("status_changed", payload={
+        "status": "monitoring",
+        "resolution_note": None,
+    }, minute=1)
+    invalid_update.event_type = SafetyEventType.ESCALATION_CREATED
+    incidents = list_incidents(_DB([created, invalid_update]), "person-1")
+    assert incidents[0]["status"] == "open"
+    assert incidents[0]["journal_integrity_status"] == "review_required"
+    assert incidents[0]["journal_integrity_warning_count"] == 1
+    assert any(item["action"] == "journal_integrity_warning" for item in incidents[0]["history"])
+
+
+def test_orphan_safety_update_is_not_silently_discarded():
+    orphan = _event("status_changed", payload={
+        "status": "monitoring",
+        "resolution_note": None,
+    }, minute=0)
+    incidents = list_incidents(_DB([orphan]), "person-1")
+    assert len(incidents) == 1
+    assert incidents[0]["category"] == "unknown"
+    assert incidents[0]["journal_integrity_status"] == "review_required"
