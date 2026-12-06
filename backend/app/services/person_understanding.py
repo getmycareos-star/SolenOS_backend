@@ -275,13 +275,20 @@ def build_person_understanding_projection(
             )
             if record_id
         })
-        evidence_ids = sorted(set(evidence_ids) | {
+        wellbeing_source_ids = {
             str(evidence_id)
             for pattern in projection.get("wellbeing_patterns", [])
             if isinstance(pattern, dict)
             for evidence_id in (pattern.get("evidence_ids") or [])
             if evidence_id
-        })
+        } | {
+            str(evidence_id)
+            for observation in projection.get("wellbeing_observations", [])
+            if isinstance(observation, dict)
+            for evidence_id in (observation.get("evidence_ids") or [])
+            if evidence_id
+        }
+        evidence_ids = sorted(set(evidence_ids) | wellbeing_source_ids)
         projection["evidence_record_ids"] = evidence_ids
         evidence_rows = projection["evidence"]
         event_days = {
