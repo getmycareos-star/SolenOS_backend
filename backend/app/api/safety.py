@@ -854,6 +854,8 @@ def update_safety_incident(
                         CareAssertion.person_id == authorized_person_id,
                         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
                         CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+                        CareAssertion.field.in_(("care_observation", "hazard_mitigation")),
+                        CareAssertion.subject_type.in_(("person", "environment", "home", "safety")),
                     ).limit(5001).all()
                     if len(accepted_assertion_rows) > 5000:
                         raise HTTPException(
