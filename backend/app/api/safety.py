@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from app.core.database import get_db
-from app.models.care import Evidence
+from app.models.care import Evidence, Caregiver
 from app.api.care_delta import _scoped_identity
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.schemas.safety import (
@@ -777,6 +777,19 @@ def update_safety_incident(
             event_payload = mitigation
             event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
             evidence_ids = sorted(set(incident["evidence_ids"]) | set(verification_ids))
+        elif action == "assign_owner":
+            assignment = validate_incident_assignment(payload)
+            target_caregiver_id = assignment["assigned_to"]
+            if target_caregiver_id is not None:
+                target = db.query(Caregiver.id).filter(
+                    Caregiver.id == target_caregiver_id,
+                    Caregiver.person_id == authorized_person_id,
+                ).first()
+                if target is None:
+                    raise HTTPException(status_code=404, detail="The selected caregiver is not part of this care record")
+            event_payload = assignment
+            event_type = SafetyEventType.HUMAN_REVIEW_REQUESTED
+            evidence_ids = incident["evidence_ids"]
         elif action == "record_supervision_review":
             review_payload = validate_supervision_review(payload, caregiver_id)
             review_ids = review_payload["review"]["evidence_ids"]
