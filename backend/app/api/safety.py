@@ -892,7 +892,9 @@ def update_safety_incident(
             evidence_ids = payload.get("evidence_ids")
             if not isinstance(evidence_ids, list) or not evidence_ids or len(evidence_ids) > 100:
                 raise ValueError("Provide between 1 and 100 evidence IDs")
-            if len(set(evidence_ids)) != len(evidence_ids) or any(not isinstance(value, str) for value in evidence_ids):
+            if any(not isinstance(value, str) or not value for value in evidence_ids):
+                raise ValueError("Evidence references must be unique IDs")
+            if len(set(evidence_ids)) != len(evidence_ids):
                 raise ValueError("Evidence references must be unique IDs")
             found = db.query(Evidence.id).filter(
                 Evidence.person_id == authorized_person_id,
