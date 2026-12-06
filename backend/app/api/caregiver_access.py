@@ -951,7 +951,7 @@ def reject_responsibility_transfer(
     db.add(_audit_event(
         session_caregiver_id, person_id, "caregiver.responsibility_transfer.rejected",
         "caregiver_responsibility_transfer", transfer.id,
-        {"reason": transfer.rejection_reason, "reason_provided": payload is not None},
+        {"reason": transfer.rejection_reason, "reason_provided": bool(transfer.rejection_reason)},
     ))
     db.commit()
     return {
