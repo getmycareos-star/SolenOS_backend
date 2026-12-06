@@ -90,6 +90,10 @@ def test_structured_interaction_is_returned_in_read_only_outcome_with_report_pro
             "healthcareInteraction": {
                 "type": "hospital_discharge",
                 "occurred_at": "2026-12-06T10:00:00+01:00",
+                "admission_reason": "A sudden change in mobility was assessed.",
+                "admitted_at": "2026-12-04T08:00:00+00:00",
+                "discharged_at": "2026-12-06T09:00:00+00:00",
+                "discharge_destination": "Home with family support",
                 "facility": "Community hospital",
                 "summary": "Caregiver recorded the discharge discussion.",
                 "investigations": [{"name": "Blood test", "status": "pending"}],
@@ -116,6 +120,10 @@ def test_structured_interaction_is_returned_in_read_only_outcome_with_report_pro
     body = draft.json()
     interaction = body["healthcare_interaction"]
     assert interaction["type"] == "hospital_discharge"
+    assert interaction["admission_reason"] == "A sudden change in mobility was assessed."
+    assert interaction["admitted_at"] == "2026-12-04T08:00:00+00:00"
+    assert interaction["discharged_at"] == "2026-12-06T09:00:00+00:00"
+    assert interaction["discharge_destination"] == "Home with family support"
     assert interaction["investigations"][0]["status"] == "pending"
     assert interaction["referrals"][0]["status"] == "issued"
     assert interaction["questions"][0]["status"] == "awaiting_response"
@@ -210,3 +218,16 @@ def test_healthcare_event_timestamps_must_follow_real_world_sequence(collection,
         })
     assert error.value.status_code == 422
     assert field in error.value.detail
+
+
+def test_hospital_discharge_cannot_precede_admission():
+    with pytest.raises(HTTPException) as error:
+        validate_healthcare_interaction_payload({
+            "healthcareInteraction": {
+                "type": "hospital_discharge",
+                "admitted_at": "2026-12-07T10:00:00+00:00",
+                "discharged_at": "2026-12-06T10:00:00+00:00",
+            },
+        })
+    assert error.value.status_code == 422
+    assert "cannot occur before admitted_at" in error.value.detail
