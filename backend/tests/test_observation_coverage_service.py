@@ -71,6 +71,53 @@ def test_subject_coverage_never_borrows_domain_coverage_and_is_independently_ass
         Base.metadata.drop_all(bind=engine)
 
 
+def test_change_and_pattern_analysis_use_exact_subject_coverage_only():
+    from app.services.change_detection import _assess_change_coverage
+    from app.services.pattern_detection import _assess_pattern_coverage
+
+    db, person, caregiver = _db()
+    try:
+        end = datetime(2026, 10, 29, tzinfo=timezone.utc)
+        start = end - timedelta(days=14)
+        db.add(ObservationCoverage(
+            id="domain-only", person_id=person.id, subject_type="daily_activity",
+            subject_id=None, window_start=start, window_end=end,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="Broad daily activity coverage only.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        change_scope = _assess_change_coverage(
+            db, person.id, "daily_activity", "dressing", start, end
+        )
+        pattern_scope = _assess_pattern_coverage(
+            db, person.id, "daily_activity", "dressing", start, end
+        )
+        assert change_scope["coverage_status"] == "unknown"
+        assert pattern_scope["coverage_status"] == "unknown"
+
+        db.add(ObservationCoverage(
+            id="dressing-only", person_id=person.id, subject_type="daily_activity",
+            subject_id="dressing", window_start=start, window_end=end,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="Dressing was explicitly observed throughout this interval.",
+            recorded_by_caregiver_id=caregiver.id,
+        ))
+        db.commit()
+        change_scope = _assess_change_coverage(
+            db, person.id, "daily_activity", "dressing", start, end
+        )
+        pattern_scope = _assess_pattern_coverage(
+            db, person.id, "daily_activity", "dressing", start, end
+        )
+        assert change_scope["coverage_status"] == "covered"
+        assert pattern_scope["coverage_status"] == "covered"
+        assert all(row.subject_id == "dressing" for row in change_scope["records"])
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
 def test_missing_coverage_is_unknown_not_no_events():
     db, person, _ = _db()
     try:
