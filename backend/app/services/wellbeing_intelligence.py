@@ -231,10 +231,14 @@ def evaluate_wellbeing_patterns(
             })
 
     for subject, rows in by_subject.items():
-        domains = {row[1] for row in rows}
-        days = {row[2].date() for row in rows}
-        source_ids = {source for row in rows for source in row[4]}
-        distinct = {str(row[3]["id"]): row for row in rows}
+        latest_time = max(row[2] for row in rows)
+        # Cross-domain relationships are only surfaced when source events
+        # overlap within 14 days, not merely within the 30-day retrieval window.
+        cluster_rows = [row for row in rows if latest_time - row[2] <= timedelta(days=14)]
+        domains = {row[1] for row in cluster_rows}
+        days = {row[2].date() for row in cluster_rows}
+        source_ids = {source for row in cluster_rows for source in row[4]}
+        distinct = {str(row[3]["id"]): row for row in cluster_rows}
         if len(domains) < 2 or len(distinct) < 3 or len(days) < 2 or len(source_ids) < 2:
             continue
         ordered = sorted(distinct.values(), key=lambda row: row[2])
