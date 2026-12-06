@@ -4651,3 +4651,81 @@ def test_multiple_open_medication_questions_rebase_and_remain_independently_revi
             db.close()
     finally:
         teardown_db()
+
+
+def test_unmatched_medication_report_cannot_link_to_a_record_with_conflicting_name_assertions():
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "unmatched-medication-report-conflicting-name-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "status": "discontinued",
+                    "note": "The hospital paperwork reportedly says this medicine was discontinued.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication_report",
+                status="open",
+            ).one()
+            question_id = str(question.id)
+        finally:
+            db.close()
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+        db = TestingSessionLocal()
+        try:
+            db.add(CareAssertion(
+                person_id="person-daily-test",
+                subject_type="medication",
+                subject_id=medication_id,
+                field="medication_name",
+                assertion_kind="current_state",
+                asserted_value="Another medicine",
+                source_label="Conflicting caregiver report",
+                source_text="A different medicine name was reported.",
+                evidence_ids=[],
+                assertion_status="reported",
+                epistemic_state="reported",
+                created_by_caregiver_id="caregiver-daily-test",
+            ))
+            db.commit()
+        finally:
+            db.close()
+        linked = client.post(
+            f"/api/v1/care-continuity/medication-reports/{question_id}/link",
+            headers=headers,
+            json={"medication_id": medication_id},
+        )
+        assert linked.status_code == 422, linked.text
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(id=question_id).one()
+            assert question.subject_type == "medication_report"
+            assert question.status == "open"
+        finally:
+            db.close()
+    finally:
+        teardown_db()
