@@ -36,6 +36,69 @@ def _add_source_evidence(db, person, caregiver, evidence_id):
     ))
 
 
+def test_coverage_correction_supersedes_prior_declaration_without_erasing_history():
+    db, person, caregiver = _db()
+    try:
+        end = datetime(2026, 10, 29, tzinfo=timezone.utc)
+        start = end - timedelta(days=14)
+        original = ObservationCoverage(
+            id="coverage-original", person_id=person.id, subject_type="daily_activity",
+            subject_id="dressing", window_start=start, window_end=end,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="Original coverage entry.",
+            recorded_by_caregiver_id=caregiver.id,
+        )
+        correction = ObservationCoverage(
+            id="coverage-correction", person_id=person.id, subject_type="daily_activity",
+            subject_id="dressing", supersedes_coverage_id=original.id,
+            window_start=start, window_end=end,
+            coverage_status="uncovered", source_evidence_ids=[],
+            rationale="Correction: the person was not observed during this interval.",
+            recorded_by_caregiver_id=caregiver.id,
+        )
+        db.add_all([original, correction])
+        db.commit()
+        result = assess_observation_coverage(db, person.id, "daily_activity", start, end, "dressing")
+        assert result["coverage_status"] == "uncovered"
+        assert [row.id for row in result["records"]] == ["coverage-correction"]
+        assert db.query(ObservationCoverage).filter_by(person_id=person.id).count() == 2
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
+def test_coverage_correction_rejects_invalid_scope_lineage_for_analysis():
+    db, person, caregiver = _db()
+    try:
+        end = datetime(2026, 10, 29, tzinfo=timezone.utc)
+        start = end - timedelta(days=14)
+        original = ObservationCoverage(
+            id="coverage-original-domain", person_id=person.id, subject_type="daily_activity",
+            subject_id=None, window_start=start, window_end=end,
+            coverage_status="covered", source_evidence_ids=[],
+            rationale="Domain-level observation declaration.",
+            recorded_by_caregiver_id=caregiver.id,
+        )
+        invalid = ObservationCoverage(
+            id="coverage-invalid-correction", person_id=person.id, subject_type="daily_activity",
+            subject_id="dressing", supersedes_coverage_id=original.id,
+            window_start=start, window_end=end,
+            coverage_status="uncovered", source_evidence_ids=[],
+            rationale="Invalid cross-scope correction must not supersede the domain declaration.",
+            recorded_by_caregiver_id=caregiver.id,
+        )
+        db.add_all([original, invalid])
+        db.commit()
+        domain = assess_observation_coverage(db, person.id, "daily_activity", start, end)
+        dressing = assess_observation_coverage(db, person.id, "daily_activity", start, end, "dressing")
+        assert domain["coverage_status"] == "covered"
+        assert dressing["coverage_status"] == "unknown"
+        assert dressing["records"] == []
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
 def test_subject_coverage_rejects_blank_subject_identifiers():
     with pytest.raises(ValidationError, match="subject_id"):
         ObservationCoverageCreate(
