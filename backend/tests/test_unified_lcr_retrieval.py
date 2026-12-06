@@ -3838,6 +3838,10 @@ def test_care_entity_resolution_retrieves_hospital_discharge_and_discharge_instr
             "type": "hospital_discharge",
             "occurred_at": "2026-12-06T09:00:00+01:00",
             "facility": "Community hospital",
+            "admission_reason": "A sudden change in mobility was assessed",
+            "admitted_at": "2026-12-04T08:00:00+00:00",
+            "discharged_at": "2026-12-06T08:00:00+00:00",
+            "discharge_destination": "Home with family support",
             "summary": "Discharge discussion recorded by caregiver",
             "discharge_instructions": [{
                 "id": "discharge-instruction-1",
@@ -3850,6 +3854,12 @@ def test_care_entity_resolution_retrieves_hospital_discharge_and_discharge_instr
     assert transition["status"] == "resolved"
     assert transition["domain"] == "hospital_transition"
     assert "Community hospital" in transition["candidates"][0]["label"]
+    assert "A sudden change in mobility was assessed" in transition["candidates"][0]["label"]
+    assert "Home with family support" in transition["candidates"][0]["label"]
+    transition_source = transition["candidates"][0]["source_refs"][0]
+    assert transition_source["healthcare_admitted_at"] == "2026-12-04T08:00:00+00:00"
+    assert transition_source["healthcare_discharged_at"] == "2026-12-06T08:00:00+00:00"
+    assert transition_source["healthcare_discharge_destination"] == "Home with family support"
     assert instructions["status"] == "resolved"
     assert instructions["domain"] == "clinical_instruction"
     assert "Arrange a follow-up" in instructions["candidates"][0]["label"]
