@@ -115,3 +115,17 @@ def test_register_requires_known_gaps_to_be_explicit(tmp_path: Path):
     del payload["contracts"][0]["known_gaps"]
     errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
     assert any("missing fields" in error for error in errors)
+
+
+def test_verified_evidence_must_cover_the_contracts_exact_node_ids(tmp_path: Path):
+    payload = _payload("verified")
+    payload["contracts"][0]["known_gaps"] = []
+    payload["contracts"][0]["verification_evidence"] = {
+        "commit_sha": "d" * 40,
+        "workflow_run_url": "https://github.com/example/repo/actions/runs/127",
+        "workflow_run_id": 127,
+        "conclusion": "success",
+        "test_nodeids": ["backend/tests/test_contract_anchor.py::test_another"],
+    }
+    errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
+    assert any("cover exactly the contract test_nodeids" in error for error in errors)
