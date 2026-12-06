@@ -50,7 +50,12 @@ from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
 from app.services.safety_incident_lifecycle import (
+    append_incident_event,
     list_incidents,
+    lock_incident_journal,
+    validate_hazard_mitigation,
+    validate_incident_creation,
+    validate_status_change,
     build_incident_downstream_signals,
     build_incident_recurrence,
     validate_supervision_review,
