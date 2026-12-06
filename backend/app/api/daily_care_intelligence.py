@@ -815,7 +815,22 @@ async def ask_daily_care_qwen(
         "status": wellbeing_view.get("status"),
         "records_considered": wellbeing_view.get("records_considered"),
         "history_complete": wellbeing_view.get("history_complete"),
+        "eligible_observations_count": wellbeing_view.get("eligible_observations_count", 0),
         "interpretation_limit": wellbeing_view.get("interpretation_limit"),
+        "observations": [
+            {
+                key: observation.get(key)
+                for key in (
+                    "record_id", "title", "domain", "attribute", "value",
+                    "units", "occurred_at", "reported_at", "recorded_at",
+                    "epistemic_status", "observer_label", "subject_label",
+                    "evidence_ids", "negated", "hedge_marker",
+                )
+                if key in observation
+            }
+            for observation in (wellbeing_view.get("observations") or [])[:40]
+            if isinstance(observation, dict)
+        ],
         "patterns": [
             {
                 **{
