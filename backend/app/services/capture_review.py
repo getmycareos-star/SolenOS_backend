@@ -422,7 +422,7 @@ def normalize_source_grounded_wellbeing_detail(
             units = "percent"
     if attribute is None:
         meal_fraction = re.search(
-            r"\b(?:ate|eaten|finished|completed|consumed)\s+(one half|half|one quarter|a quarter|quarter|three quarters|three-quarter|three fourths|one third|a third|third)\s+(?:of\s+)?(?:the\s+)?(?:meal|breakfast|lunch|dinner)\b",
+            r"\b(?:ate|eaten|finished|completed|consumed)\s+(one half|half|one quarter|a quarter|quarter|three quarters|three-quarter|three fourths|one third|a third|third)\s+(?:of\s+)?(?:(?:the|his|her|their|my)\s+)?(?:meal|breakfast|lunch|dinner)\b",
             text,
         )
         fractions = {
