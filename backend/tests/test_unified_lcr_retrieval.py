@@ -3867,3 +3867,30 @@ def test_care_entity_resolution_does_not_invent_missing_investigation_or_referra
     assert referral["status"] == "no_match"
     assert investigation["candidates"] == []
     assert referral["candidates"] == []
+
+
+def test_care_entity_resolution_retrieves_unanswered_healthcare_questions_with_answerer_context():
+    result = resolve_care_entity_reference(
+        "What unanswered questions remain from the consultation?",
+        {"appointment_workspaces": {"items": [{
+            "id": "workspace-questions-1",
+            "version_number": 3,
+            "information_status": "appointment_workspace_caregiver_notes",
+            "source_freshness": {"status": "current"},
+            "payload": {"healthcareInteraction": {"questions": [{
+                "id": "question-dose-timing",
+                "question": "Should the evening dose timing change?",
+                "status": "awaiting_response",
+                "intended_answerer_role": "professional",
+                "intended_answerer_label": "Prescribing clinician",
+            }]}},
+        }]}},
+    )
+    assert result["status"] == "resolved"
+    assert result["domain"] == "clinical_question"
+    candidate = result["candidates"][0]
+    assert "Should the evening dose timing change?" in candidate["label"]
+    source = candidate["source_refs"][0]
+    assert source["healthcare_item_id"] == "question-dose-timing"
+    assert source["healthcare_item_type"] == "questions"
+    assert source["epistemic_status"] == "caregiver_reported"
