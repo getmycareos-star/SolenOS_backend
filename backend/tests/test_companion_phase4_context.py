@@ -1522,7 +1522,17 @@ def test_caregiver_reported_identity_context_is_retrieved_without_becoming_perso
             "contributor_label": "Daughter",
         },
     }
-    context = {"sources": {"assertions": {"items": [item, speculative]}}}
+    withdrawn = {
+        **item,
+        "id": "identity-withdrawn",
+        "assertion_status": "withdrawn",
+    }
+    inferred = {
+        **item,
+        "id": "identity-inferred",
+        "epistemic_state": "inferred",
+    }
+    context = {"sources": {"assertions": {"items": [item, speculative, withdrawn, inferred]}}}
     identity_records = extract_person_identity_context_records(context)
     explicit_voice = extract_explicit_person_voice_records(context)
 
