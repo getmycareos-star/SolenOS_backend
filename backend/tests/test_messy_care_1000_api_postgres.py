@@ -21,6 +21,9 @@ import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import Caregiver, Person
+from app.models.care import CareEvent
+from app.models.care_continuity import CareRecordRelationship
+from app.services.lcr_context import build_lcr_context, _load_source_schema
 
 DATABASE_URL = os.getenv("SOLENOS_BENCHMARK_DATABASE_URL") or os.getenv("DATABASE_URL", "")
 if DATABASE_URL.startswith("postgresql+psycopg://"):
@@ -1619,3 +1622,73 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
         main_module.SessionLocal = original_session_local
         engine.dispose()
 
+
+
+def test_postgres_relationship_projection_rejects_foreign_or_unresolved_endpoints():
+    """A relationship row cannot connect records across care-recipient boundaries."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    person_a = f"rel-person-a-{suffix}"
+    person_b = f"rel-person-b-{suffix}"
+    caregiver_a = f"rel-caregiver-a-{suffix}"
+    caregiver_b = f"rel-caregiver-b-{suffix}"
+    event_a = f"rel-event-a-{suffix}"
+    event_b = f"rel-event-b-{suffix}"
+    foreign_event = f"rel-event-foreign-{suffix}"
+    try:
+        _load_source_schema.cache_clear()
+        with Session() as db:
+            db.add_all([
+                Person(id=person_a, name="Relationship projection person A"),
+                Person(id=person_b, name="Relationship projection person B"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(id=caregiver_a, name="Caregiver A", relationship="family", person_id=person_a),
+                Caregiver(id=caregiver_b, name="Caregiver B", relationship="family", person_id=person_b),
+            ])
+            db.flush()
+            db.add_all([
+                CareEvent(id=event_a, person_id=person_a, event_type="mobility", title="Event A",
+                          description="Same-person event A", created_by_caregiver_id=caregiver_a),
+                CareEvent(id=event_b, person_id=person_a, event_type="mobility", title="Event B",
+                          description="Same-person event B", created_by_caregiver_id=caregiver_a),
+                CareEvent(id=foreign_event, person_id=person_b, event_type="mobility", title="Foreign event",
+                          description="Belongs to another care record", created_by_caregiver_id=caregiver_b),
+            ])
+            db.flush()
+            db.add_all([
+                CareRecordRelationship(
+                    id=f"rel-valid-{suffix}", person_id=person_a,
+                    source_type="care_event", source_id=event_a,
+                    relationship_type="related_to", relationship_version=1,
+                    target_type="care_event", target_id=event_b,
+                    provenance="Caregiver recorded a relationship for review.",
+                    created_by_caregiver_id=caregiver_a,
+                ),
+                CareRecordRelationship(
+                    id=f"rel-foreign-{suffix}", person_id=person_a,
+                    source_type="care_event", source_id=event_a,
+                    relationship_type="possible_contributor", relationship_version=1,
+                    target_type="care_event", target_id=foreign_event,
+                    provenance="Invalid cross-person endpoint.",
+                    created_by_caregiver_id=caregiver_a,
+                ),
+            ])
+            db.commit()
+
+            context = build_lcr_context(
+                db, person_a, limit_per_source=20,
+                include_all_history=True, only_sources={"events", "relationships"},
+            )
+            relationship_source = context["sources"]["relationships"]
+            assert relationship_source["status"] == "available"
+            by_id = {row["id"]: row for row in relationship_source["items"]}
+            assert by_id[f"rel-valid-{suffix}"]["source_endpoint_status"] == "verified_same_person"
+            assert by_id[f"rel-valid-{suffix}"]["target_endpoint_status"] == "verified_same_person"
+            assert by_id[f"rel-foreign-{suffix}"]["source_endpoint_status"] == "verified_same_person"
+            assert by_id[f"rel-foreign-{suffix}"]["target_endpoint_status"] == "not_found_in_same_person"
+    finally:
+        _load_source_schema.cache_clear()
+        engine.dispose()
