@@ -392,3 +392,51 @@ def test_companion_safe_person_understanding_preserves_domain_limits_and_is_boun
     assert safe["dimensions"]["mobility"]["status"] == "unknown"
     assert safe["dimensions"]["mobility"]["reporting_activity"]["is_observation_coverage"] is False
     assert safe["relationships"]["causation_established"] is False
+
+
+
+def test_personhood_preserves_private_vs_shared_caregiver_perspective_visibility():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [
+                {
+                    "record_id": "private-personhood",
+                    "source_type": "caregiver_perspectives",
+                    "claim_type": "identity_individuality",
+                    "content": "Enjoys gardening.",
+                    "information_visibility": "private",
+                    "is_promoted_to_shared": False,
+                    "reported_by": "caregiver-1",
+                },
+                {
+                    "record_id": "shared-personhood",
+                    "source_type": "caregiver_perspectives",
+                    "claim_type": "personal_priorities",
+                    "content": "Family time matters.",
+                    "information_visibility": "shared",
+                    "is_promoted_to_shared": True,
+                    "promoted_by_caregiver_id": "caregiver-1",
+                },
+            ],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+    )
+    private = result["personhood"]["identity_and_individuality"][0]
+    shared = result["personhood"]["personal_priorities"][0]
+    assert private["information_visibility"] == "private"
+    assert private["is_promoted_to_shared"] is False
+    assert shared["information_visibility"] == "shared"
+    assert shared["is_promoted_to_shared"] is True
+    assert shared["promoted_by_caregiver_id"] == "caregiver-1"
