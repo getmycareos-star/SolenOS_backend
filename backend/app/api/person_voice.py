@@ -202,17 +202,23 @@ def create_person_voice_decision_record(
     """Persist the person's participation in a care decision as an attributed LCR assertion."""
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    workflow = "person_voice_decision"
     request_fingerprint = _execution_fingerprint({
+        "person_id": str(person_id),
+        "caregiver_id": str(caregiver_id),
         "decision_record": payload.model_dump(exclude={"request_key"}),
     })
-    workflow = "person_voice_decision"
+    execution_idempotency_key = (
+        f"{caregiver_id}:{payload.request_key.strip()}"
+        if payload.request_key else None
+    )
     idempotency_fingerprint = (
         _execution_fingerprint({
             "person_id": str(person_id),
             "workflow": workflow,
-            "caller_idempotency_key": payload.request_key.strip(),
+            "caller_idempotency_key": execution_idempotency_key,
         })
-        if payload.request_key else None
+        if execution_idempotency_key else None
     )
     try:
         if idempotency_fingerprint:
@@ -227,6 +233,7 @@ def create_person_voice_decision_record(
                 prior_assertion = db.query(CareAssertion).filter(
                     CareAssertion.id == prior_assertion_id,
                     CareAssertion.person_id == str(person_id),
+                    CareAssertion.created_by_caregiver_id == str(caregiver_id),
                     CareAssertion.field == "persons_voice.decision_participation",
                 ).one_or_none()
                 if prior_assertion is None:
@@ -246,7 +253,7 @@ def create_person_voice_decision_record(
                     workflow=workflow,
                     source_caregiver_id=caregiver_id,
                     source_assertion_id=prior_assertion_id,
-                    idempotency_key=payload.request_key,
+                    idempotency_key=execution_idempotency_key,
                 )
                 return {
                     "assertion": _serialize(prior_assertion),
@@ -329,7 +336,7 @@ def create_person_voice_decision_record(
             workflow="person_voice_decision",
             source_caregiver_id=caregiver_id,
             source_assertion_id=str(assertion.id),
-            idempotency_key=payload.request_key,
+            idempotency_key=execution_idempotency_key,
         )
         db.commit()
         db.refresh(assertion)
