@@ -165,12 +165,26 @@ def test_person_voice_attribution_survives_historical_evidence_projection():
             "contributor_label": "Daughter",
         },
     }
+    superseded = {
+        **record,
+        "id": "identity-observation-old",
+        "assertion_status": "superseded",
+        "superseded_by_observation_ids": ["identity-observation"],
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "caregiver_observation",
+            "contributor_label": "Daughter",
+            "person_expression": "This must not be treated as her own words.",
+        },
+    }
     result = build_historical_understanding({
         "retrieval_scan_complete": True,
         "retrieval_projection_complete": True,
-        "sources": {"assertions": {"status": "available", "items": [record]}},
+        "sources": {"assertions": {"status": "available", "items": [record, superseded]}},
     })
     evidence = next(item for item in result["evidence"] if item["record_id"] == "identity-observation")
+    correction = next(item for item in result["corrections"] if item["record_id"] == "identity-observation-old")
     attribution = evidence["person_voice_attribution"]
     assert evidence["person_voice_category"] == "identity_individuality"
     assert attribution["source_kind"] == "third_party_report"
@@ -178,6 +192,9 @@ def test_person_voice_attribution_survives_historical_evidence_projection():
     assert attribution["person_expression"] is None
     assert attribution["currentness"] == "not_established"
     assert "not proof of current wishes" in attribution["interpretation_limit"]
+    assert correction["person_voice_category"] == "identity_individuality"
+    assert correction["person_voice_attribution"]["source_kind"] == "caregiver_observation"
+    assert correction["person_voice_attribution"]["person_expression"] is None
 
 
 def test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence():
