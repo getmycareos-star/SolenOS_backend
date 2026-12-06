@@ -2575,6 +2575,43 @@ def build_lcr_context(
             }
             continue
 
+        if source_name == "evidence_observations" and items:
+            # Observation rows are append-only, but their source evidence can
+            # later be withdrawn or retired. Carry that lifecycle into every
+            # projection so downstream pattern engines cannot treat a surviving
+            # observation row as live evidence after its source was retired.
+            source_ids = sorted({
+                str(item.get("evidence_id"))
+                for item in items if item.get("evidence_id")
+            })
+            try:
+                source_status_by_id = {}
+                if source_ids:
+                    with db.begin_nested():
+                        source_rows = db.query(
+                            Evidence.id, Evidence.person_id, Evidence.evidence_status
+                        ).filter(
+                            Evidence.person_id == str(person_id),
+                            Evidence.id.in_(source_ids),
+                        ).all()
+                    source_status_by_id = {
+                        str(row.id): (str(row.person_id), row.evidence_status)
+                        for row in source_rows
+                    }
+                for item in items:
+                    evidence_id = str(item.get("evidence_id") or "")
+                    source_row = source_status_by_id.get(evidence_id)
+                    if source_row is None:
+                        item["evidence_status"] = "missing_source"
+                        item["source_status"] = "missing_source"
+                    else:
+                        item["evidence_person_id"] = source_row[0]
+                        item["evidence_status"] = source_row[1]
+            except SQLAlchemyError:
+                for item in items:
+                    item["evidence_status"] = "source_status_unknown"
+                    item["source_status"] = "source_status_unknown"
+
         if source_name == "evidence_observations" and items and "supersedes_observation_id" in table.c:
             selected_ids = [
                 str(item["id"]) for item in items
