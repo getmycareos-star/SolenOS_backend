@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -356,7 +356,7 @@ def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[st
         if review.get("event_time_precision") == "exact":
             point = _parse_aware_timestamp(review.get("event_occurred_at"))
             if point:
-                comparable.append((point, point, review))
+                comparable.append((point, point + timedelta(microseconds=1), review))
 
     variances = []
     fields = ("supervision_need", "coverage_status", "left_alone_outcome")
@@ -369,7 +369,7 @@ def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[st
                 continue
             overlap_start = max(start_a, start_b)
             overlap_end = min(end_a, end_b)
-            if overlap_end < overlap_start:
+            if overlap_end <= overlap_start:
                 continue
             differences = {}
             for field in fields:
