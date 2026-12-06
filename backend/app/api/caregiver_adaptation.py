@@ -472,7 +472,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     provenance. Membership in a care team is not evidence of willingness.
     Inferred and unconfirmed assignments stay separate.
     """
-    person_id, _caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
     profiles = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id
     ).order_by(CaregiverProfile.id.asc()).limit(51).all()
