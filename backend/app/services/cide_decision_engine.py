@@ -1542,7 +1542,7 @@ def _functional_source_provenance(
         "unresolved_source_ids": unresolved_ids[:50],
         "unresolved_source_ids_total_count": len(unresolved_ids),
         "source_records": records[:20],
-        "source_records_status": "resolved",
+        "source_records_status": "partial" if unresolved_ids or retired_ids else "resolved",
         "source_records_truncated": records_truncated or len(eligible_ids) > 50
             or len(retired_ids) > 50 or len(unresolved_ids) > 50
             or total_count > len(requested),
