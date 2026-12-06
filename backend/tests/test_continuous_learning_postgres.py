@@ -365,3 +365,21 @@ def test_consent_withdrawal_invalidates_proposals_when_k_threshold_still_holds(m
         assert aggregate.event_count == 5
         assert aggregate.status == "needs_review"
         assert db.query(LearningImprovement).filter_by(aggregate_id=aggregate_id).count() == 0
+
+def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
+    client = TestClient(app)
+    created = _session(client, "Decision event contract " + uuid.uuid4().hex[:8])
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    _enable_improvement_consent(client, created, headers)
+    names = ["ai_suggestion_accepted", "ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected", "retrieval_empty", "workflow_started"]
+    events = [{
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": name,
+        "workflow": "documents" if name == "document_review_corrected" else "daily_care",
+        "outcome": "partial" if name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected", "retrieval_empty"} else "success" if name == "ai_suggestion_accepted" else "neutral",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "properties": {"stage": "caregiver_review", **({"correction_kind": "caregiver_correction"} if name in {"ai_suggestion_corrected", "document_review_corrected"} else {})},
+    } for name in names]
+    response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": events})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"accepted": len(names), "duplicates": 0}
