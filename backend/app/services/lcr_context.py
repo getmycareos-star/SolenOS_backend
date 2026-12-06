@@ -3812,8 +3812,9 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     "active_relationship_count": ((context.get("historical_understanding") or {}).get("relationships") or {}).get("active_relationship_count", 0),
                     "active_relationships": [
                         {key: item.get(key) for key in (
-                            "relationship_id", "source_type", "source_id", "relationship_type",
-                            "target_type", "target_id", "provenance", "causal_interpretation",
+                            "relationship_id", "source_type", "source_id", "source_endpoint",
+                            "relationship_type", "target_type", "target_id", "target_endpoint",
+                            "provenance", "causal_interpretation",
                         )}
                         for item in ((context.get("historical_understanding") or {}).get("relationships") or {}).get("active_relationships", [])[:6]
                     ],
