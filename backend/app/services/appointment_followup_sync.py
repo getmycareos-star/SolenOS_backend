@@ -267,7 +267,9 @@ def _snapshot(loop):
 
 
 def sync_appointment_followups(
-    db: Session, *, person_id: str, caregiver_id: str, workspace_id: str, payload: dict, appointment_id: str | None = None
+    db: Session, *, person_id: str, caregiver_id: str, workspace_id: str, payload: dict,
+    appointment_id: str | None = None, workspace_revision_id: str | None = None,
+    workspace_revision_number: int | None = None,
 ) -> dict[str, int]:
     """Maintain source-linked Open Loops for explicit follow-ups in a saved workspace.
 
@@ -395,6 +397,8 @@ def sync_appointment_followups(
                 )
         evidence = [{
             "record_type": "appointment_workspace", "record_id": workspace_id,
+            "workspace_revision_id": workspace_revision_id,
+            "workspace_revision_number": workspace_revision_number,
             "appointment_id": appointment_id,
             "source_type": SOURCE_TYPE, "reported_owner": owner_label,
             "reported_owner_role": owner_role,
@@ -426,6 +430,8 @@ def sync_appointment_followups(
         # must not hide changed clarification requirements or source evidence.
         fingerprint_payload = {
             "title": title,
+            "workspace_revision_id": workspace_revision_id,
+            "workspace_revision_number": workspace_revision_number,
             "owner": owner_label,
             "owner_role": owner_role,
             "due": due_text,
