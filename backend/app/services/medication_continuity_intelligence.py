@@ -238,7 +238,14 @@ def assess_medication_continuity(
             side_effects.append({**item, "classification": "reported_possible_side_effect", "causation_established": False})
         if any(term in event_type_words or term in text_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage", "supply issue")):
             availability.append({**item, "classification": "reported_availability_issue"})
-        if any(term in event_type_words or term in text_norm for term in ("medication started", "medicine started", "prescription started", "medication stopped", "medicine stopped", "discontinued", "medication changed", "prescription changed", "dose changed")):
+        if any(term in event_type_words or term in text_norm for term in (
+            "medication started", "medicine started", "prescription started",
+            "medication stopped", "medicine stopped", "discontinued",
+            "medication changed", "prescription changed", "dose changed",
+            "dose increased", "dose decreased", "dose reduced", "dose lowered",
+            "dose raised", "dose adjusted", "dose modified", "medication adjusted",
+            "prescription modified", "treatment changed", "new prescription",
+        )):
             treatment_changes.append({**item, "classification": "reported_treatment_change", "requires_confirmation": True})
 
     return {
