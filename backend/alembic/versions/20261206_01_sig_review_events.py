@@ -64,7 +64,19 @@ def upgrade():
                 name="ck_sig_review_evidence_array",
             ),
             sa.CheckConstraint(
-                "request_fingerprint ~ '^[0-9a-f]{64}                "person_id", "actor_caregiver_id", "request_fingerprint",
+                "length(request_fingerprint) = 64 AND request_fingerprint !~ '[^0-9a-f]'",
+                name="ck_sig_review_fingerprint_sha256",
+            ),
+            sa.CheckConstraint(
+                "sequence_number >= 1",
+                name="ck_sig_review_sequence_positive",
+            ),
+            sa.UniqueConstraint(
+                "assessment_id", "sequence_number",
+                name="uq_sig_review_assessment_sequence",
+            ),
+            sa.UniqueConstraint(
+                "person_id", "actor_caregiver_id", "request_fingerprint",
                 name="uq_sig_review_person_actor_request",
             ),
         )
