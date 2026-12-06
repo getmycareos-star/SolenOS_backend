@@ -11,6 +11,14 @@ on:
       - "backend/alembic/**"
       - "backend/alembic.ini"
       - ".github/workflows/pattern-postgres-integration.yml"
+      - "backend/quality/**"
+      - "backend/scripts/validate_quality_contracts.py"
+      - "backend/scripts/validate_quality_test_results.py"
+      - "backend/scripts/build_quality_run_evidence.py"
+      - "backend/scripts/quality_pytest_plugin.py"
+      - "backend/tests/test_quality_*.py"
+      - "backend/docs/QUALITY_ENGINE.md"
+      - ".github/workflows/quality-engine-release-certification.yml"
       - "backend/docs/RELEASE_CERTIFICATION_TRIGGER.md"
   workflow_dispatch:
 
