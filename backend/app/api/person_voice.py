@@ -76,6 +76,10 @@ class PersonVoiceDecisionRecord(BaseModel):
 
     @model_validator(mode="after")
     def validate_participation_evidence(self):
+        if len(self.decision_under_consideration.strip()) < 3:
+            raise ValueError("Describe the care decision in at least three non-space characters.")
+        if self.request_key is not None and not self.request_key.strip():
+            raise ValueError("request_key cannot contain only whitespace.")
         expression = (self.person_expression or "").strip()
         if expression and self.source_kind != "direct_expression":
             raise ValueError("A person's own expression must be attributed as a direct expression.")
