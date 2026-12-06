@@ -153,6 +153,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert care_saved.status_code == 200, care_saved.text
     assert care_saved.json()["version"] == 1
     assert care_saved.json()["care_profile_version"] == 1
+    assert care_saved.json()["preference_version"] == 1
     assert care_saved.json()["revision_version"] == 2
     combined_history = client.get("/api/v1/caregiver/adaptation/revisions", headers=new_headers)
     assert [item["version"] for item in combined_history.json()["items"]] == [2, 1]
