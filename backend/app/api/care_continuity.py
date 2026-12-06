@@ -2508,6 +2508,7 @@ def medication_treatment_continuity_intelligence(
     result["unresolved_treatment_questions"] = [
         {
             "question_id": str(question.id),
+            "subject_id": str(question.subject_id),
             "question": str(question.question),
             "intended_answerer_label": question.intended_answerer_label,
             "priority": str(getattr(question.priority, "value", question.priority)),
@@ -2535,6 +2536,9 @@ def medication_treatment_continuity_intelligence(
         "events_returned": len(medication_events),
         "events_limit": 500,
         "events_may_be_truncated": len(medication_events) == 500,
+        "appointment_workspaces_returned": len(appointment_workspace_rows),
+        "appointment_workspaces_limit": 100,
+        "appointment_workspaces_may_be_truncated": len(appointment_workspace_rows) == 100,
         "scope": "authenticated_person_only",
     }
     if result["source_coverage"]["assertions_may_be_truncated"] or result["source_coverage"]["events_may_be_truncated"]:
