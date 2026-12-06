@@ -859,6 +859,13 @@ def list_handoff_inbox(request: Request, db: Session = Depends(get_db)):
             continue
         if not _has_required_consent(db, person_id, handoff.created_by):
             continue
+        source_freshness = (
+            _handoff_summary_source_freshness(
+                db, person_id, handoff.summary_snapshot,
+            )
+            if isinstance(handoff.summary_snapshot, dict)
+            else {"status": "not_assessed", "changed_source_ids": [], "missing_source_ids": []}
+        )
         items.append({
             "id": handoff.id,
             "from_caregiver_id": creator.id,
@@ -869,6 +876,8 @@ def list_handoff_inbox(request: Request, db: Session = Depends(get_db)):
             "created_at": handoff.created_at.isoformat() if handoff.created_at else None,
             "expires_at": handoff.expires_at.isoformat() if handoff.expires_at else None,
             "has_summary": handoff.summary_snapshot is not None,
+            "source_freshness": source_freshness["status"],
+            "requires_review": source_freshness["status"] in {"stale", "unavailable"},
             "acknowledged": handoff.id in acknowledged_ids,
         })
     db.add(AuditLogEvent(
@@ -918,6 +927,12 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
             for recipient, caregiver in recipient_rows
         ]
         item["has_summary"] = handoff.summary_snapshot is not None
+        item["source_freshness"] = (
+            _handoff_summary_source_freshness(db, person_id, handoff.summary_snapshot)["status"]
+            if isinstance(handoff.summary_snapshot, dict)
+            else "not_assessed"
+        )
+        item["requires_review"] = item["source_freshness"] in {"stale", "unavailable"}
         item["is_expired"] = bool(
             _aware(handoff.expires_at) and _aware(handoff.expires_at) <= now
         )
