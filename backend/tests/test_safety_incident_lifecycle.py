@@ -13,6 +13,7 @@ from app.services.safety_incident_lifecycle import (
     validate_supervision_review,
     hazard_resolution_block_reason,
     incident_follow_up_resolution_block_reason,
+    build_incident_recurrence,
     validate_follow_up_creation,
     validate_follow_up_status_change,
     validate_follow_up_reassignment,
@@ -875,3 +876,59 @@ def test_incident_cannot_be_resolved_or_dismissed_while_follow_ups_are_open():
             {"status": "cancelled"},
         ],
     }) is True
+
+
+def test_incident_recurrence_counts_distinct_event_days_not_incident_count():
+    patterns = build_incident_recurrence([
+        {
+            "id": "fall-a", "category": "fall_or_near_fall",
+            "summary": "First report", "event_occurred_at": "2026-12-01",
+            "event_time_precision": "date_only", "status": "open",
+            "source_review_state": "linked_sources_current", "journal_integrity_status": "current",
+        },
+        {
+            "id": "fall-b", "category": "fall_or_near_fall",
+            "summary": "Second caregiver report of same day", "event_occurred_at": "2026-12-01",
+            "event_time_precision": "date_only", "status": "monitoring",
+            "source_review_state": "linked_sources_current", "journal_integrity_status": "current",
+        },
+        {
+            "id": "fall-c", "category": "fall_or_near_fall",
+            "summary": "Later report", "event_occurred_at": "2026-12-03T10:00:00+00:00",
+            "event_time_precision": "exact", "status": "under_review",
+            "source_review_state": "review_required", "journal_integrity_status": "current",
+        },
+    ])
+    fall = patterns[0]
+    assert fall["incident_count"] == 3
+    assert fall["distinct_event_days"] == 2
+    assert fall["recurrence_status"] == "repeated_on_distinct_days"
+    assert fall["caregiver_review_required"] is True
+    assert fall["recorded_time_used_as_event_time"] is False
+
+
+def test_incident_recurrence_does_not_promote_approximate_or_unknown_dates():
+    patterns = build_incident_recurrence([
+        {
+            "id": "wandering-a", "category": "wandering_or_getting_lost",
+            "summary": "Approximate report", "event_occurred_at": "2026-12-01",
+            "event_time_precision": "approximate", "status": "open",
+            "source_review_state": "no_linked_source", "journal_integrity_status": "current",
+        },
+        {
+            "id": "wandering-b", "category": "wandering_or_getting_lost",
+            "summary": "Unknown event time", "event_occurred_at": None,
+            "event_time_precision": "unknown", "status": "monitoring",
+            "source_review_state": "no_linked_source", "journal_integrity_status": "current",
+        },
+        {
+            "id": "integrity-placeholder", "category": "unknown",
+            "summary": "Unreadable", "event_occurred_at": None,
+            "event_time_precision": "unknown", "status": "under_review",
+        },
+    ])
+    assert len(patterns) == 1
+    assert patterns[0]["incident_count"] == 2
+    assert patterns[0]["distinct_event_days"] == 0
+    assert patterns[0]["recurrence_status"] == "event_time_unknown"
+    assert patterns[0]["event_date_unknown_count"] == 2
