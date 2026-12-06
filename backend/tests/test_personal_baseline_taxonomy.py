@@ -38,3 +38,13 @@ def test_quick_check_in_and_assertion_aliases_are_normalized():
 def test_unknown_subject_types_are_not_guessed():
     assert monitoring_dimensions_for_subject("unmapped_future_category") == []
     assert monitoring_dimension_for_subject(None) is None
+
+
+
+def test_physical_wellbeing_attributes_are_available_for_personal_baselines():
+    for attribute in (
+        "body_weight", "fluid_intake", "food_intake", "chewing_difficulty",
+        "constipation", "abdominal_discomfort", "daily_energy",
+        "sleep_duration", "night_waking",
+    ):
+        assert monitoring_dimension_for_subject(attribute) == "physical_condition"
