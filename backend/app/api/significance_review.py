@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.api.care_delta import _scoped_identity
 from app.core.database import get_db
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.significance import (
     SignificanceAssessment,
     SignificanceAssessmentEvidence,
@@ -125,6 +126,13 @@ def create_significance_assessment_review(
             status_code=422,
             detail="Provide a meaningful review reason of at least 8 characters.",
         )
+    if len(payload.reason.strip()) < 8:
+        raise HTTPException(status_code=422, detail="Explain your review in at least eight characters.")
+    if payload.action == "correct" and len((payload.corrected_interpretation or "").strip()) < 3:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide a corrected interpretation of at least three characters.",
+        )
     if payload.action == "correct" and not (payload.corrected_interpretation or "").strip():
         raise HTTPException(
             status_code=422,
@@ -155,7 +163,13 @@ def create_significance_assessment_review(
         SignificanceAssessmentEvidence.assessment_id == assessment_id,
         SignificanceAssessmentEvidence.person_id == person_id,
     ).all()
-    allowed_evidence_ids = {str(row.source_id) for row in dependencies}
+    # A source retained for historical traceability must not automatically
+    # remain eligible as support after it was withdrawn, rejected or superseded.
+    allowed_evidence_ids = {
+        str(row.source_id)
+        for row in dependencies
+        if str(row.source_status or "").strip().casefold() not in RETIRED_EVIDENCE_STATUSES
+    }
     unknown_evidence_ids = sorted(set(normalized_evidence_ids) - allowed_evidence_ids)
     if unknown_evidence_ids:
         raise HTTPException(
