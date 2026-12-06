@@ -43,9 +43,18 @@ def downgrade():
     inspector = inspect(bind)
     if not inspector.has_table(TABLE):
         return
+    columns = {column["name"] for column in inspector.get_columns(TABLE)}
+    if "subject_id" not in columns:
+        return
+    scoped_count = bind.execute(sa.text(
+        "SELECT count(*) FROM observation_coverage WHERE subject_id IS NOT NULL"
+    )).scalar_one()
+    if scoped_count:
+        raise RuntimeError(
+            "Cannot remove subject-scoped observation coverage while scoped records exist; "
+            "preserve longitudinal coverage history before downgrade."
+        )
     indexes = {index["name"] for index in inspector.get_indexes(TABLE)}
     if INDEX in indexes:
         op.drop_index(INDEX, table_name=TABLE)
-    columns = {column["name"] for column in inspect(bind).get_columns(TABLE)}
-    if "subject_id" in columns:
-        op.drop_column(TABLE, "subject_id")
+    op.drop_column(TABLE, "subject_id")
