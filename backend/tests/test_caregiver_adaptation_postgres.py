@@ -237,6 +237,18 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert isolated.json()["version"] == 0
 
     with Session() as db:
+        # Forced RLS returns no adaptation rows until both authenticated scope
+        # settings are present, and a mismatched caregiver cannot cross-read.
+        assert db.query(CaregiverAdaptationProfile).filter_by(
+            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
+        ).count() == 0
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": first["person"]["id"], "caregiver_id": invited_care_profile.json().get("caregiver_id", "wrong-caregiver")})
+        assert db.query(CaregiverAdaptationProfile).filter_by(
+            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
+        ).count() == 0
         db.execute(text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
             "set_config('app.current_caregiver_id', :caregiver_id, true)"
@@ -259,6 +271,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
             "set_config('app.current_caregiver_id', :caregiver_id, true)"
         ), {"person_id": first["person"]["id"], "caregiver_id": first["caregiver"]["id"]})
         immutable = db.query(CaregiverAdaptationEvent).filter_by(
+            id=event.json()["id"],
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
         immutable.event_data = {"source": "appointments"}
