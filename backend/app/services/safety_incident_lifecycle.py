@@ -104,20 +104,36 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
         if follow_up.get("status") not in {"awaiting_acceptance", "unassigned"}:
             return None
-        if not str(follow_up.get("next_step") or "").strip():
+        if not isinstance(follow_up.get("next_step"), str) or not follow_up["next_step"].strip() or len(follow_up["next_step"]) > 1200:
             return None
-        if bool(follow_up.get("assigned_to")) != (follow_up.get("status") == "awaiting_acceptance"):
+        assigned_to = follow_up.get("assigned_to")
+        if assigned_to is not None and (not isinstance(assigned_to, str) or not assigned_to.strip()):
             return None
-        if follow_up.get("due_at") and _parse_aware_timestamp(follow_up.get("due_at")) is None:
+        if not isinstance(follow_up.get("created_by_caregiver_id"), str):
             return None
-        if not isinstance(follow_up.get("evidence_ids", []), list):
+        if bool(assigned_to) != (follow_up.get("status") == "awaiting_acceptance"):
+            return None
+        if follow_up.get("due_at") and (
+            not isinstance(follow_up.get("due_at"), str)
+            or _parse_aware_timestamp(follow_up.get("due_at")) is None
+        ):
+            return None
+        follow_up_evidence = follow_up.get("evidence_ids", [])
+        if not isinstance(follow_up_evidence, list) or len(set(follow_up_evidence)) != len(follow_up_evidence):
+            return None
+        if any(not isinstance(item, str) or not item for item in follow_up_evidence):
             return None
     elif action == "follow_up_status_changed":
-        if not isinstance(value.get("follow_up_id"), str) or value.get("status") not in {
+        if not isinstance(value.get("follow_up_id"), str) or not value["follow_up_id"].strip() or value.get("status") not in {
             "accepted", "in_progress", "completed", "blocked", "cancelled"
         }:
             return None
-        if value.get("status") in {"completed", "blocked", "cancelled"} and not str(value.get("status_note") or "").strip():
+        if not isinstance(value.get("updated_by_caregiver_id"), str) or not value["updated_by_caregiver_id"].strip():
+            return None
+        status_note = value.get("status_note")
+        if status_note is not None and (not isinstance(status_note, str) or len(status_note) > 2000):
+            return None
+        if value.get("status") in {"completed", "blocked", "cancelled"} and not str(status_note or "").strip():
             return None
     return value
 
