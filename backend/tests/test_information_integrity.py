@@ -404,3 +404,52 @@ def test_integrity_overview_surfaces_corrections_not_fully_applied():
         assert result["status"] == "attention_required"
     finally:
         db.close()
+
+
+def test_integrity_overview_does_not_expose_foreign_claim_ids_from_dependency_edges():
+    db = _session()
+    try:
+        owner = Person(id="dependency-owner-person", name="Owner")
+        foreign = Person(id="dependency-foreign-person", name="Foreign")
+        owner_caregiver = Caregiver(
+            id="dependency-owner-caregiver", name="Owner caregiver",
+            relationship="Family", person_id=owner.id,
+        )
+        foreign_caregiver = Caregiver(
+            id="dependency-foreign-caregiver", name="Foreign caregiver",
+            relationship="Family", person_id=foreign.id,
+        )
+        db.add_all([owner, foreign, owner_caregiver, foreign_caregiver])
+        db.flush()
+        db.add_all([
+            CareAssertion(
+                id="dependency-owner-claim", person_id=owner.id,
+                subject_type="person", subject_id=owner.id, field="status",
+                asserted_value="owner report", source_label="Caregiver report",
+                assertion_status="accepted", epistemic_state="reported",
+                created_by_caregiver_id=owner_caregiver.id,
+            ),
+            CareAssertion(
+                id="dependency-foreign-claim", person_id=foreign.id,
+                subject_type="person", subject_id=foreign.id, field="status",
+                asserted_value="private foreign report", source_label="Caregiver report",
+                assertion_status="withdrawn", epistemic_state="reported",
+                created_by_caregiver_id=foreign_caregiver.id,
+            ),
+        ])
+        db.flush()
+        db.add(EvidenceClaimDependency(
+            id="dependency-cross-person-edge", person_id=owner.id,
+            claim_id="dependency-foreign-claim",
+            depends_on_claim_id="dependency-owner-claim",
+            dependency_type="derived_from", rationale="Invalid cross-person edge.",
+            created_by_caregiver_id=owner_caregiver.id,
+        ))
+        db.commit()
+
+        result = build_information_integrity_overview(db, owner.id)
+        assert result["dependencies"]["invalid_or_cross_person_edges"] == 1
+        assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 0
+        assert "dependency-foreign-claim" not in str(result)
+    finally:
+        db.close()
