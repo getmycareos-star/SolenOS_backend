@@ -321,3 +321,40 @@ def test_reopened_prerequisite_flags_closed_dependents_until_caregiver_review():
     assert downstream_after_review.status_code == 200, downstream_after_review.text
     assert downstream_after_review.json()["loop"]["status"] == "open"
 
+def test_deferred_follow_up_does_not_reopen_ahead_of_its_prerequisite():
+    from app.api.open_loops import _reopen_due_deferred_loops
+
+    client = TestClient(app)
+    headers = _session(client)
+    prerequisite = _loop(client, headers, "Receive the clinic response")
+    deferred = _loop(client, headers, "Arrange the next appointment")
+
+    current = client.get(f"/api/v1/open-loops/{deferred['id']}", headers=headers).json()["loop"]
+    due_time = datetime.now(timezone.utc) - timedelta(minutes=1)
+    deferred_update = client.patch(
+        f"/api/v1/open-loops/{deferred['id']}",
+        headers=headers,
+        json={
+            "status": "deferred",
+            "deferred_reason": "Waiting for the clinic response before arranging the appointment.",
+            "review_at": due_time.isoformat(),
+            "expected_version": current["version"],
+        },
+    )
+    assert deferred_update.status_code == 200, deferred_update.text
+
+    linked = _add_dependency(client, headers, deferred["id"], prerequisite["id"])
+    assert linked.status_code == 200, linked.text
+
+    db = TestSessionLocal()
+    try:
+        reopened_count = _reopen_due_deferred_loops(db, datetime.now(timezone.utc))
+        db.commit()
+        stored = db.query(OpenLoopRecord).filter_by(id=deferred["id"]).one()
+        assert reopened_count == 1
+        assert stored.status == "blocked"
+        assert stored.dependency_blocked is True
+        assert stored.review_at is None
+    finally:
+        db.close()
+
