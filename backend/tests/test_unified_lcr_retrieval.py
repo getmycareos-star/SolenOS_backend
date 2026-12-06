@@ -3886,11 +3886,20 @@ def test_care_entity_resolution_retrieves_unanswered_healthcare_questions_with_a
                 "intended_answerer_role": "professional",
                 "intended_answerer_label": "Prescribing clinician",
                 "due_at": "2026-12-10T12:00:00+00:00",
+            }, {
+                "id": "question-answered",
+                "question": "Was the referral received?",
+                "status": "answered",
+            }, {
+                "id": "question-withdrawn",
+                "question": "Does the old appointment still need confirmation?",
+                "status": "withdrawn",
             }]}},
         }]}},
     )
     assert result["status"] == "resolved"
     assert result["domain"] == "clinical_question"
+    assert len(result["candidates"]) == 1, "answered and withdrawn questions must not appear as unresolved"
     candidate = result["candidates"][0]
     assert "Should the evening dose timing change?" in candidate["label"]
     assert "Follow-up owner: Family caregiver" in candidate["label"]
