@@ -213,7 +213,9 @@ def read_document_binary(upload: Any, *, expected_person_id: str | None = None) 
         except Exception as exc:
             if not _is_missing_s3_object_error(exc):
                 raise
-            return restore_document_binary_from_database(upload)
+            return restore_document_binary_from_database(
+                upload, expected_person_id=expected_person_id
+            )
         body = response["Body"]
         try:
             payload = body.read()
@@ -236,7 +238,10 @@ def restore_document_binary_from_database(upload: Any, *, expected_person_id: st
     if backend != "s3":
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
 
-    payload = bytes(getattr(upload, "content", None) or b"")
+    stored_copy = getattr(upload, "content", None)
+    if stored_copy is None:
+        raise RuntimeError("PostgreSQL document recovery copy is missing")
+    payload = bytes(stored_copy)
     expected_size = int(getattr(upload, "size_bytes", -1))
     expected_hash = str(getattr(upload, "sha256", "") or "")
     if len(payload) != expected_size or hashlib.sha256(payload).hexdigest() != expected_hash:
@@ -270,10 +275,26 @@ def delete_document_binary(upload: Any, *, expected_person_id: str | None = None
     _s3_client().delete_object(Bucket=_bucket_name(), Key=key)
 
 
-def delete_document_object(storage_backend: str, storage_key: str | None) -> None:
-    """Delete by storage coordinates when the ORM row is already being removed."""
+def delete_document_object(
+    storage_backend: str,
+    storage_key: str | None,
+    *,
+    expected_person_id: str | None = None,
+) -> None:
+    """Delete an object, optionally enforcing its care-recipient key namespace."""
     if storage_backend == "postgres":
         return
     if storage_backend != "s3" or not storage_key:
         raise RuntimeError("Cannot delete document object without valid storage coordinates")
-    _s3_client().delete_object(Bucket=_bucket_name(), Key=storage_key)
+    key = str(storage_key).strip()
+    if expected_person_id is not None:
+        prefix = f"care-records/{str(expected_person_id)}/documents/"
+        evidence_id = key[len(prefix):] if key.startswith(prefix) else ""
+        if not evidence_id or "/" in evidence_id or evidence_id in {".", ".."}:
+            raise RuntimeError("S3 document key does not match its care-recipient owner")
+        _validate_s3_storage_key(
+            SimpleNamespace(evidence_id=evidence_id),
+            key,
+            expected_person_id=str(expected_person_id),
+        )
+    _s3_client().delete_object(Bucket=_bucket_name(), Key=key)
