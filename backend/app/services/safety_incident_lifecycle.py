@@ -117,6 +117,8 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             return None
         if review.get("review_id") is not None and not isinstance(review.get("review_id"), str):
             return None
+        if review.get("supersedes_review_id") is not None and not isinstance(review.get("supersedes_review_id"), str):
+            return None
         if review.get("supervision_need") not in {
             "independent", "periodic_check_ins", "continuous_presence", "unknown"
         } or review.get("coverage_status") not in {
