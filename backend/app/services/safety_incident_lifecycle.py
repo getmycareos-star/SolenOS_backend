@@ -830,59 +830,95 @@ def _parse_aware_timestamp(value: Any) -> datetime | None:
 
 
 def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Find disagreement across overlapping, explicitly reported supervision windows."""
+    """Find disagreements only across overlapping or explicitly matching report windows."""
     comparable = []
     for review in reviews:
         start = _parse_aware_timestamp(review.get("coverage_window_start"))
         end = _parse_aware_timestamp(review.get("coverage_window_end"))
         if start and end and end > start:
-            comparable.append((start, end, review))
+            comparable.append(("window", start, end, None, review))
             continue
 
-        # Legacy point-in-time reports are comparable only at the same explicit instant.
-        if review.get("event_time_precision") == "exact":
-            point = _parse_aware_timestamp(review.get("event_occurred_at"))
+        precision = review.get("event_time_precision")
+        raw_event_time = review.get("event_occurred_at")
+        if precision == "exact":
+            point = _parse_aware_timestamp(raw_event_time)
             if point:
-                comparable.append((point, point + timedelta(microseconds=1), review))
+                comparable.append(("point", point, point + timedelta(microseconds=1), None, review))
+        elif precision == "date_only" and raw_event_time:
+            try:
+                event_date = datetime.strptime(str(raw_event_time), "%Y-%m-%d").date()
+                comparable.append(("date_only", None, None, event_date, review))
+            except ValueError:
+                continue
 
     variances = []
     fields = ("supervision_need", "coverage_status", "left_alone_outcome")
     seen = set()
-    for index, (start_a, end_a, first) in enumerate(comparable):
-        for start_b, end_b, second in comparable[index + 1:]:
+    for index, (kind_a, start_a, end_a, date_a, first) in enumerate(comparable):
+        for kind_b, start_b, end_b, date_b, second in comparable[index + 1:]:
             reporter_a = first.get("reported_by_caregiver_id")
             reporter_b = second.get("reported_by_caregiver_id")
             if not reporter_a or not reporter_b or reporter_a == reporter_b:
                 continue
-            overlap_start = max(start_a, start_b)
-            overlap_end = min(end_a, end_b)
-            if overlap_end <= overlap_start:
-                continue
+
+            if kind_a == "date_only" or kind_b == "date_only":
+                if kind_a != "date_only" or kind_b != "date_only" or date_a != date_b:
+                    continue
+                overlap_start = overlap_end = date_a.isoformat()
+                comparison_basis = "same_reported_event_date"
+            else:
+                overlap_start_dt = max(start_a, start_b)
+                overlap_end_dt = min(end_a, end_b)
+                if overlap_end_dt <= overlap_start_dt:
+                    continue
+                overlap_start = overlap_start_dt.isoformat()
+                overlap_end = overlap_end_dt.isoformat()
+                if kind_a == "window" and kind_b == "window":
+                    comparison_basis = "overlapping_coverage_windows"
+                elif kind_a == "point" and kind_b == "point":
+                    comparison_basis = "same_explicit_event_time"
+                else:
+                    comparison_basis = "event_time_within_coverage_window"
+
             differences = {}
             for field in fields:
                 value_a, value_b = first.get(field), second.get(field)
-                if value_a not in {None, "unknown"} and value_b not in {None, "unknown"} and value_a != value_b:
+                if (
+                    value_a not in {None, "unknown"}
+                    and value_b not in {None, "unknown"}
+                    and value_a != value_b
+                ):
                     differences[field] = [
                         {"caregiver_id": reporter_a, "reported_value": value_a},
                         {"caregiver_id": reporter_b, "reported_value": value_b},
                     ]
             if not differences:
                 continue
-            key = (min(str(reporter_a), str(reporter_b)), max(str(reporter_a), str(reporter_b)),
-                   overlap_start.isoformat(), overlap_end.isoformat(), tuple(sorted(differences)))
+            review_ids = sorted(
+                str(item) for item in (first.get("review_id"), second.get("review_id")) if item
+            )
+            key = (
+                min(str(reporter_a), str(reporter_b)),
+                max(str(reporter_a), str(reporter_b)),
+                overlap_start,
+                overlap_end,
+                tuple(sorted(differences)),
+            )
             if key in seen:
                 continue
             seen.add(key)
             variances.append({
-                "overlap_start": overlap_start.isoformat(),
-                "overlap_end": overlap_end.isoformat(),
+                "overlap_start": overlap_start,
+                "overlap_end": overlap_end,
+                "comparison_basis": comparison_basis,
+                "review_ids": review_ids,
                 "status": "caregiver_reports_differ_review_required",
                 "differences": differences,
                 "automatic_winner_selected": False,
                 "care_plan_changed": False,
             })
     return variances
-
 
 def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[str, Any]:
     """Produce review candidates for Adaptation/Coordination; never apply changes."""
