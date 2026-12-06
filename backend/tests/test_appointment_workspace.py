@@ -4122,3 +4122,24 @@ def test_healthcare_follow_up_evidence_identifies_exact_workspace_revision(clien
             and item.get("workspace_revision_number") == 2
             for item in loop.evidence
         ), "an updated follow-up must point to the exact new workspace revision"
+
+
+def test_appointment_assertion_projection_respects_canonical_lcr_currentness():
+    from app.api.appointment_workspace import _appointment_assertion_integrity_projection
+    from types import SimpleNamespace
+
+    assertion = SimpleNamespace(assertion_status="accepted")
+    assert _appointment_assertion_integrity_projection(
+        assertion, {"dependency_currentness": "blocked", "information_status": "assertion_dependency_blocked"}
+    )["currentness_status"] == "blocked"
+    assert _appointment_assertion_integrity_projection(
+        assertion, {"dependency_currentness": "unknown", "information_status": "assertion_dependency_currentness_unknown"}
+    )["currentness_status"] == "unknown"
+    assert _appointment_assertion_integrity_projection(
+        assertion, {"dependency_currentness": "current", "information_status": "caregiver_reported_assertion"}
+    )["currentness_status"] == "current"
+    assert _appointment_assertion_integrity_projection(
+        SimpleNamespace(assertion_status="withdrawn"),
+        {"dependency_currentness": "current", "information_status": "caregiver_reported_assertion"},
+    )["currentness_status"] == "historical"
+    assert _appointment_assertion_integrity_projection(assertion, None)["currentness_status"] == "unknown"
