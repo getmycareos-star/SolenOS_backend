@@ -507,7 +507,8 @@
         "backend/tests/test_person_understanding.py::test_personhood_preserves_private_vs_shared_caregiver_perspective_visibility",
         "backend/tests/test_person_understanding.py::test_caregiver_person_understanding_response_is_bounded_and_preserves_unknowns",
         "backend/tests/test_companion_conversation_postgres.py::test_lcr_context_excludes_other_caregivers_private_observations_perspectives_and_context",
-        "backend/tests/test_appointment_workspace.py::test_current_care_projection_is_read_only_and_person_scoped"
+        "backend/tests/test_appointment_workspace.py::test_current_care_projection_is_read_only_and_person_scoped",
+        "backend/tests/test_person_understanding.py::test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
