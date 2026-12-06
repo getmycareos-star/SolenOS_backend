@@ -672,6 +672,7 @@ def test_postgres_only_returns_qualified_activity_specific_baselines():
     caregiver_id = f"functional-baseline-caregiver-{suffix}"
     now = datetime(2026, 12, 6, tzinfo=timezone.utc)
     evidence_id = f"functional-baseline-evidence-{suffix}"
+    retired_evidence_id = f"functional-baseline-retired-evidence-{suffix}"
     valid_id = f"functional-baseline-valid-{suffix}"
     wrong_scope_id = f"functional-baseline-wrong-scope-{suffix}"
     incomplete_id = f"functional-baseline-incomplete-{suffix}"
@@ -690,7 +691,14 @@ def test_postgres_only_returns_qualified_activity_specific_baselines():
                 reported_by_caregiver_id=caregiver_id,
                 evidence_status="active",
             )
-            db.add_all([person, caregiver, evidence])
+            retired_evidence = Evidence(
+                id=retired_evidence_id, person_id=person_id, type="assessment",
+                source_text="A withdrawn functional baseline source.",
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="withdrawn",
+            )
+            db.add_all([person, caregiver, evidence, retired_evidence])
             db.flush()
             common = {
                 "person_id": person_id,
@@ -722,7 +730,12 @@ def test_postgres_only_returns_qualified_activity_specific_baselines():
                 subject_id="dressing:assistance_required",
                 **{**common, "coverage_status": "partial"},
             )
-            db.add_all([valid, wrong_scope, incomplete])
+            retired_source_baseline = Baseline(
+                id=retired_id, subject_type="functional_activity",
+                subject_id="mobility:assistance_required",
+                **{**common, "evidence_ids": [retired_evidence_id]},
+            )
+            db.add_all([valid, wrong_scope, incomplete, retired_source_baseline])
             db.commit()
 
         with SessionLocal() as db:
