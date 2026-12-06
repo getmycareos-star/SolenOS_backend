@@ -101,3 +101,32 @@ def test_negated_difficulty_and_reduced_intake_are_not_confused():
     assert reduced_intake["normalized_value"] == "reduced_appetite_or_intake"
     assert no_pain["attribute"] == "physical_discomfort"
     assert no_pain["negated"] is True
+
+
+
+def test_daily_capture_extracts_explicit_meal_completion_as_a_percentage():
+    half = normalize_source_grounded_wellbeing_detail(
+        source_text="She ate half of her lunch.",
+        observation_text="She ate half of her lunch",
+    )
+    exact = normalize_source_grounded_wellbeing_detail(
+        source_text="He finished 75% of breakfast.",
+        observation_text="He finished 75% of breakfast",
+    )
+    vague = normalize_source_grounded_wellbeing_detail(
+        source_text="She ate most of lunch.",
+        observation_text="She ate most of lunch",
+    )
+    assert (half["attribute"], half["normalized_value"], half["units"]) == ("meal_completion", "50", "percent")
+    assert (exact["attribute"], exact["normalized_value"], exact["units"]) == ("meal_completion", "75", "percent")
+    assert vague["attribute"] == "nutrition"
+    assert vague["normalized_value"] is None
+
+
+def test_daily_capture_recognizes_eating_assistance_without_inventing_dysphagia():
+    result = normalize_source_grounded_wellbeing_detail(
+        source_text="He needed help with eating at dinner.",
+        observation_text="He needed help with eating at dinner",
+    )
+    assert result["attribute"] == "eating_difficulty"
+    assert result["normalized_value"] is None
