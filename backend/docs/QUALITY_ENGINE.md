@@ -1,0 +1,97 @@
+# SolenOS Quality Engine
+
+**Status:** foundational governance and evidence plumbing implemented; system-wide quality certification is not complete.
+
+The Quality Engine coordinates verification of SolenOS software behavior. It is not a care-record subsystem and must never write, reinterpret, or repair caregiver evidence.
+
+## Responsibilities
+
+1. Maintain machine-readable contracts for critical invariants.
+2. Bind each contract to exact automated test node IDs and its authoritative enforcement boundary.
+3. Keep uncovered failure modes explicit instead of silently treating nearby tests as coverage.
+4. Record exact-commit workflow outcomes and the required CI layers.
+5. Keep deterministic tests, PostgreSQL integration, live-model evaluation, browser E2E, recovery tests and production observations distinct.
+6. Prevent workflow success from being described as clinical validity or individual policy certification.
+
+## Implemented foundations
+
+- `backend/quality/quality_contracts.json` contains ten initial contracts spanning identity, LCR promotion, provenance, correction, documents, Companion grounding, handoffs, PostgreSQL, privacy and longitudinal understanding.
+- Every contract has exact test node IDs and an explicit `known_gaps` list.
+- `backend/scripts/validate_quality_contracts.py` validates contract structure, repository-contained test paths, discoverable test files, exact test function names and evidence requirements.
+- `backend/scripts/validate_constitutional_register.py` invokes the quality-contract validator. The existing backend main validation workflow already runs the constitutional validator before the full test suite.
+- `backend/tests/test_quality_contract_registry.py` tests malformed mappings, missing files/functions, path traversal and exact-run evidence requirements.
+- `backend/scripts/build_quality_run_evidence.py` creates a workflow-level artifact bound to the exact commit SHA, workflow run, contract-register hash and required job outcomes.
+- `backend/tests/test_quality_run_evidence.py` tests the evidence builder's pass/fail rules.
+- The backend main workflow now requires backend tests and PostgreSQL migration validation; on main pushes and manual dispatch it also requires the real Qwen image/inference acceptance job before publishing the combined success status. Pull requests do not claim that an unscheduled Qwen job passed.
+
+## Contract states
+
+- `partially_mapped`: one or more known coverage gaps remain.
+- `mapped_unverified`: mapping is complete enough to evaluate, but exact-commit execution evidence is not established.
+- `verified`: no known gaps remain and exact SHA, successful workflow run, run ID, HTTPS run URL and test node IDs are recorded.
+
+A structural validator passing means only that the register is internally traceable. It does not mean the mapped tests passed. A workflow-level artifact passing means only that its declared jobs passed for that commit. It does not automatically change individual contract states.
+
+## Required verification layers
+
+| Layer | What it can establish | What it cannot establish alone |
+|---|---|---|
+| Unit and deterministic API tests | Explicit code contracts and regressions | PostgreSQL transaction behavior or model quality |
+| PostgreSQL integration | Constraints, migrations, transactions, isolation and persisted readback | Production database parity without production-like evidence |
+| Live-model evaluation | Behavior of the tested model/runtime/prompt under the evaluated cases | General clinical accuracy or correctness on unseen cases |
+| Browser E2E | Tested caregiver-visible journeys | Every browser, device or network condition |
+| Recovery and fault injection | Behavior under the injected failure modes | Uninjected failure modes |
+| Production telemetry | Observed runtime reliability for measured periods | Truth of care information or clinical validity |
+
+## Accuracy measurement rules
+
+Do not publish a single universal accuracy percentage. Measure separately by task and error type, with an independently labelled evaluation set and versioned evaluator:
+
+- source attribution and reporter identity;
+- extraction completeness and source-span correctness;
+- claim support, contradiction and unsupported paraphrase;
+- event time versus recorded time;
+- correction and withdrawal propagation;
+- person identity and authorization;
+- change detection against comparable baseline windows;
+- summary omission, distortion and certainty inflation;
+- question selection and unnecessary caregiver burden.
+
+Report sample size, class distribution, precision/recall where applicable, critical error counts, abstention/unknown behavior, confidence calibration only when validated, and evaluator/model/prompt versions. Do not infer calibration from model self-reported confidence.
+
+Clinical validity requires separately governed expert review and prospective evaluation. Software tests do not establish it.
+
+## Operational quality signals
+
+The target monitoring design must measure, without copying sensitive care text into ordinary logs:
+
+- source-save success/failure and commit ambiguity;
+- document upload, OCR and page-coverage outcomes;
+- inference availability, timeout, malformed output and fallback;
+- proposal accept/correct/reject outcomes;
+- retrieval completeness and stale projection detection;
+- background worker retry, dead-letter and recovery outcomes;
+- authorization denials and cross-person probes;
+- handoff approval freshness, recipient authorization and delivery outcomes;
+- latency distributions and repeated caregiver-facing failures.
+
+Each signal must distinguish a legitimate unknown or incomplete care record from a software processing defect. Do not create caregiver-facing alerts from an unreviewed quality heuristic.
+
+## Remaining implementation work
+
+The current contract register is deliberately partial. Remaining work includes:
+
+1. Expand the policy-to-route/action/resource matrix from the complete runtime route inventory.
+2. Map every required failure mode to specific test node IDs; add missing negative, concurrency and rollback tests.
+3. Extend scenario tests across source capture, review, correction, withdrawal, LCR projection, Companion, appointments and handoffs.
+4. Build independently labelled and versioned evaluation datasets for extraction, grounding, temporal reasoning, change detection and caregiver burden.
+5. Add adversarial and live-Qwen evaluation with per-case outputs and regression comparison.
+6. Expand failure injection for commit ambiguity, worker termination, object storage loss, retries and concurrent caregiver actions.
+7. Verify browser-critical first-time and returning-caregiver journeys on exact frontend/backend SHAs.
+8. Implement privacy-minimizing runtime quality telemetry and operational response procedures.
+9. Record per-contract evidence only after the exact tests and enforcement boundaries have been reviewed.
+10. Keep release certification blocked while any critical invariant lacks adequate evidence.
+
+## Safety boundary
+
+The Quality Engine may identify defects and produce reviewable engineering evidence. It must not silently mutate accepted LCR facts, resolve care contradictions, diagnose a person, or tell a caregiver that a care conclusion is correct merely because software checks passed.
