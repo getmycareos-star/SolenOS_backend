@@ -2146,11 +2146,34 @@ class CideOutcomeInput(BaseModel):
 _CIDE_OUTCOME_EVENTS = {
     "caregiver_response", "action_planned", "action_taken",
     "professional_contacted", "outcome_observed", "decision_corrected",
+    "safety_status_checked",
 }
 _CIDE_OUTCOME_STATUSES = {
     "acknowledged", "planned", "completed", "not_followed", "unable_to_act",
     "improved", "worsened", "unchanged", "unknown", "corrected",
+    "happening_now", "not_happening_now", "emergency_services_contacted",
 }
+_CIDE_OUTCOME_STATUS_BY_EVENT = {
+    "caregiver_response": {"acknowledged", "unable_to_act"},
+    "action_planned": {"planned", "not_followed", "unable_to_act"},
+    "action_taken": {"completed", "unable_to_act"},
+    "professional_contacted": {"completed", "unable_to_act"},
+    "outcome_observed": {"improved", "worsened", "unchanged", "unknown"},
+    "decision_corrected": {"corrected"},
+    "safety_status_checked": {"happening_now", "not_happening_now", "unknown", "emergency_services_contacted"},
+}
+
+
+def _validate_cide_outcome(classification: str | None, event_type: str, outcome_status: str) -> str | None:
+    """Validate the meaning of an append-only decision outcome before persistence."""
+    allowed_statuses = _CIDE_OUTCOME_STATUS_BY_EVENT.get(event_type)
+    if allowed_statuses is None:
+        return "Unsupported decision outcome event"
+    if outcome_status not in allowed_statuses:
+        return "This outcome does not match the selected update type"
+    if event_type == "safety_status_checked" and classification != "immediate_safety_concern":
+        return "A safety status can only be recorded for an immediate safety concern"
+    return None
 
 
 def _cide_tables(db: Session):
@@ -2269,17 +2292,24 @@ def record_cide_outcome(
     _require_change_permission(request, db, person_id, "add_evidence")
     session = _require_person_scope(request, db, person_id)
     decisions, outcomes = _cide_tables(db)
-    decision = db.execute(select(decisions.c.id).where(
+    decision_row = db.execute(select(
+        decisions.c.id, decisions.c.classification,
+    ).where(
         decisions.c.id == decision_id,
         decisions.c.person_id == person_id,
         decisions.c.decision_engine_version.is_not(None),
     )).first()
-    if decision is None:
+    if decision_row is None:
         raise HTTPException(status_code=404, detail="Care decision not found")
     if payload.event_type not in _CIDE_OUTCOME_EVENTS:
         raise HTTPException(status_code=422, detail="Unsupported decision outcome event")
     if payload.outcome_status not in _CIDE_OUTCOME_STATUSES:
         raise HTTPException(status_code=422, detail="Unsupported decision outcome status")
+    outcome_error = _validate_cide_outcome(
+        decision_row.classification, payload.event_type, payload.outcome_status,
+    )
+    if outcome_error:
+        raise HTTPException(status_code=422, detail=outcome_error)
     key = payload.idempotency_key.strip()
     if not key:
         raise HTTPException(status_code=422, detail="An idempotency key is required")
