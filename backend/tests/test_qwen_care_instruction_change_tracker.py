@@ -35,3 +35,15 @@ def test_care_instruction_change_contract_is_allowed_and_community_is_not():
         pass
     else:
         raise AssertionError("Community must remain excluded from Qwen workflow contracts")
+
+
+def test_medication_continuity_requests_route_to_medication_day_specialist():
+    prompts = [
+        "Review medication continuity.",
+        "Identify medication discrepancies.",
+        "Compare conflicting medication instructions.",
+        "Review the medication administration history.",
+        "Reconcile medication instructions after discharge.",
+    ]
+    for prompt in prompts:
+        assert _route_from_text(prompt) == "medication_day", prompt
