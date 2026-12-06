@@ -302,3 +302,22 @@ def test_recurrence_signal_has_audited_human_review_without_identity_disclosure(
         assert stored.reviewer_id == "ci-signal-reviewer"
         assert stored.reviewed_at is not None
         assert stored.resolution_note
+
+def test_usage_requires_all_privacy_acknowledgements_even_after_improvement_toggle():
+    client = TestClient(app)
+    created = _session(client, "Partial consent " + uuid.uuid4().hex[:8])
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    enabled = client.post("/api/v1/consent", headers=headers, json={
+        "action": "update_data_improvement", "person_id": created["person"]["id"],
+        "caregiver_id": created["caregiver"]["id"], "data_improvement_consent": True,
+    })
+    assert enabled.status_code == 200, enabled.text
+    event = {"idempotency_key": uuid.uuid4().hex, "event_name": "workflow_started",
+        "workflow": "daily_care", "outcome": "neutral",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "properties": {"entry_point": "workspace_daily_care"}}
+    response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
+    assert response.status_code == 200, response.text
+    assert response.json()["skipped"] == "improvement_consent_not_granted"
+    with SessionLocal() as db:
+        assert db.query(ProductUsageEvent).filter_by(person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"]).count() == 0
