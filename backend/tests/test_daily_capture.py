@@ -4273,6 +4273,7 @@ def test_discontinuation_review_supersedes_only_reviewed_status_and_preserves_ot
             assert earlier_report.assertion_status == "reported"
             assert any(row.asserted_value == "active" and row.assertion_status == "superseded" for row in status_claims)
             assert any(row.asserted_value == "discontinued" and row.assertion_status == "accepted" for row in status_claims)
+            db.refresh(question)
             assert question.status == "answered"
 
             projection = assess_medication_continuity(status_claims, [])
