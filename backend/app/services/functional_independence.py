@@ -156,6 +156,8 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
                 "possible_discomfort", "pain_or_discomfort", "fatigue", "sleep",
                 "illness", "medication_change", "caregiver_approach", "intervention",
                 "response", "outcome", "duration", "safety_reason",
+                "source_kind", "document_source_attribution", "document_page_number",
+                "document_statement_kind", "document_temporal_context",
             )
             if context.get(key) is not None and str(context[key]).strip()
         },

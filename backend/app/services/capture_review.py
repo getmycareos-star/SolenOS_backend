@@ -256,12 +256,12 @@ def normalize_source_grounded_functional_detail(
         functional_context["demonstrated_ability"] = normalized_value
     else:
         required_patterns = (
-            ("fully_dependent", r"\b(?:fully dependent|totally dependent|requires total assistance|needs total assistance)\b"),
-            ("substantial_assistance", r"\b(?:needs substantial assistance|requires substantial assistance|caregiver does most of the|caregiver performs most of the)\b"),
-            ("partial_physical_assistance", r"\b(?:needs physical help|requires physical assistance|needs hands-on help|requires hands-on assistance|needs help with (?:some|part of) the steps)\b"),
-            ("supervision", r"\b(?:needs supervision|requires supervision|must be supervised|needs someone to stay with (?:her|him|them))\b"),
-            ("verbal_prompting", r"\b(?:needs reminders|requires reminders|needs prompting|requires prompting|needs verbal prompts|requires verbal prompts|must be reminded|(?:i|we|caregiver) (?:have|has|had) to (?:remind|prompt) (?:her|him|them|mum|mom|dad|the person|my (?:mother|father|parent))|(?:i|we) need to (?:remind|prompt) (?:her|him|them|mum|mom|dad|the person|my (?:mother|father|parent)))\b"),
-            ("assistance_unspecified", r"\b(?:needs help|needed help|requires help|requires assistance|needed assistance)\b"),
+            ("fully_dependent", r"\b(?:fully dependent|totally dependent|requires total assistance|needs total assistance|total assist(?:ance)?|dependent for (?:all|every) (?:steps|activities))\b"),
+            ("substantial_assistance", r"\b(?:needs substantial assistance|requires substantial assistance|maximum assistance|max assist|caregiver does most of the|caregiver performs most of the)\b"),
+            ("partial_physical_assistance", r"\b(?:needs physical help|requires physical assistance|needs hands-on help|requires hands-on assistance|needs help with (?:some|part of) the steps|minimal assistance|min assist|moderate assistance|mod assist|contact guard assistance|contact guard assist)\b"),
+            ("supervision", r"\b(?:needs supervision|requires supervision|must be supervised|standby assistance|stand by assistance|standby assist|stand by assist|needs someone to stay with (?:her|him|them))\b"),
+            ("verbal_prompting", r"\b(?:needs reminders|requires reminders|needs prompting|requires prompting|needs verbal prompts|requires verbal prompts|needs cues|requires cueing|verbal cueing|verbal cues|must be reminded|(?:i|we|caregiver) (?:have|has|had) to (?:remind|prompt) (?:her|him|them|mum|mom|dad|the person|my (?:mother|father|parent))|(?:i|we) need to (?:remind|prompt) (?:her|him|them|mum|mom|dad|the person|my (?:mother|father|parent)))\b"),
+            ("assistance_unspecified", r"\b(?:needs help|needed help|requires help|requires assistance|needed assistance|needs assistance|one-person assist|one person assist|setup assistance)\b"),
         )
         required = next(
             (level for level, pattern in required_patterns if re.search(pattern, text)),

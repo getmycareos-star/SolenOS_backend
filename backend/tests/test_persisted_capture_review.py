@@ -1223,3 +1223,22 @@ def test_functional_extraction_records_help_received_without_inventing_required_
     assert result is not None
     assert result["attribute"] == "bathing.assistance_received"
     assert result["normalized_value"] == "assistance_unspecified"
+
+
+
+def test_functional_extraction_understands_common_adl_assessment_terms():
+    cases = (
+        ("The patient needs minimal assistance with dressing.", "partial_physical_assistance"),
+        ("The patient requires contact guard assistance while walking.", "partial_physical_assistance"),
+        ("The patient needs standby assistance when bathing.", "supervision"),
+        ("The patient needs verbal cueing to complete grooming.", "verbal_prompting"),
+        ("The patient requires maximum assistance with toileting.", "substantial_assistance"),
+        ("The patient is dependent for all steps of eating.", "fully_dependent"),
+        ("The patient needs assistance with dressing.", "assistance_unspecified"),
+    )
+    for statement, expected in cases:
+        result = normalize_source_grounded_functional_detail(
+            source_text=statement, observation_text=statement,
+        )
+        assert result is not None, statement
+        assert result["normalized_value"] == expected, statement

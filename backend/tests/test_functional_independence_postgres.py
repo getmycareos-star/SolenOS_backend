@@ -8,7 +8,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import Caregiver, Evidence, Person
-from app.models.care_continuity import EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.services.functional_independence import build_functional_independence_intelligence
+from app.services.functional_independence_retrieval import load_functional_independence_observations
 from app.services.lcr_context import build_lcr_context
 
 
@@ -273,6 +275,146 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             assert pue_functional["profiles"][0]["baseline"]["provisional"] is True
             assert pue_functional["overall_interpretation"]["unobserved_activities_are_unknown"] is True
             assert pue_functional["overall_interpretation"]["causation_assessed"] is False
+            db.rollback()
+    finally:
+        engine.dispose()
+
+
+
+def test_document_reviewed_functional_evidence_requires_source_date_and_preserves_attribution():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"functional-document-person-{suffix}"
+    caregiver_id = f"functional-document-caregiver-{suffix}"
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    quote = "The patient needs assistance with bathing on 2026-11-30."
+
+    try:
+        with SessionLocal() as db:
+            person = Person(id=person_id, name="Document functional recipient")
+            caregiver = Caregiver(
+                id=caregiver_id,
+                name="Document reviewer",
+                relationship="family",
+                person_id=person_id,
+            )
+            db.add_all([person, caregiver])
+            db.flush()
+
+            dated_evidence = Evidence(
+                id=f"functional-document-evidence-dated-{suffix}",
+                person_id=person_id,
+                type="document",
+                source_text=quote,
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="active",
+            )
+            undated_evidence = Evidence(
+                id=f"functional-document-evidence-undated-{suffix}",
+                person_id=person_id,
+                type="document",
+                source_text="The patient needs help dressing.",
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="active",
+            )
+            db.add_all([dated_evidence, undated_evidence])
+            db.flush()
+
+            dated = CareAssertion(
+                id=f"functional-document-assertion-dated-{suffix}",
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="observation",
+                assertion_kind="document_reviewed_observation",
+                asserted_value="The patient needs assistance with bathing.",
+                source_label="Occupational therapy assessment",
+                source_text=quote,
+                source_context={
+                    "kind": "caregiver_reviewed_document_candidate",
+                    "authority": "caregiver_reviewed_report_not_independently_verified",
+                    "review_status": "accepted_by_caregiver",
+                    "document_candidate": {
+                        "field_type": "observation",
+                        "event_date": "2026-11-30",
+                        "event_date_precision": "day",
+                        "source_attribution": "professional_observed",
+                        "page_number": 2,
+                        "statement_kind": "functional_assessment",
+                    },
+                },
+                evidence_ids=[dated_evidence.id],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
+                created_by_caregiver_id=caregiver_id,
+            )
+            undated = CareAssertion(
+                id=f"functional-document-assertion-undated-{suffix}",
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="observation",
+                assertion_kind="document_reviewed_observation",
+                asserted_value="The patient needs help dressing.",
+                source_label="Occupational therapy assessment",
+                source_text="The patient needs help dressing.",
+                source_context={
+                    "kind": "caregiver_reviewed_document_candidate",
+                    "authority": "caregiver_reviewed_report_not_independently_verified",
+                    "review_status": "accepted_by_caregiver",
+                    "document_candidate": {
+                        "field_type": "observation",
+                        "source_attribution": "professional_observed",
+                        "page_number": 3,
+                    },
+                },
+                evidence_ids=[undated_evidence.id],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                observed_at=None,
+                created_by_caregiver_id=caregiver_id,
+            )
+            pending = CareAssertion(
+                id=f"functional-document-assertion-pending-{suffix}",
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="observation",
+                assertion_kind="document_reviewed_observation",
+                asserted_value="The patient is fully dependent for eating.",
+                source_label="Pending document",
+                source_text="The patient is fully dependent for eating.",
+                source_context={
+                    "kind": "caregiver_reviewed_document_candidate",
+                    "review_status": "pending_review",
+                    "document_candidate": {"field_type": "observation"},
+                },
+                evidence_ids=[dated_evidence.id],
+                assertion_status="reported",
+                epistemic_state="reported",
+                observed_at=now,
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add_all([dated, undated, pending])
+            db.flush()
+
+            rows, truncated = load_functional_independence_observations(db, person_id)
+            intelligence = build_functional_independence_intelligence(
+                rows, person_id=person_id, as_of=now, truncated=truncated,
+            )
+            assert len(rows) == 2
+            assert {row["source_kind"] for row in rows} == {"caregiver_reviewed_document"}
+            assert all(row["observer_caregiver_id"] is None for row in rows)
+            profile = next(item for item in intelligence["profiles"] if item["activity"] == "bathing")
+            assert profile["current"]["assistance_required"] == "assistance_unspecified"
+            assert profile["current"]["observed_at"].startswith("2026-11-30")
+            assert profile["reporters"] == ["A healthcare professional observed"]
+            assert profile["context_observed"][0]["document_page_number"] == "2"
+            assert "dressing" not in {item["activity"] for item in intelligence["profiles"]}
             db.rollback()
     finally:
         engine.dispose()
