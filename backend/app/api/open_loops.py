@@ -291,6 +291,25 @@ def _audit(
                 status_code=409,
                 detail="Idempotency key has already been used for this care record",
             )
+    # Preserve dependency-engine ownership through ordinary edits and
+    # explicit reassessment while a loop remains blocked. Without this carry
+    # forward, a harmless read/reassess or title edit could make a dependency
+    # block indistinguishable from a caregiver/source clarification block.
+    if event_context is None and loop.status == "blocked":
+        latest = db.query(OpenLoopEvent).filter(
+            OpenLoopEvent.person_id == loop.person_id,
+            OpenLoopEvent.loop_id == loop.id,
+        ).order_by(OpenLoopEvent.created_at.desc(), OpenLoopEvent.id.desc()).first()
+        latest_context = (
+            latest.after_state.get("event_context")
+            if latest is not None and isinstance(latest.after_state, dict)
+            else None
+        )
+        if isinstance(latest_context, dict) and latest_context.get("coordination_dependency_managed") is True:
+            event_context = {
+                "coordination_dependency_managed": True,
+                "ownership_carried_forward_by": event_type,
+            }
     after_state = _snapshot(loop)
     if event_context:
         after_state["event_context"] = event_context
