@@ -708,6 +708,47 @@ def test_unanswered_healthcare_questions_become_owned_open_loops_and_reported_an
             and item.get("intended_answerer_role") == "clinic"
             for item in awaiting.evidence
         ), "the follow-up owner and intended answerer must remain distinct in the audit evidence"
+
+        revised_questions = {
+            "healthcareInteraction": {
+                "questions": [
+                    {
+                        "id": "question-open",
+                        "question": "Should the evening dose timing change?",
+                        "status": "withdrawn",
+                        "intended_answerer_role": "professional",
+                        "intended_answerer_label": "Prescribing clinician",
+                    },
+                    {
+                        "id": "question-awaiting",
+                        "question": "When will the blood test result be available?",
+                        "status": "awaiting_response",
+                        "owner": "Family caregiver",
+                        "owner_role": "caregiver",
+                        "intended_answerer_role": "clinic",
+                        "intended_answerer_label": "Clinic",
+                    },
+                    {
+                        "id": "question-answered",
+                        "question": "Was the referral received?",
+                        "status": "answered",
+                        "intended_answerer_role": "specialist",
+                        "intended_answerer_label": "Receiving specialist",
+                    },
+                ],
+            },
+        }
+        revised = sync_appointment_followups(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id="healthcare-question-workspace", payload=revised_questions,
+        )
+        db.commit()
+        assert revised["cancelled_not_completed"] == 1
+        withdrawn_loop = next(loop for loop in loops if "evening dose timing" in loop.title.casefold())
+        db.refresh(withdrawn_loop)
+        assert withdrawn_loop.status == "cancelled"
+        assert withdrawn_loop.closure_result == "cancelled_not_resolved"
+        assert withdrawn_loop.outcome_status == "outcome_unknown"
     finally:
         db.close()
 
