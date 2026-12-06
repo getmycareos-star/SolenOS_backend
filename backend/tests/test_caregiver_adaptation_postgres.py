@@ -433,6 +433,7 @@ def test_care_profile_inference_state_is_durable_scoped_and_server_identified():
     )
     assert count_update.status_code == 200, count_update.text
     assert count_update.json()["version"] == 2
+    assert count_update.json()["preference_version"] == 1
     assert count_update.json()["revision_version"] == 1
     revision_history = client.get("/api/v1/caregiver/adaptation/revisions", headers=headers)
     assert [item["version"] for item in revision_history.json()["items"]] == [1]
