@@ -1426,7 +1426,7 @@ def _functional_stale_decision_candidates(
     decisions = Table("care_decisions", MetaData(), autoload_with=db.get_bind())
     required = {
         "id", "person_id", "decision_scope_key", "decision_engine_version",
-        "source_snapshot", "evidence_ids", "supersedes_decision_id",
+        "decision_status", "source_snapshot", "evidence_ids", "supersedes_decision_id",
     }
     if not required.issubset(decisions.c.keys()):
         raise RuntimeError("CIDE decision schema cannot reconcile functional decision lineage")
@@ -1449,6 +1449,7 @@ def _functional_stale_decision_candidates(
     ).where(
         decisions.c.person_id == str(person_id),
         decisions.c.decision_engine_version.is_not(None),
+        decisions.c.decision_status == "recorded",
         decisions.c.decision_scope_key.like("functional_independence:%"),
         ~decisions.c.id.in_(superseded_ids),
     )).mappings().all()

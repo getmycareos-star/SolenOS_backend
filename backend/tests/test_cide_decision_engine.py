@@ -460,6 +460,7 @@ def test_functional_cide_supersedes_prior_decision_when_source_is_no_longer_elig
         Column("person_id", String, nullable=False),
         Column("decision_scope_key", String),
         Column("decision_engine_version", String),
+        Column("decision_status", String),
         Column("source_snapshot", JSON),
         Column("evidence_ids", JSON),
         Column("supersedes_decision_id", String),
@@ -471,6 +472,7 @@ def test_functional_cide_supersedes_prior_decision_when_source_is_no_longer_elig
             "person_id": "person-1",
             "decision_scope_key": "functional_independence:bathing",
             "decision_engine_version": "cide.deterministic.v1",
+            "decision_status": "recorded",
             "source_snapshot": {
                 "source_type": "functional_independence",
                 "activity": "bathing",
