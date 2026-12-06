@@ -255,6 +255,7 @@ def _functional_follow_up_candidates(profiles: list[dict[str, Any]]) -> list[dic
 def build_functional_independence_intelligence(
     observations: list[dict[str, Any]], *, person_id: str,
     as_of: datetime | None = None, truncated: bool = False,
+    activity_baselines: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build deterministic activity profiles without treating missing data as decline."""
     reference = _utc(as_of) or datetime.now(timezone.utc)
@@ -310,6 +311,16 @@ def build_functional_independence_intelligence(
             continue
         seen.add(identity)
         groups[parsed["activity"]].append(parsed)
+
+    qualified_baseline_by_scope: dict[str, dict[str, Any]] = {}
+    for item in activity_baselines or []:
+        if not isinstance(item, dict):
+            continue
+        activity = str(item.get("activity") or "")
+        measure = str(item.get("measure") or "")
+        level = str(item.get("level") or "")
+        if activity and measure in {"assistance_required", "demonstrated_ability"} and level in LEVELS:
+            qualified_baseline_by_scope[f"{activity}:{measure}"] = item
 
     profiles = []
     for activity, rows in sorted(groups.items()):
