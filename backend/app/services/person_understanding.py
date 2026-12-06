@@ -51,6 +51,9 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "recorded_at": row.get("recorded_at") or row.get("last_observed_at"),
         "evidence_ids": list(row.get("evidence_ids") or []),
         "source_record_ids": list(row.get("source_record_ids") or []),
+        "information_status": row.get("information_status"),
+        "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
+        "content": str(row.get("content") or "")[:500],
         "interpretation_limit": row.get("interpretation_limit"),
     }
 
@@ -77,6 +80,7 @@ def build_person_understanding_projection(
     dimensions: dict[str, dict[str, Any]] = {
         name: {
             "status": "unknown",
+            "evidence": [],
             "personal_baselines": [],
             "caregiver_designated_baselines": [],
             "baseline_candidates_pending_review": [],
@@ -112,6 +116,7 @@ def build_person_understanding_projection(
     caregiver_designated = baseline_understanding.get("caregiver_designated")
     if not isinstance(caregiver_designated, dict):
         caregiver_designated = {}
+    add_rows(_rows(historical.get("evidence")), "evidence", "historical_evidence")
     add_rows(historical_baselines, "personal_baselines", "historical_baseline")
     add_rows(_rows(caregiver_designated.get("established")), "caregiver_designated_baselines", "caregiver_baseline")
     add_rows(_rows(caregiver_designated.get("pending_review")), "baseline_candidates_pending_review", "baseline_candidate")
@@ -150,7 +155,7 @@ def build_person_understanding_projection(
         evidence_ids = sorted({
             record_id
             for key in (
-                "personal_baselines", "caregiver_designated_baselines",
+                "evidence", "personal_baselines", "caregiver_designated_baselines",
                 "baseline_candidates_pending_review", "changes", "patterns",
                 "behavioural_findings", "preferences", "conflicts",
                 "missing_information",
@@ -204,14 +209,45 @@ def build_person_understanding_projection(
             "preferences": [
                 _record_ref(row, "preference") for row in preferences[:40]
             ],
+            "reported_context": [
+                _record_ref(row, str(row.get("source_type") or "caregiver_context"))
+                for row in _rows(historical.get("evidence"))
+                if row.get("source_type") == "caregiver_contexts"
+                and _belongs_to_person(row, person_id)
+            ][:20],
             "interpretation_limit": (
-                "Preferences are source-attributed reports about what matters to the person. "
+                "Preferences and personal context are source-attributed reports about what matters to the person. "
                 "They are not inferred from diagnosis or assumed to be permanent."
             ),
         },
         "functional_abilities": dimensions["daily_function_independence"],
         "health_and_treatment": dimensions["treatment_health"],
         "behavioural_understanding": dimensions["mood_behaviour"],
+        "relationships": {
+            "suspected_context_associations": _rows(behavioural.get("suspected_context_associations"))[:30],
+            "possible_physical_or_medical_contributors": _rows(behavioural.get("possible_physical_or_medical_contributors"))[:20],
+            "causation_established": False,
+            "interpretation_limit": "These are possible relationships for review, not established triggers, mechanisms, or causes.",
+        },
+        "care_support_considerations": {
+            "unresolved_information": [
+                _record_ref(row, "missing_information")
+                for row in _rows(historical.get("missing_information"))[:30]
+                if _belongs_to_person(row, person_id)
+            ],
+            "conflicts_requiring_review": [
+                _record_ref(row, "conflict")
+                for row in _rows(historical.get("conflicts"))[:30]
+                if _belongs_to_person(row, person_id)
+            ],
+            "caregiver_context_associations": [
+                row for row in _rows(behavioural.get("suspected_context_associations"))
+                if row.get("context_dimension") in {
+                    "caregiver_impact", "supervision_requirement", "care_task_difficulty"
+                }
+            ][:20],
+            "interpretation_limit": "These are information gaps, conflicts, and caregiver-reported support contexts for review. They are not a clinical care plan or a directive to change treatment.",
+        },
         "longitudinal_understanding": {
             "changes": [
                 _record_ref(row, "change") for row in _rows(historical.get("changes"))[:40]
