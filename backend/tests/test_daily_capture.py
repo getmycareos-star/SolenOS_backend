@@ -4189,7 +4189,7 @@ def test_discontinuation_review_supersedes_only_reviewed_status_and_preserves_ot
         created = client.post(
             "/api/v1/care-continuity/medications",
             headers=headers,
-            json={"name": "Example medicine"},
+            json={"name": "Example medicine", "review_after_days": 90},
         )
         assert created.status_code == 201, created.text
         medication_id = created.json()["medication_id"]
@@ -4272,7 +4272,8 @@ def test_discontinuation_review_supersedes_only_reviewed_status_and_preserves_ot
             earlier_report = next(row for row in status_claims if row.asserted_value == "paused")
             assert earlier_report.assertion_status == "reported"
             assert any(row.asserted_value == "active" and row.assertion_status == "superseded" for row in status_claims)
-            assert any(row.asserted_value == "discontinued" and row.assertion_status == "accepted" for row in status_claims)
+            confirmed_claim = next(row for row in status_claims if row.asserted_value == "discontinued" and row.assertion_status == "accepted")
+            assert confirmed_claim.review_after_days == 90
             db.refresh(question)
             assert question.status == "answered"
 
