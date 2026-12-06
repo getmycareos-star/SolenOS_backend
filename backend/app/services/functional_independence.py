@@ -171,7 +171,7 @@ def _extract(row: dict[str, Any]) -> dict[str, Any] | None:
                 "source_kind", "document_source_attribution", "document_page_number",
                 "document_statement_kind", "document_temporal_context",
                 "source_kind", "caregiver_reviewed", "accepted_wording_matches_original_source",
-                "reviewed_by_caregiver_id",
+                "reviewed_by_caregiver_id", "source_attribution",
             )
             if context.get(key) is not None and str(context[key]).strip()
         },
