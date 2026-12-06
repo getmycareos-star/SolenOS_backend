@@ -1060,3 +1060,54 @@ def test_partial_relationship_history_is_never_reported_complete():
     assert result["relationships"]["status"] == "partial"
     assert result["relationships"]["history_complete"] is False
     assert result["relationships"]["has_more"] is True
+
+
+def test_empty_complete_relationship_history_is_available_not_missing():
+    result = build_historical_understanding({
+        "sources": {
+            "relationships": {
+                "status": "empty",
+                "returned_history_complete": True,
+                "candidate_count": 0,
+                "has_more": False,
+                "items": [],
+            },
+        },
+    })
+    assert result["relationships"]["status"] == "available"
+    assert result["relationships"]["history_complete"] is True
+    assert result["relationships"]["active_relationship_count"] == 0
+
+
+def test_relationship_presentation_limit_downgrades_completeness():
+    rows = [
+        {
+            "id": f"relationship-{index}",
+            "source_type": "care_event",
+            "source_id": f"event-a-{index}",
+            "relationship_type": "related_to",
+            "relationship_version": 1,
+            "target_type": "care_event",
+            "target_id": f"event-b-{index}",
+            "source_endpoint_status": "verified_same_person",
+            "target_endpoint_status": "verified_same_person",
+            "created_at": f"2026-12-{(index % 28) + 1:02d}T10:00:00+00:00",
+        }
+        for index in range(81)
+    ]
+    result = build_historical_understanding({
+        "sources": {
+            "relationships": {
+                "status": "available",
+                "returned_history_complete": True,
+                "candidate_count": 81,
+                "has_more": False,
+                "items": rows,
+            },
+        },
+    })
+    assert result["relationships"]["status"] == "partial"
+    assert result["relationships"]["history_complete"] is False
+    assert result["relationships"]["history_truncated"] is True
+    assert result["relationships"]["has_more"] is True
+    assert len(result["relationships"]["history"]) == 80
