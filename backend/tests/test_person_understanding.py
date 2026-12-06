@@ -165,3 +165,66 @@ def test_person_understanding_includes_source_evidence_and_non_causal_relationsh
     assert result["relationships"]["causation_established"] is False
     assert result["relationships"]["suspected_context_associations"][0]["association_status"] == "suspected"
     assert result["care_support_considerations"]["caregiver_context_associations"][0]["context_dimension"] == "supervision_requirement"
+
+
+
+def test_person_understanding_preserves_decisions_and_outcomes_without_claiming_causation():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "decision_support": {
+                "status": "available",
+                "decisions": [{
+                    "decision_id": "decision-1",
+                    "decision_text": "Try a familiar evening routine",
+                    "lifecycle_status": "recorded",
+                    "outcome_status": "outcome_reported",
+                    "outcome_ids": ["outcome-1"],
+                    "interpretation_limit": "A decision does not prove action or outcome.",
+                }],
+                "outcomes": [{
+                    "outcome_id": "outcome-1",
+                    "decision_id": "decision-1",
+                    "decision_link_status": "verified_same_person",
+                    "outcome_status": "reported_improvement",
+                    "description": "Caregiver reported a calmer evening.",
+                    "interpretation_limit": "A reported outcome does not prove causation.",
+                }],
+                "follow_up_candidates": [],
+                "interpretation_limit": "Timing does not establish causation.",
+            },
+            "relationships": [{
+                "relationship_id": "relationship-1",
+                "relationship_type": "supports",
+                "status": "active",
+                "source_id": "evidence-1",
+                "target_id": "assertion-1",
+            }],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+            "evidence": [],
+        },
+        behavioral_intelligence={
+            "status": "evidence_bounded_assessment",
+            "behavioural_findings": [],
+            "suspected_context_associations": [],
+            "possible_physical_or_medical_contributors": [],
+        },
+    )
+    support = result["care_support_considerations"]
+    assert support["decision_support_status"] == "available"
+    assert support["recorded_decisions"][0]["decision_id"] == "decision-1"
+    assert support["reported_outcomes"][0]["decision_link_status"] == "verified_same_person"
+    assert "does not prove causation" in support["decision_outcome_interpretation_limit"]
+    assert result["relationships"]["source_relationships"][0]["relationship_id"] == "relationship-1"
+    assert result["relationships"]["causation_established"] is False
