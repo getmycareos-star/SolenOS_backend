@@ -93,6 +93,25 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             for key in ("content", "state_value", "interpretation_limit"):
                 if isinstance(item.get(key), str):
                     item[key] = item[key][:240]
+            attribution = item.get("person_voice_attribution")
+            if isinstance(attribution, dict):
+                item["person_voice_attribution"] = {
+                    nested_key: (
+                        str(nested_value)[:200] if isinstance(nested_value, str)
+                        else nested_value[:3] if isinstance(nested_value, list)
+                        else nested_value
+                    )
+                    for nested_key, nested_value in attribution.items()
+                    if nested_key in {
+                        "category", "source_kind", "contributor_label",
+                        "communication_method", "support_used", "record_kind",
+                        "decision_under_consideration", "decision_context",
+                        "participation", "person_expression", "outcome",
+                        "relationship_to_wishes", "rationale",
+                        "unresolved_questions", "assent_inferred",
+                        "interpretation_limit",
+                    }
+                }
             output.append(item)
         return output
     raw_dimensions = value.get("dimensions")
