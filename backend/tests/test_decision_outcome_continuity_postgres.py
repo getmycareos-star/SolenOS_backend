@@ -581,6 +581,79 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
             saved_link = preserved_qualifiers.json()["evidence_links"][0]
             assert saved_link["source_span_start"] == 0
             assert saved_link["source_span_end"] == len(hedge_passage)
+
+            repeated_evidence_id = str(uuid.uuid4())
+            repeated_claim_id = str(uuid.uuid4())
+            old_observation_id = str(uuid.uuid4())
+            current_observation_id = str(uuid.uuid4())
+            repeated_passage = "Mum may have fallen."
+            repeated_text = f"Sarah: {repeated_passage} Later: {repeated_passage}"
+            first_start = repeated_text.index(repeated_passage)
+            second_start = repeated_text.rindex(repeated_passage)
+            with Session(engine) as db:
+                db.add(Evidence(
+                    id=repeated_evidence_id, person_id=person_id, type="note",
+                    evidence_kind="caregiver_report", epistemic_status="reported",
+                    source_text=repeated_text, uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id, collected_by_caregiver_id=caregiver_id,
+                    reported_by_label="Sarah", source_type="caregiver_report",
+                ))
+                db.flush()
+                db.add(CareAssertion(
+                    id=repeated_claim_id, person_id=person_id, subject_type="person",
+                    subject_id=person_id, field="fall", assertion_kind="reported_observation",
+                    asserted_value="Mum may have fallen.", source_label="Sarah",
+                    source_text=repeated_text, evidence_ids=[repeated_evidence_id],
+                    assertion_status="reported", epistemic_state="reported",
+                    created_by_caregiver_id=caregiver_id,
+                ))
+                db.add_all([
+                    EvidenceObservation(
+                        id=old_observation_id, person_id=person_id, evidence_id=repeated_evidence_id,
+                        observation_kind="caregiver_report", epistemic_status="reported",
+                        subject_label="Mum", attribute="fall", value_text="may have fallen",
+                        source_passage=repeated_passage, source_span_start=first_start,
+                        source_span_end=first_start + len(repeated_passage), negated=False,
+                        hedge_marker="may", extraction_method="postgresql_regression",
+                        extraction_version="test-v1", created_by_caregiver_id=caregiver_id,
+                    ),
+                    EvidenceObservation(
+                        id=current_observation_id, person_id=person_id, evidence_id=repeated_evidence_id,
+                        observation_kind="caregiver_report", epistemic_status="reported",
+                        subject_label="Mum", attribute="fall", value_text="may have fallen",
+                        source_passage=repeated_passage, source_span_start=second_start,
+                        source_span_end=second_start + len(repeated_passage), negated=False,
+                        hedge_marker="may", supersedes_observation_id=old_observation_id,
+                        extraction_method="postgresql_regression", extraction_version="test-v1",
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                ])
+                db.commit()
+
+            repeated_payload = assessment_payload(repeated_evidence_id, repeated_passage)
+            ambiguous_repeat = client.post(
+                f"/api/v1/care-continuity/claims/{repeated_claim_id}/assessments",
+                headers=headers, json=repeated_payload,
+            )
+            assert ambiguous_repeat.status_code == 422, ambiguous_repeat.text
+
+            old_span_payload = assessment_payload(repeated_evidence_id, repeated_passage)
+            old_span_payload["evidence_links"][0]["source_span_start"] = first_start
+            old_span_payload["evidence_links"][0]["source_span_end"] = first_start + len(repeated_passage)
+            superseded_source = client.post(
+                f"/api/v1/care-continuity/claims/{repeated_claim_id}/assessments",
+                headers=headers, json=old_span_payload,
+            )
+            assert superseded_source.status_code == 422, superseded_source.text
+
+            current_span_payload = assessment_payload(repeated_evidence_id, repeated_passage)
+            current_span_payload["evidence_links"][0]["source_span_start"] = second_start
+            current_span_payload["evidence_links"][0]["source_span_end"] = second_start + len(repeated_passage)
+            current_source = client.post(
+                f"/api/v1/care-continuity/claims/{repeated_claim_id}/assessments",
+                headers=headers, json=current_span_payload,
+            )
+            assert current_source.status_code == 201, current_source.text
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
