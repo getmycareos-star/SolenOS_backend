@@ -425,7 +425,7 @@ def build_information_integrity_overview(
         "trust_score": None,
         "coverage": {
             "bounded_limit": bounded_limit,
-            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated)),
+            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated)),
             "revision_tables_declared_tracked": len(TRACKED_TABLES),
             "revision_rows_examined": len(revisions),
             "active_assertions_without_revision": len(assertions_without_revision),
