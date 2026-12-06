@@ -68,3 +68,19 @@ def test_daily_capture_does_not_invent_quantities_or_clinical_diagnoses():
     assert result["attribute"] == "hydration"
     assert result["normalized_value"] is None
     assert result["units"] is None
+
+
+
+def test_daily_capture_extracts_qualitative_states_without_inventing_measurements():
+    reduced = normalize_source_grounded_wellbeing_detail(
+        source_text="She has been eating less than usual.",
+        observation_text="She has been eating less than usual",
+    )
+    better = normalize_source_grounded_wellbeing_detail(
+        source_text="She had a good appetite today.",
+        observation_text="She had a good appetite today",
+    )
+    assert reduced["attribute"] == "nutrition"
+    assert reduced["normalized_value"] == "reduced_appetite_or_intake"
+    assert better["normalized_value"] == "usual_or_good_appetite"
+    assert reduced["units"] is None
