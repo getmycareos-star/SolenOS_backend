@@ -269,10 +269,11 @@ def list_caregiver_adaptation_events(
 
 @router.get("/caregiver/adaptation/family-capacity")
 def get_family_capacity_summary(request: Request, db: Session = Depends(get_db)):
-    """Summarize only explicit availability and accepted responsibilities.
+    """Summarize care-team profiles and explicitly accepted responsibilities.
 
-    Membership in a care team is not evidence that somebody is available or
-    willing to take on work. Inferred and unconfirmed assignments stay separate.
+    Availability remains unknown until it has reliable caregiver-reported
+    provenance. Membership in a care team is not evidence of willingness.
+    Inferred and unconfirmed assignments stay separate.
     """
     person_id, _caregiver_id = _scope(request, db, required_permission="view_lcr")
     profiles = db.query(CaregiverProfile).filter(
