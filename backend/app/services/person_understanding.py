@@ -310,7 +310,7 @@ def build_person_understanding_projection(
             "version": functional.get("version"),
             "status": (
                 "unavailable"
-                if functional.get("retrieval_status") == "unavailable"
+                if functional.get("retrieval_status", "unavailable") == "unavailable"
                 else "partial"
                 if functional.get("retrieval_status") == "partial" or functional.get("history_complete") is not True
                 else (functional.get("overall_interpretation") or {}).get("status", "unavailable")
