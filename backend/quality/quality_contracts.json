@@ -761,6 +761,77 @@
         "No production telemetry dashboard or scheduled aggregate/reviewer workflow is included in the current continuous-learning implementation."
       ],
       "verification_state": "partially_mapped"
+    },
+    {
+      "id": "QG-ADAPTATION-001",
+      "domain": "caregiver_adaptation_and_burden_reduction",
+      "severity": "high",
+      "invariant": "Caregiver adaptation is explicit, person-and-caregiver scoped, versioned and reversible; it never changes the authoritative Living Care Record, invents caregiver availability, or suppresses safety-critical information.",
+      "authoritative_boundary": "PostgreSQL caregiver adaptation profiles/events/revisions, caregiver-scoped RLS and authorization, deterministic frontend adaptation policy, and Companion context assembly.",
+      "required_failure_modes": [
+        "cross_person_access",
+        "cross_caregiver_access",
+        "stale_update",
+        "event_mutation",
+        "revision_mutation",
+        "unsafe_restore",
+        "unproven_capacity_inference",
+        "false_causal_outcome_claim"
+      ],
+      "test_files": [
+        "backend/tests/test_caregiver_adaptation_postgres.py",
+        "backend/tests/test_companion_caregiver_context.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped",
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_revision_restore_creates_a_new_version_without_rewriting_history",
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causality",
+        "backend/tests/test_companion_caregiver_context.py::test_companion_context_includes_only_allowlisted_caregiver_adaptation_preferences",
+        "backend/tests/test_companion_caregiver_context.py::test_companion_context_includes_only_explicit_caregiver_capacity_reports",
+        "backend/tests/test_companion_caregiver_context.py::test_companion_context_uses_recent_moderate_or_high_burden_report_without_inventing_capacity"
+      ],
+      "known_gaps": [
+        "Documents, Appointments, Handoffs and notification dispatch do not yet consume one shared adaptation policy end to end.",
+        "Family-wide availability remains unknown because existing profile availability lacks reliable caregiver-reporter provenance.",
+        "Outcome telemetry measures caregiver-reported usefulness only; objective or causal burden reduction is not established.",
+        "Runtime database-role BYPASSRLS/ownership posture requires independent Railway role verification.",
+        "Longitudinal capacity trends and recovery thresholds have not been validated against real caregiver outcomes."
+      ],
+      "failure_mode_coverage": {
+        "cross_person_access": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped"
+        ],
+        "cross_caregiver_access": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped"
+        ],
+        "stale_update": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped",
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_revision_restore_creates_a_new_version_without_rewriting_history"
+        ],
+        "event_mutation": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped"
+        ],
+        "revision_mutation": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped"
+        ],
+        "unsafe_restore": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_revision_restore_creates_a_new_version_without_rewriting_history"
+        ],
+        "unproven_capacity_inference": [
+          "backend/tests/test_companion_caregiver_context.py::test_companion_context_includes_only_explicit_caregiver_capacity_reports",
+          "backend/tests/test_companion_caregiver_context.py::test_companion_context_uses_recent_moderate_or_high_burden_report_without_inventing_capacity"
+        ],
+        "false_causal_outcome_claim": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causality"
+        ]
+      },
+      "uncovered_failure_modes": [
+        "safety_critical_visibility_across_all_workflows",
+        "full_workflow_adaptation_coverage",
+        "runtime_database_role_bypass_verification",
+        "objective_burden_reduction_measurement"
+      ]
     }
   ]
 }
