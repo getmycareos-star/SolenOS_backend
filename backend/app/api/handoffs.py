@@ -138,6 +138,119 @@ def _validate_summary_source_record_ids(db: Session, person_id: str, source_ids:
         ) from exc
 
 
+
+def _stable_handoff_source_value(value):
+    """Convert database values into a deterministic, non-lossy JSON shape."""
+    import hashlib
+    from datetime import date
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        return {"binary_sha256": hashlib.sha256(raw).hexdigest(), "binary_size": len(raw)}
+    if isinstance(value, dict):
+        return {str(key): _stable_handoff_source_value(value[key]) for key in sorted(value)}
+    if isinstance(value, (list, tuple)):
+        return [_stable_handoff_source_value(item) for item in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    enum_value = getattr(value, "value", None)
+    return enum_value if enum_value is not None else str(value)
+
+
+def _capture_handoff_source_fingerprints(
+    db: Session, person_id: str, resolved_sources: dict[str, list[str]],
+) -> dict[str, str]:
+    """Fingerprint the exact same-record source rows included in a handoff."""
+    allowed_tables = {
+        "evidence", "evidence_uploads", "care_events", "care_facts",
+        "care_assertions", "appointments", "appointment_workspace_records",
+        "open_loop_records", "information_gaps", "open_questions",
+        "care_decisions", "decision_outcomes", "care_timeline_entries",
+    }
+    inspector = inspect(db.get_bind())
+    metadata = MetaData()
+    fingerprints: dict[str, str] = {}
+    for source_id, table_names in resolved_sources.items():
+        if len(table_names) != 1 or table_names[0] not in allowed_tables:
+            raise HTTPException(status_code=422, detail="A handoff source could not be fingerprinted unambiguously")
+        table_name = table_names[0]
+        if not inspector.has_table(table_name):
+            raise HTTPException(status_code=503, detail="A handoff source table is unavailable for freshness checks")
+        columns = {column["name"] for column in inspector.get_columns(table_name)}
+        if not {"id", "person_id"}.issubset(columns):
+            raise HTTPException(status_code=503, detail="A handoff source table is missing required ownership fields")
+        table = Table(table_name, metadata, autoload_with=db.get_bind())
+        row = db.execute(
+            select(table).where(table.c.id == source_id, table.c.person_id == person_id)
+        ).mappings().first()
+        if row is None:
+            raise HTTPException(status_code=409, detail="A handoff source changed or is no longer available")
+        canonical = json.dumps(
+            _stable_handoff_source_value(dict(row)),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        fingerprints[source_id] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return fingerprints
+
+
+def _handoff_summary_source_freshness(
+    db: Session, person_id: str, snapshot: dict,
+) -> dict:
+    """Compare a shared immutable summary with the current source records."""
+    source_ids = snapshot.get("source_record_ids") or []
+    if not source_ids:
+        return {
+            "status": "not_assessed",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "changed_source_ids": [],
+            "missing_source_ids": [],
+        }
+    stored = snapshot.get("source_record_fingerprints")
+    if not isinstance(stored, dict) or set(stored) != set(source_ids):
+        return {
+            "status": "unavailable",
+            "reason": "This older handoff does not contain a complete source freshness snapshot.",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "changed_source_ids": [],
+            "missing_source_ids": [],
+        }
+    try:
+        current = _capture_handoff_source_fingerprints(
+            db, person_id, snapshot.get("source_record_tables") or {},
+        )
+    except HTTPException as exc:
+        return {
+            "status": "unavailable",
+            "reason": "The current source records could not be checked.",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "changed_source_ids": [],
+            "missing_source_ids": [],
+            "detail_status": exc.status_code,
+        }
+    except Exception:
+        return {
+            "status": "unavailable",
+            "reason": "The current source records could not be checked.",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "changed_source_ids": [],
+            "missing_source_ids": [],
+        }
+    changed = sorted(
+        source_id for source_id in source_ids
+        if source_id in current and current[source_id] != stored.get(source_id)
+    )
+    missing = sorted(source_id for source_id in source_ids if source_id not in current)
+    return {
+        "status": "stale" if changed or missing else "current",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "changed_source_ids": changed,
+        "missing_source_ids": missing,
+    }
+
+
 def _has_required_consent(db: Session, person_id: str, caregiver_id: str) -> bool:
     consent = db.query(ConsentRecord).filter(
         ConsentRecord.person_id == person_id,
@@ -896,10 +1009,15 @@ def attach_handoff_summary(
     validated_source_records = _validate_summary_source_record_ids(
         db, person_id, payload.source_record_ids
     )
+    source_fingerprints = _capture_handoff_source_fingerprints(
+        db, person_id, validated_source_records,
+    )
     snapshot = {
         "sections": payload.sections,
         "source_record_ids": payload.source_record_ids,
         "source_record_tables": validated_source_records,
+        "source_record_fingerprints": source_fingerprints,
+        "source_freshness_captured_at": now.isoformat(),
         "prepared_at": payload.prepared_at.isoformat() if payload.prepared_at else None,
         "stored_at": now.isoformat(),
         "caregiver_reviewed": True,
@@ -966,9 +1084,18 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
         db.commit()
         raise HTTPException(status_code=409, detail="Handoff summary integrity check failed")
     snapshot["content_sha256"] = expected_hash
-    _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.summary.read", "allowed")
+    source_freshness = _handoff_summary_source_freshness(db, person_id, snapshot)
+    _audit(
+        db, request, person_id, caregiver_id, handoff.id, "handoff.summary.read", "allowed",
+        reason_code="source_snapshot_stale" if source_freshness["status"] == "stale" else None,
+    )
     db.commit()
-    return {"handoff_id": handoff.id, "summary_id": handoff.summary_id, "summary": snapshot}
+    return {
+        "handoff_id": handoff.id,
+        "summary_id": handoff.summary_id,
+        "summary": snapshot,
+        "source_freshness": source_freshness,
+    }
 
 
 @router.post("/{handoff_id}/accept")
@@ -997,6 +1124,19 @@ def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
         _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.accept", "denied", reason_code="summary_missing")
         db.commit()
         raise HTTPException(status_code=409, detail="A caregiver-reviewed summary must be attached before accepting this handoff")
+    source_freshness = _handoff_summary_source_freshness(
+        db, person_id, handoff.summary_snapshot if isinstance(handoff.summary_snapshot, dict) else {},
+    )
+    if source_freshness["status"] in {"stale", "unavailable"}:
+        _audit(
+            db, request, person_id, caregiver_id, handoff.id, "handoff.accept", "denied",
+            reason_code="source_snapshot_stale" if source_freshness["status"] == "stale" else "source_freshness_unavailable",
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="The care information in this handoff has changed or cannot be checked. Ask the sending caregiver to review and share an updated handoff.",
+        )
     if recipient.access_status != "accepted":
         recipient.access_status = "accepted"
         recipient.accepted_at = now
