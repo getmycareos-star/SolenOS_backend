@@ -863,3 +863,105 @@ def test_orphaned_conflict_resolution_history_is_reported_as_missing_dependency(
     assert orphan["record_id"] == "orphan-resolution"
     assert orphan["status"] == "parent_contradiction_not_retrieved"
     assert "parent contradiction" in orphan["description"]
+
+
+def test_personal_baseline_understanding_unifies_caregiver_review_and_covered_history():
+    context = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {
+            "assertions": {
+                "status": "available",
+                "items": [{
+                    "id": "baseline-assertion",
+                    "is_baseline": True,
+                    "assertion_status": "accepted",
+                    "epistemic_state": "reported",
+                    "updated_by_caregiver_id": "caregiver-reviewer",
+                    "subject_type": "person",
+                    "subject_id": "person-1",
+                    "field": "dementia_profile.usual_sleep",
+                    "asserted_value": "Usually sleeps through the night",
+                    "source_context": {"source_observation_id": "observation-reviewed"},
+                    "evidence_ids": ["evidence-1"],
+                }],
+            },
+            "evidence_observations": {
+                "status": "available",
+                "items": [
+                    {
+                        "id": "observation-reviewed",
+                        "is_baseline": True,
+                        "epistemic_status": "observed",
+                        "attribute": "sleep",
+                        "value_text": "Usually sleeps through the night",
+                        "created_by_caregiver_id": "caregiver-reporter",
+                    },
+                    {
+                        "id": "observation-pending",
+                        "is_baseline": True,
+                        "epistemic_status": "observed",
+                        "attribute": "dressing",
+                        "value_text": "Dresses independently",
+                        "created_by_caregiver_id": "caregiver-reporter",
+                    },
+                ],
+            },
+            "baselines": {
+                "status": "available",
+                "items": [
+                    {
+                        "id": "baseline-stable",
+                        "subject_type": "daily_activity",
+                        "subject_id": "dressing",
+                        "window_start": "2026-08-01T00:00:00+00:00",
+                        "window_end": "2026-10-01T00:00:00+00:00",
+                        "event_count": 12,
+                        "frequency_per_period": 4.0,
+                        "confidence": "high",
+                        "is_stable": True,
+                        "coverage_status": "covered",
+                        "history_completeness": "complete",
+                        "observation_density": 1.0,
+                        "analysis_version": "longitudinal-baseline-v5-subject-coverage",
+                        "documentation_bias_flag": False,
+                        "evidence_ids": ["event-1", "event-2"],
+                        "is_active": True,
+                    },
+                    {
+                        "id": "baseline-provisional",
+                        "subject_type": "mobility",
+                        "subject_id": "walking",
+                        "window_start": "2026-08-01T00:00:00+00:00",
+                        "window_end": "2026-10-01T00:00:00+00:00",
+                        "event_count": 3,
+                        "frequency_per_period": None,
+                        "confidence": "low",
+                        "is_stable": False,
+                        "coverage_status": "unknown",
+                        "history_completeness": "complete",
+                        "observation_density": None,
+                        "analysis_version": "longitudinal-baseline-v5-subject-coverage",
+                        "documentation_bias_flag": True,
+                        "evidence_ids": ["event-3"],
+                        "is_active": True,
+                    },
+                ],
+            },
+        },
+    }
+    result = build_historical_understanding(context)
+    understanding = result["personal_baseline_understanding"]
+
+    assert understanding["status"] == "available"
+    assert understanding["caregiver_designated"]["established_count"] == 1
+    assert understanding["caregiver_designated"]["pending_review_count"] == 1
+    assert understanding["caregiver_designated"]["established"][0]["record_id"] == "baseline-assertion"
+    assert understanding["caregiver_designated"]["pending_review"][0]["record_id"] == "observation-pending"
+    assert understanding["historical_baselines"][0]["baseline_state"] == "established"
+    provisional = next(row for row in understanding["historical_baselines"] if row["baseline_id"] == "baseline-provisional")
+    assert provisional["baseline_state"] == "provisional"
+    assert provisional["frequency_per_period"] is None
+    assert understanding["established_historical_baseline_count"] == 1
+    assert understanding["provisional_historical_baseline_count"] == 1
