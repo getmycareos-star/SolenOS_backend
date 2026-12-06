@@ -2240,7 +2240,8 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
             pending_name = pending_claim(("name", "medication_name"))
             pending_status = pending_claim(("status", "medication_status"))
             if pending_name and pending_status and str(pending_status.asserted_value).strip().casefold() == "active":
-                pending_dose = pending_claim(("dose", "strength"))
+                pending_dose = pending_claim(("dose",))
+                pending_strength = pending_claim(("strength",))
                 reviewed_before = any(
                     claim.assertion_status in {"accepted", "caregiver_reviewed"}
                     for claim in (pending_name, pending_status)
@@ -2266,6 +2267,7 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                     "medication_id": subject_id,
                     "name": str(pending_name.asserted_value).strip(),
                     "dose": str(pending_dose.asserted_value).strip() if pending_dose else None,
+                    "strength": str(pending_strength.asserted_value).strip() if pending_strength else None,
                     "record_status": "needs_caregiver_review" if reviewed_before else "awaiting_caregiver_review",
                     "review_overdue": review_days is None or age_days > review_days,
                     "source_label": pending_name.source_label,
@@ -2275,6 +2277,7 @@ def current_medication_records(request: Request, db: Session = Depends(get_db)):
                         "name": str(pending_name.id),
                         "status": str(pending_status.id),
                         "dose": str(pending_dose.id) if pending_dose else None,
+                        "strength": str(pending_strength.id) if pending_strength else None,
                     },
                 })
             continue
@@ -2586,8 +2589,6 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
         raise HTTPException(status_code=409, detail="Uncertain or inferred medication details cannot be accepted as current")
     name_claims = fields.get("medication_name") or []
     status_claims = fields.get("medication_status") or []
-    name_values = {" ".join(str(row.asserted_value or "").casefold().split()) for row in name_claims if str(row.assertion_status or "").casefold() in live_statuses}
-    status_values = {" ".join(str(row.asserted_value or "").casefold().split()) for row in status_claims if str(row.assertion_status or "").casefold() in live_statuses}
     name_claim = name_claims[0] if name_claims else None
     status_claim = status_claims[0] if status_claims else None
     if not name_claim or not status_claim:
