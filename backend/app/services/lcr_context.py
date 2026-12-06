@@ -3273,6 +3273,106 @@ def build_lcr_context(
                 )
                 terminal_assertion_statuses = {"rejected", "superseded", "retracted", "withdrawn"}
                 for item in assertion_items:
+                    if not isinstance(item, dict):
+                        continue
+                    claim_id = str(item.get("id") or "")
+                    if not claim_id:
+                        item["dependency_currentness"] = "unknown"
+                    elif str(item.get("assertion_status") or "").casefold() in terminal_assertion_statuses:
+                        # The claim's own lifecycle already makes it historical.
+                        # Do not let missing dependency metadata rewrite that state.
+                        continue
+                    elif claim_id in blockers:
+                        item["dependency_currentness"] = "blocked"
+                    elif claim_id in unknowns or claim_id not in assertion_statuses:
+                        item["dependency_currentness"] = "unknown"
+                    else:
+                        item["dependency_currentness"] = "current"
+                    item["dependency_blocker_claim_ids"] = list(blockers.get(claim_id, []))
+                    item["dependency_unknown_source_claim_ids"] = list(unknowns.get(claim_id, []))
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "assertions", item
+                    )
+
+                for item in assessment_items:
+                    if not isinstance(item, dict):
+                        continue
+                    claim_id = str(item.get("claim_id") or "")
+                    if not claim_id or claim_id not in assertion_statuses:
+                        item["dependency_currentness"] = "unknown"
+                    elif claim_id in blockers:
+                        item["dependency_currentness"] = "blocked"
+                    elif claim_id in unknowns:
+                        item["dependency_currentness"] = "unknown"
+                    else:
+                        item["dependency_currentness"] = "current"
+                    item["dependency_blocker_claim_ids"] = list(blockers.get(claim_id, []))
+                    item["dependency_unknown_source_claim_ids"] = list(unknowns.get(claim_id, []))
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "claim_assessments", item
+                    )
+            except SQLAlchemyError:
+                logger.exception(
+                    "LCR claim dependency currentness assessment failed for person %s",
+                    person_id,
+                )
+                _mark_source_enrichment_partial(
+                    sources, "assertions",
+                    error_code="claim_dependency_assessment_failed",
+                    interpretation_limit=(
+                        "Claim dependency currentness could not be fully checked. "
+                        "Preserve these claims, but do not present them as current."
+                    ),
+                )
+                _mark_source_enrichment_partial(
+                    sources, "claim_assessments",
+                    error_code="claim_dependency_assessment_failed",
+                    interpretation_limit=(
+                        "Claim assessment dependencies could not be fully checked. "
+                        "Preserve the review history, but do not treat it as current support."
+                    ),
+                )
+                for item in assertion_items:
+                    if isinstance(item, dict):
+                        item["dependency_currentness"] = "unknown"
+                        item["information_status"], item["interpretation_limit"] = _information_status(
+                            "assertions", item
+                        )
+                for item in assessment_items:
+                    if isinstance(item, dict):
+                        item["dependency_currentness"] = "unknown"
+                        item["information_status"], item["interpretation_limit"] = _information_status(
+                            "claim_assessments", item
+                        )
+        else:
+            _mark_source_enrichment_partial(
+                sources, "assertions",
+                error_code="claim_dependency_schema_unavailable",
+                interpretation_limit=(
+                    "Claim dependency storage is unavailable. The source lineage cannot be verified, "
+                    "so these claims must not be presented as current."
+                ),
+            )
+            _mark_source_enrichment_partial(
+                sources, "claim_assessments",
+                error_code="claim_dependency_schema_unavailable",
+                interpretation_limit=(
+                    "Claim dependency storage is unavailable. Preserve assessment history, "
+                    "but do not treat the assessment as current support."
+                ),
+            )
+            for item in assertion_items:
+                if isinstance(item, dict):
+                    item["dependency_currentness"] = "unknown"
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "assertions", item
+                    )
+            for item in assessment_items:
+                if isinstance(item, dict):
+                    item["dependency_currentness"] = "unknown"
+                    item["information_status"], item["interpretation_limit"] = _information_status(
+                        "claim_assessments", item
+                    )
             projected = _accepted_companion_behavioral_row(
                 item, person_id=str(person_id), evidence_status=evidence_status,
             )
