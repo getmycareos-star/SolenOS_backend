@@ -161,6 +161,10 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         with pytest.raises(Exception):
             db.commit()
         db.rollback()
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": first["person"]["id"], "caregiver_id": first["caregiver"]["id"]})
         immutable = db.query(CaregiverAdaptationEvent).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
