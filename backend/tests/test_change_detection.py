@@ -162,6 +162,12 @@ def test_change_detection_onset():
         assert changes[0].baseline_coverage_status == "unknown"
         assert changes[0].current_coverage_status == "unknown"
         assert changes[0].current_count == 3
+        assert changes[0].related_observation_count == 3
+        assert changes[0].first_observed_at == now - timedelta(days=21)
+        assert changes[0].last_observed_at == now - timedelta(days=7)
+        # The records establish a dated observation span, not whether the
+        # real-world change was sudden or gradual.
+        assert changes[0].reported_timing is None
         db.close()
     finally:
         teardown_db()
