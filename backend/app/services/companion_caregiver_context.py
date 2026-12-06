@@ -361,6 +361,7 @@ def build_companion_prompt_identity_context(
         return result
 
     result["care_recipient_name"] = _clean(care_recipient_name, limit=160)
+    result["caregiver_capacity"] = context.get("caregiver_capacity")
     result["notification_preferences"] = context.get("notification_preferences")
     result["caregiver_profile"] = context.get("caregiver_profile")
     result["active_roles"] = context.get("active_roles", [])
