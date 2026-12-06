@@ -10,6 +10,7 @@ from app.services.safety_incident_lifecycle import (
     _decode,
     list_incidents,
     validate_hazard_mitigation,
+    validate_residual_risk_review,
     validate_supervision_review,
     hazard_resolution_block_reason,
     follow_up_source_block_reason,
@@ -1240,3 +1241,32 @@ def test_follow_up_with_no_evidence_is_not_blocked_by_source_reassessment():
         "source_review_state": "no_linked_source",
     }
     assert follow_up_source_block_reason(follow_up) is None
+
+
+def test_residual_risk_review_requires_evidence_and_preserves_uncertainty():
+    with pytest.raises(ValueError):
+        validate_residual_risk_review({"outcome": "no_current_hazard_observed", "review_note": "Checked"}, "caregiver-1")
+    review = validate_residual_risk_review({
+        "outcome": "risk_reduced", "review_note": "The walkway is clearer, but the threshold remains uneven.",
+        "evidence_ids": ["evidence-1"],
+        "observation_window_start": "2026-12-01T09:00:00+00:00",
+        "observation_window_end": "2026-12-02T09:00:00+00:00",
+    }, "caregiver-1")["review"]
+    assert review["outcome"] == "risk_reduced"
+    assert review["risk_automatically_cleared"] is False
+    assert review["reviewed_by_caregiver_id"] == "caregiver-1"
+
+
+def test_residual_risk_review_rejects_naive_or_unbounded_observation_windows():
+    with pytest.raises(ValueError):
+        validate_residual_risk_review({
+            "outcome": "risk_persists", "review_note": "Still present", "evidence_ids": ["e1"],
+            "observation_window_start": "2026-12-01T09:00:00",
+            "observation_window_end": "2026-12-02T09:00:00+00:00",
+        }, "caregiver-1")
+    with pytest.raises(ValueError):
+        validate_residual_risk_review({
+            "outcome": "risk_persists", "review_note": "Still present", "evidence_ids": ["e1"],
+            "observation_window_start": "2026-10-01T09:00:00+00:00",
+            "observation_window_end": "2026-12-02T09:00:00+00:00",
+        }, "caregiver-1")
