@@ -283,13 +283,13 @@ def assess_medication_continuity(
                     term in note_norm for term in ("out of stock", "running low", "unavailable", "refill", "shortage", "supply issue")
                 ):
                     availability.append({**item, "classification": "reported_availability_issue"})
-                if any(term in note_norm for term in ("side effect", "adverse effect", "reaction after")):
+                if status == "possible_side_effect" or any(term in note_norm for term in ("side effect", "adverse effect", "reaction after")):
                     side_effects.append({
                         **item,
                         "classification": "reported_possible_side_effect",
                         "causation_established": False,
                     })
-                if any(term in note_norm for term in (
+                if status == "treatment_changed" or any(term in note_norm for term in (
                     "medication started", "medicine started", "prescription started",
                     "medication stopped", "medicine stopped", "discontinued",
                     "dose changed", "dose was changed", "changed the dose", "new dose",
