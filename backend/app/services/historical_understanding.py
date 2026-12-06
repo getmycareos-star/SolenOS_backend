@@ -412,13 +412,19 @@ def _build_relationship_understanding(sources: dict[str, Any]) -> dict[str, Any]
         item.get("target_id") or "",
     ))
     source_status = str(source.get("status") or "unavailable")
+    history_truncated = len(history) > 80
+    active_truncated = len(active) > 40
     complete = (
         source_status in {"available", "empty"}
         and source.get("returned_history_complete") is True
+        and not history_truncated
+        and not active_truncated
     )
     return {
         "status": "available" if complete else "partial" if rows or source_status != "empty" else "unknown",
         "history_complete": complete,
+        "history_truncated": history_truncated,
+        "active_relationships_truncated": active_truncated,
         "candidate_count": source.get("candidate_count"),
         "returned_count": len(rows),
         "active_relationship_count": len(active),
@@ -426,7 +432,7 @@ def _build_relationship_understanding(sources: dict[str, Any]) -> dict[str, Any]
         "endpoint_unverified_count": endpoint_unverified_count,
         "active_relationships": active[:40],
         "history": history[:80],
-        "has_more": bool(source.get("has_more")),
+        "has_more": bool(source.get("has_more") or history_truncated or active_truncated),
         "interpretation_limit": (
             "Only the latest non-retracted relationship version with two endpoints verified "
             "inside this care record is included as active. Associations do not establish cause, "
