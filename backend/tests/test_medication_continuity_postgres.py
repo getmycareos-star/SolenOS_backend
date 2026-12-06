@@ -289,6 +289,8 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
             appointment_context_record = next(item for item in appointment_context if item["source_type"] == "appointment_record")
             historical_context = next(item for item in appointment_context if item["source_type"] == "historical_appointment_workspace_revision")
             assert workspace_context["current_instruction_authority"] is False
+            assert workspace_context["entered_by"] != owner_session.caregiver_id
+            assert workspace_context["entered_by"]
             assert "discharge paperwork" in workspace_context["fields"][0]["reported_text"]
             assert workspace_context["linked_medication_assertions"][0]["assertion_id"] == discharge_source["assertion_id"]
             assert appointment_context_record["linked_medication_assertions"][0]["medication_id"] == medication_id
