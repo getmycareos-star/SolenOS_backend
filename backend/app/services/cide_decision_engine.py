@@ -1258,6 +1258,10 @@ def _functional_independence_candidates_legacy(
             if not conflict_evidence_ids_all:
                 continue
             conflict_evidence_ids = conflict_evidence_ids_all[:50]
+            conflict_sources_truncated = any(
+                isinstance(item, dict) and item.get("evidence_ids_truncated") is True
+                for item in same_time_disagreements
+            )
             conflict_snapshot = {
                 "source_type": "functional_independence",
                 "activity": activity,
@@ -1266,7 +1270,8 @@ def _functional_independence_candidates_legacy(
                 "source_evidence_ids": conflict_evidence_ids,
                 "source_evidence_ids_total_count": len(conflict_evidence_ids_all),
                 "source_evidence_ids_truncated": len(conflict_evidence_ids_all) > 50,
-                "truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50,
+                "truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated,
+                "source_evidence_ids_truncated": len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated,
             }
             candidates.append(_make_candidate(
                 person_id,
@@ -1307,7 +1312,7 @@ def _functional_independence_candidates_legacy(
                 evidence_assessment={
                     "supporting_evidence_count": len(conflict_evidence_ids_all),
                     "distinct_source_count": len(conflict_evidence_ids_all),
-                    "source_scan_truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50,
+                    "source_scan_truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated,
                     "limitations": [
                         "Different reports are not proof that either reporter is wrong.",
                         "The system has not established whether the reports describe the same occasion.",
