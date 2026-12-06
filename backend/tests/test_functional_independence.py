@@ -213,3 +213,4 @@ def test_variable_assistance_history_is_not_reduced_to_endpoint_direction():
     assert profile["change"] == "variable_assistance"
     assert profile["change_basis"] == "same_measure_observation_sequence"
     assert profile["observations_compared"] == 3
+    assert profile["observations_compared"] == 3
