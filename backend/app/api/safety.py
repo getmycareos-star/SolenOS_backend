@@ -45,11 +45,43 @@ from app.models.safety import (
 from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
+from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
 import uuid
 import os
 import hmac
 
 router = APIRouter()
+
+
+@router.get("/vulnerability-intelligence/{person_id}")
+def get_safety_vulnerability_intelligence(
+    person_id: str,
+    request: Request,
+    limit: int = Query(default=2000, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    """Read-only safety projection over accepted, person-scoped LCR observations."""
+    _require_safety_permission(request, db, "view_lcr")
+    authorized_person_id, _ = _scoped_identity(request, db)
+    if person_id != authorized_person_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Safety intelligence is scoped to the authenticated care record",
+        )
+    try:
+        return load_safety_vulnerability_intelligence(
+            db, authorized_person_id, limit=limit,
+        )
+    except Exception:
+        # Fail closed: do not turn a retrieval failure into an empty/clear screen.
+        import logging
+        logging.getLogger(__name__).exception(
+            "Safety vulnerability intelligence retrieval failed for scoped care record"
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Safety information could not be checked. Retry the review; this is not a clear safety result.",
+        )
 
 
 def _require_internal_access(request: Request) -> None:
