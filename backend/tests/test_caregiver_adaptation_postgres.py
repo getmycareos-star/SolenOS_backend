@@ -244,13 +244,13 @@ def test_adaptation_revision_restore_creates_a_new_version_without_rewriting_his
     first = client.put(
         "/api/v1/caregiver/adaptation",
         headers=headers,
-        json={"expected_version": 0, "preferences": {"communication_style": "concise"}},
+        json={"expected_version": 0, "preferences": {"communication_style": "concise"}, "capacity_state": {"available_time": "limited", "self_reported": True}},
     )
     assert first.status_code == 200, first.text
     second = client.put(
         "/api/v1/caregiver/adaptation",
         headers=headers,
-        json={"expected_version": 1, "preferences": {"communication_style": "detailed"}},
+        json={"expected_version": 1, "preferences": {"communication_style": "detailed"}, "capacity_state": {"available_time": "very_limited", "self_reported": True}},
     )
     assert second.status_code == 200, second.text
 
@@ -269,6 +269,7 @@ def test_adaptation_revision_restore_creates_a_new_version_without_rewriting_his
     assert restored.status_code == 200, restored.text
     assert restored.json()["version"] == 3
     assert restored.json()["preferences"]["communication_style"] == "concise"
+    assert restored.json()["capacity_state"]["available_time"] == "very_limited"
 
     history = client.get("/api/v1/caregiver/adaptation/revisions", headers=headers)
     assert history.status_code == 200, history.text
