@@ -2547,20 +2547,18 @@ def medication_treatment_continuity_intelligence(
     result["unresolved_treatment_questions"] = [
         {
             "question_id": str(question.id),
+            "subject_type": str(question.subject_type),
             "subject_id": str(question.subject_id),
+            "reported_medication_name": next((
+                str(item.get("reported_medication_name")).strip()
+                for item in (question.context or [])
+                if isinstance(item, dict) and item.get("reported_medication_name")
+            ), None),
             "required_fields": list(dict.fromkeys(
                 str(field).strip().lower()
                 for context_item in (question.context or [])
                 if isinstance(context_item, dict)
                 for key in ("instruction_conflict_fields", "reported_change_fields")
-                for field in (context_item.get(key) or [])
-                if isinstance(field, str) and field.strip()
-            )),
-            "reported_change_kinds": list(dict.fromkeys(
-                str(field).strip().lower()
-                for context_item in (question.context or [])
-                if isinstance(context_item, dict)
-                for key in ("reported_change_fields", "instruction_conflict_fields")
                 for field in (context_item.get(key) or [])
                 if isinstance(field, str) and field.strip()
             )),
