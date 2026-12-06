@@ -267,7 +267,10 @@ def assess_medication_continuity(
                     "recorded_at": _iso(_value(event, "recorded_at")),
                     "reported_by_caregiver_id": str(_value(event, "created_by_caregiver_id") or "") or None,
                     "evidence_ids": list(_value(event, "evidence_ids") or [])[:20],
-                    "event_time_precision": str(_value(event, "occurred_at_precision") or "unknown"),
+                    "event_time_precision": (
+                        "exact" if raw.get("administered_at") or raw.get("scheduled_for")
+                        else str(_value(event, "occurred_at_precision") or "unknown")
+                    ),
                 }
                 medication_events.append({**item, "classification": "structured_caregiver_medication_report"})
                 if status in {"given", "administered", "missed", "not_given", "withheld", "refused", "uncertain"}:
