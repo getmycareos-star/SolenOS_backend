@@ -2214,7 +2214,7 @@ def current_care_projection(
     """
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
-    if source is not None and source not in SOURCE_SPECS:
+    if source is not None and source not in SOURCE_SPECS and source != "relationships":
         raise HTTPException(status_code=422, detail="Unknown care-history source")
     context = build_lcr_context(
         db,
