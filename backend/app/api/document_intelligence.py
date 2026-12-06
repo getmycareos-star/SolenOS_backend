@@ -584,6 +584,10 @@ def _medication_document_instruction_conflicts(
     conflicts = []
     for field, source_value, current_value in comparisons:
         source_signature = _medication_quantity_signature(source_value)
+        if field == "dose" and re.search(r"\b(tablet|capsule|each|per)\b", str(source_value or "").casefold()):
+            # A tablet count or per-unit strength is not directly comparable to
+            # the total prescribed amount without a validated regimen parser.
+            source_signature = None
         current_signature = _medication_quantity_signature(current_value)
         if (
             source_signature is not None
