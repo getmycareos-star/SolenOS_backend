@@ -128,11 +128,12 @@ def _verify_payload_integrity(upload: Any, payload: bytes) -> bytes:
 
 
 def verify_document_binary(upload: Any) -> bytes:
-    """Read and verify the persisted original without repairing or mutating storage.
+    """Read and verify the primary persisted original without repairing storage.
 
-    This function is deliberately read-only and is suitable for audits. A missing
-    S3 object, network error, permission error, or checksum mismatch is surfaced to
-    the caller; it never recreates an object from the PostgreSQL recovery copy.
+    For S3-backed rows this verifies the object-store copy only. The independent
+    PostgreSQL recovery copy is checked by verify_document_recovery_copy().
+    A missing object, network error, permission error, or checksum mismatch is
+    surfaced; this function never recreates an object.
     """
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "s3":
@@ -151,6 +152,24 @@ def verify_document_binary(upload: Any) -> bytes:
         payload = bytes(getattr(upload, "content", None) or b"")
     else:
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
+    return _verify_payload_integrity(upload, payload)
+
+
+def verify_document_recovery_copy(upload: Any) -> bytes:
+    """Verify the independent PostgreSQL recovery copy without object-store I/O.
+
+    S3 mode is designed to retain the original bytes in EvidenceUpload.content so
+    a missing object can be reconstructed. A valid S3 object does not prove that
+    this recovery copy is present or intact, so audits must check both layers.
+    """
+    backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
+    if backend == "postgres":
+        return verify_document_binary(upload)
+    if backend != "s3":
+        raise RuntimeError(f"Unsupported document storage backend: {backend}")
+    payload = bytes(getattr(upload, "content", None) or b"")
+    if not payload:
+        raise RuntimeError("PostgreSQL document recovery copy is missing")
     return _verify_payload_integrity(upload, payload)
 
 
