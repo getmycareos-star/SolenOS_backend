@@ -130,3 +130,22 @@ def test_daily_capture_recognizes_eating_assistance_without_inventing_dysphagia(
     )
     assert result["attribute"] == "eating_difficulty"
     assert result["normalized_value"] is None
+
+
+
+def test_daily_capture_distinguishes_chewing_swallowing_and_eating_assistance():
+    chewing = normalize_source_grounded_wellbeing_detail(
+        source_text="She struggled to chew dinner.",
+        observation_text="She struggled to chew dinner",
+    )
+    swallowing = normalize_source_grounded_wellbeing_detail(
+        source_text="She struggled to swallow her tablets.",
+        observation_text="She struggled to swallow her tablets",
+    )
+    assistance = normalize_source_grounded_wellbeing_detail(
+        source_text="She needed help with eating.",
+        observation_text="She needed help with eating",
+    )
+    assert chewing["normalized_value"] == "chewing_difficulty_reported"
+    assert swallowing["normalized_value"] == "swallowing_difficulty_reported"
+    assert assistance["normalized_value"] == "eating_assistance_reported"
