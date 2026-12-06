@@ -398,7 +398,19 @@ def test_companion_safe_person_understanding_preserves_domain_limits_and_is_boun
                 "historical_projection_complete": True,
             },
             "personal_baseline_understanding": {"status": "unknown"},
-            "evidence": [],
+            "evidence": [{
+                "record_id": "voice-companion",
+                "source_type": "caregiver_observations",
+                "content": "The person pointed to the family photo.",
+                "person_voice_category": "choice_and_expression",
+                "person_voice_attribution": {
+                    "category": "choice_and_expression",
+                    "communication_method": "pointing",
+                    "support_used": "familiar photographs",
+                    "person_expression": "Pointed to the photograph of their sister.",
+                    "assent_inferred": False,
+                },
+            }],
             "changes": [],
             "patterns": [],
             "preferences": [],
@@ -444,6 +456,8 @@ def test_companion_safe_person_understanding_preserves_domain_limits_and_is_boun
     assert safe["dimensions"]["mobility"]["status"] == "unknown"
     assert safe["dimensions"]["mobility"]["reporting_activity"]["is_observation_coverage"] is False
     assert safe["relationships"]["causation_established"] is False
+    assert safe["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["communication_method"] == "pointing"
+    assert safe["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["assent_inferred"] is False
     functional = safe["functional_ability_intelligence"]
     assert functional["status"] == "evidence_available"
     assert functional["profiles"][0]["activity"] == "dressing"
