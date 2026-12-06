@@ -345,7 +345,7 @@ def evaluate_wellbeing_patterns(
                 "record_id": f"{subject}:{domain}",
                 "subject_label": refs[0].get("subject_label") or "care recipient",
                 "category": "important_to_address",
-                "title": f"Repeated {domain.replace('_', ' ')} observations",
+                "title": f"Repeated reports about {_domain_label(domain)}",
                 "reason": (
                     f"More than one report about {_domain_label(domain)} was recorded on "
                     "different days. Review the original notes together and compare them with "
