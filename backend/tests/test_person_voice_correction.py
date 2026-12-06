@@ -540,3 +540,72 @@ def test_postgres_person_voice_decision_correction_preserves_decision_context_an
         assert new.source_context["decision_under_consideration"] == "Whether to change the morning routine"
     finally:
         db.close()
+
+
+
+def test_postgres_person_voice_review_window_requires_fresh_state_and_does_not_verify_source():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice review window")
+    assertion_id = _seed_voice_entry(session)
+
+    stale = client.patch(
+        f"/api/v1/care-continuity/assertions/{assertion_id}/status",
+        headers=headers,
+        json={
+            "assertion_status": "accepted",
+            "expected_assertion_status": "accepted",
+            "review_after_days": 90,
+            "force_review": True,
+        },
+    )
+    assert stale.status_code == 409, stale.text
+
+    reviewed = client.patch(
+        f"/api/v1/care-continuity/assertions/{assertion_id}/status",
+        headers=headers,
+        json={
+            "assertion_status": "accepted",
+            "expected_assertion_status": "reported",
+            "review_after_days": 90,
+            "force_review": True,
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    body = reviewed.json()
+    assert body["assertion_status"] == "accepted"
+    assert body["epistemic_state"] == "reported"
+    assert body["review_after_days"] == 90
+
+    db = SessionLocal()
+    try:
+        stored = db.query(CareAssertion).filter_by(id=assertion_id).one()
+        assert stored.assertion_status == "accepted"
+        assert stored.epistemic_state == "reported"
+        assert stored.review_after_days == 90
+    finally:
+        db.close()
+
+
+def test_postgres_person_voice_rejected_assertion_cannot_be_accepted():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice rejected review")
+    assertion_id = _seed_voice_entry(session)
+    db = SessionLocal()
+    try:
+        stored = db.query(CareAssertion).filter_by(id=assertion_id).one()
+        stored.assertion_status = "rejected"
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.patch(
+        f"/api/v1/care-continuity/assertions/{assertion_id}/status",
+        headers=headers,
+        json={
+            "assertion_status": "accepted",
+            "expected_assertion_status": "rejected",
+            "review_after_days": 30,
+            "force_review": True,
+        },
+    )
+    assert response.status_code == 409, response.text
