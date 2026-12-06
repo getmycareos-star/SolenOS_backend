@@ -29,7 +29,9 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         secured = connection.execute(text("""
             SELECT relname, relrowsecurity, relforcerowsecurity
             FROM pg_class
-            WHERE relname IN (
+            JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
+            WHERE pg_namespace.nspname = current_schema()
+              AND relname IN (
                 'caregiver_adaptation_profiles',
                 'caregiver_adaptation_events',
                 'caregiver_adaptation_revisions'
@@ -39,7 +41,8 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         assert all(row.relrowsecurity and row.relforcerowsecurity for row in secured)
         policies = connection.execute(text("""
             SELECT tablename FROM pg_policies
-            WHERE policyname IN (
+            WHERE schemaname = current_schema()
+              AND policyname IN (
                 'caregiver_adaptation_profiles_scope_policy',
                 'caregiver_adaptation_events_scope_policy',
                 'caregiver_adaptation_revisions_scope_policy'
