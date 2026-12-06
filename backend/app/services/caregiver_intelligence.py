@@ -537,8 +537,9 @@ class CaregiverIntelligenceService:
 
             pending_transfer = pending_transfer_by_source.get(str(responsibility.id))
             pending_target = profiles.get(str(pending_transfer.to_caregiver_profile_id)) if pending_transfer else None
-            if pending_transfer and coverage_status == "covered":
-                explanation = "A transfer is waiting for acceptance. The current caregiver remains responsible until it is accepted."
+            if pending_transfer:
+                transfer_note = "A transfer request is waiting for acceptance. It has not changed who is recorded as responsible."
+                explanation = transfer_note if coverage_status == "covered" else explanation + " " + transfer_note
             assessment = {
                 "responsibility_id": str(responsibility.id),
                 "pending_transfer": pending_transfer is not None,
