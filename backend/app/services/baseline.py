@@ -295,15 +295,18 @@ def build_baseline(
         if baseline_complete and event_count
         else 0.0 if baseline_complete else None
     )
-    # Event volume alone cannot establish a reliable baseline when observation
-    # coverage is incomplete or source history exceeded the explicit query bound.
+    # A burst of entries on one day is not a stable personal baseline.
+    # Require observations across distinct days before confidence rises.
+    distinct_observation_days = {
+        _ensure_utc(event.occurred_at).date()
+        for event in baseline_events
+        if event.occurred_at is not None
+    }
     confidence = (
-        BaselineConfidence.LOW
-        if not baseline_complete
-        else BaselineConfidence.HIGH
-        if event_count >= 5
+        BaselineConfidence.HIGH
+        if baseline_complete and event_count >= 5 and len(distinct_observation_days) >= 3
         else BaselineConfidence.MODERATE
-        if event_count >= 2
+        if baseline_complete and event_count >= 2 and len(distinct_observation_days) >= 2
         else BaselineConfidence.LOW
     )
     observation_density = coverage["coverage_fraction"]
