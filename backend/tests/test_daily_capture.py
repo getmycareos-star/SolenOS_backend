@@ -3758,6 +3758,7 @@ def test_medication_continuity_intelligence_preserves_instruction_details_and_re
                 "name": "Example prescribed medicine",
                 "dose": "5 mg",
                 "attributes": {
+                    "strength": "250 mg per tablet",
                     "formulation": "tablet",
                     "route": "by mouth",
                     "frequency": "once daily",
@@ -3771,7 +3772,7 @@ def test_medication_continuity_intelligence_preserves_instruction_details_and_re
         assert created.status_code == 201, created.text
         medication_id = created.json()["medication_id"]
         assert created.json()["record_status"] == "awaiting_caregiver_review"
-        assert len(created.json()["assertions"]) == 10
+        assert len(created.json()["assertions"]) == 11
 
         db = TestingSessionLocal()
         try:
@@ -3781,7 +3782,7 @@ def test_medication_continuity_intelligence_preserves_instruction_details_and_re
                 subject_id=medication_id,
             ).all()
             assert {row.field for row in assertions} == {
-                "medication_name", "medication_status", "dose", "formulation",
+                "medication_name", "medication_status", "dose", "strength", "formulation",
                 "route", "frequency", "schedule", "prescriber", "effective_from",
                 "pharmacy",
             }
@@ -3821,6 +3822,7 @@ def test_medication_continuity_intelligence_preserves_instruction_details_and_re
         assert payload["counts"]["medications"] == 1
         assert payload["medications"][0]["review_state"] == "contains_unreviewed_reports"
         assert payload["medications"][0]["reported_instructions"]["frequency"] == "once daily"
+        assert payload["medications"][0]["reported_instructions"]["strength"] == "250 mg per tablet"
         assert payload["counts"]["reported_missed_or_not_taken_doses"] == 1
         assert payload["counts"]["reported_possible_side_effects"] == 1
         assert payload["reported_possible_side_effects"][0]["causation_established"] is False
