@@ -3922,3 +3922,25 @@ def test_care_entity_resolution_retrieves_unanswered_healthcare_questions_with_a
     assert source["healthcare_intended_answerer_label"] == "Prescribing clinician"
     assert source["healthcare_item_due_at"] == "2026-12-10T12:00:00+00:00"
     assert source["epistemic_status"] == "caregiver_reported"
+
+
+def test_care_entity_resolution_recognizes_plain_language_questions_from_a_visit():
+    sources = {"appointment_workspaces": {"items": [{
+        "id": "workspace-visit-questions",
+        "version_number": 1,
+        "information_status": "appointment_workspace_caregiver_notes",
+        "source_freshness": {"status": "current"},
+        "payload": {"healthcareInteraction": {"questions": [{
+            "id": "question-clinic",
+            "question": "Who should call us about the scan result?",
+            "status": "open",
+        }]}},
+    }]}}
+    for query in (
+        "What did we still need to ask the doctor after the appointment?",
+        "Which questions from the consultation are still outstanding?",
+        "What questions are unresolved from the visit?",
+    ):
+        result = resolve_care_entity_reference(query, sources)
+        assert result["status"] == "resolved", query
+        assert result["domain"] == "clinical_question", query
