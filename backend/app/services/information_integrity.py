@@ -199,11 +199,12 @@ def build_information_integrity_overview(
         for value in (edge.claim_id, edge.depends_on_claim_id)
     }
     dependency_claim_rows = (
-        db.query(CareAssertion.id, CareAssertion.person_id)
+        db.query(CareAssertion)
         .filter(CareAssertion.id.in_(list(dependency_claim_ids or {"__none__"})))
         .all()
     )
-    dependency_owner = {str(row[0]): str(row[1]) for row in dependency_claim_rows}
+    dependency_claim_by_id = {str(row.id): row for row in dependency_claim_rows}
+    dependency_owner = {str(row.id): str(row.person_id) for row in dependency_claim_rows}
     invalid_dependency_edges = [
         str(edge.id) for edge in dependencies
         if dependency_owner.get(str(edge.claim_id)) != person_id
@@ -214,8 +215,8 @@ def build_information_integrity_overview(
     for edge in dependencies:
         dependent_id = str(edge.claim_id)
         upstream_id = str(edge.depends_on_claim_id)
-        dependent = next((row for row in assertions if str(row.id) == dependent_id), None)
-        upstream = next((row for row in assertions if str(row.id) == upstream_id), None)
+        dependent = dependency_claim_by_id.get(dependent_id)
+        upstream = dependency_claim_by_id.get(upstream_id)
         if dependent is None or upstream is None:
             continue
         upstream_lifecycle = str(upstream.assertion_status or "").casefold()
@@ -335,7 +336,7 @@ def build_information_integrity_overview(
         "trust_score": None,
         "coverage": {
             "bounded_limit": bounded_limit,
-            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated)),
+            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated)),
             "revision_tables_declared_tracked": len(TRACKED_TABLES),
             "revision_rows_examined": len(revisions),
             "active_assertions_without_revision": len(assertions_without_revision),
