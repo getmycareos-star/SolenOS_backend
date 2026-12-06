@@ -146,6 +146,7 @@ def test_change_detection_onset():
                 event_type="fall",
                 status="recorded",
                 occurred_at=now - timedelta(days=7 + i * 7),
+                occurred_at_precision="exact",
                 title=f"Fall {i+1}",
                 created_by_caregiver_id=caregiver.id,
             )
