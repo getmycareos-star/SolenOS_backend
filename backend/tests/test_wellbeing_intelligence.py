@@ -366,3 +366,17 @@ def test_lcr_marked_superseded_observation_cannot_remain_in_wellbeing_pattern():
         observation("current", "appetite", 2),
     ]
     assert evaluate_wellbeing_patterns(rows, NOW) == []
+
+
+
+def test_reports_about_different_subject_labels_do_not_merge_within_one_person_record():
+    rows = [
+        observation("mother-appetite", "appetite", 5, person="person-a", subject_label="Mother"),
+        observation("father-fluid", "fluid_intake", 3, person="person-a", subject_label="Father"),
+        observation("mother-sleep", "sleep", 1, person="person-a", subject_label="Mother"),
+    ]
+    result = evaluate_wellbeing_patterns(rows, NOW)
+    assert not any(
+        item["pattern_type"] == "wellbeing_cross_domain_cooccurrence"
+        for item in result
+    )
