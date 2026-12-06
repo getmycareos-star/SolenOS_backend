@@ -231,23 +231,13 @@ def _assess_baseline_coverage(
     window_start: datetime,
     window_end: datetime,
 ) -> dict:
-    """Do not use domain-wide coverage to certify a subject-specific baseline.
+    """Assess the baseline denominator at the exact care-subject scope.
 
-    ObservationCoverage has no subject identifier. Its records can support a
-    domain-level denominator only. Subject-level baselines remain incomplete
-    until coverage can be recorded against the same subject partition.
+    Domain-wide rows (subject_id NULL) and subject-specific rows are separate.
+    A broad domain declaration never certifies a narrower subject baseline.
     """
-    if subject_id:
-        return {
-            "coverage_status": "unknown",
-            "coverage_fraction": None,
-            "records": [],
-            "limitations": [
-                "Subject-level observation coverage is not recorded. Domain-wide coverage cannot establish observation coverage for this specific subject."
-            ],
-        }
     return assess_observation_coverage(
-        db, person_id, event_type, window_start, window_end
+        db, person_id, event_type, window_start, window_end, subject_id
     )
 
 def build_baseline(
