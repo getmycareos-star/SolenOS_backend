@@ -1820,7 +1820,7 @@ def record_observation_coverage(
     caregiver_id = str(session.caregiver_id)
     if payload.window_end > datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Coverage windows cannot end in the future")
-    source_ids = list(dict.fromkeys(payload.source_evidence_ids))
+    source_ids = sorted(set(payload.source_evidence_ids))
     if source_ids:
         valid_ids = {
             row[0] for row in db.query(Evidence.id).filter(
