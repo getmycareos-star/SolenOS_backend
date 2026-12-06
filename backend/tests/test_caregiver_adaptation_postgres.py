@@ -425,6 +425,18 @@ def test_care_profile_inference_state_is_durable_scoped_and_server_identified():
     assert restored.status_code == 200, restored.text
     assert restored.json()["care_profile_state"]["profile"]["roleInCareGraph"] == "primary_caregiver"
 
+    count_only_state = {**state, "inferenceSignalCounts": {"medication:medication reminders": 1}}
+    count_update = client.put(
+        "/api/v1/caregiver/adaptation/care-profile",
+        headers=headers,
+        json={"expected_version": 1, "care_profile_state": count_only_state},
+    )
+    assert count_update.status_code == 200, count_update.text
+    assert count_update.json()["version"] == 2
+    assert count_update.json()["revision_version"] == 1
+    revision_history = client.get("/api/v1/caregiver/adaptation/revisions", headers=headers)
+    assert [item["version"] for item in revision_history.json()["items"]] == [1]
+
     stale = client.put(
         "/api/v1/caregiver/adaptation/care-profile",
         headers=headers,
@@ -450,6 +462,7 @@ def test_care_profile_inference_state_is_durable_scoped_and_server_identified():
     across_session = client.get("/api/v1/caregiver/adaptation/care-profile", headers=new_headers)
     assert across_session.status_code == 200
     assert across_session.json()["care_profile_state"]["userId"] == "__caregiver_scoped__"
+    assert across_session.json()["version"] == 2
 
     other = client.post(
         "/api/v1/sessions/anonymous",
