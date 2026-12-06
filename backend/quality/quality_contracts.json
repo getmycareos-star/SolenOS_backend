@@ -2,8 +2,18 @@
   "schema_version": 1,
   "purpose": "Executable traceability floor for critical SolenOS quality invariants. This register proves mappings exist, not that mapped behavior is correct.",
   "evidence_policy": {
-    "allowed_states": ["mapped_unverified", "partially_mapped", "verified"],
-    "verified_requires": ["commit_sha", "workflow_run_url", "workflow_run_id", "conclusion", "test_nodeids"],
+    "allowed_states": [
+      "mapped_unverified",
+      "partially_mapped",
+      "verified"
+    ],
+    "verified_requires": [
+      "commit_sha",
+      "workflow_run_url",
+      "workflow_run_id",
+      "conclusion",
+      "test_nodeids"
+    ],
     "success_conclusion": "success",
     "no_aggregate_accuracy_score": true
   },
@@ -14,9 +24,28 @@
       "severity": "critical",
       "invariant": "A caregiver cannot read or mutate another person's resources, including through stale or revoked access.",
       "authoritative_boundary": "Backend session validation, operation authorization, resource ownership checks and PostgreSQL constraints.",
-      "required_failure_modes": ["unauthenticated", "foreign_person_id", "foreign_resource_id", "revoked_grant_with_live_session", "no_partial_mutation"],
-      "test_files": ["backend/tests/test_caregiver_access_transitions.py", "backend/tests/test_api_authentication_perimeter.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "unauthenticated",
+        "foreign_person_id",
+        "foreign_resource_id",
+        "revoked_grant_with_live_session",
+        "no_partial_mutation"
+      ],
+      "test_files": [
+        "backend/tests/test_caregiver_access_transitions.py",
+        "backend/tests/test_api_authentication_perimeter.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests",
+        "backend/tests/test_caregiver_access_transitions.py::test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidence",
+        "backend/tests/test_api_authentication_perimeter.py::test_every_protected_v1_route_rejects_requests_without_a_bearer_session"
+      ],
+      "known_gaps": [
+        "Complete route × operation × resource authorization matrix remains outstanding.",
+        "PostgreSQL revocation serialization and concurrency parity remain outstanding.",
+        "No-partial-mutation assertions are not yet mapped for every denied write operation."
+      ]
     },
     {
       "id": "QG-LCR-PROMOTION-001",
@@ -24,9 +53,27 @@
       "severity": "critical",
       "invariant": "AI-generated proposals cannot directly become accepted Living Care Record facts; authorized review and source validation are required.",
       "authoritative_boundary": "Backend proposal review and reconciliation services, transaction boundary and database integrity.",
-      "required_failure_modes": ["ai_direct_promotion", "rejected_candidate", "missing_source", "foreign_source", "transaction_failure"],
-      "test_files": ["backend/tests/test_unified_care_spine_capture.py", "backend/tests/test_unified_lcr_retrieval.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "ai_direct_promotion",
+        "rejected_candidate",
+        "missing_source",
+        "foreign_source",
+        "transaction_failure"
+      ],
+      "test_files": [
+        "backend/tests/test_unified_care_spine_capture.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_historical_understanding.py::test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence",
+        "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+      ],
+      "known_gaps": [
+        "Every direct ORM/Core/service/background writer is not yet certified against direct AI promotion.",
+        "Transaction interruption and rollback atomicity are not mapped across every promotion path.",
+        "All enabled ingestion adapters are not yet represented by end-to-end review tests."
+      ]
     },
     {
       "id": "QG-PROVENANCE-001",
@@ -34,9 +81,27 @@
       "severity": "critical",
       "invariant": "Material care assertions retain valid, same-person source lineage; deleted or foreign sources cannot be silently accepted.",
       "authoritative_boundary": "Shared assertion creation service, source-scope validation and relational integrity.",
-      "required_failure_modes": ["missing_source_lineage", "foreign_source", "deleted_source", "misbound_actor", "event_evidence_mismatch"],
-      "test_files": ["backend/tests/test_unified_care_spine_capture.py", "backend/tests/test_unified_lcr_retrieval.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "missing_source_lineage",
+        "foreign_source",
+        "deleted_source",
+        "misbound_actor",
+        "event_evidence_mismatch"
+      ],
+      "test_files": [
+        "backend/tests/test_unified_care_spine_capture.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage",
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_relationship_projection_rejects_foreign_or_unresolved_endpoints"
+      ],
+      "known_gaps": [
+        "Every direct ORM/Core assertion writer is not yet covered.",
+        "Concurrent source deletion and review races remain outstanding.",
+        "Source-lineage validation across every enabled adapter remains outstanding."
+      ]
     },
     {
       "id": "QG-CORRECTION-001",
@@ -44,9 +109,28 @@
       "severity": "critical",
       "invariant": "Corrections and withdrawals preserve original history and must not leave downstream consumers presenting superseded information as current.",
       "authoritative_boundary": "Append-only correction history, LCR retrieval and dependent projection refresh.",
-      "required_failure_modes": ["correction_lineage", "withdrawn_source", "late_arriving_event", "stale_projection", "historical_as_of_reconstruction"],
-      "test_files": ["backend/tests/test_unified_lcr_retrieval.py", "backend/tests/test_messy_care_1000_api_postgres.py", "backend/tests/test_historical_understanding.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "correction_lineage",
+        "withdrawn_source",
+        "late_arriving_event",
+        "stale_projection",
+        "historical_as_of_reconstruction"
+      ],
+      "test_files": [
+        "backend/tests/test_unified_lcr_retrieval.py",
+        "backend/tests/test_messy_care_1000_api_postgres.py",
+        "backend/tests/test_historical_understanding.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_unified_lcr_retrieval.py::test_corrected_care_event_remains_historical_and_links_original_wording",
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+      ],
+      "known_gaps": [
+        "Correction-triggered invalidation across every downstream projection is not yet proven.",
+        "Concurrent correction and idempotent retry coverage remains incomplete.",
+        "As-of reconstruction across every source family remains incomplete."
+      ]
     },
     {
       "id": "QG-DOCUMENT-001",
@@ -54,9 +138,27 @@
       "severity": "critical",
       "invariant": "The original document remains authoritative; incomplete extraction, missing pages or failed processing cannot be presented as complete verified content.",
       "authoritative_boundary": "Document lifecycle, original binary persistence, extraction provenance and caregiver review.",
-      "required_failure_modes": ["missing_page", "ocr_failure", "foreign_document", "source_deleted", "rejected_extraction"],
-      "test_files": ["backend/tests/test_document_lifecycle.py", "backend/tests/test_unified_lcr_retrieval.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "missing_page",
+        "ocr_failure",
+        "foreign_document",
+        "source_deleted",
+        "rejected_extraction"
+      ],
+      "test_files": [
+        "backend/tests/test_document_lifecycle.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_document_lifecycle.py::test_extract_and_analysis_retrieval_deny_cross_person_document_access",
+        "backend/tests/test_document_lifecycle.py::test_scanned_pdf_processes_more_than_25_pages_and_reports_partial_results"
+      ],
+      "known_gaps": [
+        "Original binary/object-provider restoration after provider outage is not fully verified.",
+        "Concurrent source deletion and review races remain outstanding.",
+        "Original-binary-unavailable behavior across every extraction consumer remains incomplete."
+      ]
     },
     {
       "id": "QG-COMPANION-GROUNDING-001",
@@ -64,9 +166,29 @@
       "severity": "critical",
       "invariant": "Companion must not present unsupported, misattributed, stale or contradicted care claims as established facts.",
       "authoritative_boundary": "Backend claim validation, bounded source retrieval and response contract; prompts alone are not enforcement.",
-      "required_failure_modes": ["unsupported_claim", "wrong_attribution", "stale_source", "contradictory_sources", "partial_retrieval", "model_unavailable"],
-      "test_files": ["backend/tests/test_companion_response_contract.py", "backend/tests/test_unified_lcr_retrieval.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "unsupported_claim",
+        "wrong_attribution",
+        "stale_source",
+        "contradictory_sources",
+        "partial_retrieval",
+        "model_unavailable"
+      ],
+      "test_files": [
+        "backend/tests/test_companion_response_contract.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_companion_response_contract.py::test_companion_rejects_fabricated_long_source_quotations",
+        "backend/tests/test_companion_response_contract.py::test_companion_accepts_exact_source_quotations_and_standard_uncertainty_disclosure",
+        "backend/tests/test_companion_response_contract.py::test_history_page_failure_cannot_be_reported_as_a_complete_projection"
+      ],
+      "known_gaps": [
+        "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
+        "Full live-Qwen scenario acceptance must be inspected on the exact candidate SHA.",
+        "Prompt-injection coverage across every document and user-text ingestion route remains incomplete."
+      ]
     },
     {
       "id": "QG-HANDOFF-001",
@@ -74,9 +196,27 @@
       "severity": "high",
       "invariant": "Handoff and appointment outputs must remain person-scoped and must be revalidated when sources, approval revisions or recipient permissions change.",
       "authoritative_boundary": "Backend preparation, approval revision checks, recipient authorization and delivery state.",
-      "required_failure_modes": ["foreign_source", "changed_source_after_approval", "revoked_recipient", "delivery_retry", "false_completion"],
-      "test_files": ["backend/tests/test_handoff_postgres_integration.py", "backend/tests/test_privacy_delivery.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "foreign_source",
+        "changed_source_after_approval",
+        "revoked_recipient",
+        "delivery_retry",
+        "false_completion"
+      ],
+      "test_files": [
+        "backend/tests/test_handoff_postgres_integration.py",
+        "backend/tests/test_privacy_delivery.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_acceptance_is_blocked_when_source_changes_after_sharing",
+        "backend/tests/test_privacy_delivery.py::test_handoff_rejects_recipient_from_another_person"
+      ],
+      "known_gaps": [
+        "Source correction after approval and before sharing requires broader coverage.",
+        "Recipient revocation at the exact share boundary requires additional PostgreSQL coverage.",
+        "Provider delivery failure, retry and recipient acknowledgement are not fully certified end to end."
+      ]
     },
     {
       "id": "QG-POSTGRES-001",
@@ -84,9 +224,30 @@
       "severity": "critical",
       "invariant": "Persistence guarantees must be demonstrated against PostgreSQL, including retries, concurrency, migration and fresh-session retrieval.",
       "authoritative_boundary": "PostgreSQL constraints, transaction boundaries, Alembic migration graph and isolated CI database.",
-      "required_failure_modes": ["commit_failure", "timeout_after_commit", "duplicate_retry", "concurrent_write", "fresh_session_readback", "migration_head_mismatch"],
-      "test_files": ["backend/tests/test_messy_care_1000_api_postgres.py", "backend/tests/test_handoff_postgres_integration.py", "backend/tests/test_unified_care_spine_capture.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "commit_failure",
+        "timeout_after_commit",
+        "duplicate_retry",
+        "concurrent_write",
+        "fresh_session_readback",
+        "migration_head_mismatch"
+      ],
+      "test_files": [
+        "backend/tests/test_messy_care_1000_api_postgres.py",
+        "backend/tests/test_handoff_postgres_integration.py",
+        "backend/tests/test_unified_care_spine_capture.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_100_real_api_care_history_lifecycles_preserve_corrections_conflicts_and_questions",
+        "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke",
+        "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+      ],
+      "known_gaps": [
+        "All direct SQL/Core mutation paths are not yet covered by negative integrity probes.",
+        "Commit-timeout and concurrent retry fault injection remain incomplete across workflows.",
+        "Production-like backup restore and schema parity are separate acceptance requirements."
+      ]
     },
     {
       "id": "QG-PRIVACY-001",
@@ -94,9 +255,28 @@
       "severity": "critical",
       "invariant": "Privacy-sensitive operations are authorized, scoped, auditable and must not claim completion when any required store or step remains unverified.",
       "authoritative_boundary": "Backend privacy request workflow, authorization, audit persistence and provider lifecycle.",
-      "required_failure_modes": ["unauthorized_export", "partial_deletion", "foreign_delivery_read", "audit_mutation", "incomplete_fulfilment"],
-      "test_files": ["backend/tests/test_privacy_delivery.py", "backend/tests/test_caregiver_access_transitions.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "unauthorized_export",
+        "partial_deletion",
+        "foreign_delivery_read",
+        "audit_mutation",
+        "incomplete_fulfilment"
+      ],
+      "test_files": [
+        "backend/tests/test_privacy_delivery.py",
+        "backend/tests/test_caregiver_access_transitions.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_privacy_delivery.py::test_handoff_rejects_recipient_from_another_person",
+        "backend/tests/test_privacy_delivery.py::test_notification_read_isolated_between_caregiver_sessions",
+        "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests"
+      ],
+      "known_gaps": [
+        "Complete deletion across database, object storage, derived artifacts and backup retention remains outstanding.",
+        "Audit read/export permission matrix is not fully mapped.",
+        "All export/correction/deletion route negative paths are not certified."
+      ]
     },
     {
       "id": "QG-HISTORY-001",
@@ -104,9 +284,29 @@
       "severity": "high",
       "invariant": "Longitudinal conclusions must preserve event time, recorded time, source completeness, contradictions and uncertainty; reporting frequency must not be mistaken for event frequency.",
       "authoritative_boundary": "Temporal retrieval, source coverage assessment and deterministic longitudinal reasoning.",
-      "required_failure_modes": ["late_arriving_evidence", "incomplete_history", "contradictory_reports", "duplicate_sources", "unknown_time"],
-      "test_files": ["backend/tests/test_historical_understanding.py", "backend/tests/test_messy_care_1000_api_postgres.py", "backend/tests/test_unified_lcr_retrieval.py"],
-      "verification_state": "mapped_unverified"
+      "required_failure_modes": [
+        "late_arriving_evidence",
+        "incomplete_history",
+        "contradictory_reports",
+        "duplicate_sources",
+        "unknown_time"
+      ],
+      "test_files": [
+        "backend/tests/test_historical_understanding.py",
+        "backend/tests/test_messy_care_1000_api_postgres.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_historical_understanding.py::test_historical_projection_limit_is_disclosed_and_not_reported_complete",
+        "backend/tests/test_historical_understanding.py::test_same_day_disagreement_is_not_reused_as_a_historical_change_signal",
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+      ],
+      "known_gaps": [
+        "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
+        "Sparse or missing baseline behavior requires broader longitudinal evaluation.",
+        "All source families and consumer projections are not yet covered by as-of reconstruction tests."
+      ]
     }
   ]
 }
