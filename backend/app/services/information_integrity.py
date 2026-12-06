@@ -308,7 +308,8 @@ def build_information_integrity_overview(
             review_outcomes_by_type[str(row.review_type)].get(outcome, 0) + 1
         )
     reviewed_evidence_ids = {key[0] for key in latest_reviews}
-    evidence_without_any_review = max(0, len(evidence_inventory) - len(reviewed_evidence_ids))
+    evidence_inventory_ids = {str(row.id) for row in evidence_inventory}
+    evidence_without_any_review = len(evidence_inventory_ids - reviewed_evidence_ids)
     attention_review_outcomes = {
         "quality": {"insufficient", "undetermined", "unclassified"},
         "reliability": {"contested", "unverified", "undetermined", "unclassified"},
