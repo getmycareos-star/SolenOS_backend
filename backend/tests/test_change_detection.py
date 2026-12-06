@@ -6275,6 +6275,24 @@ def test_subject_scoped_observation_coverage_api_persists_and_reads_exact_scope(
         assert corrected.status_code == 201, corrected.text
         assert corrected.json()["supersedes_coverage_id"] == created.json()["id"]
 
+        correction_replay = client.post(
+            "/api/v1/change/coverage",
+            headers=headers,
+            json={
+                "person_id": person_id,
+                "subject_type": "daily_activity",
+                "subject_id": "dressing",
+                "supersedes_coverage_id": created.json()["id"],
+                "window_start": start,
+                "window_end": end,
+                "coverage_status": "uncovered",
+                "source_evidence_ids": [],
+                "rationale": "Correction: dressing was not observed throughout this period.",
+            },
+        )
+        assert correction_replay.status_code == 201, correction_replay.text
+        assert correction_replay.json()["id"] == corrected.json()["id"]
+
         exact_after_correction = client.get(
             f"/api/v1/change/coverage/{person_id}",
             headers=headers,
