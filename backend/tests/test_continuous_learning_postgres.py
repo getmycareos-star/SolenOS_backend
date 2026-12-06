@@ -321,3 +321,47 @@ def test_usage_requires_all_privacy_acknowledgements_even_after_improvement_togg
     assert response.json()["skipped"] == "improvement_consent_not_granted"
     with SessionLocal() as db:
         assert db.query(ProductUsageEvent).filter_by(person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"]).count() == 0
+
+def test_consent_withdrawal_invalidates_proposals_when_k_threshold_still_holds(monkeypatch):
+    token = "learning-reviewer-withdrawal-" + uuid.uuid4().hex
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", token)
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "ci-withdrawal-reviewer")
+    client = TestClient(app)
+    participants = []
+    for index in range(6):
+        created = _session(client, "Withdrawal aggregate " + str(index) + "-" + uuid.uuid4().hex[:6])
+        headers = {"Authorization": f"Bearer {created['access_token']}"}
+        _enable_improvement_consent(client, created, headers)
+        event = {"idempotency_key": uuid.uuid4().hex, "event_name": "api_write_failed",
+            "workflow": "documents", "outcome": "failure",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "properties": {"surface": "browser_api", "failure_code": "http_5xx"}}
+        response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
+        assert response.status_code == 200, response.text
+        participants.append((created, headers))
+    reviewer_headers = {"X-SolenOS-Learning-Reviewer-Token": token}
+    computed = client.post("/api/v1/learning/reviewer/aggregate", headers=reviewer_headers)
+    assert computed.status_code == 200, computed.text
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).filter_by(workflow="documents", event_name="api_write_failed").one()
+        aggregate_id = aggregate.id
+        assert aggregate.distinct_people == 6
+    proposal = client.post("/api/v1/learning/reviewer/improvements", headers=reviewer_headers, json={
+        "aggregate_id": aggregate_id, "title": "Improve document reliability",
+        "hypothesis": "Better retry handling will reduce document save failures.",
+        "success_criteria": {"failure_rate_reduction_pct": 20},
+        "baseline_metrics": {"failure_rate_pct": 12},
+    })
+    assert proposal.status_code == 201, proposal.text
+    withdrawn, headers = participants[0]
+    response = client.post("/api/v1/consent", headers=headers, json={
+        "action": "revoke", "person_id": withdrawn["person"]["id"],
+        "caregiver_id": withdrawn["caregiver"]["id"],
+    })
+    assert response.status_code == 200, response.text
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).filter_by(id=aggregate_id).one()
+        assert aggregate.distinct_people == 5
+        assert aggregate.event_count == 5
+        assert aggregate.status == "needs_review"
+        assert db.query(LearningImprovement).filter_by(aggregate_id=aggregate_id).count() == 0
