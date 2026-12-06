@@ -1270,3 +1270,28 @@ def test_residual_risk_review_rejects_naive_or_unbounded_observation_windows():
             "observation_window_start": "2026-10-01T09:00:00+00:00",
             "observation_window_end": "2026-12-02T09:00:00+00:00",
         }, "caregiver-1")
+
+
+def test_residual_risk_review_is_replayed_and_retained_as_append_only_history():
+    rows = [
+        _event("created", payload={"category": "environmental_hazard", "summary": "Uneven threshold", "event_occurred_at": None, "event_time_precision": "unknown", "evidence_ids": []}, minute=0),
+        _event("residual_risk_review_recorded", payload={"review": {
+            "outcome": "risk_reduced", "review_note": "The mat was secured, but the threshold remains uneven.",
+            "evidence_ids": ["evidence-2"], "reviewed_by_caregiver_id": "caregiver-1",
+            "reviewed_at": "2026-12-01T12:01:00+00:00", "risk_automatically_cleared": False,
+            "observation_window_start": None, "observation_window_end": None,
+        }}, minute=1),
+    ]
+    incident = list_incidents(_DB(rows), "person-1")[0]
+    assert incident["residual_risk_reviews"][0]["outcome"] == "risk_reduced"
+    assert incident["status"] == "open"
+    assert incident["history"][-1]["action"] == "residual_risk_review_recorded"
+
+
+def test_journal_decoder_rejects_residual_risk_review_without_explicit_non_clearance():
+    event = _event("residual_risk_review_recorded", payload={"review": {
+        "outcome": "no_current_hazard_observed", "review_note": "Checked",
+        "evidence_ids": ["evidence-1"], "reviewed_by_caregiver_id": "caregiver-1",
+        "risk_automatically_cleared": True,
+    }})
+    assert _decode(event) is None
