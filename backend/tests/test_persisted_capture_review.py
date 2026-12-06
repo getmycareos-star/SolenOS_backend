@@ -1251,6 +1251,8 @@ def test_functional_extraction_understands_common_adl_assessment_terms():
     "out_of_stock",
     "refill_requested",
     "pharmacy_unavailable",
+    "possible_side_effect",
+    "treatment_changed",
 ])
 def test_structured_daily_capture_accepts_distinct_medication_supply_and_withheld_statuses(status):
     detail = {
