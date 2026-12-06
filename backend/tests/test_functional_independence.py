@@ -157,6 +157,8 @@ def test_does_not_compare_assistance_required_with_demonstrated_ability():
     profile = result["profiles"][0]
     assert profile["change"] == "not_comparable_measure_changed"
     assert profile["change_basis"] == "not_comparable"
+    assert profile["baseline"]["measure"] == "assistance_required"
+    assert profile["current"]["measure"] == "demonstrated_ability"
 
 
 def test_unspecified_assistance_levels_never_crash_or_create_false_support_gap():
