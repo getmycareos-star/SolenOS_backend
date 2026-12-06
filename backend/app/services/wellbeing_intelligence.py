@@ -482,6 +482,7 @@ def evaluate_wellbeing_patterns(
             "id": f"wellbeing-weight-sequence:{subject}",
             "source": "wellbeing_intelligence",
             "record_id": subject,
+            "subject_label": refs[0].get("subject_label") or "care recipient",
             "category": "important_to_address",
             "title": "More than one body-weight measurement is recorded",
             "reason": (
@@ -572,6 +573,7 @@ def evaluate_wellbeing_patterns(
             "id": f"wellbeing-measurement-sequence:{subject}:{domain}",
             "source": "wellbeing_intelligence",
             "record_id": subject,
+            "subject_label": refs[0].get("subject_label") or "care recipient",
             "category": "important_to_address",
             "title": title,
             "reason": reason,
