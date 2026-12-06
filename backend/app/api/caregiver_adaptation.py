@@ -10,11 +10,13 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import text, func
 
 from app.api.collaboration import _scope
 from app.core.database import get_db
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent, CaregiverAdaptationRevision
+from app.models.collaboration import ConsentRecord
+from app.models.learning_system import ProductUsageEvent
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 
 router = APIRouter(tags=["caregiver adaptation"])
@@ -558,6 +560,48 @@ def get_caregiver_adaptation_outcomes(
     ]
     helpful = sum(1 for row in feedback if row.event_data.get("usefulness") == "helpful")
     not_helpful = sum(1 for row in feedback if row.event_data.get("usefulness") == "not_helpful")
+    consent = db.query(ConsentRecord).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).first()
+    learning_consent_active = bool(
+        consent is not None
+        and consent.revoked_at is None
+        and consent.data_improvement_consent is True
+        and consent.medical_disclaimer_acknowledged is True
+        and consent.privacy_model_acknowledged is True
+        and consent.multi_caregiver_acknowledged is True
+        and consent.no_advertising_acknowledged is True
+    )
+    workflow_activity: dict[str, dict[str, int]] = {}
+    if learning_consent_active:
+        usage_rows = db.query(
+            ProductUsageEvent.workflow,
+            ProductUsageEvent.event_name,
+            func.count(ProductUsageEvent.id),
+        ).filter(
+            ProductUsageEvent.person_id == person_id,
+            ProductUsageEvent.caregiver_id == caregiver_id,
+            ProductUsageEvent.occurred_at >= since,
+        ).group_by(
+            ProductUsageEvent.workflow, ProductUsageEvent.event_name,
+        ).all()
+        event_keys = {
+            "workflow_started": "started",
+            "workflow_completed": "completed",
+            "workflow_abandoned": "abandoned",
+            "navigation_repeated": "repeated_navigation",
+            "save_failed": "save_failures",
+            "validation_failed": "validation_failures",
+            "retrieval_empty": "empty_retrievals",
+            "api_write_failed": "write_failures",
+            "api_write_succeeded": "successful_writes",
+            "document_extraction_failed": "document_extraction_failures",
+        }
+        for workflow, event_name, count in usage_rows:
+            metric = event_keys.get(event_name)
+            if metric:
+                workflow_activity.setdefault(workflow, {})[metric] = int(count)
+
     return {
         "window_days": 30,
         "sample_truncated": sample_truncated,
@@ -569,7 +613,10 @@ def get_caregiver_adaptation_outcomes(
         "capacity_check_ins": sum(1 for row in rows if row.event_type == "capacity_check_in"),
         "burden_reports": sum(1 for row in rows if row.event_type == "burden_source_reported"),
         "recovery_reports": sum(1 for row in rows if row.event_type == "recovery_reported"),
-        "interpretation": "These are caregiver-reported signals. They do not prove that SolenOS caused a change in caregiver burden.",
+        "workflow_activity": workflow_activity,
+        "workflow_activity_consent": "active" if learning_consent_active else "not_enabled",
+        "time_saved_measurement": "not_available",
+        "interpretation": "These are caregiver-reported signals and consented interaction counts. They do not prove that SolenOS caused a change in caregiver burden. Time saved is not calculated because reliable task-duration baselines are not yet recorded.",
     }
 
 
