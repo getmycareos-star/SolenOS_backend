@@ -4365,3 +4365,134 @@ def test_treatment_change_question_links_to_latest_non_active_medication_status(
             db.close()
     finally:
         teardown_db()
+
+
+def test_unmatched_medication_report_can_be_explicitly_linked_to_an_exact_name_record():
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "unmatched-medication-report-link-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "status": "discontinued",
+                    "note": "The hospital paperwork reportedly says this medicine was discontinued.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication_report",
+                status="open",
+            ).one()
+            question_id = str(question.id)
+            assert question.context[0]["reported_medication_name"] == "Example medicine"
+            assert question.evidence_ids
+        finally:
+            db.close()
+
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Example medicine"},
+        )
+        assert created.status_code == 201, created.text
+        medication_id = created.json()["medication_id"]
+
+        linked = client.post(
+            f"/api/v1/care-continuity/medication-reports/{question_id}/link",
+            headers=headers,
+            json={"medication_id": medication_id},
+        )
+        assert linked.status_code == 200, linked.text
+        assert linked.json()["status"] == "linked_pending_professional_confirmation"
+
+        db = TestingSessionLocal()
+        try:
+            db.refresh(question)
+            question = db.query(OpenQuestion).filter_by(id=question_id, person_id="person-daily-test").one()
+            assert question.subject_type == "medication"
+            assert question.subject_id == medication_id
+            assert question.claim_id
+            assert any(
+                item.get("source_kind") == "caregiver_explicit_medication_record_link"
+                and item.get("linked_medication_id") == medication_id
+                for item in question.context
+            )
+            assert question.status == "open"
+        finally:
+            db.close()
+    finally:
+        teardown_db()
+
+
+def test_unmatched_medication_report_cannot_link_to_a_different_name():
+    setup_db()
+    try:
+        seed_person_and_caregiver()
+        client = TestClient(app)
+        headers = session_headers("person-daily-test", "caregiver-daily-test")
+        saved = client.post(
+            "/api/v1/daily/log",
+            headers=headers,
+            json={
+                "person_id": "person-daily-test",
+                "caregiver_id": "caregiver-daily-test",
+                "capture_kind": "medicine",
+                "capture_idempotency_key": "unmatched-medication-report-wrong-link-001",
+                "medications": [{
+                    "medication_name": "Example medicine",
+                    "status": "discontinued",
+                    "note": "A medicine change was reported.",
+                }],
+                "vitals": [],
+                "scales": [],
+                "notes": "",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(
+                person_id="person-daily-test",
+                subject_type="medication_report",
+                status="open",
+            ).one()
+            question_id = str(question.id)
+        finally:
+            db.close()
+        created = client.post(
+            "/api/v1/care-continuity/medications",
+            headers=headers,
+            json={"name": "Different medicine"},
+        )
+        assert created.status_code == 201, created.text
+        linked = client.post(
+            f"/api/v1/care-continuity/medication-reports/{question_id}/link",
+            headers=headers,
+            json={"medication_id": created.json()["medication_id"]},
+        )
+        assert linked.status_code == 422
+        db = TestingSessionLocal()
+        try:
+            question = db.query(OpenQuestion).filter_by(id=question_id).one()
+            assert question.subject_type == "medication_report"
+            assert question.status == "open"
+        finally:
+            db.close()
+    finally:
+        teardown_db()
