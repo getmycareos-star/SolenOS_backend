@@ -438,10 +438,18 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
             continue
         evidence_ids = list(incident.get("evidence_ids") or [])
         source_review_state = incident.get("source_review_state", "unknown")
-        current_supervision_reviews = list(
-            incident.get("current_supervision_reviews")
-            or incident.get("supervision_reviews") or []
-        )
+        if "current_supervision_reviews" in incident:
+            current_supervision_reviews = list(incident.get("current_supervision_reviews") or [])
+        else:
+            raw_supervision_reviews = list(incident.get("supervision_reviews") or [])
+            superseded_review_ids = {
+                item.get("supersedes_review_id")
+                for item in raw_supervision_reviews if item.get("supersedes_review_id")
+            }
+            current_supervision_reviews = [
+                item for item in raw_supervision_reviews
+                if not item.get("review_id") or item.get("review_id") not in superseded_review_ids
+            ]
         supervision_report_variances.extend([
             {"incident_id": incident["id"], **item}
             for item in _supervision_report_variances(current_supervision_reviews)
