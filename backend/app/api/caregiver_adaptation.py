@@ -18,6 +18,7 @@ from app.models.caregiver_adaptation import CaregiverAdaptationProfile, Caregive
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.care import Caregiver
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 
@@ -560,10 +561,13 @@ def list_family_availability(request: Request, db: Session = Depends(get_db)):
         profile = db.query(CaregiverProfile).filter_by(
             person_id=person_id, session_caregiver_id=row.caregiver_id,
         ).first()
+        identity = db.query(Caregiver).filter_by(
+            id=row.caregiver_id, person_id=person_id,
+        ).first()
         current.append({
             "caregiver_id": row.caregiver_id,
             "is_mine": str(row.caregiver_id) == str(caregiver_id),
-            "caregiver_label": profile.name if profile is not None else "Caregiver",
+            "caregiver_label": profile.name if profile is not None else (identity.name if identity is not None else "Caregiver"),
             "availability_status": row.availability_status if active else "unknown",
             "willingness_status": row.willingness_status if active else "unknown",
             "support_scope": row.support_scope,
@@ -589,6 +593,15 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     ).order_by(CaregiverProfile.id.asc()).limit(51).all()
     profiles_truncated = len(profiles) > 50
     profiles = profiles[:50]
+    caregiver_identities = db.query(Caregiver.id).filter(
+        Caregiver.person_id == person_id,
+    ).limit(51).all()
+    identity_ids = {str(row[0]) for row in caregiver_identities[:50]}
+    profile_session_ids = {
+        str(profile.session_caregiver_id) for profile in profiles
+        if profile.session_caregiver_id
+    }
+    caregiver_count = len(profiles) + len(identity_ids - profile_session_ids)
     responsibilities = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
     ).order_by(CaregiverResponsibility.id.asc()).limit(501).all()
@@ -606,12 +619,12 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
     latest_reports = {}
     for report in reports[:500]:
         latest_reports.setdefault((str(report.caregiver_id), report.support_scope), report)
-    availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": len(profiles)}
+    availability = {"available": 0, "limited": 0, "unavailable": 0, "unknown": caregiver_count}
     confirmed_reports = []
     for report in latest_reports.values():
         if report.report_status != "confirmed" or report.effective_from > now or report.expires_at <= now:
             continue
-        if report.support_scope == "general":
+        if report.support_scope == "general" and str(report.caregiver_id) in identity_ids:
             availability[report.availability_status] += 1
             availability["unknown"] = max(0, availability["unknown"] - 1)
         confirmed_reports.append({
@@ -648,7 +661,7 @@ def get_family_capacity_summary(request: Request, db: Session = Depends(get_db))
             rejected += 1
 
     return {
-        "caregiver_count": len(profiles),
+        "caregiver_count": caregiver_count,
         "caregiver_list_truncated": profiles_truncated,
         "responsibilities_truncated": responsibilities_truncated,
         "availability_reports_truncated": availability_truncated,
