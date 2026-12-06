@@ -12,6 +12,8 @@ from app.services.safety_incident_lifecycle import (
     validate_hazard_mitigation,
     validate_supervision_review,
     hazard_resolution_block_reason,
+    validate_follow_up_creation,
+    validate_follow_up_status_change,
     validate_incident_assignment,
     validate_incident_creation,
     validate_status_change,
@@ -589,3 +591,104 @@ def test_later_confirmed_supervision_window_does_not_erase_earlier_unresolved_ga
     assert len(candidate["reported_supervision_gaps"]) == 1
     assert candidate["reported_supervision_gaps"][0]["review_id"] == "night"
     assert signals["coordination_follow_up_candidates"][0]["supervision_coverage_review_required"] is True
+
+
+def test_safety_follow_up_requires_assignee_acceptance_before_work_starts():
+    created = validate_follow_up_creation({
+        "next_step": "Confirm the bathroom route is clear and record the check",
+        "assigned_to": "caregiver-b",
+        "due_at": "2026-12-08T09:00:00+00:00",
+        "evidence_ids": ["evidence-1"],
+    }, "caregiver-a")
+    follow_up = created["follow_up"]
+    assert follow_up["status"] == "awaiting_acceptance"
+    with pytest.raises(ValueError):
+        validate_follow_up_status_change(follow_up, {"status": "in_progress"}, "caregiver-b")
+    accepted = validate_follow_up_status_change(
+        follow_up, {"status": "accepted"}, "caregiver-b",
+    )
+    assert accepted["status"] == "accepted"
+
+
+def test_safety_follow_up_completion_and_blocking_require_notes_and_assigned_owner():
+    follow_up = {
+        "follow_up_id": "follow-1",
+        "status": "accepted",
+        "assigned_to": "caregiver-b",
+        "created_by_caregiver_id": "caregiver-a",
+    }
+    with pytest.raises(ValueError):
+        validate_follow_up_status_change(follow_up, {"status": "completed"}, "caregiver-b")
+    with pytest.raises(ValueError):
+        validate_follow_up_status_change(follow_up, {"status": "blocked"}, "caregiver-a")
+    completed = validate_follow_up_status_change(
+        follow_up, {"status": "completed", "note": "The route was cleared and rechecked."},
+        "caregiver-b",
+    )
+    assert completed["status"] == "completed"
+    assert completed["updated_by_caregiver_id"] == "caregiver-b"
+
+
+def test_unassigned_safety_follow_up_cannot_be_self_accepted_without_owner_assignment():
+    follow_up = validate_follow_up_creation({
+        "next_step": "Ask the family to agree who checks the entrance",
+    }, "caregiver-a")["follow_up"]
+    assert follow_up["status"] == "unassigned"
+    with pytest.raises(ValueError):
+        validate_follow_up_status_change(follow_up, {"status": "accepted"}, "caregiver-a")
+
+
+def test_incident_journal_replays_follow_up_acceptance_and_completion():
+    rows = [
+        _event("created", payload={
+            "category": "environmental_hazard",
+            "summary": "Trip hazard at entrance",
+            "event_occurred_at": None,
+            "event_time_precision": "unknown",
+            "evidence_ids": [],
+        }, minute=0),
+        _event("follow_up_recorded", payload={
+            "follow_up": {
+                "follow_up_id": "follow-1",
+                "next_step": "Check the entrance after the mat is removed",
+                "assigned_to": "caregiver-b",
+                "status": "awaiting_acceptance",
+                "evidence_ids": [],
+                "created_by_caregiver_id": "caregiver-a",
+            },
+        }, minute=1),
+        _event("follow_up_status_changed", payload={
+            "follow_up_id": "follow-1", "status": "accepted",
+            "updated_by_caregiver_id": "caregiver-b",
+        }, minute=2),
+        _event("follow_up_status_changed", payload={
+            "follow_up_id": "follow-1", "status": "completed",
+            "status_note": "Entrance checked and clear.",
+            "updated_by_caregiver_id": "caregiver-b",
+        }, minute=3),
+    ]
+    incident = list_incidents(_DB(rows), "person-1")[0]
+    assert incident["follow_ups"][0]["status"] == "completed"
+    assert incident["follow_ups"][0]["status_note"] == "Entrance checked and clear."
+
+
+def test_coordination_signals_report_open_and_blocked_follow_ups_without_auto_completion():
+    from app.services.safety_incident_lifecycle import build_incident_downstream_signals
+
+    signals = build_incident_downstream_signals([{
+        "id": "incident-follow-up",
+        "category": "fall_or_near_fall",
+        "status": "under_review",
+        "evidence_ids": ["evidence-1"],
+        "source_review_state": "linked_sources_current",
+        "follow_ups": [
+            {"follow_up_id": "f1", "status": "awaiting_acceptance"},
+            {"follow_up_id": "f2", "status": "blocked"},
+            {"follow_up_id": "f3", "status": "completed"},
+        ],
+    }])
+    candidate = signals["coordination_follow_up_candidates"][0]
+    assert candidate["open_follow_up_count"] == 2
+    assert candidate["awaiting_follow_up_acceptance_count"] == 1
+    assert candidate["blocked_follow_up_count"] == 1
+    assert candidate["handoff_created"] is False
