@@ -1473,7 +1473,7 @@ def test_functional_independence_api_is_authenticated_and_returns_separate_measu
         db.close()
 
         client = get_test_client()
-        response = client.get("/api/v1/change/functional-independence/person-1")
+        response = client.get("/api/v1/functional-independence/person-1")
         assert response.status_code == 200, response.text
         profile = response.json()["profiles"][0]
         assert profile["activity"] == "bathing"
@@ -1483,7 +1483,7 @@ def test_functional_independence_api_is_authenticated_and_returns_separate_measu
         assert response.json()["follow_up_policy"]["maximum_questions_per_companion_turn"] == 1
 
         unauthenticated = TestClient(app).get(
-            "/api/v1/change/functional-independence/person-1"
+            "/api/v1/functional-independence/person-1"
         )
         assert unauthenticated.status_code in {401, 403}
     finally:
