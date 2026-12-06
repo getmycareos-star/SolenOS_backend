@@ -61,6 +61,8 @@ def _person_voice_attribution(row: dict[str, Any]) -> dict[str, Any] | None:
         "assent_inferred", "interpretation_limit",
     }
     attribution = {key: value for key, value in raw.items() if key in allowed}
+    if not attribution.get("source_kind"):
+        attribution["source_kind"] = "unknown"
     if attribution.get("source_kind") != "direct_expression":
         attribution["person_expression"] = None
     attribution["currentness"] = "not_established"
