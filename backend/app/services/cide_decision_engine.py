@@ -1312,8 +1312,9 @@ def _functional_independence_candidates_legacy(
                 confidence=None,
                 baseline=None,
                 evidence_assessment={
-                    "supporting_evidence_count": len(conflict_evidence_ids_all),
-                    "distinct_source_count": len(conflict_evidence_ids_all),
+                    "supporting_evidence_count": conflict_provenance.get("source_evidence_ids_total_count", len(conflict_evidence_ids_all)),
+                    "distinct_source_count": conflict_provenance.get("source_evidence_ids_total_count", len(conflict_evidence_ids_all)),
+                    "unresolved_source_count": conflict_provenance.get("unresolved_source_ids_total_count", 0),
                     "source_scan_truncated": intelligence.get("truncated") is True or len(conflict_evidence_ids_all) > 50 or conflict_sources_truncated or conflict_provenance.get("source_records_truncated") is True,
                     "limitations": [
                         "Different reports are not proof that either reporter is wrong.",
@@ -1480,8 +1481,9 @@ def _functional_independence_candidates_legacy(
                 "comparison": change,
             },
             evidence_assessment={
-                "supporting_evidence_count": profile.get("evidence_ids_total_count", len(evidence_ids)),
-                "distinct_source_count": profile.get("evidence_ids_total_count", profile.get("distinct_source_count", 0)),
+                "supporting_evidence_count": source_provenance.get("source_evidence_ids_total_count", profile.get("evidence_ids_total_count", len(evidence_ids))),
+                "distinct_source_count": source_provenance.get("source_evidence_ids_total_count", profile.get("distinct_source_count", 0)),
+                "unresolved_source_count": source_provenance.get("unresolved_source_ids_total_count", 0),
                 "source_scan_truncated": intelligence.get("truncated") is True or profile.get("evidence_ids_total_count", 0) > 50 or source_provenance.get("source_records_truncated") is True,
                 "limitations": [
                     "This is a projection of reported or observed evidence, not direct observation.",
