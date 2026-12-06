@@ -30,6 +30,30 @@ def assess_observation_coverage(
         .order_by(ObservationCoverage.window_start.asc(), ObservationCoverage.id.asc())
         .all()
     )
+    rows_by_id = {str(row.id): row for row in rows}
+    superseded_ids = set()
+    invalid_correction_ids = set()
+    for row in rows:
+        prior_id = str(row.supersedes_coverage_id or "").strip()
+        if not prior_id:
+            continue
+        prior = rows_by_id.get(prior_id)
+        if (
+            prior is None
+            or prior.person_id != row.person_id
+            or prior.subject_type != row.subject_type
+            or prior.subject_id != row.subject_id
+            or _utc(prior.window_start) != _utc(row.window_start)
+            or _utc(prior.window_end) != _utc(row.window_end)
+        ):
+            invalid_correction_ids.add(str(row.id))
+            continue
+        superseded_ids.add(prior_id)
+    rows = [
+        row for row in rows
+        if str(row.id) not in superseded_ids
+        and str(row.id) not in invalid_correction_ids
+    ]
     intervals = [
         (max(start, _utc(r.window_start)), min(end, _utc(r.window_end)), r.coverage_status)
         for r in rows
