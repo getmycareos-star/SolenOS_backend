@@ -317,10 +317,63 @@ SUPPORT_REVIEW_CATEGORIES = {
 }
 
 
+def _supervision_report_variances(reviews: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Find disagreement only where distinct reporters supplied the same explicit time anchor."""
+    anchored: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for review in reviews:
+        precision = review.get("event_time_precision")
+        raw_time = review.get("event_occurred_at")
+        anchor = None
+        if precision == "date_only" and raw_time:
+            try:
+                anchor = ("date_only", datetime.strptime(str(raw_time), "%Y-%m-%d").date().isoformat())
+            except ValueError:
+                anchor = None
+        elif precision == "exact" and raw_time:
+            try:
+                parsed = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
+                if parsed.tzinfo is not None:
+                    anchor = ("exact", parsed.astimezone(timezone.utc).isoformat())
+            except ValueError:
+                anchor = None
+        if anchor:
+            anchored.setdefault(anchor, []).append(review)
+
+    variances = []
+    fields = ("supervision_need", "coverage_status", "left_alone_outcome")
+    for (precision, anchor), items in anchored.items():
+        reporters = {item.get("reported_by_caregiver_id") for item in items}
+        if len(reporters) < 2:
+            continue
+        differences = {}
+        for field in fields:
+            values = {
+                (item.get("reported_by_caregiver_id"), item.get(field))
+                for item in items if item.get(field) not in {None, "unknown"}
+            }
+            distinct_values = {value for _, value in values}
+            if len(distinct_values) > 1:
+                differences[field] = [
+                    {"caregiver_id": reporter, "reported_value": value}
+                    for reporter, value in sorted(values, key=lambda pair: (str(pair[0]), str(pair[1])))
+                ]
+        if differences:
+            variances.append({
+                "time_anchor": anchor,
+                "time_precision": precision,
+                "differences": differences,
+                "status": "caregiver_reports_differ_review_required",
+                "automatic_winner_selected": False,
+                "care_plan_changed": False,
+            })
+    return variances
+
+
 def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[str, Any]:
     """Produce review candidates for Adaptation/Coordination; never apply changes."""
     support_reviews = []
     coordination_reviews = []
+    supervision_report_variances = []
     for incident in incidents:
         active = incident.get("status") not in {"resolved", "dismissed"}
         if not active:
@@ -328,6 +381,10 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
         evidence_ids = list(incident.get("evidence_ids") or [])
         source_review_state = incident.get("source_review_state", "unknown")
         supervision_reviews = list(incident.get("supervision_reviews") or [])
+        supervision_report_variances.extend([
+            {"incident_id": incident["id"], **item}
+            for item in _supervision_report_variances(supervision_reviews)
+        ])
         latest_supervision = supervision_reviews[-1] if supervision_reviews else None
         supervision_gap = bool(
             latest_supervision
@@ -367,6 +424,7 @@ def build_incident_downstream_signals(incidents: list[dict[str, Any]]) -> dict[s
     return {
         "adaptation_review_candidates": support_reviews,
         "coordination_follow_up_candidates": coordination_reviews,
+        "supervision_report_variances": supervision_report_variances,
         "automatic_adaptation_changes": 0,
         "automatic_handoffs_created": 0,
         "interpretation": "These are evidence-linked review prompts, not confirmed changes in care needs or assigned tasks.",
