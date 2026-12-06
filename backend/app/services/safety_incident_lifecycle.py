@@ -343,8 +343,10 @@ def append_incident_event(
 
 
 def validate_incident_creation(payload: dict[str, Any]) -> dict[str, Any]:
-    category = str(payload.get("category") or "")
-    summary = str(payload.get("summary") or "").strip()
+    raw_category = payload.get("category")
+    raw_summary = payload.get("summary")
+    category = raw_category if isinstance(raw_category, str) else ""
+    summary = raw_summary.strip() if isinstance(raw_summary, str) else ""
     if category not in VALID_CATEGORIES:
         raise ValueError("Unsupported safety incident category")
     if not summary or len(summary) > 2000:
@@ -383,7 +385,11 @@ def validate_status_change(current: str, payload: dict[str, Any]) -> dict[str, A
     target = str(payload.get("status") or "")
     if target not in VALID_STATUSES or target not in TRANSITIONS.get(current, set()):
         raise ValueError("That incident status transition is not allowed")
-    note = str(payload.get("resolution_note") or "").strip() or None
+    raw_note = payload.get("resolution_note")
+    if raw_note is not None and not isinstance(raw_note, str):
+        raise ValueError("The resolution note must be text")
+    note = raw_note.strip() if isinstance(raw_note, str) else None
+    note = note or None
     if target in {"resolved", "dismissed"} and not note:
         raise ValueError("A resolution or dismissal note is required")
     if note and len(note) > 2000:
@@ -403,7 +409,8 @@ def hazard_resolution_block_reason(incident: dict[str, Any]) -> str | None:
 
 
 def validate_hazard_mitigation(payload: dict[str, Any]) -> dict[str, Any]:
-    action = str(payload.get("action_taken") or "").strip()
+    raw_action = payload.get("action_taken")
+    action = raw_action.strip() if isinstance(raw_action, str) else ""
     status = str(payload.get("status") or "")
     if not action or len(action) > 2000:
         raise ValueError("Describe the mitigation action (up to 2000 characters)")
@@ -622,7 +629,10 @@ def validate_supervision_review(payload: dict[str, Any], caregiver_id: str) -> d
         raise ValueError("Unsupported supervision coverage status")
     if outcome not in {"no_concern_reported", "concern_reported", "unsafe_situation_reported", "unknown"}:
         raise ValueError("Unsupported left-alone outcome")
-    context = str(payload.get("context") or "").strip()
+    raw_context = payload.get("context")
+    if raw_context is not None and not isinstance(raw_context, str):
+        raise ValueError("Supervision context must be text")
+    context = raw_context.strip() if isinstance(raw_context, str) else ""
     if len(context) > 1200:
         raise ValueError("Supervision context is too long")
     duration = payload.get("exposure_duration_minutes")
@@ -701,7 +711,8 @@ FOLLOW_UP_TRANSITIONS = {
 
 
 def validate_follow_up_creation(payload: dict[str, Any], creator_id: str) -> dict[str, Any]:
-    next_step = str(payload.get("next_step") or "").strip()
+    raw_next_step = payload.get("next_step")
+    next_step = raw_next_step.strip() if isinstance(raw_next_step, str) else ""
     if not next_step or len(next_step) > 1200:
         raise ValueError("Describe the specific safety follow-up (up to 1,200 characters)")
     assigned_to = payload.get("assigned_to")
@@ -745,7 +756,10 @@ def validate_follow_up_status_change(
         follow_up.get("assigned_to"), follow_up.get("created_by_caregiver_id")
     }:
         raise ValueError("Only the follow-up creator or assigned caregiver can cancel it")
-    note = str(payload.get("note") or "").strip()
+    raw_note = payload.get("note")
+    if raw_note is not None and not isinstance(raw_note, str):
+        raise ValueError("The follow-up note must be text")
+    note = raw_note.strip() if isinstance(raw_note, str) else ""
     if target in {"completed", "blocked", "cancelled"} and not note:
         raise ValueError("Record a completion, blocker, or cancellation note")
     if len(note) > 2000:
