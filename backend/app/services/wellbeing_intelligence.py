@@ -148,6 +148,13 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
             continue
         if not item.get("id") or str(item.get("id")) in superseded:
             continue
+        if item.get("superseded_by_observation_ids"):
+            continue
+        if _key(item.get("information_status")) in {
+            "historical_observation", "historical_observation_source_retired",
+            "observation_source_review_blocked", "observation_source_currentness_unknown",
+        }:
+            continue
         epistemic = _key(item.get("epistemic_status") or item.get("epistemic_state"))
         if epistemic not in _ACCEPTED_EPISTEMIC:
             continue
