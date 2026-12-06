@@ -1619,3 +1619,65 @@ def test_companion_context_does_not_choose_between_tied_latest_caregiver_reviews
     review_context = result[0]["record"]["caregiver_review"]
     assert review_context["status"] == "conflicting_review_history"
     assert "does not choose between them" in review_context["interpretation"]
+
+
+
+def test_companion_person_voice_decision_context_preserves_participation_without_inventing_assent():
+    shared_context = {
+        "sources": {
+            "assertions": {
+                "status": "available",
+                "items": [{
+                    "id": "person-voice-decision-context",
+                    "field": "persons_voice.decision_participation",
+                    "asserted_value": "Decision considered: whether to change the morning routine.",
+                    "source_label": "Person's Voice — decision participation",
+                    "source_context": {
+                        "kind": "persons_voice",
+                        "category": "decision_participation",
+                        "record_kind": "care_decision_participation",
+                        "source_kind": "direct_expression",
+                        "contributor_label": "Family caregiver",
+                        "communication_method": "supported_communication",
+                        "support_used": "Picture choices and extra time.",
+                        "decision_under_consideration": "Whether to change the morning routine",
+                        "decision_context": "The person was offered two options.",
+                        "participation": "shared_preference",
+                        "person_expression": "I prefer the current routine.",
+                        "support_provided": "Picture choices and extra time.",
+                        "outcome": "deferred",
+                        "relationship_to_wishes": "not_assessed",
+                        "rationale": "The family agreed to revisit the question.",
+                        "unresolved_questions": "Whether the preference is consistent across the week.",
+                        "assent_inferred": False,
+                        "decision_record_version": "person-voice-decision.v1",
+                        "private_field": "must-not-enter-context",
+                    },
+                    "created_by_caregiver_id": "caregiver-1",
+                    "assertion_status": "reported",
+                    "epistemic_state": "reported",
+                    "recorded_at": "2026-12-06T10:00:00+00:00",
+                }],
+                "has_more": False,
+                "candidate_scan_complete": True,
+                "returned_history_complete": True,
+                "candidate_count": 1,
+                "limit": 100,
+            }
+        }
+    }
+    lines = build_companion_phase4_context_lines(
+        db=_SignificanceDB([], []),
+        person_id="person-1",
+        shared_lcr_context=shared_context,
+        question="How was the person involved in this care decision?",
+    )
+    joined = "\n".join(lines)
+    assert "care_decision_participation" in joined
+    assert "Whether to change the morning routine" in joined
+    assert "shared_preference" in joined
+    assert "I prefer the current routine." in joined
+    assert "deferred" in joined
+    assert "not_assessed" in joined
+    assert '"assent_inferred":false' in joined
+    assert "must-not-enter-context" not in joined
