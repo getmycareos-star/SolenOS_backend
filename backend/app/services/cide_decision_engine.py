@@ -1534,11 +1534,19 @@ def _functional_independence_candidates(
             baseline = {
                 "level": baseline_event.get("level"),
                 "label": baseline_event.get("label"),
-                "basis": "earliest_explicit_observation",
+                "basis": "coverage_qualified_personal_historical_baseline"
+                    if track.get("baseline_qualification") == "coverage_qualified_personal_historical_baseline"
+                    else "earliest_explicit_observation",
                 "provisional": track.get("baseline_qualification") != "coverage_qualified_personal_historical_baseline",
                 "measure": measure,
                 "qualification": track.get("baseline_qualification"),
+                "baseline_id": baseline_event.get("baseline_id"),
+                "evidence_ids": baseline_event.get("evidence_ids") or [],
             } if baseline_event else {}
+            combined_evidence_ids = list(dict.fromkeys([
+                *(baseline.get("evidence_ids") or []),
+                *(track.get("evidence_ids") or []),
+            ]))
             projection = dict(original)
             projection.update({
                 "baseline": baseline,
@@ -1547,8 +1555,8 @@ def _functional_independence_candidates(
                 "change_basis": track.get("change_basis"),
                 "observations_compared": track.get("observations_compared", 0),
                 "same_time_disagreements": (track.get("same_time_disagreements") or [])[:10],
-                "evidence_ids": (track.get("evidence_ids") or [])[:50],
-                "evidence_ids_total_count": len(track.get("evidence_ids") or []),
+                "evidence_ids": combined_evidence_ids[:50],
+                "evidence_ids_total_count": len(combined_evidence_ids),
                 "review_flags": original.get("review_flags") or [] if measure == "assistance_required" else [],
                 "potential_support_gap": original.get("potential_support_gap") if measure == "assistance_required" else None,
                 "decision_measure": measure,

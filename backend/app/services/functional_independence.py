@@ -319,8 +319,10 @@ def build_functional_independence_intelligence(
         activity = str(item.get("activity") or "")
         measure = str(item.get("measure") or "")
         level = str(item.get("level") or "")
-        if activity and measure in {"assistance_required", "demonstrated_ability"} and level in LEVELS:
-            qualified_baseline_by_scope[f"{activity}:{measure}"] = item
+        scope = f"{activity}:{measure}"
+        if activity and measure in {"assistance_required", "demonstrated_ability"} and level in LEVELS and scope not in qualified_baseline_by_scope:
+            # The loader returns newest qualified baselines first; retain that one.
+            qualified_baseline_by_scope[scope] = item
 
     profiles = []
     for activity, rows in sorted(groups.items()):

@@ -579,7 +579,7 @@ def test_functional_independence_cide_scopes_help_needed_and_ability_separately(
                 "assistance_required": {
                     "measure_label": "Help needed",
                     "change": "increased_assistance",
-                    "baseline": {"level": "independent", "label": "Does it without help", "observed_at": "2026-10-01T09:00:00+00:00", "evidence_ids": ["e1"]},
+                    "baseline": {"level": "independent", "label": "Does it without help", "observed_at": "2026-10-01T09:00:00+00:00", "evidence_ids": ["baseline-evidence-only"]},
                     "current": {"level": "verbal_prompting", "label": "Needs reminders or spoken guidance", "observed_at": "2026-12-01T09:00:00+00:00", "evidence_ids": ["e2", "e3"]},
                     "observations_compared": 3,
                     "evidence_ids": ["e1", "e2", "e3"],
@@ -611,6 +611,7 @@ def test_functional_independence_cide_scopes_help_needed_and_ability_separately(
         "functional_independence:bathing:demonstrated_ability",
     }
     assert all("assistance_received" not in item["decision_scope_key"] for item in candidates)
+    assert "baseline-evidence-only" in next(item for item in candidates if item["source_snapshot"]["measure"] == "assistance_required")["evidence_ids"]
     assert {item["source_snapshot"]["measure"] for item in candidates} == {
         "assistance_required", "demonstrated_ability"
     }
