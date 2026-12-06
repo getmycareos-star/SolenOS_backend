@@ -127,6 +127,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
             "action": "record_follow_up",
             "next_step": "Confirm the overnight check-in arrangement with the family.",
             "assigned_to": "caregiver-1",
+            "related_supervision_review_id": current["current_supervision_reviews"][0]["review_id"],
             "evidence_ids": [],
         },
     )
