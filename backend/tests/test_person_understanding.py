@@ -1282,7 +1282,7 @@ def test_person_understanding_carries_source_coverage_aware_wellbeing_patterns()
     assert set(physical["wellbeing_evidence_ids"]) == {"evidence-1", "evidence-2", "single-source"}
     assert physical["wellbeing_record_count"] == 1
     assert physical["wellbeing_observations"][0]["record_id"] == "single-observation"
-    assert physical["status"] == "available"
+    assert physical["status"] == "partial"
     assert projection["status"] == "partial"
     assert projection["wellbeing_intelligence"]["retrieval_complete"] is False
     assert physical["wellbeing_intelligence"]["interpretation_limit"] == "Only retrieved observations were checked."
