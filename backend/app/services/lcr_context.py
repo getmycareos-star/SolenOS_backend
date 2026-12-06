@@ -169,7 +169,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         "table": "decision_outcomes",
         "required": False,
         "fields": ["id", "decision_id", "outcome_status", "observed_at", "description",
-                   "evidence_ids", "is_intended_outcome", "created_at"],
+                   "evidence_ids", "source_event_ids", "is_intended_outcome", "created_at"],
         "order": ["observed_at", "created_at"],
     },
     "action_outcomes": {
