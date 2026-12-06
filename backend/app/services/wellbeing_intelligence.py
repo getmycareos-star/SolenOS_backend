@@ -1,0 +1,304 @@
+"""Domain-specific, evidence-constrained wellbeing pattern assessment.
+
+This is a care-record interpretation layer, not a clinical screening or diagnostic
+instrument. It only uses structured attributes and source-linked observations.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+
+WELLBEING_DOMAINS = {
+    "nutrition": {
+        "nutrition", "appetite", "food_intake", "meal_intake", "eating",
+        "eating_and_drinking", "eating_drinking", "reduced_oral_intake",
+        "meal_completion", "food_refusal", "meal_refusal",
+    },
+    "eating_difficulty": {
+        "eating_difficulty", "chewing_difficulty", "swallowing_difficulty",
+        "dysphagia", "eating_assistance_required", "feeding_assistance",
+        "difficulty_eating", "difficulty_chewing", "difficulty_swallowing",
+    },
+    "hydration": {
+        "hydration", "fluid_intake", "drinking", "water_intake",
+        "reduced_fluid_intake", "drinking_difficulty",
+        "drinking_assistance_required", "fluid_refusal",
+    },
+    "weight": {
+        "weight", "body_weight", "weight_measurement", "measured_weight",
+    },
+    "sleep": {
+        "sleep", "sleep_duration", "sleep_quality", "sleep_disturbance",
+        "night_waking", "nighttime_waking", "sleep_disruption",
+        "daytime_sleep", "daytime_sleeping",
+    },
+    "energy_fatigue": {
+        "fatigue", "tiredness", "energy", "daily_energy", "low_energy",
+        "reduced_energy", "lethargy", "daytime_fatigue",
+    },
+    "bowel_discomfort": {
+        "constipation", "bowel_movement", "bowel_habit", "stool",
+        "bowel_discomfort",
+    },
+    "physical_discomfort": {
+        "pain", "physical_discomfort", "discomfort", "abdominal_pain",
+        "abdominal_discomfort", "nausea", "physical_symptom",
+    },
+}
+
+_ACCEPTED_EPISTEMIC = {"reported", "observed", "verified"}
+_CLOSED = {
+    "resolved", "closed", "completed", "withdrawn", "retracted",
+    "superseded", "cancelled", "dismissed", "rejected", "not_applicable",
+}
+_SOURCE_TYPES = {"evidence_observations", "facts", "caregiver_observations"}
+_MAX_WINDOW_DAYS = 30
+
+
+def _key(value: Any) -> str:
+    import re
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").casefold()).strip("_")
+
+
+_ALIAS_TO_DOMAIN = {
+    alias: domain
+    for domain, aliases in WELLBEING_DOMAINS.items()
+    for alias in aliases
+}
+
+
+def wellbeing_domain_for_attribute(attribute: Any) -> str | None:
+    """Classify an explicit structured attribute; never inspect free-text prose."""
+    key = _key(attribute)
+    if key.startswith("assertion_"):
+        key = key[len("assertion_"):]
+    return _ALIAS_TO_DOMAIN.get(key)
+
+
+def _time(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+def _source_ids(item: dict[str, Any]) -> list[str]:
+    values = item.get("evidence_ids")
+    if isinstance(values, list):
+        linked = sorted({str(value) for value in values if value})
+        if linked:
+            return linked
+    if item.get("source") == "caregiver_observations" and item.get("id"):
+        return [str(item["id"])]
+    return []
+
+
+def _record_reference(item: dict[str, Any], domain: str) -> dict[str, Any]:
+    return {
+        "source": str(item.get("source") or "unknown"),
+        "record_id": str(item.get("id") or ""),
+        "title": str(item.get("title") or item.get("attribute") or domain)[:240],
+        "domain": domain,
+        "attribute": item.get("attribute") or item.get("observation_category")
+            or item.get("event_type") or item.get("fact_type"),
+        "value": item.get("normalized_value") if item.get("normalized_value") is not None
+            else item.get("value_text") or item.get("fact_value"),
+        "units": item.get("units"),
+        "occurred_at": item.get("occurred_at") or item.get("observed_at")
+            or item.get("effective_at"),
+        "reported_at": item.get("reported_at"),
+        "recorded_at": item.get("recorded_at") or item.get("created_at"),
+        "time_provenance": item.get("time_provenance"),
+        "epistemic_status": item.get("epistemic_status") or item.get("epistemic_state"),
+        "observer_label": item.get("observer_label"),
+        "evidence_ids": _source_ids(item),
+    }
+
+
+def _eligible_records(records: list[dict[str, Any]], now: datetime):
+    superseded = {
+        str(item.get("supersedes_observation_id"))
+        for item in records
+        if item.get("source") == "evidence_observations"
+        and item.get("supersedes_observation_id")
+    } | {
+        str(item.get("id"))
+        for item in records
+        if item.get("source") == "facts"
+        and item.get("superseded_by_fact_id") and item.get("id")
+    }
+    result = []
+    for item in records:
+        if not isinstance(item, dict) or item.get("source") not in _SOURCE_TYPES:
+            continue
+        if not item.get("id") or str(item.get("id")) in superseded:
+            continue
+        epistemic = _key(item.get("epistemic_status") or item.get("epistemic_state"))
+        if epistemic not in _ACCEPTED_EPISTEMIC:
+            continue
+        if item.get("negated") is True or item.get("hedge_marker") or item.get("ambiguity_note"):
+            continue
+        if _key(item.get("status") or item.get("lifecycle_status")) in _CLOSED:
+            continue
+        attribute = (
+            item.get("attribute") or item.get("observation_category")
+            or item.get("event_type") or item.get("fact_type")
+        )
+        domain = wellbeing_domain_for_attribute(attribute)
+        subject = str(item.get("person_id") or item.get("subject_id") or "").strip()
+        occurred = _time(item.get("occurred_at") or item.get("observed_at") or item.get("effective_at"))
+        source_ids = _source_ids(item)
+        if not domain or not subject or not occurred or not source_ids:
+            continue
+        if occurred > now or occurred < now - timedelta(days=_MAX_WINDOW_DAYS):
+            continue
+        result.append((subject, domain, occurred, item, source_ids))
+    return result
+
+
+def _weight_kg(item: dict[str, Any]) -> Decimal | None:
+    raw = item.get("normalized_value")
+    if raw is None:
+        raw = item.get("value_text")
+    try:
+        value = Decimal(str(raw).strip())
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    if not value.is_finite() or value <= 0:
+        return None
+    unit = _key(item.get("units"))
+    if unit in {"kg", "kgs", "kilogram", "kilograms"}:
+        return value
+    if unit in {"lb", "lbs", "pound", "pounds"}:
+        return value * Decimal("0.45359237")
+    return None
+
+
+def evaluate_wellbeing_patterns(
+    records: list[dict[str, Any]], now: datetime | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return cautious recurrence, co-occurrence and measured-weight reviews.
+
+    No free text is used to classify domains. No report count is interpreted as
+    intake quantity, symptom severity, clinical risk, diagnosis, or causation.
+    """
+    as_of = _time(now) or datetime.now(timezone.utc)
+    eligible = _eligible_records(records or [], as_of)
+    by_subject_domain: dict[tuple[str, str], list[tuple]] = defaultdict(list)
+    by_subject: dict[str, list[tuple]] = defaultdict(list)
+    for row in eligible:
+        subject, domain, occurred, item, source_ids = row
+        by_subject_domain[(subject, domain)].append(row)
+        by_subject[subject].append(row)
+
+    reviews: list[dict[str, Any]] = []
+    for (subject, domain), rows in by_subject_domain.items():
+        distinct_records = {str(row[3]["id"]): row for row in rows}
+        distinct_days = {row[2].date() for row in rows}
+        distinct_sources = {source for row in rows for source in row[4]}
+        if len(distinct_records) >= 2 and len(distinct_days) >= 2 and len(distinct_sources) >= 2:
+            ordered = sorted(distinct_records.values(), key=lambda row: row[2])
+            refs = [_record_reference(row[3], domain) for row in ordered]
+            reviews.append({
+                "id": f"wellbeing-recurrence:{subject}:{domain}",
+                "source": "wellbeing_intelligence",
+                "record_id": f"{subject}:{domain}",
+                "category": "important_to_address",
+                "title": f"Repeated {domain.replace('_', ' ')} observations",
+                "reason": (
+                    f"Separate source-linked {domain.replace('_', ' ')} observations were recorded "
+                    "on more than one day. Review them together and compare with the person's "
+                    "known routine. Repetition alone does not establish deterioration, cause, "
+                    "or clinical significance."
+                ),
+                "pattern_type": "wellbeing_domain_recurrence",
+                "wellbeing_domain": domain,
+                "record_count": len(refs),
+                "records": refs,
+                "evidence_ids": sorted({source for row in ordered for source in row[4]}),
+                "first_observed_at": refs[0]["occurred_at"],
+                "last_observed_at": refs[-1]["occurred_at"],
+                "interpretation_limit": "Reported recurrence is not a validated clinical screening result.",
+            })
+
+    for subject, rows in by_subject.items():
+        domains = {row[1] for row in rows}
+        days = {row[2].date() for row in rows}
+        source_ids = {source for row in rows for source in row[4]}
+        distinct = {str(row[3]["id"]): row for row in rows}
+        if len(domains) < 2 or len(distinct) < 3 or len(days) < 2 or len(source_ids) < 2:
+            continue
+        ordered = sorted(distinct.values(), key=lambda row: row[2])
+        refs = [_record_reference(row[3], row[1]) for row in ordered]
+        reviews.append({
+            "id": f"wellbeing-cooccurrence:{subject}",
+            "source": "wellbeing_intelligence",
+            "record_id": subject,
+            "category": "important_to_address",
+            "title": "Changes reported across several areas of physical wellbeing",
+            "reason": (
+                "Source-linked observations appear across more than one wellbeing area and "
+                "on separate days. Consider the observations together and check whether the "
+                "timing and context are relevant. This does not establish that the observations "
+                "are related, that one caused another, or that a medical condition is present."
+            ),
+            "pattern_type": "wellbeing_cross_domain_cooccurrence",
+            "wellbeing_domains": sorted(domains),
+            "record_count": len(refs),
+            "records": refs,
+            "evidence_ids": sorted(source_ids),
+            "first_observed_at": refs[0]["occurred_at"],
+            "last_observed_at": refs[-1]["occurred_at"],
+            "interpretation_limit": "Co-occurrence is not causation or a clinical risk score.",
+        })
+
+    for (subject, domain), rows in by_subject_domain.items():
+        if domain != "weight":
+            continue
+        measurements = []
+        for row in rows:
+            kg = _weight_kg(row[3])
+            if kg is not None:
+                measurements.append((row[2], row[3], row[4], kg))
+        # One measurement is a point, not a trend. Require separate dates and sources.
+        by_day = {}
+        for measurement in sorted(measurements, key=lambda item: item[0]):
+            by_day[measurement[0].date()] = measurement
+        ordered = list(by_day.values())
+        if len(ordered) < 2 or len({source for item in ordered for source in item[2]}) < 2:
+            continue
+        first, latest = ordered[0], ordered[-1]
+        change_pct = ((latest[3] - first[3]) / first[3]) * Decimal("100")
+        refs = [_record_reference(item[1], "weight") for item in ordered]
+        reviews.append({
+            "id": f"wellbeing-weight-sequence:{subject}",
+            "source": "wellbeing_intelligence",
+            "record_id": subject,
+            "category": "important_to_address",
+            "title": "More than one body-weight measurement is recorded",
+            "reason": (
+                "Separate body-weight measurements are available. Review the sequence using "
+                "the same scale and comparable measurement conditions where possible. This "
+                "calculation does not determine whether the change is clinically significant."
+            ),
+            "pattern_type": "wellbeing_weight_measurement_sequence",
+            "first_weight_kg": str(first[3].quantize(Decimal("0.01"))),
+            "latest_weight_kg": str(latest[3].quantize(Decimal("0.01"))),
+            "change_percent": str(change_pct.quantize(Decimal("0.01"))),
+            "record_count": len(refs),
+            "records": refs,
+            "evidence_ids": sorted({source for item in ordered for source in item[2]}),
+            "first_observed_at": refs[0]["occurred_at"],
+            "last_observed_at": refs[-1]["occurred_at"],
+            "interpretation_limit": "Unit-normalized arithmetic only; not a malnutrition diagnosis or threshold.",
+        })
+    return reviews
