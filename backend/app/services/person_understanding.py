@@ -1,0 +1,251 @@
+"""Unified, deterministic person-understanding projection over the LCR.
+
+This is a read-only composition layer. The LCR remains authoritative; this
+projection does not create facts, infer diagnoses, or turn missing reports into
+evidence of stability.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.personal_baseline_taxonomy import (
+    MONITORING_DIMENSIONS,
+    monitoring_dimensions_for_subject,
+)
+
+ENGINE_VERSION = "person-understanding.v1"
+
+
+def _rows(value: Any) -> list[dict[str, Any]]:
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
+def _belongs_to_person(row: dict[str, Any], person_id: str) -> bool:
+    row_person_id = row.get("person_id")
+    return row_person_id is None or str(row_person_id) == str(person_id)
+
+
+def _dimensions_for(row: dict[str, Any]) -> list[str]:
+    dimensions: list[str] = []
+    for field in (
+        "subject_type", "subject_id", "field", "attribute",
+        "observation_type", "category", "event_type",
+    ):
+        value = row.get(field)
+        if value is None:
+            continue
+        for dimension in monitoring_dimensions_for_subject(value):
+            if dimension not in dimensions:
+                dimensions.append(dimension)
+    return dimensions
+
+
+def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
+    return {
+        "record_id": str(row.get("record_id") or row.get("baseline_id") or row.get("id") or ""),
+        "source_type": source_type,
+        "subject_type": row.get("subject_type"),
+        "subject_id": row.get("subject_id"),
+        "field": row.get("field") or row.get("attribute") or row.get("category"),
+        "event_time": row.get("event_time") or row.get("first_observed_at"),
+        "recorded_at": row.get("recorded_at") or row.get("last_observed_at"),
+        "evidence_ids": list(row.get("evidence_ids") or []),
+        "source_record_ids": list(row.get("source_record_ids") or []),
+        "interpretation_limit": row.get("interpretation_limit"),
+    }
+
+
+def build_person_understanding_projection(
+    *,
+    person_id: str,
+    historical_understanding: dict[str, Any] | None,
+    behavioral_intelligence: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compose the existing evidence-grounded projections into seven dimensions.
+
+    All included material is already person-scoped by LCR retrieval. Explicit
+    person mismatches are nevertheless rejected as a second composition guard.
+    Unknown subjects remain unclassified; they are never assigned by keyword
+    substring guesses or by an LLM.
+    """
+    historical = historical_understanding if isinstance(historical_understanding, dict) else {}
+    behavioural = behavioral_intelligence if isinstance(behavioral_intelligence, dict) else {}
+    baseline_understanding = historical.get("personal_baseline_understanding")
+    if not isinstance(baseline_understanding, dict):
+        baseline_understanding = {}
+
+    dimensions: dict[str, dict[str, Any]] = {
+        name: {
+            "status": "unknown",
+            "personal_baselines": [],
+            "caregiver_designated_baselines": [],
+            "baseline_candidates_pending_review": [],
+            "changes": [],
+            "patterns": [],
+            "behavioural_findings": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+            "evidence_record_ids": [],
+            "baseline_status": "unknown",
+            "interpretation_limit": (
+                "No supported information was retrieved for this dimension. "
+                "This does not mean the person has no needs or has remained unchanged."
+            ),
+        }
+        for name in MONITORING_DIMENSIONS
+    }
+    unclassified: list[dict[str, Any]] = []
+
+    def add_rows(rows: list[dict[str, Any]], target_key: str, source_type: str) -> None:
+        for row in rows:
+            if not _belongs_to_person(row, person_id):
+                continue
+            mapped = _dimensions_for(row)
+            if not mapped:
+                unclassified.append(_record_ref(row, source_type))
+                continue
+            for dimension in mapped:
+                dimensions[dimension][target_key].append(_record_ref(row, source_type))
+
+    historical_baselines = _rows(baseline_understanding.get("historical_baselines"))
+    caregiver_designated = baseline_understanding.get("caregiver_designated")
+    if not isinstance(caregiver_designated, dict):
+        caregiver_designated = {}
+    add_rows(historical_baselines, "personal_baselines", "historical_baseline")
+    add_rows(_rows(caregiver_designated.get("established")), "caregiver_designated_baselines", "caregiver_baseline")
+    add_rows(_rows(caregiver_designated.get("pending_review")), "baseline_candidates_pending_review", "baseline_candidate")
+
+    add_rows(_rows(historical.get("changes")), "changes", "change")
+    add_rows(_rows(historical.get("patterns")), "patterns", "pattern")
+    add_rows(_rows(historical.get("conflicts")), "conflicts", "conflict")
+    add_rows(_rows(historical.get("missing_information")), "missing_information", "missing_information")
+
+    preferences = [
+        row for row in _rows(historical.get("preferences"))
+        if _belongs_to_person(row, person_id)
+    ]
+    for preference in preferences:
+        mapped = _dimensions_for(preference) or ["lived_experience"]
+        for dimension in mapped:
+            dimensions[dimension]["preferences"].append(_record_ref(preference, "preference"))
+
+    behavioural_findings = _rows(behavioural.get("behavioural_findings"))
+    for finding in behavioural_findings:
+        if not _belongs_to_person(finding, person_id):
+            continue
+        dimensions["mood_behaviour"]["behavioural_findings"].append(
+            _record_ref(finding, "behavioural_finding")
+        )
+
+    history_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
+    retrieval_complete = (
+        historical.get("retrieval_status") == "available"
+        and history_coverage.get("retrieval_scan_complete") is True
+        and history_coverage.get("retrieval_projection_complete") is True
+        and history_coverage.get("historical_projection_complete") is True
+    )
+    any_dimension_data = False
+    for name, projection in dimensions.items():
+        evidence_ids = sorted({
+            record_id
+            for key in (
+                "personal_baselines", "caregiver_designated_baselines",
+                "baseline_candidates_pending_review", "changes", "patterns",
+                "behavioural_findings", "preferences", "conflicts",
+                "missing_information",
+            )
+            for record_id in (
+                str(item.get("record_id") or "")
+                for item in projection[key]
+                if isinstance(item, dict)
+            )
+            if record_id
+        })
+        projection["evidence_record_ids"] = evidence_ids
+        has_data = bool(evidence_ids)
+        any_dimension_data = any_dimension_data or has_data
+        active_baselines = [
+            row for row in projection["personal_baselines"]
+            if row.get("baseline_state") in {"established", "provisional"}
+        ]
+        if any(row.get("baseline_state") == "established" for row in active_baselines):
+            projection["baseline_status"] = "established"
+        elif active_baselines or projection["caregiver_designated_baselines"]:
+            projection["baseline_status"] = "provisional"
+        if has_data:
+            projection["status"] = "available" if retrieval_complete else "partial"
+            projection["interpretation_limit"] = (
+                "This dimension summarizes only the person-scoped records and "
+                "baseline evidence listed here. It is not a diagnosis or a complete clinical assessment."
+                if retrieval_complete else
+                "This dimension is based on a partial retrieval. Missing records may change the interpretation."
+            )
+        elif not retrieval_complete:
+            projection["status"] = "partial"
+
+    source_snapshot = historical.get("reproducibility")
+    if not isinstance(source_snapshot, dict):
+        source_snapshot = {}
+    global_status = (
+        "available" if retrieval_complete and any_dimension_data
+        else "unknown" if retrieval_complete
+        else "partial"
+    )
+    return {
+        "engine_version": ENGINE_VERSION,
+        "person_id": str(person_id),
+        "status": global_status,
+        "source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
+        "historical_understanding_status": historical.get("retrieval_status", "unavailable"),
+        "behavioural_understanding_status": behavioural.get("status", "unavailable"),
+        "dimensions": dimensions,
+        "personhood": {
+            "preferences": [
+                _record_ref(row, "preference") for row in preferences[:40]
+            ],
+            "interpretation_limit": (
+                "Preferences are source-attributed reports about what matters to the person. "
+                "They are not inferred from diagnosis or assumed to be permanent."
+            ),
+        },
+        "functional_abilities": dimensions["daily_function_independence"],
+        "health_and_treatment": dimensions["treatment_health"],
+        "behavioural_understanding": dimensions["mood_behaviour"],
+        "longitudinal_understanding": {
+            "changes": [
+                _record_ref(row, "change") for row in _rows(historical.get("changes"))[:40]
+                if _belongs_to_person(row, person_id)
+            ],
+            "patterns": [
+                _record_ref(row, "pattern") for row in _rows(historical.get("patterns"))[:40]
+                if _belongs_to_person(row, person_id)
+            ],
+            "interpretation_limit": (
+                "Relationships and repeated patterns are descriptive. They do not establish causation."
+            ),
+        },
+        "unclassified_records": unclassified[:40],
+        "quality": {
+            "retrieval_complete": retrieval_complete,
+            "history_coverage": historical.get("coverage", {}).get("history_coverage") if isinstance(historical.get("coverage"), dict) else None,
+            "source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
+            "missing_information_count": len(_rows(historical.get("missing_information"))),
+            "conflict_count": len(_rows(historical.get("conflicts"))),
+            "baseline_status": baseline_understanding.get("status", "unknown"),
+            "limitations": [
+                str(item)[:400] for item in (
+                    historical.get("limitations") or []
+                )[:8]
+            ] + [
+                str(item)[:400] for item in (
+                    baseline_understanding.get("limitations") or []
+                )[:6]
+            ],
+        },
+        "interpretation_boundary": (
+            "This is a derived, read-only understanding of the retrieved Living Care Record. "
+            "It does not replace the LCR, diagnose conditions, establish causation, or convert "
+            "missing information into evidence that nothing changed."
+        ),
+    }
