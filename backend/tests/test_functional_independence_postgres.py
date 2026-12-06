@@ -898,6 +898,10 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
             assert decision_snapshot["baseline"]["documentation_bias_assessed"] is False
             assert set(evidence_ids[:5]).issubset(set(decision_snapshot["source_evidence_ids"]))
             assert set(evidence_ids[:5]).issubset(set(functional_decisions[0]["evidence_ids"]))
+            assert {
+                record["source_id"] for record in decision_snapshot["source_records"]
+            } == set(evidence_ids)
+            assert decision_snapshot["source_records_status"] == "resolved"
 
             assert db.query(Baseline).filter(
                 Baseline.person_id == person_id,
