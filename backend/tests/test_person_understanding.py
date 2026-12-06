@@ -742,3 +742,57 @@ def test_person_understanding_rejects_foreign_functional_independence_projection
     )
     assert result["functional_ability_intelligence"]["status"] == "unavailable"
     assert result["functional_ability_intelligence"]["profiles"] == []
+
+
+def test_person_understanding_preserves_person_voice_attribution_and_decision_limits():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [{
+                "record_id": "person-voice-decision",
+                "source_type": "assertions",
+                "field": "persons_voice.decision_participation",
+                "person_voice_category": "decision_participation",
+                "person_voice_attribution": {
+                    "category": "decision_participation",
+                    "source_kind": "direct_expression",
+                    "contributor_label": "Daughter",
+                    "record_kind": "care_decision_participation",
+                    "decision_under_consideration": "Whether to change the morning routine",
+                    "participation": "shared_preference",
+                    "person_expression": "I prefer the current routine.",
+                    "outcome": "deferred",
+                    "relationship_to_wishes": "not_assessed",
+                    "assent_inferred": False,
+                    "currentness": "not_established",
+                    "wording_status": "not_verified_verbatim",
+                    "interpretation_limit": "This does not prove consent or agreement.",
+                },
+                "subject_type": "person",
+                "subject_id": "person-1",
+                "epistemic_status": "reported",
+                "content": "Decision participation record.",
+                "reported_by": "caregiver-1",
+            }],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={"status": "unavailable"},
+    )
+    item = result["personhood"]["decision_participation"][0]
+    attribution = item["person_voice_attribution"]
+    assert attribution["source_kind"] == "direct_expression"
+    assert attribution["decision_under_consideration"] == "Whether to change the morning routine"
+    assert attribution["person_expression"] == "I prefer the current routine."
+    assert attribution["assent_inferred"] is False
+    assert attribution["currentness"] == "not_established"
