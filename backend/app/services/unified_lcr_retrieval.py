@@ -436,6 +436,10 @@ def _conversation_context(
 
 _ENTITY_DOMAIN_PATTERNS = {
     "medication": re.compile(r"\b(?:medication|medicine|medicines|drug|drugs|dose|dosage|prescription|tablet|pill)\b", re.I),
+    "clinical_instruction": re.compile(r"\b(?:discharge instructions?|follow[- ]up instructions?|clinical recommendations?|recommendations?)\b", re.I),
+    "investigation": re.compile(r"\b(?:investigation|investigations|test|tests|lab|laboratory|blood work|imaging|scan|result|results)\b", re.I),
+    "referral": re.compile(r"\b(?:referral|referrals|referred|specialist|specialty)\b", re.I),
+    "hospital_transition": re.compile(r"\b(?:hospital admission|hospital discharge|admitted|discharged|hospital stay)\b", re.I),
     "appointment": re.compile(r"\b(?:appointment|visit|clinic|doctor|provider|checkup)\b", re.I),
     "mobility": re.compile(r"\b(?:mobility|walking|walk|gait|balance|transfer|moving)\b", re.I),
     "nutrition": re.compile(r"\b(?:appetite|eating|food|meal|nutrition|weight)\b", re.I),
@@ -599,6 +603,14 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
             "status_family": status_family,
             "status_field": status_field,
         }
+        for metadata_key in (
+            "healthcare_item_id", "healthcare_item_type",
+            "healthcare_workspace_id", "healthcare_workspace_version",
+            "workspace_information_status", "workspace_freshness_status",
+            "epistemic_status",
+        ):
+            if item.get(metadata_key) is not None:
+                source_ref[metadata_key] = item.get(metadata_key)
         existing = candidates.get(stable_key)
         if existing is not None:
             refs = existing.setdefault("source_refs", [])
@@ -683,6 +695,103 @@ def resolve_care_entity_reference(query: str | None, sources: dict[str, Any]) ->
                     str(item.get("status") or "available"),
                     identity_key=f"appointment:{appointment_id}" if appointment_id else None,
                 )
+            elif domain in {"investigation", "referral", "clinical_instruction", "hospital_transition"} and source_name == "appointment_workspaces":
+                payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+                interaction = payload.get("healthcareInteraction")
+                if not isinstance(interaction, dict):
+                    continue
+                freshness = item.get("source_freshness") if isinstance(item.get("source_freshness"), dict) else {}
+                freshness_status = str(freshness.get("status") or "unknown").casefold()
+                workspace_information_status = str(item.get("information_status") or "appointment_workspace_currentness_unknown")
+                if domain == "hospital_transition":
+                    interaction_type = str(interaction.get("type") or "other").casefold()
+                    if interaction_type not in {"hospital_admission", "hospital_discharge"}:
+                        continue
+                    transition_label = "Hospital admission" if interaction_type == "hospital_admission" else "Hospital discharge"
+                    details = [
+                        transition_label,
+                        interaction.get("occurred_at"),
+                        interaction.get("facility"),
+                        interaction.get("summary"),
+                    ]
+                    label = " — ".join(str(value).strip() for value in details if isinstance(value, str) and value.strip())
+                    synthetic = {
+                        "id": str(item.get("id") or ""),
+                        "field": "healthcare_transition",
+                        "status": interaction_type,
+                        "healthcare_item_id": str(item.get("id") or ""),
+                        "healthcare_item_type": interaction_type,
+                        "healthcare_workspace_id": str(item.get("id") or ""),
+                        "healthcare_workspace_version": item.get("version_number"),
+                        "workspace_information_status": workspace_information_status,
+                        "workspace_freshness_status": freshness_status,
+                        "epistemic_status": "caregiver_reported",
+                    }
+                    add(
+                        source_name, synthetic,
+                        f"{item.get('id')}:{interaction_type}", label,
+                        workspace_information_status,
+                        identity_key=f"hospital_transition:{item.get('id')}:{interaction_type}",
+                    )
+                    continue
+
+                collections = (
+                    ("investigations", "name"),
+                    ("referrals", "specialty_or_provider"),
+                    ("recommendations", "text"),
+                    ("discharge_instructions", "text"),
+                )
+                wanted = {
+                    "investigation": {"investigations"},
+                    "referral": {"referrals"},
+                    "clinical_instruction": {"recommendations", "discharge_instructions"},
+                }[domain]
+                for collection, label_key in collections:
+                    if collection not in wanted:
+                        continue
+                    entries = interaction.get(collection)
+                    if not isinstance(entries, list):
+                        continue
+                    for index, entry in enumerate(entries):
+                        if not isinstance(entry, dict):
+                            continue
+                        entry_label = entry.get(label_key)
+                        if not isinstance(entry_label, str) or not entry_label.strip():
+                            continue
+                        entry_status = entry.get("status", "not_recorded")
+                        status_text = entry_status.strip() if isinstance(entry_status, str) else "not_recorded"
+                        result_summary = entry.get("result_summary")
+                        label = " — ".join(
+                            str(value).strip() for value in (
+                                entry_label, status_text, result_summary,
+                                entry.get("next_action"),
+                            ) if isinstance(value, str) and value.strip()
+                        )
+                        nested_id = entry.get("id")
+                        if not isinstance(nested_id, str) or not nested_id.strip():
+                            nested_id = f"{collection}:{index}:{entry_label.strip().casefold()}"
+                        synthetic = {
+                            "id": str(item.get("id") or ""),
+                            "field": collection,
+                            "status": status_text,
+                            "healthcare_item_id": str(nested_id),
+                            "healthcare_item_type": collection,
+                            "healthcare_workspace_id": str(item.get("id") or ""),
+                            "healthcare_workspace_version": item.get("version_number"),
+                            "workspace_information_status": workspace_information_status,
+                            "workspace_freshness_status": freshness_status,
+                            "epistemic_status": "caregiver_reported",
+                        }
+                        add(
+                            source_name, synthetic,
+                            f"{item.get('id')}:{collection}:{nested_id}", label,
+                            (
+                                f"historical_workspace_{status_text.casefold()}"
+                                if freshness_status == "stale"
+                                else f"caregiver_reported_{status_text.casefold()}"
+                            ),
+                            identity_key=f"healthcare:{item.get('id')}:{collection}:{nested_id}",
+                        )
             elif domain in {"mobility", "nutrition", "vital"}:
                 field = " ".join(str(item.get(name) or "") for name in (
                     "field", "fact_type", "attribute", "subject_label",
