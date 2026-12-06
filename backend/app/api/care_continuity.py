@@ -3287,7 +3287,7 @@ def review_medication_change_question(
         Evidence.person_id == person_id,
         Evidence.id.in_(evidence_ids),
         Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
-    ).all()
+    ).order_by(Evidence.id.asc()).populate_existing().with_for_update().all()
     if {str(row.id) for row in evidence_rows} != set(evidence_ids):
         raise HTTPException(status_code=409, detail="Some source evidence is no longer available in this care record")
 
