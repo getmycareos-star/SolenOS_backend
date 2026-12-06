@@ -827,15 +827,18 @@ def fulfil_approved_correction(
                 if isinstance(pending_item, dict):
                     storage_key = str(pending_item.get("storage_key") or "")
                     expected_person_id = str(pending_item.get("person_id") or row.person_id or "")
+                    expected_evidence_id = str(pending_item.get("evidence_id") or "")
                 else:
                     # Backward compatibility for cleanup receipts created before
                     # owner-bound cleanup coordinates were introduced.
                     storage_key = str(pending_item)
                     expected_person_id = str(row.person_id or "")
+                    expected_evidence_id = ""
                 delete_document_object(
                     "s3",
                     storage_key,
                     expected_person_id=expected_person_id or None,
+                    expected_evidence_id=expected_evidence_id or None,
                 )
         except Exception as exc:
             raise HTTPException(
@@ -1491,6 +1494,7 @@ def fulfil_approved_deletion(
                         "s3",
                         cleanup_item["storage_key"],
                         expected_person_id=cleanup_item["person_id"],
+                        expected_evidence_id=cleanup_item["evidence_id"],
                     )
             except Exception as exc:
                 raise HTTPException(
