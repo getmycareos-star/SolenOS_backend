@@ -36,6 +36,7 @@ def upgrade():
             sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "caregiver_id", name="uq_caregiver_adaptation_actor"),
+            sa.CheckConstraint("version >= 1", name="ck_caregiver_adaptation_profile_version"),
         )
     if not inspector.has_table("caregiver_adaptation_events"):
         op.create_table(
@@ -48,6 +49,8 @@ def upgrade():
             sa.Column("event_data", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
             sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.CheckConstraint("event_type IN ('capacity_check_in', 'burden_source_reported', 'support_changed', 'responsibility_changed', 'adaptation_feedback', 'recovery_reported', 'profile_corrected')", name="ck_caregiver_adaptation_event_type"),
+            sa.CheckConstraint("source IN ('caregiver_report', 'explicit_preference')", name="ck_caregiver_adaptation_event_source"),
         )
     if not inspector.has_table("caregiver_adaptation_revisions"):
         op.create_table(
@@ -60,6 +63,8 @@ def upgrade():
             sa.Column("change_source", sa.String(32), nullable=False, server_default="explicit_preference"),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
+            sa.CheckConstraint("version >= 1", name="ck_caregiver_adaptation_revision_version"),
+            sa.CheckConstraint("change_source IN ('explicit_preference', 'restore')", name="ck_caregiver_adaptation_revision_source"),
         )
 
     # Defense in depth: enforce both care-record and caregiver ownership in
