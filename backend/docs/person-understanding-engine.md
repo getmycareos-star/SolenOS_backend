@@ -40,7 +40,7 @@ There are two distinct baseline sources:
 
 Domain-wide coverage (`subject_id = NULL`) cannot establish a subject-specific baseline. Coverage for one subject cannot establish a sibling subject's baseline. Missing observation coverage remains unknown; it is never interpreted as stability.
 
-Baseline algorithm version: `longitudinal-baseline-v5-subject-coverage`.
+Baseline algorithm version: `longitudinal-baseline-v6-subject-scope-temporal-confidence`.
 
 ## Behavioural baseline rules
 
