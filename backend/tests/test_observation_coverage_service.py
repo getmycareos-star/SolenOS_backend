@@ -56,7 +56,9 @@ def test_coverage_correction_supersedes_prior_declaration_without_erasing_histor
             rationale="Correction: the person was not observed during this interval.",
             recorded_by_caregiver_id=caregiver.id,
         )
-        db.add_all([original, correction])
+        db.add(original)
+        db.flush()
+        db.add(correction)
         db.commit()
         result = assess_observation_coverage(db, person.id, "daily_activity", start, end, "dressing")
         assert result["coverage_status"] == "uncovered"
@@ -88,7 +90,9 @@ def test_coverage_correction_rejects_invalid_scope_lineage_for_analysis():
             rationale="Invalid cross-scope correction must not supersede the domain declaration.",
             recorded_by_caregiver_id=caregiver.id,
         )
-        db.add_all([original, invalid])
+        db.add(original)
+        db.flush()
+        db.add(invalid)
         db.commit()
         domain = assess_observation_coverage(db, person.id, "daily_activity", start, end)
         dressing = assess_observation_coverage(db, person.id, "daily_activity", start, end, "dressing")
