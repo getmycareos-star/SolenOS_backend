@@ -127,6 +127,33 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert restored.json()["version"] == 1
     assert restored.json()["preferences"] == saved.json()["preferences"]
 
+    care_profile = {
+        "roleInCareGraph": "primary_caregiver",
+        "careRelationships": {"dependents": [], "sharedCareWith": [], "externalCaregivers": []},
+        "conditionSignals": {"medicationReminders": False, "mobilityAssistance": False},
+        "workloadIntensity": "MEDIUM",
+        "timeSensitivity": "unpredictable",
+    }
+    care_state = {
+        "userId": "untrusted-client-id",
+        "currentVersion": 1,
+        "profile": care_profile,
+        "history": [{
+            "version": 1, "profile": care_profile, "updatedAt": "2026-12-06T10:00:00+00:00",
+            "updateMode": "USER_CONFIRMED", "confidence": 1.0, "reason": "initial profile",
+        }],
+        "pendingConflicts": [],
+        "inferenceSignalCounts": {},
+    }
+    care_saved = client.put(
+        "/api/v1/caregiver/adaptation/care-profile",
+        headers=new_headers,
+        json={"expected_version": 1, "care_profile_state": care_state},
+    )
+    assert care_saved.status_code == 200, care_saved.text
+    assert care_saved.json()["version"] == 2
+    assert care_saved.json()["care_profile_state"]["userId"] == "__caregiver_scoped__"
+
     # A second caregiver on the same person receives independent adaptation
     # state; shared care facts do not imply shared personal burden/preferences.
     invited_email = f"adaptation-invited-{suffix}@example.test"
@@ -147,6 +174,11 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     )
     assert accepted.status_code == 201, accepted.text
     invited_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
+    invited_care_profile = client.get("/api/v1/caregiver/adaptation/care-profile", headers=invited_headers)
+    assert invited_care_profile.status_code == 200
+    assert invited_care_profile.json() == {"version": 0, "care_profile_state": None}
+    first_care_profile = client.get("/api/v1/caregiver/adaptation/care-profile", headers=new_headers)
+    assert first_care_profile.json()["care_profile_state"]["profile"]["roleInCareGraph"] == "primary_caregiver"
     invited_initial = client.get("/api/v1/caregiver/adaptation", headers=invited_headers)
     assert invited_initial.status_code == 200, invited_initial.text
     assert invited_initial.json()["version"] == 0
@@ -183,9 +215,9 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         row = db.query(CaregiverAdaptationProfile).filter_by(
             person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
         ).one()
-        assert row.version == 1
+        assert row.version == 2
         revision = db.query(CaregiverAdaptationRevision).filter_by(
-            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"]
+            person_id=first["person"]["id"], caregiver_id=first["caregiver"]["id"], version=1
         ).one()
         revision.snapshot = {"tampered": True}
         with pytest.raises(Exception):
