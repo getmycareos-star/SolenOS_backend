@@ -692,3 +692,37 @@ def test_coordination_signals_report_open_and_blocked_follow_ups_without_auto_co
     assert candidate["awaiting_follow_up_acceptance_count"] == 1
     assert candidate["blocked_follow_up_count"] == 1
     assert candidate["handoff_created"] is False
+
+
+def test_safety_evidence_validators_reject_unhashable_ids_without_server_errors():
+    with pytest.raises(ValueError):
+        validate_hazard_mitigation({
+            "action_taken": "Checked the entrance",
+            "status": "verified_complete",
+            "verification_note": "The area was checked",
+            "evidence_ids": [{}],
+        })
+    with pytest.raises(ValueError):
+        validate_supervision_review({
+            "evidence_ids": [{}],
+        }, "caregiver-a")
+    with pytest.raises(ValueError):
+        validate_follow_up_creation({
+            "next_step": "Check the entrance",
+            "assigned_to": "caregiver-b",
+            "evidence_ids": [{}],
+        }, "caregiver-a")
+
+
+def test_incident_journal_decoder_ignores_malformed_follow_up_evidence_ids():
+    event = _event("follow_up_recorded", payload={
+        "follow_up": {
+            "follow_up_id": "bad-follow-up",
+            "next_step": "Check the entrance",
+            "assigned_to": "caregiver-b",
+            "status": "awaiting_acceptance",
+            "created_by_caregiver_id": "caregiver-a",
+            "evidence_ids": [{}],
+        },
+    })
+    assert _decode(event) is None
