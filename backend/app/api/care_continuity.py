@@ -31,7 +31,7 @@ from app.services.temporal import parse_occurred_at, OCCURRED_AT_PRECISIONS
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
 from app.services.care_attention_intelligence import build_care_attention_assessment, CARE_ATTENTION_POLICY_VERSION
 from app.services.care_continuity import get_freshness
-from app.services.medication_continuity_intelligence import assess_medication_continuity
+from app.services.medication_continuity_intelligence import assess_medication_continuity, normalize_medication_assertion_value
 from app.models.care import Evidence, Caregiver, CareEvent
 from app.models.collaboration import EvidenceUpload
 from app.models.privacy_delivery import AuditLogEvent
@@ -2686,7 +2686,7 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
     for field, claims in fields.items():
         live_claims = [row for row in claims if str(row.assertion_status or "").casefold() in live_statuses]
         values = {
-            " ".join(str(row.asserted_value or "").casefold().split())
+            normalize_medication_assertion_value(field, row.asserted_value)
             for row in live_claims
             if row.asserted_value is not None and str(row.asserted_value).strip()
         }
