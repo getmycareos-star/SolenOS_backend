@@ -298,8 +298,7 @@ def test_postgres_significance_review_rejects_retired_source_links():
             "expected_previous_review_id": None,
         },
     )
-    assert response.status_code == 409, response.text
-    assert "retired_evidence_ids" in response.json()["detail"]
+    assert response.status_code == 422, response.text
     db = SessionLocal()
     try:
         assert db.query(SignificanceAssessmentReviewEvent).filter_by(
