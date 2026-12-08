@@ -6170,6 +6170,7 @@ def test_shared_reconciliation_never_runs_event_detector_for_assertion_or_numeri
     setup_db()
     try:
         from app.services import change_intelligence_reconciliation as reconciliation
+        from app.services import cide_decision_engine as cide
         db = TestingSessionLocal()
         person = Person(id="person-reconcile-namespaces", name="Reconciliation namespaces")
         db.add(person)
@@ -6204,10 +6205,15 @@ def test_shared_reconciliation_never_runs_event_detector_for_assertion_or_numeri
         monkeypatch.setattr(reconciliation, "next_best_questions", lambda *args, **kwargs: [])
         monkeypatch.setattr(reconciliation, "reassess_open_question_lifecycle", lambda *args, **kwargs: [])
         monkeypatch.setattr(reconciliation, "create_proactive_care_notifications", lambda *args, **kwargs: [])
+        monkeypatch.setattr(cide, "screen_cide_emergency_safety", lambda *args, **kwargs: [])
+        monkeypatch.setattr(cide, "evaluate_cide_for_person", lambda *args, **kwargs: {"status": "completed"})
 
-        reconciliation.reconcile_person_change_intelligence(
+        result = reconciliation.reconcile_person_change_intelligence(
             db, person.id, datetime.now(timezone.utc)
         )
+        assert result["status"] == "completed"
+        assert result["stage_statuses"]["cide_decision_engine"] == "completed"
+        assert result["stage_statuses"]["proactive_communications"] == "completed"
         assert event_types == ["fall"]
         assert db.query(Change).filter(
             Change.person_id == person.id,
