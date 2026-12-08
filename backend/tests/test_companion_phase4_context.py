@@ -1569,6 +1569,54 @@ def test_caregiver_reported_identity_context_is_retrieved_without_becoming_perso
     assert explicit_voice == []
 
 
+def test_historical_person_voice_retrieval_preserves_all_domains_without_currentness_inference():
+    from app.services.companion_phase4 import extract_historical_person_voice_context_records
+
+    historical_preference = {
+        "id": "historical-preference-1",
+        "field": "persons_voice.personal_preferences",
+        "asserted_value": "I used to prefer quiet breakfasts before getting dressed.",
+        "source_text": "The person said this in a conversation in 2021.",
+        "event_time_text": "A conversation in 2021",
+        "assertion_status": "reported",
+        "epistemic_state": "reported",
+        "recorded_at": "2026-12-01T10:00:00+00:00",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "personal_preferences",
+            "source_kind": "historical_person_statement",
+            "contributor_label": "Daughter",
+            "communication_method": "spoken",
+        },
+    }
+    ai_interpretation = {
+        **historical_preference,
+        "id": "ai-preference-inference",
+        "epistemic_state": "inferred",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "personal_preferences",
+            "source_kind": "ai_interpretation",
+        },
+    }
+    missing_time = {
+        **historical_preference,
+        "id": "historical-without-time",
+        "event_time_text": None,
+    }
+    context = {"sources": {"assertions": {"items": [
+        historical_preference, ai_interpretation, missing_time,
+    ]}}}
+    records = extract_historical_person_voice_context_records(context)
+    assert len(records) == 1
+    record = records[0]["record"]
+    assert record["category"] == "personal_preferences"
+    assert record["historical_statement"] == historical_preference["asserted_value"]
+    assert record["event_time_text"] == "A conversation in 2021"
+    assert record["currentness"] == "not_established"
+    assert "not automatically a current wish" in record["interpretation_limit"]
+
+
 def test_person_voice_retrieval_keeps_older_identity_when_newer_preferences_fill_the_limit():
     items = []
     for index in range(9):
