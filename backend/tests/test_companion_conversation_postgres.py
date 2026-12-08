@@ -370,6 +370,8 @@ def test_companion_output_validation_audit_records_pass_and_rejection_without_ra
 
 
 def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezone_identity(monkeypatch):
+    from app.models.caregiver_adaptation import CaregiverAdaptationEvent
+
     suffix = uuid.uuid4().hex[:10]
     client = TestClient(app)
     recipient_name = f"Margaret Williams {suffix}"
@@ -386,6 +388,20 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
         caregiver.preferred_name = "Mary"
         caregiver.timezone = "America/New_York"
         caregiver.timezone_configured = True
+        reported_at = datetime.now(timezone.utc)
+        db.add(CaregiverAdaptationEvent(
+            id=f"capacity-report-{suffix}",
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            event_type="capacity_check_in",
+            source="caregiver_report",
+            event_data={
+                "capacity": "unknown",
+                "emotional_exhaustion": "high",
+                "sleep": "disrupted",
+            },
+            occurred_at=reported_at,
+        ))
         db.commit()
 
     def fake_qwen(base, model, messages, options=None, audit_context=None):
@@ -416,6 +432,10 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
     assert context["timezone_name"] == "America/New_York"
     assert context["local_date"]
     assert context["local_time"]
+    assert context["caregiver_capacity_assessment"]["state"] == "increasing_strain"
+    assert context["caregiver_capacity_assessment"]["dimensions"]["emotional_exhaustion"]["latest_value"] == "high"
+    assert context["caregiver_capacity_assessment"]["dimensions"]["sleep"]["latest_value"] == "disrupted"
+    assert context["caregiver_capacity_assessment"]["evidence"]["partial"] is False
     assert captured["audit_context"]["person_id"] == person_id
     assert captured["audit_context"]["caregiver_id"] == caregiver_id
 
