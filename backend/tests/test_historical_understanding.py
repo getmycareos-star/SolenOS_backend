@@ -196,6 +196,33 @@ def test_person_voice_attribution_survives_historical_evidence_projection():
     assert correction["person_voice_attribution"]["source_kind"] == "caregiver_observation"
     assert correction["person_voice_attribution"]["person_expression"] is None
 
+    from app.services.historical_understanding import _person_voice_attribution_from_row
+    historical = _person_voice_attribution_from_row({
+        "field": "persons_voice.personal_preferences",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "personal_preferences",
+            "source_kind": "historical_person_statement",
+            "person_expression": "I always preferred breakfast before getting dressed.",
+        },
+    })
+    assert historical["person_expression"] == "I always preferred breakfast before getting dressed."
+    assert historical["currentness"] == "not_established"
+    assert "not automatically a current wish" in historical["interpretation_limit"]
+
+    ai_interpretation = _person_voice_attribution_from_row({
+        "field": "persons_voice.personal_preferences",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "personal_preferences",
+            "source_kind": "ai_interpretation",
+            "person_expression": "This must not be surfaced as the person's own words.",
+        },
+    })
+    assert ai_interpretation["person_expression"] is None
+    assert ai_interpretation["wording_status"] == "ai_generated_inference_not_person_expression"
+    assert "awaiting caregiver review" in ai_interpretation["interpretation_limit"]
+
 
 def test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence():
     ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "sources": {"evidence_observations": {"status": "available", "items": [
