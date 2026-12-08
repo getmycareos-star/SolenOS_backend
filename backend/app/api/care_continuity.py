@@ -642,7 +642,9 @@ def create_evidence_review(evidence_id: str, payload: dict[str, Any], request: R
             source_evidence_id=evidence.id,
         )
         db.commit()
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
         db.refresh(row)
     except IntegrityError as exc:
         db.rollback()
@@ -2992,7 +2994,9 @@ def review_medication_record(subject_id: str, request: Request, db: Session = De
             source_evidence_ids=name_claim.evidence_ids or [],
         )
         db.commit()
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
     except Exception:
         db.rollback()
         raise
@@ -3566,7 +3570,9 @@ def review_medication_change_question(
             source_assertion_id=new_assertion.id,
             source_evidence_ids=evidence_ids,
         )
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
         review_event.care_continuity_execution = execution
         db.commit()
         db.refresh(new_assertion)
@@ -6347,6 +6353,8 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
                 source_evidence_ids=previous.get("evidence_ids") or [],
             )
             db.commit()
+            execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
             execution["stages"]["reconciliation"] = "committed"
             updated = db.execute(select(assertions).where(
                 assertions.c.id == assertion_id,
@@ -6424,6 +6432,8 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
                 source_evidence_ids=previous.get("evidence_ids") or [],
             )
             db.commit()
+            execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
             execution["stages"]["reconciliation"] = "committed"
             updated = db.execute(select(assertions).where(
                 assertions.c.id == assertion_id,
@@ -6569,7 +6579,9 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             source_evidence_ids=previous.get("evidence_ids") or [],
         )
         db.commit()
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
         updated = db.execute(select(assertions).where(
             assertions.c.id == assertion_id,
             assertions.c.person_id == person_id,
@@ -9006,7 +9018,9 @@ def create_evidence_observation(
             },
         ))
         db.commit()
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
         db.refresh(row)
     except IntegrityError as exc:
         db.rollback()
