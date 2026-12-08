@@ -213,11 +213,11 @@ def reconcile_person_change_intelligence(
     try:
         with db.begin_nested():
             create_proactive_care_notifications(db, person_id, now=reference_time)
-            assert_source_assertions_preserved("proactive_communications")
     except Exception:
         stage_statuses["proactive_communications"] = "failed_noncritical"
         logger.exception("Proactive in-app care communication failed for person %s", person_id)
     else:
+        assert_source_assertions_preserved("proactive_communications")
         stage_statuses["proactive_communications"] = "completed"
     critical_failure = cide_failed
     noncritical_failure = stage_statuses["proactive_communications"] == "failed_noncritical"
