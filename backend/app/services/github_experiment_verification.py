@@ -1,0 +1,138 @@
+"""Independent GitHub Actions verification for learning experiment evidence.
+
+Only the canonical SolenOS backend repository and its main-branch backend
+validation workflow are accepted. Verification fails closed on API errors,
+missing artifacts, stale/mismatched SHAs, unsuccessful jobs or test outcomes.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import urllib.error
+import urllib.request
+import zipfile
+from datetime import datetime, timezone
+
+REPOSITORY = "getmycareos-star/SolenOS_backend"
+WORKFLOW_NAME = "Backend tests — main validation"
+WORKFLOW_PATH = ".github/workflows/backend-tests.yml"
+API_ROOT = "https://api.github.com"
+
+
+class GitHubEvidenceError(ValueError):
+    pass
+
+
+def _api_json(path: str):
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "SolenOS-learning-evidence-verifier",
+    }
+    token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(API_ROOT + path, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise GitHubEvidenceError("GitHub verification service is unavailable.") from exc
+
+
+def _artifact_zip(artifact_id: int) -> bytes:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "SolenOS-learning-evidence-verifier",
+    }
+    token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(
+        f"{API_ROOT}/repos/{REPOSITORY}/actions/artifacts/{artifact_id}/zip",
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.read()
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise GitHubEvidenceError("GitHub test evidence artifact could not be downloaded.") from exc
+
+
+def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> dict:
+    """Return independently verified metadata or raise GitHubEvidenceError."""
+    if evidence.repository != REPOSITORY:
+        raise GitHubEvidenceError("Evidence repository is not the trusted SolenOS repository.")
+    if evidence.workflow_name != WORKFLOW_NAME:
+        raise GitHubEvidenceError("Only the canonical backend validation workflow is accepted.")
+
+    run = _api_json(f"/repos/{REPOSITORY}/actions/runs/{evidence.workflow_run_id}")
+    if run.get("repository", {}).get("full_name", REPOSITORY).lower() != REPOSITORY.lower():
+        raise GitHubEvidenceError("Workflow run belongs to a different repository.")
+    if run.get("path") != WORKFLOW_PATH or run.get("name") != WORKFLOW_NAME:
+        raise GitHubEvidenceError("Workflow run does not match the trusted workflow definition.")
+    if run.get("head_branch") != "main" or run.get("event") not in {"push", "workflow_dispatch"}:
+        raise GitHubEvidenceError("Evidence must come from a main-branch backend validation run.")
+    if run.get("head_sha") != evidence.commit_sha:
+        raise GitHubEvidenceError("Workflow run commit SHA does not match submitted evidence.")
+    if run.get("status") != "completed" or run.get("conclusion") != "success":
+        raise GitHubEvidenceError("GitHub does not report this workflow run as successful.")
+    if run.get("created_at") and evidence.completed_at < datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")):
+        raise GitHubEvidenceError("Evidence completion predates the workflow run.")
+
+    jobs_payload = _api_json(f"/repos/{REPOSITORY}/actions/runs/{evidence.workflow_run_id}/jobs?per_page=100")
+    jobs = jobs_payload.get("jobs", [])
+    test_job = next((job for job in jobs if job.get("name") == "test"), None)
+    if not test_job or test_job.get("status") != "completed" or test_job.get("conclusion") != "success":
+        raise GitHubEvidenceError("The backend test job did not complete successfully.")
+    if test_job.get("head_sha") and test_job["head_sha"] != evidence.commit_sha:
+        raise GitHubEvidenceError("Backend test job ran against a different commit.")
+
+    artifacts = _api_json(f"/repos/{REPOSITORY}/actions/runs/{evidence.workflow_run_id}/artifacts?per_page=100")
+    expected_artifact_name = f"solenos-quality-contract-tests-{evidence.commit_sha}"
+    artifact = next((
+        item for item in artifacts.get("artifacts", [])
+        if item.get("name") == expected_artifact_name and not item.get("expired")
+    ), None)
+    if not artifact:
+        raise GitHubEvidenceError("The exact-commit quality test artifact is missing or expired.")
+
+    archive = zipfile.ZipFile(io.BytesIO(_artifact_zip(int(artifact["id"]))))
+    report_file = next((name for name in archive.namelist() if name.endswith("quality-test-results.json")), None)
+    if not report_file:
+        raise GitHubEvidenceError("The quality test artifact contains no test-results report.")
+    report = json.loads(archive.read(report_file).decode("utf-8"))
+    if report.get("artifact_type") != "solenos_quality_contract_test_results":
+        raise GitHubEvidenceError("The uploaded test report has an unsupported schema.")
+    if report.get("commit_sha") != evidence.commit_sha or int(report.get("workflow_run_id") or 0) != evidence.workflow_run_id:
+        raise GitHubEvidenceError("The test report is not bound to this exact workflow run and commit.")
+    if report.get("overall_result") != "passed":
+        raise GitHubEvidenceError("The exact-commit quality test report is not fully passing.")
+
+    results = report.get("test_results")
+    if not isinstance(results, dict):
+        raise GitHubEvidenceError("The quality test report has no exact test-result map.")
+    requested = set(required_test_ids)
+    missing = sorted(requested - results.keys())
+    failed = sorted(test_id for test_id in requested if results.get(test_id) != "passed")
+    if missing or failed:
+        raise GitHubEvidenceError("One or more submitted test IDs are missing or not passed.")
+
+    completed_at = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+    return {
+        "verified": True,
+        "repository": REPOSITORY,
+        "workflow_path": WORKFLOW_PATH,
+        "workflow_name": WORKFLOW_NAME,
+        "workflow_run_id": evidence.workflow_run_id,
+        "commit_sha": evidence.commit_sha,
+        "run_conclusion": "success",
+        "completed_at": completed_at.isoformat(),
+        "verified_at": datetime.now(timezone.utc).isoformat(),
+        "artifact_name": expected_artifact_name,
+        "artifact_id": artifact["id"],
+        "verified_test_count": len(requested),
+        "verified_test_ids": sorted(requested),
+    }
