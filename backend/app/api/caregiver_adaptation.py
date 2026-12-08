@@ -272,7 +272,7 @@ def _validate_capacity_state(value: dict[str, Any]) -> None:
 
 
 EVENT_DATA_ALLOWED = {
-    "capacity_check_in": {"capacity", "available_time", "sleep", "support_available", "emotional_exhaustion", "stress_overwhelm", "care_confidence", "condition_understanding", "responsibility_difficulty", "respite_need"},
+    "capacity_check_in": {"capacity", "available_time", "sleep", "support_available", "emotional_exhaustion", "stress_overwhelm", "care_confidence", "condition_understanding", "responsibility_difficulty", "respite_need", "report_action", "target_event_id"},
     "burden_source_reported": {"source", "intensity"},
     "support_changed": {"change", "support_available"},
     "responsibility_changed": {"responsibility", "change"},
@@ -295,6 +295,7 @@ EVENT_VALUE_ALLOWLIST = {
     "sleep": {"severely_disrupted", "disrupted", "adequate", "unknown"},
     "support_available": {"none", "limited", "reliable", "unknown"},
     "intensity": {"low", "moderate", "high", "unknown"},
+    "report_action": {"correct", "withdraw"},
     "source": {"night_supervision", "medication", "appointments", "administration", "family_coordination", "employment", "physical_care", "emotional_strain", "other"},
     "change": {"increased", "decreased", "started", "stopped", "unchanged"},
     "responsibility": {"daily_care", "medication", "appointments", "documents", "supervision", "transport", "other"},
@@ -312,6 +313,12 @@ def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
     if not value or set(value) - allowed_keys or not EVENT_DATA_REQUIRED[event_type].issubset(value):
         raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
     for key, item in value.items():
+        if key == "target_event_id":
+            try:
+                uuid.UUID(str(item))
+            except (TypeError, ValueError, AttributeError):
+                raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
+            continue
         if (
             key not in EVENT_VALUE_ALLOWLIST
             or isinstance(item, (dict, list))
@@ -462,6 +469,28 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
         raise HTTPException(status_code=422, detail="This update type is not supported.")
     _validate_small_json(payload.event_data)
     _validate_event_data(payload.event_type, payload.event_data)
+    action = payload.event_data.get("report_action")
+    target_event_id = payload.event_data.get("target_event_id")
+    if action is not None or target_event_id is not None:
+        if payload.event_type != "capacity_check_in" or action not in {"correct", "withdraw"} or not target_event_id:
+            raise HTTPException(status_code=422, detail="This report correction is not supported.")
+        target = db.query(CaregiverAdaptationEvent).filter_by(
+            id=str(target_event_id), person_id=person_id, caregiver_id=caregiver_id,
+            event_type="capacity_check_in", source="caregiver_report",
+        ).first()
+        if target is None or target.event_data.get("report_action") == "withdraw":
+            raise HTTPException(status_code=404, detail="The report could not be found.")
+        existing_marker = db.query(CaregiverAdaptationEvent).filter(
+            CaregiverAdaptationEvent.person_id == person_id,
+            CaregiverAdaptationEvent.caregiver_id == caregiver_id,
+            CaregiverAdaptationEvent.event_data["target_event_id"].as_string() == str(target_event_id),
+        ).first()
+        if existing_marker is not None:
+            raise HTTPException(status_code=409, detail="That report has already been corrected or withdrawn. Review the latest report instead.")
+        if action == "withdraw" and set(payload.event_data) != {"capacity", "report_action", "target_event_id"}:
+            raise HTTPException(status_code=422, detail="A withdrawal cannot include replacement answers.")
+        if action == "correct" and not (set(payload.event_data) - {"capacity", "report_action", "target_event_id"}):
+            raise HTTPException(status_code=422, detail="Add at least one corrected answer.")
     occurred_at = payload.occurred_at or datetime.now(timezone.utc)
     if occurred_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
