@@ -129,6 +129,7 @@ def _person_voice_attribution_from_row(row: dict[str, Any]) -> dict[str, Any] | 
         "source_kind": source_kind or "unknown",
         "contributor_label": str(source_context.get("contributor_label") or "")[:160] or None,
         "communication_method": source_context.get("communication_method"),
+        "communication_certainty": source_context.get("communication_certainty"),
         "support_used": source_context.get("support_used") or source_context.get("support_provided"),
         "record_kind": source_context.get("record_kind"),
         "decision_under_consideration": source_context.get("decision_under_consideration"),
