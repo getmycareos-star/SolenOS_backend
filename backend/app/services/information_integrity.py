@@ -13,7 +13,9 @@ from typing import Any
 
 from sqlalchemy import func
 
-from app.models.care import Evidence, CareEvent, Correction
+from app.models.care import Caregiver, Evidence, CareEvent, Correction
+from app.models.collaboration import ConversationMessage, ConversationSession
+from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.care_continuity import (
     CareAssertion, CareContinuityExecutionReceipt, CareStateRevision,
     EvidenceClaimDependency, EvidenceFreshnessAssessment, EvidenceReviewRecord,
@@ -133,17 +135,81 @@ def build_information_integrity_overview(
         )
     valid_evidence_ids = {str(row[0]) for row in evidence_rows}
     missing_evidence_references = sorted(referenced_evidence_ids - valid_evidence_ids)
+
+    assertion_source_event_ids = {
+        str(row.source_event_id) for row in assertions if row.source_event_id
+    }
+    valid_assertion_source_event_ids = {
+        str(row[0]) for row in db.query(CareEvent.id).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.id.in_(list(assertion_source_event_ids or {"__none__"})),
+        ).all()
+    }
+    invalid_assertion_source_event_ids = assertion_source_event_ids - valid_assertion_source_event_ids
+
+    assertion_source_conversation_ids = {
+        str(row.source_conversation_id) for row in assertions if row.source_conversation_id
+    }
+    valid_assertion_source_conversation_ids = {
+        str(row[0]) for row in db.query(ConversationSession.id).filter(
+            ConversationSession.person_id == person_id,
+            ConversationSession.id.in_(list(assertion_source_conversation_ids or {"__none__"})),
+        ).all()
+    }
+    invalid_assertion_source_conversation_ids = (
+        assertion_source_conversation_ids - valid_assertion_source_conversation_ids
+    )
+
+    assertion_source_message_ids = {
+        str(row.source_message_id) for row in assertions if row.source_message_id
+    }
+    valid_assertion_source_message_ids = {
+        str(row[0]) for row in db.query(ConversationMessage.id)
+        .join(ConversationSession, ConversationMessage.session_id == ConversationSession.id)
+        .filter(
+            ConversationSession.person_id == person_id,
+            ConversationMessage.id.in_(list(assertion_source_message_ids or {"__none__"})),
+        ).all()
+    }
+    invalid_assertion_source_message_ids = (
+        assertion_source_message_ids - valid_assertion_source_message_ids
+    )
+
+    assertion_source_proposal_ids = {
+        str(row.source_proposal_id) for row in assertions if row.source_proposal_id
+    }
+    valid_assertion_source_proposal_ids = {
+        str(row[0]) for row in db.query(AIOutputLCRProposal.id).filter(
+            AIOutputLCRProposal.person_id == person_id,
+            AIOutputLCRProposal.id.in_(list(assertion_source_proposal_ids or {"__none__"})),
+        ).all()
+    }
+    invalid_assertion_source_proposal_ids = (
+        assertion_source_proposal_ids - valid_assertion_source_proposal_ids
+    )
+
+    assertion_creator_ids = {
+        str(row.created_by_caregiver_id) for row in assertions if row.created_by_caregiver_id
+    }
+    valid_assertion_creator_ids = {
+        str(row[0]) for row in db.query(Caregiver.id).filter(
+            Caregiver.person_id == person_id,
+            Caregiver.id.in_(list(assertion_creator_ids or {"__none__"})),
+        ).all()
+    }
+    invalid_assertion_creator_ids = assertion_creator_ids - valid_assertion_creator_ids
+
     assertions_without_source_anchor = sum(
         1 for row in active_assertions
-        if not (row.evidence_ids or [])
-        and not row.source_event_id
-        and not row.source_conversation_id
-        and not row.source_message_id
-        and not row.source_proposal_id
+        if not (set(str(value) for value in (row.evidence_ids or []) if value) & valid_evidence_ids)
+        and str(row.source_event_id or "") not in valid_assertion_source_event_ids
+        and str(row.source_conversation_id or "") not in valid_assertion_source_conversation_ids
+        and str(row.source_message_id or "") not in valid_assertion_source_message_ids
+        and str(row.source_proposal_id or "") not in valid_assertion_source_proposal_ids
         and not (
             str(row.assertion_status or "").casefold() in {"accepted", "caregiver_reviewed"}
             and str(row.epistemic_state or "reported").casefold() == "reported"
-            and bool(row.created_by_caregiver_id)
+            and str(row.created_by_caregiver_id or "") in valid_assertion_creator_ids
             and bool(str(row.source_label or "").strip())
             and bool(str(row.source_text or "").strip())
         )
@@ -532,21 +598,6 @@ def build_information_integrity_overview(
         )
     )
 
-    assertion_source_event_ids = {
-        str(row.source_event_id) for row in active_assertions if row.source_event_id
-    }
-    valid_assertion_source_event_ids = set()
-    if assertion_source_event_ids:
-        valid_assertion_source_event_ids = {
-            str(row[0]) for row in db.query(CareEvent.id).filter(
-                CareEvent.person_id == person_id,
-                CareEvent.id.in_(list(assertion_source_event_ids)),
-            ).all()
-        }
-    invalid_assertion_source_event_ids = sorted(
-        assertion_source_event_ids - valid_assertion_source_event_ids
-    )
-
     evidence_references_by_family = {
         "assertions": referenced_evidence_ids,
         "care_event_evidence": {
@@ -663,8 +714,15 @@ def build_information_integrity_overview(
         warnings.append("One or more purpose-specific evidence completeness assessments are partial, missing, or undetermined.")
     if invalid_dependency_edges:
         warnings.append("One or more claim dependency edges do not resolve inside this person's record.")
-    if invalid_evidence_reference_total or invalid_assertion_source_event_ids:
-        warnings.append("One or more source families reference evidence or events that are missing or belong to another care record.")
+    if (
+        invalid_evidence_reference_total
+        or invalid_assertion_source_event_ids
+        or invalid_assertion_source_conversation_ids
+        or invalid_assertion_source_message_ids
+        or invalid_assertion_source_proposal_ids
+        or invalid_assertion_creator_ids
+    ):
+        warnings.append("One or more assertion source or actor references are missing or belong to another care record.")
     if unassessed_independence:
         warnings.append("Some recorded source relationships have unknown or unclassified independence; they must not be counted as independent corroboration.")
     if pending_receipts:
@@ -711,9 +769,29 @@ def build_information_integrity_overview(
             },
             "unresolvable_references_by_source_family": invalid_evidence_references_by_family,
             "unresolvable_reference_total_across_families": invalid_evidence_reference_total,
-            "assertion_source_event_references": len(assertion_source_event_ids),
-            "unresolvable_assertion_source_event_references": len(invalid_assertion_source_event_ids),
-            "interpretation_limit": "Unresolvable means the evidence or event ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
+            "assertion_source_references": {
+                "event": {
+                    "examined": len(assertion_source_event_ids),
+                    "unresolvable": len(invalid_assertion_source_event_ids),
+                },
+                "conversation": {
+                    "examined": len(assertion_source_conversation_ids),
+                    "unresolvable": len(invalid_assertion_source_conversation_ids),
+                },
+                "message": {
+                    "examined": len(assertion_source_message_ids),
+                    "unresolvable": len(invalid_assertion_source_message_ids),
+                },
+                "proposal": {
+                    "examined": len(assertion_source_proposal_ids),
+                    "unresolvable": len(invalid_assertion_source_proposal_ids),
+                },
+                "creator_caregiver": {
+                    "examined": len(assertion_creator_ids),
+                    "unresolvable": len(invalid_assertion_creator_ids),
+                },
+            },
+            "interpretation_limit": "Unresolvable means the source or actor ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
         },
         "assertions": {
             "examined": len(assertions),
