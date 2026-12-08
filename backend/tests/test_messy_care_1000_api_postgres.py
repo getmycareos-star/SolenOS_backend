@@ -2125,3 +2125,44 @@ def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_as
             assert f"integrity-foreign-evidence-{suffix}" not in str(result)
     finally:
         engine.dispose()
+
+
+def test_postgres_integrity_overview_marks_care_event_truncation_as_attention_required():
+    """A bounded care-event inventory must never yield a clean-looking status."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    person_id = f"integrity-truncation-person-{suffix}"
+    caregiver_id = f"integrity-truncation-caregiver-{suffix}"
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Truncation test person"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Reporter",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            db.add_all([
+                CareEvent(
+                    id=f"integrity-event-a-{suffix}", person_id=person_id,
+                    event_type="care_note", title="First event",
+                    created_by_caregiver_id=caregiver_id,
+                ),
+                CareEvent(
+                    id=f"integrity-event-b-{suffix}", person_id=person_id,
+                    event_type="care_note", title="Second event",
+                    created_by_caregiver_id=caregiver_id,
+                ),
+            ])
+            db.commit()
+            result = build_information_integrity_overview(db, person_id, limit=1)
+            assert result["care_events"]["examined"] == 1
+            assert result["coverage"]["truncated"] is True
+            assert result["status"] == "attention_required"
+            assert any(
+                "reached the requested bound" in warning
+                for warning in result["warnings"]
+            )
+    finally:
+        engine.dispose()
