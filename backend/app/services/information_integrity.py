@@ -18,7 +18,7 @@ from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.care_continuity import (
     CareAssertion, CareContinuityExecutionReceipt, CareStateRevision,
-    EvidenceClaimDependency, EvidenceFreshnessAssessment, EvidenceReviewRecord,
+    EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceFreshnessAssessment, EvidenceReviewRecord,
     EvidenceCompletenessAssessment, EvidenceObservation,
     EvidenceSourceRelationship, TRACKED_TABLES,
 )
@@ -136,6 +136,22 @@ def build_information_integrity_overview(
         row for row in assertions
         if str(row.assertion_status or "").casefold() not in _TERMINAL_ASSERTION_STATES
     ]
+
+    claim_assessments = (
+        db.query(EvidenceClaimAssessment)
+        .filter(EvidenceClaimAssessment.person_id == person_id)
+        .order_by(EvidenceClaimAssessment.created_at.desc(), EvidenceClaimAssessment.id.desc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    claim_assessments_truncated = len(claim_assessments) > bounded_limit
+    claim_assessments = claim_assessments[:bounded_limit]
+    claim_assessment_evidence_ids = {
+        str(link.get("evidence_id"))
+        for row in claim_assessments
+        for link in (row.evidence_links or [])
+        if isinstance(link, dict) and link.get("evidence_id")
+    }
 
     referenced_evidence_ids = {
         str(value)
@@ -614,6 +630,7 @@ def build_information_integrity_overview(
 
     evidence_references_by_family = {
         "assertions": referenced_evidence_ids,
+        "claim_assessments": claim_assessment_evidence_ids,
         "care_event_evidence": {
             str(value) for row in care_event_inventory
             for value in (row.evidence_ids or []) if value
@@ -677,6 +694,34 @@ def build_information_integrity_overview(
             Caregiver.id.in_(list(relationship_reviewer_ids or {"__none__"})),
         ).all()
     }
+    claim_assessment_claim_ids = {
+        str(row.claim_id) for row in claim_assessments if row.claim_id
+    }
+    valid_claim_assessment_claim_ids = {
+        str(row[0]) for row in db.query(CareAssertion.id).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(list(claim_assessment_claim_ids or {"__none__"})),
+        ).all()
+    }
+    claim_assessment_reviewer_ids = {
+        str(row.reviewed_by_caregiver_id)
+        for row in claim_assessments if row.reviewed_by_caregiver_id
+    }
+    valid_claim_assessment_reviewer_ids = {
+        str(row[0]) for row in db.query(Caregiver.id).filter(
+            Caregiver.person_id == person_id,
+            Caregiver.id.in_(list(claim_assessment_reviewer_ids or {"__none__"})),
+        ).all()
+    }
+    invalid_claim_assessment_claims = sum(
+        1 for row in claim_assessments
+        if str(row.claim_id) not in valid_claim_assessment_claim_ids
+    )
+    invalid_claim_assessment_reviewers = sum(
+        1 for row in claim_assessments
+        if not row.reviewed_by_caregiver_id
+        or str(row.reviewed_by_caregiver_id) not in valid_claim_assessment_reviewer_ids
+    )
     invalid_source_relationship_ids = [
         str(row.id) for row in source_relationships
         if str(row.source_evidence_id) not in all_valid_person_evidence
@@ -766,6 +811,8 @@ def build_information_integrity_overview(
         warnings.append("One or more claim dependency edges do not resolve inside this person's record.")
     if invalid_source_relationship_ids:
         warnings.append("One or more source relationships have an evidence endpoint or reviewer outside this person's care record; those relationships are excluded from independence assessment.")
+    if invalid_claim_assessment_claims or invalid_claim_assessment_reviewers:
+        warnings.append("One or more claim assessments have an unresolved or cross-person claim/reviewer reference.")
     if (
         invalid_evidence_reference_total
         or invalid_assertion_source_event_ids
@@ -846,6 +893,14 @@ def build_information_integrity_overview(
                 },
             },
             "interpretation_limit": "Unresolvable means the source or actor ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
+        },
+        "claim_assessments": {
+            "examined": len(claim_assessments),
+            "truncated": claim_assessments_truncated,
+            "unresolvable_or_cross_person_claim_references": invalid_claim_assessment_claims,
+            "unresolvable_or_cross_person_reviewer_references": invalid_claim_assessment_reviewers,
+            "evidence_references": len(claim_assessment_evidence_ids),
+            "interpretation_limit": "A claim assessment is not treated as proof of claim truth; every linked evidence item and reviewer must resolve inside this person's care record.",
         },
         "assertions": {
             "examined": len(assertions),
