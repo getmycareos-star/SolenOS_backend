@@ -29,7 +29,7 @@ Persist usage events and feedback only when all of the following are true for th
 2. The consent record is not revoked.
 3. Required medical, privacy, multi-caregiver and no-advertising acknowledgements are all true.
 
-The backend is authoritative. Client-side consent checks improve user experience but never replace backend enforcement.
+The backend is authoritative. Client-side consent checks improve user experience but never replace backend enforcement. Internal learning reviewers use individually issued opaque credentials; only token hashes are stored. Roles are `read_only`, `reviewer` and `admin`; only `reviewer` and `admin` may perform write operations. Credentials expire (default CLI provisioning: 90 days) and can be revoked individually or by reviewer ID.
 
 Event idempotency and recurrence signals are scoped by both care-recipient and caregiver identity. A caregiver must not see another caregiver's learning summary or feedback.
 
@@ -62,10 +62,10 @@ When consent is withdrawn, delete that caregiver's usage events, feedback, recur
 | Unattended aggregation | Implemented as the same opt-in maintenance loop and as a one-shot script. Not enabled by this code. |
 | Feedback de-identification (`app/services/learning_deidentification.py`) | Implemented as fail-closed heuristic screening. Not anonymisation. |
 | Experiment lifecycle (`app/services/learning_experiments.py`) | Implemented: immutable baseline, design gates, structured evidence. |
-| Reviewer console (frontend) | **Not built.** Blocked on an internal identity provider and server-side secret (see below). |
+| Reviewer identity/API credentials | **Implemented on main.** Individually issued high-entropy credentials are stored as SHA-256 hashes, have reviewer IDs, roles, expiry and individual revocation. Read-only credentials cannot mutate review state. Legacy shared env-token authentication is accepted only under `APP_ENV=test`. |\n| Reviewer console (frontend) | **Not built.** The backend now supports individual reviewer credentials, but the frontend still needs a server-side login/proxy, secure HttpOnly session cookie, CSRF protection, endpoint allowlist and reviewer UI. No credential may be placed in browser JavaScript, local storage or a `NEXT_PUBLIC_` variable. |
 | Enabling the worker, setting env vars, applying migration `20261208_01_learn_maint` | **Configured outside code.** No migration or deployment has been performed by this change. |
 | CI wiring of `tests/test_learning_maintenance_postgres.py` into `.github/workflows/postgres-migration-validation.yml` | **Implemented on main.** The PostgreSQL migration workflow runs the maintenance suite after the continuous-learning PostgreSQL suite. The test module also refuses to run destructive cleanup unless `APP_ENV=test`, the target is PostgreSQL, the database name contains `test`, and the host is local. CI result must still be checked for each exact commit. |
-| GitHub verification of evidence commit/run/tests | **Not implemented**; evidence is shape-validated and hash-bound only. |
+| GitHub verification of evidence commit/run/tests | **Implemented for the canonical `Backend tests — main validation` workflow.** Verification queries GitHub for the exact main-branch run, checks the test job, downloads the exact-SHA quality report artifact and checks each submitted test node ID is recorded as passed. Other workflows are rejected until they publish equivalent exact-run evidence. |
 
 Nothing in this document claims a production deployment, a passing production migration or a running worker.
 
@@ -86,7 +86,7 @@ Mechanics: each batch deletes (or scrubs) up to `SOLENOS_LEARNING_RETENTION_BATC
 
 ## Unattended maintenance contract
 
-There was no general scheduler in the backend; existing background work is a set of asyncio loops started from `lifespan` in `app/main.py`. The learning loop follows that pattern and is **off unless `SOLENOS_LEARNING_MAINTENANCE_ENABLED=true`**, so deploying the code never begins deleting data on its own.
+There was no general scheduler in the backend; existing background work is a set of asyncio loops started from `lifespan` in `app/main.py`. The learning loop follows that pattern and is **off unless `SOLENOS_LEARNING_MAINTENANCE_ENABLED=true` and explicit retention-policy sign-off metadata is present**. This prevents deployment from silently beginning data deletion and blocks activation until the retention windows have been reviewed.
 
 - Each cycle runs retention, then aggregation. Interval: `SOLENOS_LEARNING_MAINTENANCE_INTERVAL_SECONDS` (default 21600, clamped to 300-86400).
 - Singleton across replicas: each job takes a PostgreSQL session advisory lock on a dedicated connection; a replica that cannot take it records nothing and skips. The lock is released on crash because the connection ends.
@@ -96,7 +96,7 @@ There was no general scheduler in the backend; existing background work is a set
 - Heartbeat: worker name `learning_maintenance` in `operational_worker_heartbeats`.
 - One-shot alternative for an external scheduler: `python scripts/run_learning_maintenance.py` (exit 1 if a job failed). It uses whatever `DATABASE_URL` is set.
 
-Configured outside code (not done by this change): applying the Alembic migration, setting `SOLENOS_LEARNING_MAINTENANCE_ENABLED` or creating a cron service for the one-shot script, setting the reviewer token and id, and alerting on the heartbeat or on failed runs.
+Configured outside code (not done by this change): obtain privacy/legal approval for retention windows; record `SOLENOS_LEARNING_RETENTION_POLICY_APPROVED=true`, `SOLENOS_LEARNING_RETENTION_POLICY_APPROVED_BY`, timezone-aware `SOLENOS_LEARNING_RETENTION_POLICY_APPROVED_AT`, and `SOLENOS_LEARNING_RETENTION_POLICY_VERSION`; apply the Alembic migration through the normal release process; run `python scripts/preflight_learning_maintenance.py` against the exact target; then set `SOLENOS_LEARNING_MAINTENANCE_ENABLED=true` or create a cron service for the one-shot script. Configure heartbeat/failure alerting. No production settings are changed by source commits.
 
 ## De-identification
 
@@ -112,7 +112,7 @@ A proposal (`learning_improvements`) records an immutable baseline: `baseline_me
 - Testing can start only inside the approved window.
 - Verified requires measured results, a note, every guardrail metric present and within limit, no stop condition reached, and a structured `verification_evidence` record: repository, 40-hex commit SHA, workflow name and run id, conclusion `success`, completion time at or after the window start, and one or more `backend/tests/...::test` ids with outcome `passed`. The evidence, results and baseline hash are bound into `evidence_binding_sha256`. A free-form `verification_artifact_ref` is no longer evidence.
 - If the aggregate population changes (withdrawal, recomputation) or falls below k, proposals derived from it are deleted and an audit event `learning.improvements_invalidated` records the count. This includes verified proposals; their audit trail remains.
-- Every transition is audited. The backend does not call GitHub: a reviewer could submit a well-formed but false commit or run id. A single shared reviewer token also cannot enforce two-person approval; `approved_by` records the configured reviewer id.
+- Every transition is audited. The backend independently calls the GitHub REST API for the canonical backend validation workflow, checks the run SHA/branch/conclusion, requires the successful `test` job, downloads the exact-SHA quality-contract artifact, and verifies every submitted test node ID is marked passed. The verifier fails closed on API errors, missing/expired artifacts, mismatched SHAs or incomplete test reports. This currently supports only the canonical backend validation workflow; do not submit evidence from a different workflow. `approved_by` records the individual reviewer ID. Two-person approval is not yet enforced.
 - A verified experiment is not permission to change clinical logic or models; those need their own evaluation and release approval.
 
 ## Reviewer console: blocked
@@ -132,10 +132,10 @@ No console was built. The frontend is a Next.js app whose only identity is an an
 
 - Run the PostgreSQL migration chain before enabling the subsystem.
 - Run `tests/test_continuous_learning_postgres.py` against migrated PostgreSQL.
-- Keep `SOLENOS_LEARNING_REVIEWER_TOKEN` at least 32 characters and configure a non-empty `SOLENOS_LEARNING_REVIEWER_ID`. Do not put either value in source control.
+- Provision individual reviewer credentials with `python scripts/manage_learning_reviewers.py`; never use the legacy shared environment token outside explicit test mode. Keep raw reviewer credentials out of source control, browser bundles, local storage and chat.
 - Reviewer operations are audit logged.
 - Aggregation can still be triggered by a reviewer (`POST /reviewer/aggregate`); the unattended loop is opt-in. No production model-training job exists.
 - The feedback screen is heuristic and does not guarantee de-identification. Do not describe redaction as anonymization.
-- Run `tests/test_learning_maintenance_postgres.py` against migrated PostgreSQL as well as the continuous-learning tests.
+- Run `tests/test_learning_maintenance_postgres.py`, `tests/test_github_experiment_verification.py` and `tests/test_learning_maintenance_policy_gate.py` against the intended CI test environment, in addition to the continuous-learning tests. Before activation, run `python scripts/preflight_learning_maintenance.py`; it is read-only and fails unless PostgreSQL is at the repository migration head, retention settings validate, attributable sign-off is present and maintenance is explicitly enabled.
 - A successful Git commit is not evidence of a successful PostgreSQL migration, passing CI, or production deployment.
 
