@@ -319,11 +319,11 @@ def _caregiver_demand_reconciliation(
     ]
     unresolved_loops = [
         row for row in open_loops
-        if _clean(getattr(row, "status", None), limit=40) not in {"resolved", "completed", "cancelled", "closed"}
+        if _clean(_enum_value(getattr(row, "status", None)), limit=40) not in {"resolved", "completed", "cancelled", "closed"}
     ]
     high_priority = [
         row for row in unresolved_loops
-        if _clean(getattr(row, "priority", None), limit=16) in {"critical", "high", "urgent"}
+        if _clean(_enum_value(getattr(row, "priority", None)), limit=16) in {"critical", "high", "urgent"}
     ]
     due_loops = []
     for row in unresolved_loops:
