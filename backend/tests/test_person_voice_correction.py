@@ -657,6 +657,32 @@ def test_postgres_ai_person_voice_interpretation_is_inferred_and_review_required
     assert assertion["source_context"]["person_expression"] is None
     assert assertion["source_context"]["assent_inferred"] is False
 
+    accepted = client.patch(
+        f"/api/v1/care-continuity/assertions/{assertion['id']}/status",
+        headers=headers,
+        json={
+            "person_id": _session["person"]["id"],
+            "assertion_status": "accepted",
+            "expected_assertion_status": "review_required",
+            "expected_asserted_value": assertion["asserted_value"],
+            "review_after_days": 90,
+        },
+    )
+    assert accepted.status_code == 422, accepted.text
+    withdrawn = client.patch(
+        f"/api/v1/care-continuity/assertions/{assertion['id']}/status",
+        headers=headers,
+        json={
+            "person_id": _session["person"]["id"],
+            "assertion_status": "withdrawn",
+            "expected_assertion_status": "review_required",
+            "expected_asserted_value": assertion["asserted_value"],
+            "reason": "This AI interpretation is not supported by the person's own words.",
+        },
+    )
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["assertion_status"] == "withdrawn"
+
 
 def test_postgres_person_voice_observable_expression_requires_explicit_certainty():
     client = TestClient(app)
