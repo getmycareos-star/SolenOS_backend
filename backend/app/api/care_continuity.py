@@ -6443,8 +6443,8 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             )).mappings().one()
             response = _jsonable(dict(updated))
             response["change_intelligence_status"] = (
-            "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction" else "available"
-        )
+                "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction" else "available"
+            )
             response["care_continuity_execution"] = execution
             return response
         except HTTPException:
@@ -6591,7 +6591,9 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             assertions.c.person_id == person_id,
         )).mappings().one()
         response = _jsonable(dict(updated))
-        response["change_intelligence_status"] = "available"
+        response["change_intelligence_status"] = (
+            "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction" else "available"
+        )
         response["care_continuity_execution"] = execution
         return response
     except HTTPException:
