@@ -583,6 +583,11 @@ def correct_person_voice_entry(
                 if source_kind in {"direct_expression", "historical_person_statement"} and payload.communication_method != "not_recorded"
                 else None
             ),
+            "communication_certainty": (
+                payload.communication_certainty
+                if source_kind in {"direct_expression", "historical_person_statement"}
+                else None
+            ),
             "support_used": (
                 (payload.support_used or "").strip() or None
                 if source_kind in {"direct_expression", "historical_person_statement"}
