@@ -1704,7 +1704,6 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
             stage_statuses=stage_statuses,
         )
         execution_status = dict(execution["stages"])
-        execution_status["reconciliation"] = "completed"
         if analysis_persisted and analysis_id:
             persisted_analysis = db.query(CaptureAnalysisModel).filter(
                 CaptureAnalysisModel.id == analysis_id,
@@ -1715,8 +1714,14 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 persisted_analysis.execution_status = dict(execution_status)
                 db.add(persisted_analysis)
         db.commit()
-        execution["stages"]["reconciliation"] = "completed"
-        change_intelligence_status = "available"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
+            execution["lifecycle_status"] = "committed"
+        change_intelligence_status = (
+            "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction"
+            else "available"
+        )
         try:
             projection = build_lcr_context(
                 db,
