@@ -951,6 +951,114 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
         _close_postgres_conversation_db(engine, connection, schema)
 
 
+
+def test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserves_alternative_support():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        now = datetime.now(UTC)
+        with Session(bind=connection) as db:
+            db.add(Person(id="temporal-lineage-person", name="Care recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id="temporal-lineage-caregiver", name="Caregiver",
+                relationship="family", person_id="temporal-lineage-person",
+            ))
+            db.flush()
+
+            def assertion(claim_id, recorded_days_ago, value):
+                return CareAssertion(
+                    id=claim_id, person_id="temporal-lineage-person",
+                    subject_type="person", subject_id="temporal-lineage-person",
+                    field="sleep_pattern", assertion_kind="reported_state",
+                    asserted_value=value, source_label="Caregiver report",
+                    source_text=f"Caregiver reported: {value}.", evidence_ids=[],
+                    assertion_status="accepted", epistemic_state="reported",
+                    observed_at=now - timedelta(days=recorded_days_ago),
+                    recorded_at=now - timedelta(days=recorded_days_ago),
+                    created_by_caregiver_id="temporal-lineage-caregiver",
+                )
+
+            db.add_all([
+                assertion("source-root", 3, "Root report updated"),
+                assertion("middle-derived", 5, "Derived middle conclusion"),
+                assertion("downstream-derived", 7, "Derived downstream conclusion"),
+                assertion("support-a", 3, "Alternative support A updated"),
+                assertion("support-b", 6, "Alternative support B remains older"),
+                assertion("supported-dependent", 5, "Conclusion with two alternatives"),
+                assertion("support-c", 2, "Alternative support C updated"),
+                assertion("support-d", 1, "Alternative support D updated"),
+                assertion("all-supports-dependent", 5, "Conclusion whose alternatives are both stale"),
+            ])
+            db.flush()
+            db.add_all([
+                EvidenceClaimDependency(
+                    id="edge-middle-root", person_id="temporal-lineage-person",
+                    claim_id="middle-derived", depends_on_claim_id="source-root",
+                    dependency_type="requires", rationale="Middle depends on root",
+                    created_by_caregiver_id="temporal-lineage-caregiver",
+                ),
+                EvidenceClaimDependency(
+                    id="edge-downstream-middle", person_id="temporal-lineage-person",
+                    claim_id="downstream-derived", depends_on_claim_id="middle-derived",
+                    dependency_type="derived_from", rationale="Downstream derives from middle",
+                    created_by_caregiver_id="temporal-lineage-caregiver",
+                ),
+                EvidenceClaimDependency(
+                    id="edge-supported-a", person_id="temporal-lineage-person",
+                    claim_id="supported-dependent", depends_on_claim_id="support-a",
+                    dependency_type="supports", rationale="First alternative support",
+                    created_by_caregiver_id="temporal-lineage-caregiver",
+                ),
+                EvidenceClaimDependency(
+                    id="edge-supported-b", person_id="temporal-lineage-person",
+                    claim_id="supported-dependent", depends_on_claim_id="support-b",
+                    dependency_type="supports", rationale="Second alternative support",
+                    created_by_caregiver_id="temporal-lineage-caregiver",
+                ),
+                EvidenceClaimDependency(
+                    id="edge-all-supports-c", person_id="temporal-lineage-person",
+                    claim_id="all-supports-dependent", depends_on_claim_id="support-c",
+                    dependency_type="supports", rationale="First alternative support",
+                    created_by_caregiver_id="temporal-lineage-caregiver",
+                ),
+                EvidenceClaimDependency(
+                    id="edge-all-supports-d", person_id="temporal-lineage-person",
+                    claim_id="all-supports-dependent", depends_on_claim_id="support-d",
+                    dependency_type="supports", rationale="Second alternative support",
+                    created_by_caregiver_id="temporal-lineage-caregiver",
+                ),
+            ])
+            db.add(CareStateRevision(
+                id="source-root-revision", person_id="temporal-lineage-person",
+                target_type="care_assertions", target_id="source-root",
+                revision_number=1, change_kind="updated",
+                before_state="Earlier root state", after_state="Updated root state",
+                evidence_ids=[], changed_by_caregiver_id="temporal-lineage-caregiver",
+                changed_at=now - timedelta(hours=2),
+            ))
+            db.commit()
+
+            context = build_lcr_context(
+                db, "temporal-lineage-person",
+                caregiver_id="temporal-lineage-caregiver",
+                include_all_history=True, only_sources={"assertions"},
+            )
+
+        items = {
+            row["id"]: row
+            for row in context["sources"]["assertions"]["items"]
+        }
+        assert items["middle-derived"]["dependency_currentness"] == "blocked"
+        assert items["downstream-derived"]["dependency_currentness"] == "blocked"
+        assert items["supported-dependent"]["dependency_currentness"] == "current"
+        assert items["all-supports-dependent"]["dependency_currentness"] == "blocked"
+        assert items["middle-derived"]["information_status"] == "dependent_assertion_not_current"
+        assert items["downstream-derived"]["information_status"] == "dependent_assertion_not_current"
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
+
+
+
 def test_legacy_document_page_gaps_override_available_aggregate_status():
     from app.services.lcr_context import _information_status
 
