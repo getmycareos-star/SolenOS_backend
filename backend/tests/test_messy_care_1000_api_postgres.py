@@ -21,7 +21,8 @@ import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import Caregiver, Person, Evidence
-from app.models.care_continuity import CareAssertion, CareStateRevision
+from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency
+from app.services.information_integrity import build_information_integrity_overview
 from app.models.care import CareEvent
 from app.models.care_continuity import CareRecordRelationship
 from app.services.lcr_context import build_lcr_context, _load_source_schema
@@ -1820,4 +1821,114 @@ def test_postgres_information_integrity_overview_and_history_are_session_scoped(
     finally:
         app.dependency_overrides.clear()
         main_module.SessionLocal = original_session_local
+        engine.dispose()
+
+
+def test_postgres_information_integrity_propagates_corrections_through_dependency_graph():
+    """Real PostgreSQL verifies transitive invalidation and alternative support semantics."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    person_id = f"integrity-graph-person-{suffix}"
+    caregiver_id = f"integrity-graph-caregiver-{suffix}"
+    base = datetime(2026, 12, 1, 8, tzinfo=timezone.utc)
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Integrity dependency test person"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Integrity reviewer",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+
+            specs = [
+                ("root", "original root report", base),
+                ("middle", "derived intermediate conclusion", base + timedelta(hours=1)),
+                ("downstream", "derived downstream conclusion", base + timedelta(hours=3)),
+                ("support_a", "first support source", base),
+                ("support_b", "independent current support", base + timedelta(hours=2)),
+                ("supported", "conclusion with alternative support", base + timedelta(hours=3)),
+                ("support_c", "second support source", base),
+                ("unsupported", "conclusion whose all supports changed", base + timedelta(hours=3)),
+            ]
+            claims = {
+                key: CareAssertion(
+                    id=f"integrity-{key}-{suffix}", person_id=person_id,
+                    subject_type="person", subject_id=person_id, field=key,
+                    asserted_value=value, source_label="Caregiver report",
+                    assertion_status="accepted", epistemic_state="reported",
+                    created_by_caregiver_id=caregiver_id, recorded_at=recorded_at,
+                )
+                for key, value, recorded_at in specs
+            }
+            db.add_all(claims.values())
+            db.flush()
+
+            db.add_all([
+                CareStateRevision(
+                    id=f"integrity-rev-middle-{suffix}", person_id=person_id,
+                    target_type="care_assertions", target_id=claims["middle"].id,
+                    revision_number=2, change_kind="updated",
+                    before_state='{"asserted_value":"old middle"}',
+                    after_state='{"asserted_value":"reviewed middle"}',
+                    changed_at=base + timedelta(hours=2),
+                ),
+                CareStateRevision(
+                    id=f"integrity-rev-root-{suffix}", person_id=person_id,
+                    target_type="care_assertions", target_id=claims["root"].id,
+                    revision_number=2, change_kind="updated",
+                    before_state='{"asserted_value":"original root"}',
+                    after_state='{"asserted_value":"corrected root"}',
+                    changed_at=base + timedelta(hours=4),
+                ),
+                CareStateRevision(
+                    id=f"integrity-rev-support-a-{suffix}", person_id=person_id,
+                    target_type="care_assertions", target_id=claims["support_a"].id,
+                    revision_number=2, change_kind="updated",
+                    before_state='{"asserted_value":"old support"}',
+                    after_state='{"asserted_value":"corrected support"}',
+                    changed_at=base + timedelta(hours=4),
+                ),
+                CareStateRevision(
+                    id=f"integrity-rev-support-c-{suffix}", person_id=person_id,
+                    target_type="care_assertions", target_id=claims["support_c"].id,
+                    revision_number=2, change_kind="updated",
+                    before_state='{"asserted_value":"old support"}',
+                    after_state='{"asserted_value":"corrected support"}',
+                    changed_at=base + timedelta(hours=4),
+                ),
+            ])
+            db.flush()
+
+            edges = [
+                ("middle", "root", "derived_from"),
+                ("downstream", "middle", "derived_from"),
+                ("supported", "support_a", "supports"),
+                ("supported", "support_b", "supports"),
+                ("unsupported", "support_a", "supports"),
+                ("unsupported", "support_c", "supports"),
+            ]
+            db.add_all([
+                EvidenceClaimDependency(
+                    id=f"integrity-edge-{dependent}-{upstream}-{suffix}",
+                    person_id=person_id,
+                    claim_id=claims[dependent].id,
+                    depends_on_claim_id=claims[upstream].id,
+                    dependency_type=relationship,
+                    rationale="PostgreSQL transitive integrity regression.",
+                    created_by_caregiver_id=caregiver_id,
+                )
+                for dependent, upstream, relationship in edges
+            ])
+            db.commit()
+
+            result = build_information_integrity_overview(db, person_id)
+            stale = set(result["dependencies"]["potentially_stale_dependent_claim_ids"])
+            assert claims["middle"].id in stale
+            assert claims["downstream"].id in stale
+            assert claims["unsupported"].id in stale
+            assert claims["supported"].id not in stale
+            assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 3
+    finally:
         engine.dispose()
