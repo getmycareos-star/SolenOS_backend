@@ -20,7 +20,8 @@ from app.main import app
 import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care import Caregiver, Person
+from app.models.care import Caregiver, Person, Evidence
+from app.models.care_continuity import CareAssertion, CareStateRevision
 from app.models.care import CareEvent
 from app.models.care_continuity import CareRecordRelationship
 from app.services.lcr_context import build_lcr_context, _load_source_schema
@@ -1693,4 +1694,130 @@ def test_postgres_relationship_projection_rejects_foreign_or_unresolved_endpoint
             assert by_id[f"rel-foreign-{suffix}"]["target_endpoint_status"] == "not_found_in_same_person"
     finally:
         _load_source_schema.cache_clear()
+        engine.dispose()
+
+
+def test_postgres_information_integrity_overview_and_history_are_session_scoped():
+    """Exercise the new integrity surfaces against real PostgreSQL and HTTP auth."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    owner_id = f"integrity-owner-{suffix}"
+    owner_caregiver_id = f"integrity-owner-caregiver-{suffix}"
+    other_id = f"integrity-other-{suffix}"
+    other_caregiver_id = f"integrity-other-caregiver-{suffix}"
+    owner_token = f"integrity-owner-token-{suffix}"
+    other_token = f"integrity-other-token-{suffix}"
+
+    def override_get_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    original_session_local = main_module.SessionLocal
+    app.dependency_overrides[get_db] = override_get_db
+    main_module.SessionLocal = Session
+    try:
+        with Session() as db:
+            db.add_all([
+                Person(id=owner_id, name="Integrity owner"),
+                Person(id=other_id, name="Separate care recipient"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(
+                    id=owner_caregiver_id, name="Owner caregiver",
+                    relationship="family", person_id=owner_id,
+                ),
+                Caregiver(
+                    id=other_caregiver_id, name="Other caregiver",
+                    relationship="family", person_id=other_id,
+                ),
+            ])
+            db.flush()
+            db.add_all([
+                _primary_access_grant(owner_id, owner_caregiver_id),
+                _primary_access_grant(other_id, other_caregiver_id),
+                AnonymousSession(
+                    id=f"integrity-owner-session-{suffix}", person_id=owner_id,
+                    caregiver_id=owner_caregiver_id,
+                    token_hash=hashlib.sha256(owner_token.encode()).hexdigest(),
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=2),
+                ),
+                AnonymousSession(
+                    id=f"integrity-other-session-{suffix}", person_id=other_id,
+                    caregiver_id=other_caregiver_id,
+                    token_hash=hashlib.sha256(other_token.encode()).hexdigest(),
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=2),
+                ),
+            ])
+            db.flush()
+            db.add(Evidence(
+                id=f"integrity-foreign-evidence-{suffix}", person_id=other_id,
+                type="text", source_text="Private information from another care record.",
+                uploaded_by_caregiver_id=other_caregiver_id,
+            ))
+            db.flush()
+            db.add(CareAssertion(
+                id=f"integrity-owner-claim-{suffix}", person_id=owner_id,
+                subject_type="person", subject_id=owner_id, field="possible_change",
+                asserted_value="possible change", source_label="Caregiver report",
+                source_text="A caregiver reported a possible change.",
+                evidence_ids=[f"integrity-foreign-evidence-{suffix}"],
+                assertion_status="reported", epistemic_state="reported",
+                created_by_caregiver_id=owner_caregiver_id,
+                recorded_at=datetime(2026, 12, 1, 9, tzinfo=timezone.utc),
+            ))
+            db.add(CareStateRevision(
+                id=f"integrity-owner-revision-{suffix}", person_id=owner_id,
+                target_type="care_assertions", target_id=f"integrity-owner-claim-{suffix}",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"earlier caregiver report"}',
+                after_state='{"asserted_value":"corrected caregiver report"}',
+                changed_by_caregiver_id=owner_caregiver_id,
+                changed_at=datetime(2026, 12, 3, 9, tzinfo=timezone.utc),
+            ))
+            db.commit()
+
+        with TestClient(app) as client:
+            owner_headers = {"Authorization": f"Bearer {owner_token}"}
+            overview = client.get(
+                "/api/v1/care-continuity/information-integrity/overview",
+                headers=owner_headers,
+            )
+            assert overview.status_code == 200, overview.text
+            payload = overview.json()
+            assert payload["person_id"] == owner_id
+            assert payload["trust_score"] is None
+            assert payload["assertions"]["missing_or_cross_person_evidence_references"] == 1
+            assert payload["evidence_reference_integrity"]["unresolvable_references_by_source_family"]["assertions"] == 1
+            assert f"integrity-foreign-evidence-{suffix}" not in overview.text
+
+            history = client.get(
+                "/api/v1/care-continuity/information-integrity/history",
+                params={"as_of": "2026-12-02T00:00:00Z"},
+                headers=owner_headers,
+            )
+            assert history.status_code == 200, history.text
+            history_payload = history.json()
+            assert history_payload["person_id"] == owner_id
+            assert history_payload["complete_historical_lcr_snapshot"] is False
+            assert any(
+                item["target_id"] == f"integrity-owner-claim-{suffix}"
+                and item["state_at_as_of"]["asserted_value"] == "earlier caregiver report"
+                for item in history_payload["reconstructed_targets"]
+            )
+
+            other_overview = client.get(
+                "/api/v1/care-continuity/information-integrity/overview",
+                headers={"Authorization": f"Bearer {other_token}"},
+            )
+            assert other_overview.status_code == 200, other_overview.text
+            assert other_overview.json()["person_id"] == other_id
+            assert owner_id not in other_overview.text
+    finally:
+        app.dependency_overrides.clear()
+        main_module.SessionLocal = original_session_local
         engine.dispose()
