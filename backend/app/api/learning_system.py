@@ -315,6 +315,33 @@ def _learning_reviewer_writer(
     return credential.reviewer_id
 
 
+@router.get("/reviewer/profile")
+def learning_reviewer_profile(
+    token: Optional[str] = Header(default=None, alias="X-SolenOS-Learning-Reviewer-Token"),
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    """Return the authenticated reviewer's own identity and role only."""
+    if os.getenv("APP_ENV", "").strip().lower() == "test":
+        expected = os.getenv("SOLENOS_LEARNING_REVIEWER_TOKEN", "").strip()
+        if expected and token == expected:
+            return {"reviewer_id": reviewer_id, "role": "reviewer", "expires_at": None}
+    digest = hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+    credential = db.query(LearningReviewerCredential).filter(
+        LearningReviewerCredential.token_hash == digest,
+        LearningReviewerCredential.revoked_at.is_(None),
+        (LearningReviewerCredential.expires_at.is_(None)
+         | (LearningReviewerCredential.expires_at > datetime.now(timezone.utc))),
+    ).first()
+    if credential is None:
+        raise HTTPException(status_code=401, detail="Reviewer session is no longer valid.")
+    return {
+        "reviewer_id": credential.reviewer_id,
+        "role": credential.role,
+        "expires_at": credential.expires_at,
+    }
+
+
 def _audit_learning_review(db: Session, reviewer_id: str, action: str, target_type: str, target_id: str, metadata: dict):
     db.add(AuditLogEvent(
         actor_id=reviewer_id,
