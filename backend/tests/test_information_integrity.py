@@ -457,10 +457,17 @@ def test_integrity_overview_does_not_expose_foreign_claim_ids_from_dependency_ed
             dependency_type="derived_from", rationale="Invalid cross-person edge.",
             created_by_caregiver_id=owner_caregiver.id,
         ))
+        db.add(EvidenceClaimDependency(
+            id="dependency-owner-to-foreign-edge", person_id=owner.id,
+            claim_id="dependency-owner-claim",
+            depends_on_claim_id="dependency-foreign-claim",
+            dependency_type="derived_from", rationale="Invalid foreign source must not block owner claim.",
+            created_by_caregiver_id=owner_caregiver.id,
+        ))
         db.commit()
 
         result = build_information_integrity_overview(db, owner.id)
-        assert result["dependencies"]["invalid_or_cross_person_edges"] == 1
+        assert result["dependencies"]["invalid_or_cross_person_edges"] == 2
         assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 0
         assert "dependency-foreign-claim" not in str(result)
     finally:
