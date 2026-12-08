@@ -4,6 +4,7 @@ de-identification, reviewer authorization/audit and the experiment lifecycle.
 Requires a migrated PostgreSQL DATABASE_URL (no SQLite fallback, no mocks of the database).
 """
 import os
+import hashlib
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -482,7 +483,7 @@ def test_individual_reviewer_credentials_support_read_only_and_revocation():
         db.add_all([
             LearningReviewerCredential(
                 reviewer_id="auditor-read-only",
-                token_hash=__import__("hashlib").sha256(read_token.encode()).hexdigest(),
+                token_hash=hashlib.sha256(read_token.encode()).hexdigest(),
                 role="read_only",
                 expires_at=datetime.now(timezone.utc) + timedelta(days=30),
             ),
@@ -506,7 +507,7 @@ def test_individual_reviewer_credentials_support_read_only_and_revocation():
     revoked_headers = {"X-SolenOS-Learning-Reviewer-Token": revoked_token}
     assert client.get("/api/v1/learning/reviewer/aggregates", headers=read_headers).status_code == 200
     assert client.post("/api/v1/learning/reviewer/aggregate", headers=read_headers).status_code == 403
-    assert client.post("/api/v1/learning/reviewer/aggregate", headers=write_headers).status_code in {200, 500}
+    assert client.post("/api/v1/learning/reviewer/aggregate", headers=write_headers).status_code == 200
     assert client.get("/api/v1/learning/reviewer/aggregates", headers=revoked_headers).status_code == 401
 
 
