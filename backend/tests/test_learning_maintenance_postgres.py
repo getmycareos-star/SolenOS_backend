@@ -360,6 +360,7 @@ def test_same_counts_with_changed_subject_membership_invalidates_proposal():
         aggregate = db.query(LearningAggregate).one()
         original_digest = aggregate.subject_population_digest
         assert original_digest
+        aggregate.status = "verified"
         proposal = LearningImprovement(
             aggregate_id=aggregate.id,
             title="Population integrity regression",
@@ -389,6 +390,7 @@ def test_same_counts_with_changed_subject_membership_invalidates_proposal():
         assert aggregate.event_count == 5
         assert aggregate.distinct_people == 5
         assert aggregate.subject_population_digest != original_digest
+        assert aggregate.status == "needs_review"
         assert db.query(LearningImprovement).count() == 0
 
 
