@@ -8006,11 +8006,15 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
         is_person_voice = person_voice_context.get("kind") == "persons_voice"
         if is_person_voice:
             allowed_categories = {
-                "personal_preferences", "expressed_wishes", "communication",
-                "decision_participation", "comfort_distress", "daily_routines",
-                "personal_priorities",
+                "identity_individuality", "personal_preferences", "expressed_wishes",
+                "communication", "decision_participation", "comfort_distress",
+                "daily_routines", "personal_priorities",
             }
-            allowed_sources = {"direct_expression", "caregiver_observation", "caregiver_interpretation", "third_party_report"}
+            allowed_sources = {
+                "direct_expression", "historical_person_statement",
+                "caregiver_observation", "caregiver_interpretation",
+                "third_party_report", "professional_documented_assessment",
+            }
             allowed_communication_methods = {
                 "spoken", "written", "gesture_or_sign", "communication_aid",
                 "supported_communication", "other", "not_recorded",
@@ -8039,13 +8043,21 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 not isinstance(contributor_label, str) or len(contributor_label) > 160
             ):
                 raise HTTPException(status_code=422, detail="Person’s Voice source label must be 160 characters or fewer")
-            if source_kind != "direct_expression" and (communication_method or support_used):
-                raise HTTPException(status_code=422, detail="Communication method and support details apply only to a direct expression by the person")
+            if source_kind not in {"direct_expression", "historical_person_statement"} and (communication_method or support_used):
+                raise HTTPException(status_code=422, detail="Communication method and support details require a direct or historically documented person expression")
+            if source_kind == "historical_person_statement" and not (event_text := data.get("event_time_text")):
+                raise HTTPException(status_code=422, detail="Historical person statements require their original time context")
             if support_used is not None and (not isinstance(support_used, str) or len(support_used) > 500):
                 raise HTTPException(status_code=422, detail="Person’s Voice support details must be 500 characters or fewer")
             event_text = data.get("event_time_text")
-            if event_text is not None and (not isinstance(event_text, str) or len(event_text) > 80):
-                raise HTTPException(status_code=422, detail="Person’s Voice event date must be a short date description")
+            if event_text is not None and (
+                not isinstance(event_text, str) or len(event_text) > 80 or not event_text.strip()
+            ):
+                raise HTTPException(status_code=422, detail="Person’s Voice event date must be a non-empty short date description")
+            if source_kind in {"historical_person_statement", "professional_documented_assessment", "third_party_report"} and not (
+                str(data.get("source_text") or "").strip() or data.get("evidence_ids")
+            ):
+                raise HTTPException(status_code=422, detail="This Person’s Voice source requires its original source text or linked evidence")
             if source_kind == "caregiver_interpretation" and epistemic_state != "uncertain":
                 raise HTTPException(status_code=422, detail="A caregiver interpretation must remain uncertain")
             if source_kind == "direct_expression" and epistemic_state != "reported":
