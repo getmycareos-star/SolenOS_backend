@@ -753,10 +753,16 @@
         "reviewer_identity_disclosure",
         "raw_care_content_in_event_payload",
         "raw_event_retention_unbounded",
-        "telemetry_failure_blocks_care_operation"
+        "telemetry_failure_blocks_care_operation",
+        "raw_text_clinical_or_identifying_content",
+        "unauthorised_reviewer_access",
+        "unverified_improvement_evidence",
+        "stale_proposal_survives_withdrawal",
+        "concurrent_maintenance_double_run"
       ],
       "test_files": [
-        "backend/tests/test_continuous_learning_postgres.py"
+        "backend/tests/test_continuous_learning_postgres.py",
+        "backend/tests/test_learning_maintenance_postgres.py"
       ],
       "test_nodeids": [
         "backend/tests/test_continuous_learning_postgres.py::test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals",
@@ -766,7 +772,24 @@
         "backend/tests/test_continuous_learning_postgres.py::test_revoking_improvement_consent_erases_product_learning_not_the_care_record",
         "backend/tests/test_continuous_learning_postgres.py::test_usage_collection_is_not_persisted_without_explicit_opt_in",
         "backend/tests/test_continuous_learning_postgres.py::test_recurrence_signal_has_audited_human_review_without_identity_disclosure",
-        "backend/tests/test_continuous_learning_postgres.py::test_usage_requires_all_privacy_acknowledgements_even_after_improvement_toggle"
+        "backend/tests/test_continuous_learning_postgres.py::test_usage_requires_all_privacy_acknowledgements_even_after_improvement_toggle",
+        "backend/tests/test_learning_maintenance_postgres.py::test_product_learning_maintenance_does_not_mutate_care_record_tables",
+        "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_then_purge_leaves_care_tables_untouched_and_counts_only_in_audit",
+        "backend/tests/test_learning_maintenance_postgres.py::test_retention_boundaries_are_exact_and_rerun_is_idempotent",
+        "backend/tests/test_learning_maintenance_postgres.py::test_feedback_detail_is_scrubbed_before_rows_expire_and_training_examples_expire",
+        "backend/tests/test_learning_maintenance_postgres.py::test_concurrent_purges_do_not_double_delete_or_fail",
+        "backend/tests/test_learning_maintenance_postgres.py::test_purge_skips_rows_locked_by_an_in_flight_consent_withdrawal",
+        "backend/tests/test_learning_maintenance_postgres.py::test_retention_policy_rejects_unsafe_windows",
+        "backend/tests/test_learning_maintenance_postgres.py::test_risky_feedback_text_is_rejected_with_reason_codes_only",
+        "backend/tests/test_learning_maintenance_postgres.py::test_email_is_redacted_and_rejected_feedback_is_never_stored",
+        "backend/tests/test_learning_maintenance_postgres.py::test_aggregation_never_reads_free_text_feedback",
+        "backend/tests/test_learning_maintenance_postgres.py::test_reviewer_endpoints_require_credentials_and_are_audited",
+        "backend/tests/test_learning_maintenance_postgres.py::test_experiment_lifecycle_invariants_and_audit",
+        "backend/tests/test_learning_maintenance_postgres.py::test_testing_requires_open_window_and_stale_aggregate_blocks_approval",
+        "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k",
+        "backend/tests/test_learning_maintenance_postgres.py::test_second_replica_skips_while_lock_is_held_and_runs_are_audited",
+        "backend/tests/test_learning_maintenance_postgres.py::test_failed_run_fails_closed_and_is_recorded",
+        "backend/tests/test_learning_maintenance_postgres.py::test_k_anonymity_boundary_and_idempotent_recomputation"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -782,7 +805,8 @@
           "backend/tests/test_continuous_learning_postgres.py::test_revoking_improvement_consent_erases_product_learning_not_the_care_record"
         ],
         "aggregate_below_k_threshold": [
-          "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement"
+          "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement",
+          "backend/tests/test_learning_maintenance_postgres.py::test_k_anonymity_boundary_and_idempotent_recomputation"
         ],
         "reviewer_identity_disclosure": [
           "backend/tests/test_continuous_learning_postgres.py::test_recurrence_signal_has_audited_human_review_without_identity_disclosure"
@@ -790,17 +814,48 @@
         "raw_care_content_in_event_payload": [
           "backend/tests/test_continuous_learning_postgres.py::test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals",
           "backend/tests/test_continuous_learning_postgres.py::test_feedback_is_caregiver_scoped_and_withdrawable"
+        ],
+        "telemetry_mutates_lcr": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_product_learning_maintenance_does_not_mutate_care_record_tables",
+          "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_then_purge_leaves_care_tables_untouched_and_counts_only_in_audit"
+        ],
+        "raw_event_retention_unbounded": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_retention_boundaries_are_exact_and_rerun_is_idempotent",
+          "backend/tests/test_learning_maintenance_postgres.py::test_feedback_detail_is_scrubbed_before_rows_expire_and_training_examples_expire",
+          "backend/tests/test_learning_maintenance_postgres.py::test_concurrent_purges_do_not_double_delete_or_fail",
+          "backend/tests/test_learning_maintenance_postgres.py::test_purge_skips_rows_locked_by_an_in_flight_consent_withdrawal",
+          "backend/tests/test_learning_maintenance_postgres.py::test_retention_policy_rejects_unsafe_windows"
+        ],
+        "raw_text_clinical_or_identifying_content": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_risky_feedback_text_is_rejected_with_reason_codes_only",
+          "backend/tests/test_learning_maintenance_postgres.py::test_email_is_redacted_and_rejected_feedback_is_never_stored",
+          "backend/tests/test_learning_maintenance_postgres.py::test_aggregation_never_reads_free_text_feedback"
+        ],
+        "unauthorised_reviewer_access": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_reviewer_endpoints_require_credentials_and_are_audited"
+        ],
+        "unverified_improvement_evidence": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_experiment_lifecycle_invariants_and_audit",
+          "backend/tests/test_learning_maintenance_postgres.py::test_testing_requires_open_window_and_stale_aggregate_blocks_approval"
+        ],
+        "stale_proposal_survives_withdrawal": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k"
+        ],
+        "concurrent_maintenance_double_run": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_second_replica_skips_while_lock_is_held_and_runs_are_audited",
+          "backend/tests/test_learning_maintenance_postgres.py::test_failed_run_fails_closed_and_is_recorded"
         ]
       },
       "uncovered_failure_modes": [
-        "telemetry_mutates_lcr",
-        "raw_event_retention_unbounded",
         "telemetry_failure_blocks_care_operation"
       ],
       "known_gaps": [
-        "Raw product events have no independent time-based purge job; consent withdrawal is not a substitute for a retention schedule.",
         "Browser telemetry failure must remain best-effort, but the full set of UI care-operation non-blocking paths is not certified by backend PostgreSQL tests.",
-        "No production telemetry dashboard or scheduled aggregate/reviewer workflow is included in the current continuous-learning implementation."
+        "The maintenance worker is opt-in (SOLENOS_LEARNING_MAINTENANCE_ENABLED) and is not claimed to be enabled in any deployed environment.",
+        "Feedback free-text screening is heuristic risk reduction, not anonymisation; it can miss indirect identifiers and rare narratives.",
+        "Experiment verification evidence is validated for shape and hash-bound to the baseline; the backend does not query GitHub to confirm the commit, workflow run or test outcomes.",
+        "No internal reviewer console and no production telemetry dashboard exist; the reviewer credential is a single shared token, so two-person approval cannot be enforced.",
+        "backend/tests/test_learning_maintenance_postgres.py is not yet wired into the PostgreSQL CI workflow (the push credential lacked workflow permission); it must be added by a maintainer."
       ],
       "verification_state": "partially_mapped"
     },

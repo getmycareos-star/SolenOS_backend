@@ -48,11 +48,85 @@ Cross-person aggregates use a rolling 30-day window and require at least five di
 3. The reviewer aggregation operation computes k-anonymous product patterns.
 4. A proposed improvement must reference a qualifying aggregate and include a hypothesis, success criteria and baseline metrics.
 5. A proposal can move through proposed, approved, testing and verified, or rejected.
-6. Verification requires measured result metrics, a reviewer note and a durable test/CI artifact reference.
+6. Verification requires measured result metrics, a reviewer note and structured commit, workflow and test evidence (see Experiment framework).
 
 No endpoint in this subsystem automatically trains, fine-tunes, deploys or changes a model. A verified product improvement is not permission to change clinical logic. Any model change needs its own evaluation, safety review, release approval and rollback plan.
 
 When consent is withdrawn, delete that caregiver's usage events, feedback, recurrence signals and queued training examples; recompute affected aggregates; remove proposals whose underlying aggregate no longer qualifies or whose evidence metrics changed. Never delete or modify the caregiver's LCR as part of product-learning withdrawal.
+
+## Implementation status (read this first)
+
+| Area | Status |
+| --- | --- |
+| Time-based retention purge (`app/services/learning_maintenance.py`) | Implemented and PostgreSQL-tested. Runs only when enabled. |
+| Unattended aggregation | Implemented as the same opt-in maintenance loop and as a one-shot script. Not enabled by this code. |
+| Feedback de-identification (`app/services/learning_deidentification.py`) | Implemented as fail-closed heuristic screening. Not anonymisation. |
+| Experiment lifecycle (`app/services/learning_experiments.py`) | Implemented: immutable baseline, design gates, structured evidence. |
+| Reviewer console (frontend) | **Not built.** Blocked on an internal identity provider and server-side secret (see below). |
+| Enabling the worker, setting env vars, applying migration `20261208_01_learn_maint` | **Configured outside code.** No migration or deployment has been performed by this change. |
+| CI wiring of `tests/test_learning_maintenance_postgres.py` into `.github/workflows/postgres-migration-validation.yml` | **Not done.** The push credential lacks GitHub `workflows` permission. A maintainer must add a step after the continuous-learning test step running `python -m pytest tests/test_learning_maintenance_postgres.py -q -vv` (working-directory `backend`) and add `learning_maintenance_runs` to the expected-table loop. Until then this suite runs only when invoked manually. |
+| GitHub verification of evidence commit/run/tests | **Not implemented**; evidence is shape-validated and hash-bound only. |
+
+Nothing in this document claims a production deployment, a passing production migration or a running worker.
+
+## Retention policy
+
+Retention windows are validated settings (`RetentionPolicy`), deliberately separate from the 30-day aggregation window. Defaults are conservative and set by product judgement, not legal advice; confirm them with legal/privacy review before pilot scale.
+
+| Data | Default | Env override | Rationale |
+| --- | --- | --- | --- |
+| Usage events (by `received_at`) | 45 days | `SOLENOS_LEARNING_RETAIN_USAGE_DAYS` | Must exceed the 30-day aggregation window (enforced, minimum 31) so recomputation is never undercounted; 15 days of margin for retries and late runs. |
+| Learning signals | 60 days | `SOLENOS_LEARNING_RETAIN_SIGNALS_DAYS` | Recurrence signals use a 30-day window; their evidence events are purged at 45 days. |
+| Feedback free text and reviewer resolution note | 90 days, then set to NULL | `SOLENOS_LEARNING_RETAIN_FEEDBACK_DETAIL_DAYS` | Raw detail is the riskiest field; it is removed even where the row survives. |
+| Feedback rows | 180 days, then deleted | `SOLENOS_LEARNING_RETAIN_FEEDBACK_DAYS` (>= detail days) | Category, workflow and rating remain linked to a person id; no reason to keep that linkage longer than a triage cycle. |
+| Queued training examples | 90 days | `SOLENOS_LEARNING_RETAIN_TRAINING_EXAMPLE_DAYS` | Examples are never trained on automatically; unreviewed examples must not accumulate. |
+| Aggregates (by `window_end`) | 120 days | `SOLENOS_LEARNING_RETAIN_AGGREGATE_DAYS` | Non-identifying (k >= 5). Aggregates referenced by a proposal are kept because the proposal baseline must stay auditable. |
+
+Mechanics: each batch deletes (or scrubs) up to `SOLENOS_LEARNING_RETENTION_BATCH_SIZE` rows (default 500) ordered by timestamp then id with `FOR UPDATE SKIP LOCKED`, in its own transaction, for at most `SOLENOS_LEARNING_RETENTION_MAX_BATCHES` batches (default 20) per run. A row locked by a concurrent consent withdrawal is skipped and handled next run; reruns are idempotent. Strictly older than the cutoff is purged; a row exactly at the cutoff is kept. Retention never touches the Living Care Record or any care table, and does not replace consent-withdrawal erasure, which stays immediate and unchanged. Audit rows and run records hold counts only, never content or identifiers. Proposals, verification evidence and audit events are governance records and are not purged by this job.
+
+## Unattended maintenance contract
+
+There was no general scheduler in the backend; existing background work is a set of asyncio loops started from `lifespan` in `app/main.py`. The learning loop follows that pattern and is **off unless `SOLENOS_LEARNING_MAINTENANCE_ENABLED=true`**, so deploying the code never begins deleting data on its own.
+
+- Each cycle runs retention, then aggregation. Interval: `SOLENOS_LEARNING_MAINTENANCE_INTERVAL_SECONDS` (default 21600, clamped to 300-86400).
+- Singleton across replicas: each job takes a PostgreSQL session advisory lock on a dedicated connection; a replica that cannot take it records nothing and skips. The lock is released on crash because the connection ends.
+- Every run writes a `learning_maintenance_runs` row (job, trigger, status, counts, error type) and an audit event `learning.maintenance.succeeded|failed`. Runs still `running` after one hour are marked `abandoned` at the next start.
+- Fail closed: an aggregation error rolls back the whole transaction, so no partial aggregate set is committed; the failure is recorded and the lock released.
+- Aggregation is idempotent: the fingerprint is workflow, event name and window-end date, so re-running the same day updates rows in place. Rows below k=5 are never written, and existing sub-k aggregates are removed with their proposals.
+- Heartbeat: worker name `learning_maintenance` in `operational_worker_heartbeats`.
+- One-shot alternative for an external scheduler: `python scripts/run_learning_maintenance.py` (exit 1 if a job failed). It uses whatever `DATABASE_URL` is set.
+
+Configured outside code (not done by this change): applying the Alembic migration, setting `SOLENOS_LEARNING_MAINTENANCE_ENABLED` or creating a cron service for the one-shot script, setting the reviewer token and id, and alerting on the heartbeat or on failed runs.
+
+## De-identification
+
+Feedback `detail` is screened before storage. Text that looks like a clinical narrative, medication name or dose, diagnosis, vital sign, age, name, address or postcode, identifier number, written date, pasted clinical note, multi-line paste, or is over 500 characters is rejected with HTTP 422 and nothing is stored or logged; the response names reason categories only. Unicode is normalised (NFKC), zero-width characters are removed, and spaced-out or digit-substituted spellings are checked. Accepted text still has emails, links, numeric dates and phone-like digits redacted. Staging of improvement examples uses the same screen and drops rejected text.
+
+Limits: this is a heuristic and will miss indirect identifiers, rare narratives and non-English medical terms, and it will reject some harmless text. It is risk reduction, not anonymisation. Raw text is never read by aggregation, never listed in aggregates, and must never be sent to a model API. Prefer structured categories and ratings; the caregiver UI should keep discouraging free text.
+
+## Experiment framework
+
+A proposal (`learning_improvements`) records an immutable baseline: `baseline_metrics` plus its source aggregate counts, hashed into `baseline_sha256` and protected by a database trigger that rejects later changes to the baseline, its hash or the aggregate. Lifecycle: proposed, approved, testing, verified, or rejected from any non-terminal state; verified and rejected are terminal.
+
+- Approval requires owner, a test window (end after start, at most 90 days), cohort/eligibility, guardrails (`{metric: max_allowed}`), stop conditions (`{metric: threshold}`) and an evaluation plan. Design is editable only while proposed (`PATCH /reviewer/improvements/{id}/design`).
+- Testing can start only inside the approved window.
+- Verified requires measured results, a note, every guardrail metric present and within limit, no stop condition reached, and a structured `verification_evidence` record: repository, 40-hex commit SHA, workflow name and run id, conclusion `success`, completion time at or after the window start, and one or more `backend/tests/...::test` ids with outcome `passed`. The evidence, results and baseline hash are bound into `evidence_binding_sha256`. A free-form `verification_artifact_ref` is no longer evidence.
+- If the aggregate population changes (withdrawal, recomputation) or falls below k, proposals derived from it are deleted and an audit event `learning.improvements_invalidated` records the count. This includes verified proposals; their audit trail remains.
+- Every transition is audited. The backend does not call GitHub: a reviewer could submit a well-formed but false commit or run id. A single shared reviewer token also cannot enforce two-person approval; `approved_by` records the configured reviewer id.
+- A verified experiment is not permission to change clinical logic or models; those need their own evaluation and release approval.
+
+## Reviewer console: blocked
+
+No console was built. The frontend is a Next.js app whose only identity is an anonymous caregiver session; there is no reviewer identity provider, role model or server-side session. A safe console needs: an internal identity provider with a reviewer role; a server-side proxy holding `SOLENOS_LEARNING_REVIEWER_TOKEN` (never in the bundle, local storage or a `NEXT_PUBLIC_` variable); an endpoint allowlist; CSRF protection; pagination; and per-user audit of reviewer actions. Until those exist, use the API contract directly.
+
+## Operator runbook
+
+1. Before enabling: apply the migration to the target database through your normal release process, confirm `learning_maintenance_runs` exists, then set the env vars above.
+2. Healthy signs: a recent `learning_maintenance` heartbeat; recent `succeeded` rows in `learning_maintenance_runs`; counts that decline to near zero on repeat runs.
+3. Metrics to watch: rows purged per run by type; `feedback_detail_scrubbed`; `aggregates_removed_below_k`; `proposals_invalidated`; failed or abandoned runs; heartbeat age.
+4. Failure modes: lock held by a stuck session (jobs skip until it ends; terminate the backend session holding advisory lock 7201001 or 7201002); repeated `failed` runs (read `error_type`, rerun the one-shot script); runs that never reach batch limits (raise `MAX_BATCHES`); invalid retention env values (the run fails with `ValueError` and deletes nothing).
+5. Manual recovery: rerun `python scripts/run_learning_maintenance.py` against the intended database. It is idempotent. Purged data cannot be restored from this subsystem; restore from backups only with privacy review, because restored rows may include withdrawn data.
+6. Withdrawal after a purge or aggregate run: consent withdrawal still deletes immediately and invalidates proposals; no operator step is needed.
 
 ## Operational requirements and known limits
 
@@ -60,8 +134,8 @@ When consent is withdrawn, delete that caregiver's usage events, feedback, recur
 - Run `tests/test_continuous_learning_postgres.py` against migrated PostgreSQL.
 - Keep `SOLENOS_LEARNING_REVIEWER_TOKEN` at least 32 characters and configure a non-empty `SOLENOS_LEARNING_REVIEWER_ID`. Do not put either value in source control.
 - Reviewer operations are audit logged.
-- Aggregation is currently an explicit reviewer operation; no unattended schedule or production model-training job is implemented.
-- The current feedback redactor removes common direct identifiers but does not guarantee de-identification of medical narratives. Caregiver UI therefore asks users not to submit detailed medical information. Do not describe redaction as anonymization.
-- A formal time-based retention/expiry worker is not yet implemented. Define and test retention periods before expanding telemetry collection or pilot scale.
+- Aggregation can still be triggered by a reviewer (`POST /reviewer/aggregate`); the unattended loop is opt-in. No production model-training job exists.
+- The feedback screen is heuristic and does not guarantee de-identification. Do not describe redaction as anonymization.
+- Run `tests/test_learning_maintenance_postgres.py` against migrated PostgreSQL as well as the continuous-learning tests.
 - A successful Git commit is not evidence of a successful PostgreSQL migration, passing CI, or production deployment.
 
