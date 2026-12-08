@@ -49,6 +49,7 @@ def upgrade():
         DECLARE
             selected_id text;
             live_status text;
+            live_epistemic_status text;
             latest_review_type text;
             latest_review_at timestamptz;
             latest_review_count integer;
@@ -97,12 +98,9 @@ def upgrade():
                         USING ERRCODE = '23514';
                 END IF;
 
-                SELECT lower(coalesce(
-                    nullif(evidence_status, ''),
-                    nullif(epistemic_status, ''),
-                    ''
-                ))
-                  INTO live_status
+                SELECT lower(coalesce(evidence_status, '')),
+                       lower(coalesce(epistemic_status, ''))
+                  INTO live_status, live_epistemic_status
                   FROM evidence
                  WHERE id = selected_id
                    AND person_id = NEW.person_id
@@ -111,7 +109,8 @@ def upgrade():
                     RAISE EXCEPTION 'Significance review source is missing or belongs to another person'
                         USING ERRCODE = '23514';
                 END IF;
-                IF live_status IN ({", ".join(repr(x) for x in RETIRED)}) THEN
+                IF live_status IN ({", ".join(repr(x) for x in RETIRED)})
+                   OR live_epistemic_status IN ({", ".join(repr(x) for x in RETIRED)}) THEN
                     RAISE EXCEPTION 'Significance review source is no longer current evidence'
                         USING ERRCODE = '23514';
                 END IF;
