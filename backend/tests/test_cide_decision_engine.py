@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from app.models.care import Evidence
-from app.models.care_continuity import EvidenceReviewRecord
+from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from types import SimpleNamespace
 
 from sqlalchemy import Column, DateTime, JSON, MetaData, String, Table, create_engine, insert
@@ -142,16 +142,33 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
         def all(self):
             return list(self.rows)
 
+    ai_assertion = SimpleNamespace(
+        id="assertion-ai-inference",
+        assertion_status="accepted",
+        epistemic_state="inferred",
+        source_context={"kind": "persons_voice", "source_kind": "ai_interpretation"},
+        field="persons_voice.personal_preferences",
+        assertion_kind="current_state",
+        source_text="An AI interpretation that must not become evidence.",
+        asserted_value="A possible preference.",
+        source_label="SolenOS AI",
+        observed_at=now,
+        recorded_at=now,
+        event_time_text=None,
+    )
+
     class DB:
         def query(self, model):
             if model is Evidence:
                 return Query(evidence_rows)
             if model is EvidenceReviewRecord:
                 return Query(review_rows)
+            if model is CareAssertion:
+                return Query([ai_assertion])
             return Query([])
 
     lookup = _load_source_record_lookup(
-        DB(), "person-1", [row.id for row in evidence_rows]
+        DB(), "person-1", [row.id for row in evidence_rows] + [ai_assertion.id]
     )
     for source_id in (
         "evidence-contested", "evidence-insufficient", "evidence-ambiguous",
@@ -164,13 +181,15 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
     assert lookup["evidence-contested"]["latest_source_reviews"]["reliability"]["outcome"] == "contested"
     assert lookup["evidence-ambiguous"]["latest_source_reviews"]["reliability"]["status"] == "ambiguous_latest_review"
     assert lookup["evidence-epistemic-withdrawn"]["retired"] is True
+    assert lookup["assertion-ai-inference"]["eligible"] is False
+    assert lookup["assertion-ai-inference"]["epistemic_blocked"] is True
 
     records, eligible, retired, unresolved, truncated = _source_record_snapshots(
-        [row.id for row in evidence_rows], lookup
+        [row.id for row in evidence_rows] + [ai_assertion.id], lookup
     )
     assert eligible == ["evidence-limited"]
     assert retired == ["evidence-epistemic-withdrawn"]
-    assert unresolved == []
+    assert unresolved == ["assertion-ai-inference"]
     assert truncated is False
     assert {
         row["source_id"] for row in records if row.get("review_blocked")
