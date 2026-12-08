@@ -40,6 +40,9 @@ def main() -> int:
     revoke.add_argument("--confirm-database", required=True, help="Exact PostgreSQL database name returned by current_database()")
     revoke.add_argument("--operator-id", required=True, help="Audited human operator identity")
     args = parser.parse_args()
+    operator_id = args.operator_id.strip()
+    if not operator_id or len(operator_id) > 120:
+        raise SystemExit("operator-id must contain 1-120 non-whitespace characters.")
 
     if engine.dialect.name != "postgresql":
         raise SystemExit("Reviewer credential administration requires PostgreSQL.")
@@ -63,7 +66,7 @@ def main() -> int:
                 raise SystemExit(f"Database confirmation mismatch: connected to {actual_database!r}. No credential was created.")
             db.add(row)
             db.add(AuditLogEvent(
-                actor_id=args.operator_id.strip()[:120],
+                actor_id=operator_id,
                 subject_id=None, person_id=None, caregiver_id=None,
                 action="learning.reviewer_credential.created",
                 target_type="learning_reviewer_credential", target_id=row.id,
