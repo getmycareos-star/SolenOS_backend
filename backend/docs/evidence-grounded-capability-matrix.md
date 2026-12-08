@@ -295,3 +295,13 @@ projections carry the canonical dependency/currentness state and interpretation
 limit. Daily Care preserves those fields in its retrieved records and structured
 source references, and its Qwen instruction contract prohibits blocked or
 unknown dependencies from being presented as current facts.
+
+### 2026-12-08 integrity hardening increment
+
+- Evidence references are aggregated by source family before validation. Missing or cross-person references are counted per family without returning foreign identifiers. The overview never constructs a trust score or treats absence of detected issues as completeness.
+- Dependency reassessment now propagates temporally stale required lineage to a fixed point across downstream claims. Alternative `supports` relationships remain disjunctive: a dependent is flagged only when every declared support source is stale or terminal. This is a reassessment signal, not an automatic rewrite or assertion-status mutation.
+- The PostgreSQL HTTP regression now exercises both integrity endpoints with separate bearer sessions, verifies cross-person evidence references are reported without disclosing the foreign evidence identifier, and checks revision-backed historical state remains explicitly partial.
+- Migration import validation exposed and repaired a malformed trailing duplicate block in `20261206_01_sig_review_events.py`. The Alembic graph parsed and reached later PostgreSQL verification stages after the repair; full migration workflow success is not yet established.
+- The exact-main workflow also exposed independent failures in the PostgreSQL security-posture test doubles and a reconciliation unit-test fixture. The latter fixture has been isolated from the emergency-screen persistence behavior; the security-posture failures remain a separate blocker.
+
+**Verification status:** pending exact-SHA full backend and PostgreSQL results. No deployment or production database mutation was performed.
