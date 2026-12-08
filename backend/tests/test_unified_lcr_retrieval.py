@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import Column, DateTime, String, Table, Text, create_engine, text
+from sqlalchemy import Column, DateTime, JSON, String, Table, Text, create_engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -157,7 +157,7 @@ def _postgres_conversation_db():
             Column("review_type", String, nullable=False),
             Column("outcome", String, nullable=False),
             Column("rationale", Text, nullable=False),
-            Column("criteria", Text, nullable=False),
+            Column("criteria", JSON, nullable=False),
             Column("policy_version", String, nullable=False),
             Column("source_attribution_snapshot", Text, nullable=False),
             Column("reviewed_by_caregiver_id", String),
