@@ -520,7 +520,12 @@ def test_individual_reviewer_credentials_support_read_only_and_revocation():
     write_headers = {"X-SolenOS-Learning-Reviewer-Token": write_token}
     revoked_headers = {"X-SolenOS-Learning-Reviewer-Token": revoked_token}
     assert client.get("/api/v1/learning/reviewer/aggregates", headers=read_headers).status_code == 200
+    read_profile = client.get("/api/v1/learning/reviewer/profile", headers=read_headers)
+    assert read_profile.status_code == 200 and read_profile.json()["role"] == "read_only"
+    assert read_profile.json()["reviewer_id"] == "auditor-read-only"
     assert client.post("/api/v1/learning/reviewer/aggregate", headers=read_headers).status_code == 403
+    write_profile = client.get("/api/v1/learning/reviewer/profile", headers=write_headers)
+    assert write_profile.status_code == 200 and write_profile.json()["role"] == "reviewer"
     assert client.post("/api/v1/learning/reviewer/aggregate", headers=write_headers).status_code == 200
     assert client.get("/api/v1/learning/reviewer/aggregates", headers=revoked_headers).status_code == 401
 
