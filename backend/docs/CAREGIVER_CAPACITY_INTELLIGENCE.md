@@ -64,7 +64,7 @@ The endpoint requires the existing `view_lcr` caregiver permission because it is
 
 ## Interaction policy
 
-The frontend presents wellbeing questions collapsed and optional. It does not force a questionnaire, require disclosure, or change access when the caregiver skips the check-in. It provides correction and withdrawal actions for the latest active report. Check-in frequency is not automated by this implementation; existing preferences can inform a later explicit, consent-aware orchestration feature.
+The frontend presents wellbeing questions collapsed and optional. It does not force a questionnaire, require disclosure, or change access when the caregiver skips the check-in. It provides correction and withdrawal actions for the latest active report. The caregiver can choose `never`, `weekly`, or `when_needed`. The frontend may show a quiet in-app offer only after seven days without an active report: weekly requires the explicit weekly preference; when-needed additionally requires a current reported pressure state. No push notification, email, background monitoring, or out-of-app prompt is enabled.
 
 ## Companion boundary
 
@@ -74,7 +74,7 @@ The production `/conversation/message` route now queries the authenticated careg
 
 1. Run and inspect the Companion production-route PostgreSQL tests on the exact current main SHA; helper-level tests alone do not prove runtime database behavior.
 2. Build explicit care-demand reconciliation against time-bounded care tasks, supervision coverage, open loops, appointments, and handoff responsibilities. The current endpoint exposes aggregate accepted/pending/unassigned/gap counts, not a complete demand-vs-capacity model.
-3. Build a caregiver-controlled check-in preference and scheduling policy that respects `never`, `weekly`, and `when_needed`, local quiet hours, cooldowns, refusal, and suppression after repeated skips. No autonomous prompting is enabled by this increment.
+3. Extend the in-app cadence policy with explicit dismissal cooldowns and suppression after repeated skips. The current implementation does not send push/email notifications or run background monitoring.
 4. Add report-history UI beyond the latest active report, including correction-chain review and export/delete request integration.
 5. Verify deletion/export and retention semantics with the existing privacy-request subsystem; no new retention policy is inferred here.
 6. Add PostgreSQL integration tests for same-person caregiver isolation, cross-person target rejection, duplicate supersession rejection, RLS under the runtime role, migration/schema compatibility, and transactional failure behavior.
