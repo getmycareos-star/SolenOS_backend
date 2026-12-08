@@ -220,37 +220,59 @@ def test_delta_source_refs_exclude_withdrawn_and_review_blocked_evidence():
     try:
         metadata = ConversationSession.metadata
         with Session(bind=connection) as db:
-            db.add(Person(id="delta-source-eligibility-person", name="Delta source recipient"))
+            db.add_all([
+                Person(id="delta-source-eligibility-person", name="Delta source recipient"),
+                Caregiver(
+                    id="delta-source-eligibility-caregiver", name="Delta source caregiver",
+                    relationship="family", person_id="delta-source-eligibility-person",
+                ),
+            ])
             db.flush()
             now = datetime.now(UTC)
             evidence_table = metadata.tables["evidence"]
             db.execute(evidence_table.insert(), [
                 {
                     "id": "delta-source-active", "person_id": "delta-source-eligibility-person",
+                    "type": "caregiver_report", "source_text": "Synthetic source delta-source-active.",
+                    "uploaded_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_status": "active", "epistemic_status": "reported",
                 },
                 {
                     "id": "delta-source-withdrawn", "person_id": "delta-source-eligibility-person",
+                    "type": "caregiver_report", "source_text": "Synthetic source delta-source-withdrawn.",
+                    "uploaded_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_status": "withdrawn", "epistemic_status": "reported",
                 },
                 {
                     "id": "delta-source-contested", "person_id": "delta-source-eligibility-person",
+                    "type": "caregiver_report", "source_text": "Synthetic source delta-source-contested.",
+                    "uploaded_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_status": "active", "epistemic_status": "reported",
                 },
                 {
                     "id": "delta-source-quality-blocked", "person_id": "delta-source-eligibility-person",
+                    "type": "caregiver_report", "source_text": "Synthetic source delta-source-quality-blocked.",
+                    "uploaded_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_status": "active", "epistemic_status": "reported",
                 },
             ])
             db.execute(metadata.tables["evidence_review_records"].insert(), [
                 {
                     "id": "delta-source-review-contested",
+                    "rationale": "A source review decision for the Delta lifecycle test.",
+                    "criteria": "[]", "policy_version": "delta-source-review-v1",
+                    "source_attribution_snapshot": "{}",
+                    "reviewed_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_id": "delta-source-contested",
                     "person_id": "delta-source-eligibility-person",
                     "review_type": "reliability", "outcome": "contested", "created_at": now,
                 },
                 {
                     "id": "delta-source-review-quality",
+                    "rationale": "A source review decision for the Delta lifecycle test.",
+                    "criteria": "[]", "policy_version": "delta-source-review-v1",
+                    "source_attribution_snapshot": "{}",
+                    "reviewed_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_id": "delta-source-quality-blocked",
                     "person_id": "delta-source-eligibility-person",
                     "review_type": "quality", "outcome": "insufficient", "created_at": now,
