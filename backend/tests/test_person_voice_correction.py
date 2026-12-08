@@ -501,6 +501,58 @@ def test_postgres_person_voice_decision_participation_is_structured_and_never_in
         db.close()
 
 
+def test_postgres_person_voice_historical_statement_preserves_original_time_and_attribution():
+    client = TestClient(app)
+    _session, headers = _create_session(client, "Person Voice historical statement")
+    response = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "Whether the morning routine should change",
+            "decision_context": "The person had previously expressed a preference for the established routine.",
+            "source_kind": "historical_person_statement",
+            "contributor_label": "Family caregiver recalling a prior conversation",
+            "participation": "shared_preference",
+            "person_expression": "I have always preferred getting dressed after breakfast.",
+            "communication_method": "spoken",
+            "outcome": "deferred",
+            "relationship_to_wishes": "not_assessed",
+            "event_time_text": "A conversation in spring 2024",
+        },
+    )
+    assert response.status_code == 201, response.text
+    context = response.json()["assertion"]["source_context"]
+    assert context["source_kind"] == "historical_person_statement"
+    assert context["person_expression"] == "I have always preferred getting dressed after breakfast."
+    assert response.json()["assertion"]["event_time_text"] == "A conversation in spring 2024"
+
+
+def test_postgres_ai_person_voice_interpretation_is_inferred_and_review_required():
+    client = TestClient(app)
+    _session, headers = _create_session(client, "Person Voice AI interpretation")
+    response = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={
+            "decision_under_consideration": "Whether the morning routine should change",
+            "decision_context": "The available records do not establish the person's own view.",
+            "source_kind": "ai_interpretation",
+            "contributor_label": "SolenOS AI interpretation",
+            "participation": "unable_to_determine",
+            "outcome": "not_recorded",
+            "relationship_to_wishes": "not_assessed",
+            "rationale": "This is an unconfirmed interpretation requiring caregiver review.",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assertion = response.json()["assertion"]
+    assert assertion["assertion_status"] == "review_required"
+    assert assertion["epistemic_state"] == "inferred"
+    assert assertion["source_context"]["source_kind"] == "ai_interpretation"
+    assert assertion["source_context"]["person_expression"] is None
+    assert assertion["source_context"]["assent_inferred"] is False
+
+
 def test_postgres_person_voice_decision_rejects_assent_inference_from_no_response():
     client = TestClient(app)
     _session, headers = _create_session(client, "Person Voice no response validation")
