@@ -47,21 +47,119 @@ MAX_AGE_DAYS = 45
 
 
 def _utc(value: Any) -> datetime | None:
-    if not isinstance(value, datetime):
-        return None
-    if value.tzinfo is None:
+    if not isinstance(value, datetime) or value.tzinfo is None:
         return None
     return value.astimezone(timezone.utc)
 
 
-def _event_value(event: Any, key: str) -> Any:
-    data = getattr(event, "event_data", None)
+def _valid_report_value(data: Any, dimension: str) -> str | None:
     if not isinstance(data, dict):
         return None
-    value = data.get(key)
-    if value not in DIMENSIONS.get(key, set()):
-        return None
-    return value
+    value = data.get(dimension)
+    return value if value in DIMENSIONS[dimension] else None
+
+
+def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[dict, datetime, datetime]], int, int]:
+    """Resolve immutable report/correction/withdrawal chains into effective snapshots.
+
+    A correction overlays only dimensions it explicitly contains. Unknown explicitly
+    clears that dimension. Withdrawing a correction restores the previous active layer.
+    A correction whose source is outside the bounded sample is retained as a partial
+    standalone report; the response marks the sample partial.
+    """
+    by_id: dict[str, Any] = {}
+    actions: dict[str, Any] = {}
+    withdrawn_ids: set[str] = set()
+    corrections_by_target: dict[str, Any] = {}
+    invalid = 0
+
+    for index, event in enumerate(rows):
+        if getattr(event, "source", None) != "caregiver_report":
+            invalid += 1
+            continue
+        if getattr(event, "event_type", None) != "capacity_check_in":
+            continue
+        event_id = str(getattr(event, "id", "") or f"row:{index}")
+        by_id[event_id] = event
+        data = getattr(event, "event_data", None)
+        if not isinstance(data, dict):
+            invalid += 1
+            continue
+        action = data.get("report_action")
+        if action in {"correct", "withdraw"} and isinstance(data.get("target_event_id"), str):
+            actions[event_id] = action
+            if action == "withdraw":
+                withdrawn_ids.add(data["target_event_id"])
+            else:
+                corrections_by_target[data["target_event_id"]] = event
+
+    roots: list[tuple[str, Any]] = []
+    for event_id, event in by_id.items():
+        data = getattr(event, "event_data", None)
+        if not isinstance(data, dict):
+            continue
+        action = data.get("report_action")
+        if action not in {"correct", "withdraw"}:
+            roots.append((event_id, event))
+        elif action == "correct" and data.get("target_event_id") not in by_id:
+            # The source fell outside the bounded sample. Keep only the explicit
+            # replacement fields and expose partial evidence in the caller.
+            roots.append((event_id, event))
+
+    effective: list[tuple[dict, datetime, datetime]] = []
+    stale = 0
+    visited_corrections: set[str] = set()
+
+    for root_id, root in roots:
+        if root_id in withdrawn_ids:
+            continue
+        root_occurred = _utc(getattr(root, "occurred_at", None))
+        root_recorded = _utc(getattr(root, "recorded_at", None))
+        if root_occurred is None or root_recorded is None or root_occurred > instant + timedelta(minutes=5):
+            invalid += 1
+            continue
+        if root_occurred < instant - timedelta(days=MAX_AGE_DAYS):
+            stale += 1
+            continue
+
+        merged: dict[str, tuple[str, datetime, datetime]] = {}
+        current_id = root_id
+        current = root
+        seen: set[str] = set()
+        while current_id not in seen:
+            seen.add(current_id)
+            data = getattr(current, "event_data", None)
+            occurred = _utc(getattr(current, "occurred_at", None))
+            recorded = _utc(getattr(current, "recorded_at", None))
+            if occurred is None or recorded is None or occurred > instant + timedelta(minutes=5):
+                invalid += 1
+                break
+            if occurred < instant - timedelta(days=MAX_AGE_DAYS):
+                stale += 1
+                break
+            if isinstance(data, dict):
+                for dimension in DIMENSIONS:
+                    value = _valid_report_value(data, dimension)
+                    if value is not None:
+                        merged[dimension] = (value, occurred, recorded)
+            next_event = corrections_by_target.get(current_id)
+            if next_event is None:
+                break
+            next_id = str(getattr(next_event, "id", "") or "")
+            if not next_id or next_id in withdrawn_ids or next_id in seen:
+                break
+            visited_corrections.add(next_id)
+            current_id, current = next_id, next_event
+
+        effective_data = {}
+        for dimension, (value, occurred, recorded) in merged.items():
+            effective_data[dimension] = value
+            if value != "unknown":
+                effective.append(({"dimension": dimension, "value": value}, occurred, recorded))
+
+    # Correction events whose source was outside the sample are already treated
+    # as roots. No correction event is independently counted when its source exists.
+    return effective, stale, invalid
 
 
 def build_caregiver_capacity_assessment(
@@ -75,65 +173,10 @@ def build_caregiver_capacity_assessment(
     if instant is None:
         raise ValueError("now must be timezone-aware")
     rows = list(events)[:MAX_EVENTS]
+    effective, stale_count, rejected_count = _assessment_sources(rows, instant)
     grouped: dict[str, list[tuple[datetime, datetime, str]]] = defaultdict(list)
-    stale_count = 0
-    rejected_count = 0
-    withdrawn_ids: set[str] = set()
-    correction_markers: list[tuple[str, str, dict[str, Any]]] = []
-    for marker in rows:
-        marker_data = getattr(marker, "event_data", None)
-        marker_id = str(getattr(marker, "id", ""))
-        if (
-            getattr(marker, "source", None) == "caregiver_report"
-            and getattr(marker, "event_type", None) == "capacity_check_in"
-            and isinstance(marker_data, dict)
-            and isinstance(marker_data.get("target_event_id"), str)
-        ):
-            if marker_data.get("report_action") == "withdraw":
-                withdrawn_ids.add(marker_data["target_event_id"])
-            elif marker_data.get("report_action") == "correct":
-                correction_markers.append((marker_data["target_event_id"], marker_id, marker_data))
-    # A correction that is itself withdrawn must not continue superseding its
-    # source. A later correction of a correction remains a layered override.
-    correction_data_by_target = {
-        target_id: marker_data
-        for target_id, marker_id, marker_data in correction_markers
-        if marker_id not in withdrawn_ids
-    }
-
-    for event in rows:
-        event_id = str(getattr(event, "id", ""))
-        if event_id in withdrawn_ids:
-            continue
-        if getattr(event, "source", None) != "caregiver_report":
-            rejected_count += 1
-            continue
-        if getattr(event, "event_type", None) != "capacity_check_in":
-            continue
-        occurred = _utc(getattr(event, "occurred_at", None))
-        recorded = _utc(getattr(event, "recorded_at", None))
-        if occurred is None or recorded is None or occurred > instant + timedelta(minutes=5):
-            rejected_count += 1
-            continue
-        data = getattr(event, "event_data", None)
-        if isinstance(data, dict) and data.get("report_action") == "withdraw":
-            continue
-        if occurred < instant - timedelta(days=MAX_AGE_DAYS):
-            stale_count += 1
-            continue
-        # A correction supersedes only the dimensions it explicitly includes.
-        # Unmentioned dimensions retain their original source/time; an explicit
-        # "unknown" correction clears that dimension instead of reviving old data.
-        overridden_dimensions = set()
-        correction = correction_data_by_target.get(event_id)
-        if correction is not None:
-            overridden_dimensions = set(correction) & set(DIMENSIONS)
-        for dimension in DIMENSIONS:
-            if dimension in overridden_dimensions:
-                continue
-            value = _event_value(event, dimension)
-            if value is not None and value != "unknown":
-                grouped[dimension].append((occurred, recorded, value))
+    for item, occurred, recorded in effective:
+        grouped[item["dimension"]].append((occurred, recorded, item["value"]))
 
     dimensions: dict[str, Any] = {}
     pressured_dimensions: list[str] = []
@@ -143,11 +186,12 @@ def build_caregiver_capacity_assessment(
         observations = sorted(grouped.get(name, []), key=lambda item: (item[0], item[1]))
         latest = observations[-1] if observations else None
         is_pressure = bool(latest and latest[2] in PRESSURE_VALUES[name])
-        is_severe = bool(latest and latest[2] in SEVERE_VALUES[name])
-        distinct_days = {item[0].date() for item in observations if item[2] in PRESSURE_VALUES[name]}
+        is_severe = bool(latest and latest[2] in SEVERE_VALUES.get(name, set()))
+        pressure_observations = [item for item in observations if item[2] in PRESSURE_VALUES[name]]
+        distinct_days = {item[0].date() for item in pressure_observations}
         persistent = len(distinct_days) >= 2 and (
-            max(item[0] for item in observations if item[2] in PRESSURE_VALUES[name])
-            - min(item[0] for item in observations if item[2] in PRESSURE_VALUES[name])
+            max(item[0] for item in pressure_observations)
+            - min(item[0] for item in pressure_observations)
         ) >= timedelta(days=3)
         if is_pressure:
             pressured_dimensions.append(name)
@@ -165,7 +209,6 @@ def build_caregiver_capacity_assessment(
             "persistent_pressure_reported": persistent,
         }
 
-    # This is an operational support signal, not a clinical or psychological score.
     count = len(pressured_dimensions)
     if not grouped:
         state = "insufficient_information"
@@ -178,20 +221,18 @@ def build_caregiver_capacity_assessment(
     else:
         state = "emerging_pressure"
 
-    reasons = [
-        f"caregiver_reported_{name}"
-        for name in pressured_dimensions
-    ]
+    reasons = [f"caregiver_reported_{name}" for name in pressured_dimensions]
     if severe_dimensions:
         reasons.extend(f"caregiver_reported_severe_{name}" for name in severe_dimensions)
     if persistent_dimensions:
         reasons.extend(f"repeated_pressure_reported_{name}" for name in persistent_dimensions)
 
     return {
-        "contract_version": "1.0",
+        "contract_version": "1.1",
         "assessment_type": "caregiver_capacity_support",
         "state": state,
         "state_is_diagnostic": False,
+        "thresholds_validated": False,
         "source_policy": "explicit_caregiver_reports_only",
         "as_of": instant.isoformat(),
         "lookback_days": MAX_AGE_DAYS,
@@ -211,8 +252,9 @@ def build_caregiver_capacity_assessment(
             "This assessment is not a diagnosis or a measure of mental health.",
             "No response is not evidence of wellbeing, recovery, or capacity.",
             "Product usage, response timing, missed tasks, and inferred behaviour are not used.",
-            "Care-demand coverage is not assessed by this report-only evaluator.",
+            "Care-demand coverage is not fully assessed by this report-based evaluator.",
             "Only the authenticated caregiver's own voluntarily shared reports should be supplied.",
+            "Operational thresholds have not been clinically or prospectively validated.",
         ],
         "suggested_next_step": (
             "Ask whether practical support would help, without assuming the caregiver wants to discuss more."
