@@ -941,11 +941,21 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
         not in RETIRED_EVIDENCE_STATUSES
         and str(item["id"]) not in review_blocked_ids
     }
-    assertion_by_id = {str(item.id): item for item in assertions}
+    assertion_by_id = {
+        str(item.id): item for item in assertions
+        if str(item.epistemic_state or "").strip().casefold()
+        not in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}
+        and not (
+            isinstance(item.source_context, dict)
+            and item.source_context.get("source_kind") == "ai_interpretation"
+        )
+    }
     observation_by_id = {
         str(item.id): item for item in observations
         if str(item.epistemic_status or "").strip().casefold()
         not in RETIRED_EVIDENCE_STATUSES
+        and str(item.epistemic_status or "").strip().casefold()
+        not in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}
     }
 
     # A normalized LCR fact can itself be the evidence reference carried by a
@@ -961,7 +971,19 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
                 facts_table.c.id.in_(ids),
             )
         ).mappings().all()
-        fact_by_id = {str(row["id"]): row for row in fact_rows}
+        fact_by_id = {}
+        for row in fact_rows:
+            fact_epistemic_state = str(
+                row.get("epistemic_status") or row.get("epistemic_state") or ""
+            ).strip().casefold()
+            fact_lifecycle_state = str(
+                row.get("status") or row.get("lifecycle_status") or ""
+            ).strip().casefold()
+            if fact_epistemic_state in {
+                "inferred", "assumed", "unsupported", "conflicting", "conflicted",
+            } or fact_lifecycle_state in RETIRED_EVIDENCE_STATUSES:
+                continue
+            fact_by_id[str(row["id"])] = row
         if fact_by_id and "care_fact_evidence" in inspector.get_table_names() and "evidence" in inspector.get_table_names():
             links_table = Table("care_fact_evidence", metadata, autoload_with=connection)
             source_evidence_table = Table("evidence", metadata, autoload_with=connection)
