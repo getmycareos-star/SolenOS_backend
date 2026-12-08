@@ -402,6 +402,7 @@ def build_information_integrity_overview(
 
     required_dependency_edges: list[tuple[str, str]] = []
     support_sources_by_dependent: dict[str, set[str]] = {}
+    temporally_stale_support_sources_by_dependent: dict[str, set[str]] = {}
     temporally_stale_claim_ids: set[str] = set()
     terminal_claim_ids = {
         claim_id for claim_id, status in dependency_statuses.items()
@@ -435,6 +436,26 @@ def build_information_integrity_overview(
                 temporally_stale_claim_ids.add(dependent_id)
         elif relationship == "supports":
             support_sources_by_dependent.setdefault(dependent_id, set()).add(upstream_id)
+            dependent = dependency_claim_by_id.get(dependent_id)
+            upstream = dependency_claim_by_id.get(upstream_id)
+            if dependent is None or upstream is None:
+                continue
+            upstream_revision = latest_revision_by_target.get(upstream_id)
+            dependent_revision = latest_revision_by_target.get(dependent_id)
+            upstream_changed = _utc(
+                upstream_revision.changed_at if upstream_revision else upstream.recorded_at
+            )
+            dependent_changed = _utc(
+                dependent_revision.changed_at if dependent_revision else dependent.recorded_at
+            )
+            if (
+                upstream_changed is not None
+                and dependent_changed is not None
+                and upstream_changed > dependent_changed
+            ):
+                temporally_stale_support_sources_by_dependent.setdefault(
+                    dependent_id, set()
+                ).add(upstream_id)
 
     # Propagate temporal staleness through the dependency graph to a fixed
     # point. A downstream conclusion depending on a stale intermediate claim
@@ -450,9 +471,13 @@ def build_information_integrity_overview(
                 temporally_stale_claim_ids.add(dependent_id)
                 changed = True
         for dependent_id, source_ids in support_sources_by_dependent.items():
+            stale_for_this_dependent = (
+                stale_dependency_sources
+                | temporally_stale_support_sources_by_dependent.get(dependent_id, set())
+            )
             if (
                 source_ids
-                and source_ids.issubset(stale_dependency_sources)
+                and source_ids.issubset(stale_for_this_dependent)
                 and dependent_id not in stale_dependency_sources
             ):
                 stale_dependency_sources.add(dependent_id)
