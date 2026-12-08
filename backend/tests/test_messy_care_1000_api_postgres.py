@@ -1932,3 +1932,52 @@ def test_postgres_information_integrity_propagates_corrections_through_dependenc
             assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 3
     finally:
         engine.dispose()
+
+
+def test_postgres_information_integrity_surfaces_exact_duplicate_candidates_without_claiming_origin():
+    """Identical text is a review signal, never automatic shared-origin proof."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    person_id = f"integrity-duplicate-person-{suffix}"
+    caregiver_id = f"integrity-duplicate-caregiver-{suffix}"
+    source_text = "Caregiver reports that the person seemed unusually tired after lunch."
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Duplicate candidate test person"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Uploader",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            db.add_all([
+                Evidence(
+                    id=f"integrity-duplicate-a-{suffix}", person_id=person_id,
+                    type="text", source_text=source_text,
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_label="Caregiver A",
+                ),
+                Evidence(
+                    id=f"integrity-duplicate-b-{suffix}", person_id=person_id,
+                    type="text", source_text=source_text,
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_label="Caregiver B",
+                ),
+            ])
+            db.commit()
+
+            result = build_information_integrity_overview(db, person_id)
+            duplicate_summary = result["exact_content_duplicate_candidates"]
+            assert duplicate_summary["candidate_groups"] == 1
+            candidate = duplicate_summary["items"][0]
+            assert set(candidate["evidence_ids"]) == {
+                f"integrity-duplicate-a-{suffix}",
+                f"integrity-duplicate-b-{suffix}",
+            }
+            assert candidate["common_origin_established"] is False
+            assert candidate["independent_corroboration_established"] is False
+            assert candidate["review_required"] is True
+            assert any("Exact source-text duplicates" in warning for warning in result["warnings"])
+    finally:
+        engine.dispose()
