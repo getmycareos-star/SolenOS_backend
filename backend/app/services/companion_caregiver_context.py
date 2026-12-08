@@ -123,22 +123,38 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
             instant = instant.replace(tzinfo=timezone.utc)
         cutoff = instant - timedelta(days=21)
         eligible = []
-        superseded_ids = set()
+        withdrawn_ids = set()
+        correction_data_by_target = {}
         for marker in event:
             marker_data = getattr(marker, "event_data", None)
             if (
                 _enum_value(getattr(marker, "source", None)) == "caregiver_report"
                 and _enum_value(getattr(marker, "event_type", None)) == "capacity_check_in"
                 and isinstance(marker_data, dict)
-                and marker_data.get("report_action") in {"correct", "withdraw"}
                 and isinstance(marker_data.get("target_event_id"), str)
             ):
-                superseded_ids.add(marker_data["target_event_id"])
+                if marker_data.get("report_action") == "withdraw":
+                    withdrawn_ids.add(marker_data["target_event_id"])
+                elif marker_data.get("report_action") == "correct":
+                    correction_data_by_target[marker_data["target_event_id"]] = marker_data
         for item in event:
-            if str(getattr(item, "id", "")) in superseded_ids:
+            item_id = str(getattr(item, "id", ""))
+            if item_id in withdrawn_ids:
                 continue
             item_data = getattr(item, "event_data", None)
             if isinstance(item_data, dict) and item_data.get("report_action") == "withdraw":
+                continue
+            correction = correction_data_by_target.get(item_id)
+            if correction is not None and ({"capacity", "available_time"} & set(correction)):
+                continue
+            # Correction events with no capacity/time replacement are not a
+            # new capacity assertion; preserve the target's unmodified capacity.
+            if (
+                isinstance(item_data, dict)
+                and item_data.get("report_action") == "correct"
+                and item_data.get("capacity") == "unknown"
+                and "available_time" not in item_data
+            ):
                 continue
             if _enum_value(getattr(item, "source", None)) != "caregiver_report":
                 continue
