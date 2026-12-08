@@ -377,10 +377,14 @@ def evaluate_longitudinal_interpretations(
         if source is None:
             state = {"exists": False, "stale": False, "review_blocked": False}
         else:
-            source_status = str(source.evidence_status or source.epistemic_status or "").casefold()
-            stale = source_status in RETIRED_EVIDENCE_STATUSES or source_status in {
-                "stale", "historical", "historical_only", "archived", "needs_confirmation",
-            }
+            lifecycle_status = str(source.evidence_status or "").casefold()
+            epistemic_status = str(source.epistemic_status or "").casefold()
+            stale = (
+                lifecycle_status in RETIRED_EVIDENCE_STATUSES
+                or epistemic_status in RETIRED_EVIDENCE_STATUSES
+                or lifecycle_status in {"stale", "historical", "historical_only", "archived", "needs_confirmation"}
+                or epistemic_status in {"stale", "historical", "historical_only", "archived", "needs_confirmation"}
+            )
             reviews = db.query(EvidenceReviewRecord).filter(
                 EvidenceReviewRecord.person_id == person_id,
                 EvidenceReviewRecord.evidence_id == normalized_id,
@@ -942,8 +946,10 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
     }
     evidence_by_id = {
         str(item["id"]): item for item in evidence_rows
-        if str(item.get("evidence_status") or item.get("epistemic_status") or "").strip().casefold()
-        not in RETIRED_EVIDENCE_STATUSES
+        if not {
+            str(item.get("evidence_status") or "").strip().casefold(),
+            str(item.get("epistemic_status") or "").strip().casefold(),
+        }.intersection(RETIRED_EVIDENCE_STATUSES)
         and str(item["id"]) not in review_blocked_ids
     }
     assertion_by_id = {
@@ -1029,8 +1035,10 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
                 )
                 eligible_linked_evidence_ids = {
                     str(row["id"]) for row in linked_evidence_rows
-                    if str(row.get("evidence_status") or row.get("epistemic_status") or "").strip().casefold()
-                    not in RETIRED_EVIDENCE_STATUSES
+                    if not {
+                        str(row.get("evidence_status") or "").strip().casefold(),
+                        str(row.get("epistemic_status") or "").strip().casefold(),
+                    }.intersection(RETIRED_EVIDENCE_STATUSES)
                     and str(row["id"]) not in linked_review_blocked
                 }
                 for linked in linked_rows:
