@@ -138,10 +138,14 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
                     withdrawn_ids.add(marker_data["target_event_id"])
                 elif marker_data.get("report_action") == "correct":
                     correction_markers.append((marker_data["target_event_id"], marker_id, marker_data))
+        correction_groups = {}
+        for target_id, marker_id, marker_data in correction_markers:
+            if marker_id not in withdrawn_ids:
+                correction_groups.setdefault(target_id, []).append(marker_data)
         correction_data_by_target = {
-            target_id: marker_data
-            for target_id, marker_id, marker_data in correction_markers
-            if marker_id not in withdrawn_ids
+            target_id: candidates[0]
+            for target_id, candidates in correction_groups.items()
+            if len(candidates) == 1
         }
         for item in event:
             item_id = str(getattr(item, "id", ""))
