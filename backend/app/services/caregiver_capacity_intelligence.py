@@ -170,7 +170,9 @@ def build_caregiver_capacity_assessment(
     instant = _utc(now or datetime.now(timezone.utc))
     if instant is None:
         raise ValueError("now must be timezone-aware")
-    rows = list(events)[:MAX_EVENTS]
+    all_rows = list(events)
+    history_truncated = bool(sample_truncated or len(all_rows) > MAX_EVENTS)
+    rows = all_rows[:MAX_EVENTS]
     effective, stale_count, rejected_count = _assessment_sources(rows, instant)
     grouped: dict[str, list[tuple[datetime, datetime, str]]] = defaultdict(list)
     for item, occurred, recorded in effective:
@@ -243,8 +245,8 @@ def build_caregiver_capacity_assessment(
             "examined_events": len(rows),
             "stale_events_excluded": stale_count,
             "non_caregiver_or_invalid_events_excluded": rejected_count,
-            "sample_truncated": bool(sample_truncated or len(rows) >= MAX_EVENTS),
-            "partial": bool(sample_truncated or len(rows) >= MAX_EVENTS),
+            "sample_truncated": history_truncated,
+            "partial": history_truncated,
         },
         "limitations": [
             "This assessment is not a diagnosis or a measure of mental health.",
