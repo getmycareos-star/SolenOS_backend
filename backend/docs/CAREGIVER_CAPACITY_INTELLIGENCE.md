@@ -1,0 +1,89 @@
+# Caregiver Capacity Intelligence
+
+## Purpose and boundary
+
+Caregiver Capacity Intelligence (CCI) is a deterministic support signal built from the authenticated caregiver's voluntarily submitted reports. It is not a clinical assessment, burnout diagnosis, mental-health score, employee-performance signal, or surveillance system.
+
+The capability is deliberately separate from care-recipient clinical facts. It does not create, modify, accept, or retract Living Care Record assertions. Product telemetry, message timing, missed tasks, navigation patterns, device activity, and inferred emotional states are not inputs.
+
+## Current implementation
+
+- Existing caregiver adaptation events remain the append-only evidence ledger.
+- Reports are scoped by the authenticated `person_id` and `caregiver_id`; the API sets the transaction-local PostgreSQL RLS identity through the existing adaptation scope helper.
+- `capacity_check_in` events accept a strict allowlist of caregiver-reported dimensions:
+  - emotional exhaustion
+  - stress and overwhelm
+  - sleep
+  - available caregiving time
+  - confidence in care responsibilities
+  - understanding of the care recipient's condition
+  - difficulty managing responsibilities
+  - need for respite or additional support
+- Each event preserves event time and server-recorded time.
+- The deterministic evaluator uses a bounded 45-day window and at most 250 events.
+- Unknown and undisclosed answers are not converted into positive capacity or recovery.
+- A report older than the lookback window is excluded from current assessment and counted as stale.
+- The result includes dimension-level evidence, reason codes, sample truncation, limitations, and a non-diagnostic operational state.
+- The endpoint adds only aggregate care-team responsibility/availability facts already available to the authenticated caregiver. It does not attach other caregivers' private wellbeing reports.
+
+## Event lifecycle
+
+Correction and withdrawal are append-only events. The original row is never updated or deleted.
+
+A correction is another `capacity_check_in` event containing:
+- `report_action: "correct"`
+- `target_event_id` pointing to an earlier event in the same authenticated caregiver/person scope
+- at least one replacement dimension
+
+A withdrawal is another `capacity_check_in` event containing:
+- `report_action: "withdraw"`
+- `target_event_id` pointing to an earlier event in the same authenticated caregiver/person scope
+- no replacement dimensions
+
+The API rejects cross-caregiver targets, non-capacity targets, malformed IDs, and attempts to supersede the same report more than once. The evaluator excludes superseded source events; a correction event itself becomes the current evidence. A withdrawal marker is retained for audit/history but contributes no capacity assertion.
+
+This is an application-level append-only lifecycle over the existing event table. Database immutability and RLS protections remain the underlying storage boundary.
+
+## Operational states
+
+- `insufficient_information`: no usable recent dimension reports.
+- `no_current_pressure_reported`: recent reports exist but the latest values do not indicate pressure.
+- `emerging_pressure`: one current pressure dimension is reported.
+- `increasing_strain`: multiple current pressure dimensions or a persistent pressure report.
+- `sustainability_concern`: multiple severe dimensions, or several dimensions with repeated pressure reports.
+
+These are deterministic routing states, not validated clinical thresholds. They must never be presented as a probability, diagnosis, or objective statement about the caregiver. The threshold policy requires validation with caregivers and domain experts before any claim of predictive accuracy or clinical utility.
+
+## API
+
+- `GET /api/caregiver/adaptation/capacity-intelligence`: current caregiver-scoped assessment and aggregate coordination context.
+- `POST /api/caregiver/adaptation/events`: append a caregiver capacity report, correction, or withdrawal using the strict event contract.
+- `GET /api/caregiver/adaptation/events`: review the authenticated caregiver's own event history.
+
+The endpoint requires the existing `view_lcr` caregiver permission because it is mounted in the adaptation router. It does not grant access to another caregiver's private disclosures.
+
+## Interaction policy
+
+The frontend presents wellbeing questions collapsed and optional. It does not force a questionnaire, require disclosure, or change access when the caregiver skips the check-in. It provides correction and withdrawal actions for the latest active report. Check-in frequency is not automated by this implementation; existing preferences can inform a later explicit, consent-aware orchestration feature.
+
+## Companion boundary
+
+The Companion context builder can include the deterministic assessment only when the caller supplies the authenticated caregiver's adaptation event history. Greeting-only identity context deliberately omits wellbeing and care-recipient information. The helper has regression tests for this separation.
+
+A repository search did not identify a production call site for the standalone context builder in this branch; therefore the new assessment should not yet be described as proven live in every Companion request path. Verify and wire the actual Companion request assembly before relying on it for production response personalization.
+
+## Known remaining work
+
+1. Wire and verify the actual Companion request assembly; current helper-level tests do not prove production-path propagation.
+2. Build explicit care-demand reconciliation against time-bounded care tasks, supervision coverage, open loops, appointments, and handoff responsibilities. The current endpoint exposes aggregate accepted/pending/unassigned/gap counts, not a complete demand-vs-capacity model.
+3. Build a caregiver-controlled check-in preference and scheduling policy that respects `never`, `weekly`, and `when_needed`, local quiet hours, cooldowns, refusal, and suppression after repeated skips. No autonomous prompting is enabled by this increment.
+4. Add report-history UI beyond the latest active report, including correction-chain review and export/delete request integration.
+5. Verify deletion/export and retention semantics with the existing privacy-request subsystem; no new retention policy is inferred here.
+6. Add PostgreSQL integration tests for same-person caregiver isolation, cross-person target rejection, duplicate supersession rejection, RLS under the runtime role, migration/schema compatibility, and transactional failure behavior.
+7. Validate thresholds and caregiver-facing wording with real caregiver research. Do not use these states for clinical decisions or automated escalation.
+8. Extend intervention coordination to support family discussion, respite planning, replacement-care handoffs, and unresolved knowledge questions while preserving caregiver privacy.
+9. Verify all dependent consumers after corrections and withdrawals. The evaluator excludes superseded events, but downstream caches and previously generated summaries need explicit invalidation/refresh coverage.
+
+## Verification status
+
+The repository contains focused unit tests and static frontend assertions for the new behavior. Those tests have not been executed in this implementation session. No PostgreSQL test result, migration result, deployment result, or real-model validation is claimed.
