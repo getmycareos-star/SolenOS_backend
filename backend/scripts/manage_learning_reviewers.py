@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.database import SessionLocal, engine  # noqa: E402
 from app.models.learning_system import LearningReviewerCredential  # noqa: E402
+from app.models.privacy_delivery import AuditLogEvent  # noqa: E402
 
 
 def main() -> int:
@@ -29,6 +30,7 @@ def main() -> int:
     create = sub.add_parser("create")
     create.add_argument("--reviewer-id", required=True)
     create.add_argument("--confirm-database", required=True, help="Exact PostgreSQL database name returned by current_database()")
+    create.add_argument("--operator-id", required=True, help="Audited human operator identity")
     create.add_argument("--role", choices=("admin", "reviewer", "read_only"), default="reviewer")
     create.add_argument("--expires-days", type=int, default=90)
     revoke = sub.add_parser("revoke")
@@ -36,6 +38,7 @@ def main() -> int:
     group.add_argument("--credential-id")
     group.add_argument("--reviewer-id")
     revoke.add_argument("--confirm-database", required=True, help="Exact PostgreSQL database name returned by current_database()")
+    revoke.add_argument("--operator-id", required=True, help="Audited human operator identity")
     args = parser.parse_args()
 
     if engine.dialect.name != "postgresql":
@@ -59,6 +62,15 @@ def main() -> int:
             if actual_database != args.confirm_database:
                 raise SystemExit(f"Database confirmation mismatch: connected to {actual_database!r}. No credential was created.")
             db.add(row)
+            db.add(AuditLogEvent(
+                actor_id=args.operator_id.strip()[:120],
+                subject_id=None, person_id=None, caregiver_id=None,
+                action="learning.reviewer_credential.created",
+                target_type="learning_reviewer_credential", target_id=row.id,
+                occurred_at=datetime.now(timezone.utc), outcome="success",
+                policy_version="continuous-learning-reviewer-credentials-v1",
+                record_metadata={"reviewer_id": reviewer_id, "role": row.role, "expires_at": row.expires_at.isoformat()},
+            ))
             db.commit()
         print(json.dumps({
             "credential_id": row.id,
@@ -80,7 +92,19 @@ def main() -> int:
             query = query.filter(LearningReviewerCredential.id == args.credential_id)
         else:
             query = query.filter(LearningReviewerCredential.reviewer_id == args.reviewer_id.strip())
-        affected = query.update({"revoked_at": now}, synchronize_session=False)
+        rows = query.with_for_update().all()
+        for row in rows:
+            row.revoked_at = now
+            db.add(AuditLogEvent(
+                actor_id=args.operator_id.strip()[:120],
+                subject_id=None, person_id=None, caregiver_id=None,
+                action="learning.reviewer_credential.revoked",
+                target_type="learning_reviewer_credential", target_id=row.id,
+                occurred_at=now, outcome="success",
+                policy_version="continuous-learning-reviewer-credentials-v1",
+                record_metadata={"reviewer_id": row.reviewer_id, "role": row.role},
+            ))
+        affected = len(rows)
         db.commit()
     print(json.dumps({"revoked_credentials": affected, "revoked_at": now.isoformat()}))
     return 0
