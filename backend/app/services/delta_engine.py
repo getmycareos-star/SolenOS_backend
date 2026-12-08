@@ -366,7 +366,6 @@ def evaluate_longitudinal_interpretations(
     }
     evaluated = []
     evidence_state_cache: dict[str, dict[str, Any]] = {}
-    review_blocked_evidence_ids: set[str] = set()
 
     def resolve_evidence_state(evidence_id: str) -> dict[str, Any]:
         normalized_id = str(evidence_id)
@@ -395,12 +394,11 @@ def evaluate_longitudinal_interpretations(
                 "stale": stale or review_blocked,
                 "review_blocked": review_blocked,
             }
-            if review_blocked:
-                review_blocked_evidence_ids.add(normalized_id)
         evidence_state_cache[normalized_id] = state
         return state
 
     for item in computed_changes:
+        item_review_blocked_evidence_ids: set[str] = set()
         references = [
             ref for ref in (item.get("source_record_refs") or [])
             if isinstance(ref, dict) and str(ref.get("record_id") or "").strip()
@@ -435,10 +433,16 @@ def evaluate_longitudinal_interpretations(
                                     exists = False
                                 if upstream_state["stale"]:
                                     database_stale = True
+                                if upstream_state["review_blocked"]:
+                                    item_review_blocked_evidence_ids.add(upstream_id)
+                                if upstream_state["review_blocked"]:
+                                    item_review_blocked_evidence_ids.add(upstream_id)
                     elif record_type == "evidence":
                         state = resolve_evidence_state(record_id)
                         exists = state["exists"]
                         database_stale = state["stale"]
+                        if state["review_blocked"]:
+                            item_review_blocked_evidence_ids.add(record_id)
                     elif record_type == "care_assertion":
                         source = db.query(CareAssertion).filter(
                             CareAssertion.id == record_id, CareAssertion.person_id == person_id
@@ -523,6 +527,8 @@ def evaluate_longitudinal_interpretations(
                                 exists = False
                             if parent_state["stale"]:
                                 database_stale = True
+                            if parent_state["review_blocked"]:
+                                item_review_blocked_evidence_ids.add(str(source.evidence_id))
             if exists:
                 verified_references.append(ref)
                 if database_stale:
@@ -595,8 +601,8 @@ def evaluate_longitudinal_interpretations(
         )
         item["interpretation_invalid_source_ids"] = invalid_reference_ids
         item["interpretation_stale_source_ids"] = stale_source_ids
-        item["interpretation_review_blocked_evidence_ids"] = sorted(review_blocked_evidence_ids)
-        if review_blocked_evidence_ids and status == "stale_evidence":
+        item["interpretation_review_blocked_evidence_ids"] = sorted(item_review_blocked_evidence_ids)
+        if item_review_blocked_evidence_ids and status == "stale_evidence":
             justification = (
                 "A current evidence-quality or source-reliability review blocks one or more linked records "
                 "from supporting this interpretation. The earlier assessment is retained as history."
