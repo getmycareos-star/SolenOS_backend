@@ -145,6 +145,18 @@ def _postgres_conversation_db():
             "evidence", metadata,
             Column("id", String, primary_key=True),
             Column("person_id", String, nullable=False),
+            Column("evidence_status", String),
+            Column("epistemic_status", String),
+        )
+    if "evidence_review_records" not in metadata.tables:
+        Table(
+            "evidence_review_records", metadata,
+            Column("id", String, primary_key=True),
+            Column("evidence_id", String, nullable=False),
+            Column("person_id", String, nullable=False),
+            Column("review_type", String, nullable=False),
+            Column("outcome", String, nullable=False),
+            Column("created_at", DateTime(timezone=True), nullable=False),
         )
     if "care_fact_evidence" not in metadata.tables:
         Table(
@@ -167,6 +179,7 @@ def _postgres_conversation_db():
             ConversationSession.__table__, ConversationMessage.__table__,
             CaregiverProfile.__table__, CaregiverHandoff.__table__,
             metadata.tables["care_facts"], metadata.tables["evidence"],
+            metadata.tables["evidence_review_records"],
             metadata.tables["care_fact_evidence"], EvidenceUpload.__table__,
             QwenBackgroundJob.__table__, QwenModelOutput.__table__,
             AIOutputLCRProposal.__table__, AIOutputLCRDecision.__table__,
@@ -200,6 +213,64 @@ def _close_postgres_conversation_db(engine, connection, schema):
     with engine.begin() as cleanup:
         cleanup.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
     engine.dispose()
+
+
+def test_delta_source_refs_exclude_withdrawn_and_review_blocked_evidence():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        metadata = ConversationSession.metadata
+        with Session(bind=connection) as db:
+            db.add(Person(id="delta-source-eligibility-person", name="Delta source recipient"))
+            db.flush()
+            now = datetime.now(UTC)
+            evidence_table = metadata.tables["evidence"]
+            db.execute(evidence_table.insert(), [
+                {
+                    "id": "delta-source-active", "person_id": "delta-source-eligibility-person",
+                    "evidence_status": "active", "epistemic_status": "reported",
+                },
+                {
+                    "id": "delta-source-withdrawn", "person_id": "delta-source-eligibility-person",
+                    "evidence_status": "withdrawn", "epistemic_status": "reported",
+                },
+                {
+                    "id": "delta-source-contested", "person_id": "delta-source-eligibility-person",
+                    "evidence_status": "active", "epistemic_status": "reported",
+                },
+                {
+                    "id": "delta-source-quality-blocked", "person_id": "delta-source-eligibility-person",
+                    "evidence_status": "active", "epistemic_status": "reported",
+                },
+            ])
+            db.execute(metadata.tables["evidence_review_records"].insert(), [
+                {
+                    "id": "delta-source-review-contested",
+                    "evidence_id": "delta-source-contested",
+                    "person_id": "delta-source-eligibility-person",
+                    "review_type": "reliability", "outcome": "contested", "created_at": now,
+                },
+                {
+                    "id": "delta-source-review-quality",
+                    "evidence_id": "delta-source-quality-blocked",
+                    "person_id": "delta-source-eligibility-person",
+                    "review_type": "quality", "outcome": "insufficient", "created_at": now,
+                },
+            ])
+            db.commit()
+            from app.services.delta_engine import _resolve_delta_source_refs
+            references = _resolve_delta_source_refs(
+                db,
+                "delta-source-eligibility-person",
+                [
+                    "delta-source-active", "delta-source-withdrawn",
+                    "delta-source-contested", "delta-source-quality-blocked",
+                ],
+            )
+        assert [item["record_id"] for item in references] == ["delta-source-active"]
+        assert references[0]["evidence_status"] == "active"
+        assert references[0]["source_review_state"] == "no_adverse_latest_review"
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
 
 
 def test_lcr_fact_projection_retains_verified_person_scoped_evidence_links():
