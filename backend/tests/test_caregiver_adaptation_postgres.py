@@ -954,11 +954,18 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
             "event_data": {
                 "capacity": "unknown",
                 "report_action": "withdraw",
-                "target_event_id": report_id,
+                # The server resolves this correction back to the root report.
+                "target_event_id": correction.json()["id"],
             },
         },
     )
     assert withdrawal.status_code == 201, withdrawal.text
+    withdrawn_history = client.get("/api/v1/caregiver/adaptation/events", headers=first_headers)
+    withdrawal_marker = next(
+        item for item in withdrawn_history.json()["items"]
+        if item["id"] == withdrawal.json()["id"]
+    )
+    assert withdrawal_marker["event_data"]["target_event_id"] == report_id
     withdrawn_assessment = client.get(
         "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
     )
