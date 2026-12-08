@@ -1186,6 +1186,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 "source_kind": person_voice_source_kind or None,
                 "attribution_status": {
                     "direct_expression": "caregiver_recorded_person_expression",
+                    "historical_person_statement": "historical_person_statement_not_current",
+                    "ai_interpretation": "ai_interpretation_unconfirmed_inference",
                     "caregiver_observation": "caregiver_observation_not_person_expression",
                     "caregiver_interpretation": "caregiver_interpretation_not_person_expression",
                     "third_party_report": "third_party_report_not_direct_capture",
