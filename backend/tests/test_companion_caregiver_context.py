@@ -679,3 +679,23 @@ def test_companion_partial_wellbeing_correction_preserves_unchanged_capacity_rep
     assessment = context["caregiver_capacity_assessment"]
     assert assessment["dimensions"]["emotional_exhaustion"]["latest_value"] == "none"
     assert assessment["dimensions"]["available_time"]["latest_value"] == "limited"
+
+
+def test_companion_capacity_assessment_propagates_truncated_history_as_partial():
+    reported_at = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    report = SimpleNamespace(
+        id="limited-history-report",
+        event_type="capacity_check_in",
+        source="caregiver_report",
+        event_data={"capacity": "unknown", "sleep": "disrupted"},
+        occurred_at=reported_at,
+        recorded_at=reported_at,
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), now=datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc),
+        adaptation_capacity=[report],
+        adaptation_capacity_truncated=True,
+    )
+    assert context["caregiver_capacity_assessment"]["evidence"]["partial"] is True
+    identity = build_companion_prompt_identity_context(context, "Mum")
+    assert identity["caregiver_capacity_assessment"]["evidence"]["partial"] is True
