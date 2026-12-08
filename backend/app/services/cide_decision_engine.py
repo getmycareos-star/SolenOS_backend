@@ -275,11 +275,20 @@ def _load_source_record_lookup(
         CareAssertion.assertion_status.in_(("reported", "accepted")),
     ).all()
     for row in assertion_rows:
+        source_context = row.source_context if isinstance(row.source_context, dict) else {}
+        epistemic_state = _value(row.epistemic_state).casefold()
+        ai_inference = source_context.get("source_kind") == "ai_interpretation"
+        epistemic_blocked = (
+            ai_inference
+            or epistemic_state in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}
+        )
         lookup[str(row.id)] = {
             "record_type": "care_statement",
             "source_id": str(row.id),
-            "eligible": True,
+            "eligible": not epistemic_blocked,
             "retired": False,
+            "epistemic_blocked": epistemic_blocked,
+            "source_review_state": "ai_or_unsupported_inference" if epistemic_blocked else "reported_or_reviewed_statement",
             "field": row.field,
             "assertion_kind": row.assertion_kind,
             "epistemic_status": row.epistemic_state,
