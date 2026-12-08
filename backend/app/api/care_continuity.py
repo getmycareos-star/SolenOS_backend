@@ -8040,7 +8040,10 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 or communication_method not in allowed_communication_methods
             ):
                 raise HTTPException(status_code=422, detail="Person’s Voice communication method is not supported")
-            if communication_certainty is not None and communication_certainty not in {"clear", "uncertain", "not_assessed"}:
+            if communication_certainty is not None and (
+                not isinstance(communication_certainty, str)
+                or communication_certainty not in {"clear", "uncertain", "not_assessed"}
+            ):
                 raise HTTPException(status_code=422, detail="Person’s Voice communication certainty is not supported")
             contributor_label = person_voice_context.get("contributor_label")
             if contributor_label is not None and (
