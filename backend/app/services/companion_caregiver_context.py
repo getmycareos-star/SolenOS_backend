@@ -397,7 +397,10 @@ def build_companion_caregiver_context(
         )
         if isinstance(adaptation_capacity, (list, tuple)) else None
     )
-    if caregiver_capacity_assessment is not None:
+    if caregiver_capacity_assessment is not None and any(
+        item["status"] == "reported"
+        for item in caregiver_capacity_assessment["dimensions"].values()
+    ):
         reported_dimensions = caregiver_capacity_assessment["dimensions"]
         latest_values = {
             key: item["latest_value"] if item["status"] == "reported" else "unknown"
