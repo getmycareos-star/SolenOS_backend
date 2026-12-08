@@ -572,6 +572,60 @@ def test_postgres_significance_review_database_rejects_invalid_direct_writes():
     finally:
         db.close()
 
+@pytest.mark.parametrize("source_failure", ["withdrawn", "reliability_contested"])
+def test_postgres_review_trigger_rejects_live_ineligible_evidence(source_failure):
+    client = TestClient(app)
+    owner, _headers = _session(client, f"Significance database evidence guard {source_failure}")
+    assessment_id, source_id = _assessment(owner["person"]["id"])
+    db = SessionLocal()
+    try:
+        source = db.query(Evidence).filter_by(id=source_id).one()
+        if source_failure == "withdrawn":
+            source.evidence_status = "withdrawn"
+        else:
+            caregiver = db.query(Caregiver).filter_by(
+                person_id=owner["person"]["id"]
+            ).first()
+            db.add(EvidenceReviewRecord(
+                id=f"sig-review-db-contested-{uuid.uuid4().hex}",
+                person_id=owner["person"]["id"],
+                evidence_id=source_id,
+                review_type="reliability",
+                outcome="contested",
+                rationale="Direct database guard fixture for contested reliability.",
+                criteria=["source_attribution"],
+                policy_version="significance-review-db-guard-v1",
+                source_attribution_snapshot="Family caregiver report",
+                reviewed_by_caregiver_id=caregiver.id,
+                request_fingerprint=f"sig-review-db-contested-{uuid.uuid4().hex}",
+            ))
+        db.flush()
+        with pytest.raises(DBAPIError) as error:
+            db.execute(text("""
+                INSERT INTO significance_assessment_review_events
+                    (id, assessment_id, person_id, actor_caregiver_id, action, reason,
+                     corrected_interpretation, evidence_ids, expected_previous_review_id,
+                     sequence_number, request_fingerprint)
+                VALUES
+                    (:id, :assessment_id, :person_id, :actor_caregiver_id, 'acknowledge',
+                     'A sufficiently detailed direct database review reason.', NULL,
+                     :evidence_ids, NULL, 1, :request_fingerprint)
+            """), {
+                "id": f"sig-review-db-guard-{uuid.uuid4().hex}",
+                "assessment_id": assessment_id,
+                "person_id": owner["person"]["id"],
+                "actor_caregiver_id": owner["caregiver"]["id"],
+                "evidence_ids": f'["{source_id}"]',
+                "request_fingerprint": uuid.uuid4().hex + "a" * 32,
+            })
+        assert getattr(error.value.orig, "pgcode", None) == "23514", (
+            source_failure, getattr(error.value.orig, "pgcode", None)
+        )
+        db.rollback()
+    finally:
+        db.close()
+
+
 def test_postgres_significance_review_serializes_concurrent_stale_writers():
     client = TestClient(app)
     owner, headers = _session(client, "Significance review concurrent writer")
