@@ -902,9 +902,34 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
                         links_table.c.fact_id.in_(list(fact_by_id)),
                     )
                 ).mappings().all()
+                linked_evidence_ids = sorted({
+                    str(linked["evidence_id"]) for linked in linked_rows
+                    if linked.get("evidence_id")
+                })
+                linked_evidence_rows = db.query(Evidence).filter(
+                    Evidence.person_id == person_id,
+                    Evidence.id.in_(linked_evidence_ids or ["__no_linked_evidence__"]),
+                ).all()
+                linked_review_rows = db.query(EvidenceReviewRecord).filter(
+                    EvidenceReviewRecord.person_id == person_id,
+                    EvidenceReviewRecord.evidence_id.in_(linked_evidence_ids or ["__no_linked_evidence__"]),
+                    EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+                ).all()
+                linked_review_blocked = blocked_by_latest_source_reviews(
+                    linked_review_rows, linked_evidence_ids
+                )
+                eligible_linked_evidence_ids = {
+                    str(row.id) for row in linked_evidence_rows
+                    if str(row.evidence_status or row.epistemic_status or "").strip().casefold()
+                    not in RETIRED_EVIDENCE_STATUSES
+                    and str(row.id) not in linked_review_blocked
+                }
                 for linked in linked_rows:
+                    evidence_id = str(linked["evidence_id"])
+                    if evidence_id not in eligible_linked_evidence_ids:
+                        continue
                     fact_evidence_by_id.setdefault(str(linked["fact_id"]), []).append({
-                        "evidence_id": str(linked["evidence_id"]),
+                        "evidence_id": evidence_id,
                         "evidence_role": linked.get("evidence_role"),
                         "source_span": linked.get("source_span"),
                     })
