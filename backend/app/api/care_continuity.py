@@ -6302,7 +6302,7 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             raise HTTPException(status_code=409, detail="This care detail changed after it was displayed. Review the latest version before withdrawing it")
         source_context = previous.get("source_context") if isinstance(previous.get("source_context"), dict) else {}
         is_person_voice = source_context.get("kind") == "persons_voice"
-        if previous.get("assertion_status") not in ({"accepted", "caregiver_reviewed", "reported"} if is_person_voice else {"accepted", "caregiver_reviewed"}):
+        if previous.get("assertion_status") not in ({"accepted", "caregiver_reviewed", "reported", "review_required"} if is_person_voice else {"accepted", "caregiver_reviewed"}):
             raise HTTPException(status_code=409, detail="Only an eligible care detail can be withdrawn")
         if len(reason) < 8 or len(reason) > 1000:
             raise HTTPException(status_code=422, detail="Add a withdrawal reason between 8 and 1,000 characters")
@@ -6443,6 +6443,12 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             logger.exception("Assertion supersession could not be persisted")
             raise HTTPException(status_code=503, detail="Care detail could not be superseded") from exc
 
+    source_context = previous.get("source_context") if isinstance(previous.get("source_context"), dict) else {}
+    if source_context.get("source_kind") == "ai_interpretation":
+        raise HTTPException(
+            status_code=422,
+            detail="An AI interpretation cannot be accepted as the person's expression or a verified care fact. Create a separately attributed caregiver or person statement if confirmed.",
+        )
     if requested_status != "accepted":
         raise HTTPException(status_code=422, detail="This workflow only records an explicit caregiver review as accepted or withdrawn")
     if previous.get("assertion_status") in {"rejected", "retracted", "superseded", "withdrawn"}:
