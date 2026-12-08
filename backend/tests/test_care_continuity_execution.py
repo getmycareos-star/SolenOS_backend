@@ -88,6 +88,47 @@ def test_shared_coordinator_validates_lineage_and_leaves_transaction_to_caller(m
     db.rollback.assert_not_called()
 
 
+def test_shared_coordinator_records_degraded_cide_reconciliation_without_false_completion(monkeypatch):
+    person = SimpleNamespace(id="person-degraded")
+    event = SimpleNamespace(id="event-degraded", evidence_ids=["evidence-degraded"])
+    evidence = SimpleNamespace(id="evidence-degraded", person_id="person-degraded")
+    db = _session({Person: person, CareEvent: event, Evidence: evidence})
+    monkeypatch.setattr(
+        execution,
+        "reconcile_person_change_intelligence",
+        Mock(return_value={
+            "status": "degraded",
+            "stage_statuses": {
+                "event_change_detection": "completed",
+                "cide_decision_engine": "failed",
+                "proactive_communications": "completed",
+            },
+        }),
+    )
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-degraded",
+        workflow="daily_capture_review",
+        source_event_id="event-degraded",
+        source_evidence_id="evidence-degraded",
+    )
+
+    assert result["lifecycle_status"] == "degraded_in_caller_transaction"
+    assert result["stages"]["event_change_detection"] == "completed"
+    assert result["stages"]["cide_decision_engine"] == "failed"
+    assert result["stages"]["reconciliation"] == "degraded_in_caller_transaction"
+    receipt = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareContinuityExecutionReceipt)
+    )
+    assert receipt.status == "degraded_in_caller_transaction"
+    assert receipt.completed_in_caller_transaction_at is None
+    assert receipt.reconciliation_staged_at is None
+    db.commit.assert_not_called()
+
+
 def test_shared_coordinator_rejects_cross_person_source_before_reconciliation(monkeypatch):
     person = SimpleNamespace(id="person-1")
     db = _session({Person: person, CareEvent: None, Evidence: None})
