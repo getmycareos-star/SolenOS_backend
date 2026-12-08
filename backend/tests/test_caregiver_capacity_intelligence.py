@@ -178,3 +178,11 @@ def test_capacity_event_contract_accepts_only_allowlisted_voluntary_dimensions_a
         _validate_event_data("capacity_check_in", {
             "capacity": "unknown", "report_action": "withdraw", "target_event_id": "not-a-uuid",
         })
+
+
+def test_lack_of_reported_support_is_a_separate_pressure_dimension():
+    result = build_caregiver_capacity_assessment([
+        event(support_available="none", respite_need="needed")
+    ], now=NOW)
+    assert set(result["pressure_dimensions"]) == {"support_available", "respite_need"}
+    assert result["state"] == "increasing_strain"
