@@ -2608,7 +2608,10 @@ def review_document_candidate(
                 source_evidence_id=reconciliation_evidence_id,
                 source_assertion_id=assertion_id,
             )
-            change_intelligence_status = "available"
+            change_intelligence_status = (
+                "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction"
+                else "available"
+            )
         except Exception as exc:
             db.rollback()
             logger.exception(
