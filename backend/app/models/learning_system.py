@@ -147,6 +147,7 @@ class LearningReviewerCredential(Base):
     __table_args__ = (
         UniqueConstraint("token_hash", name="uq_learning_reviewer_token_hash"),
         Index("ix_learning_reviewer_active", "reviewer_id", "revoked_at"),
+        CheckConstraint("role IN ('admin','reviewer','read_only')", name="ck_learning_reviewer_role"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     reviewer_id = Column(String(120), nullable=False)
