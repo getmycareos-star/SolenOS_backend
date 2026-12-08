@@ -143,6 +143,14 @@ class PersonVoiceCorrection(BaseModel):
 
     @model_validator(mode="after")
     def validate_decision_correction(self):
+        if self.source_kind == "historical_person_statement" and not (self.event_time_text or "").strip():
+            raise ValueError("A historical person statement needs its original time context.")
+        if self.source_kind == "ai_interpretation" and (
+            self.person_expression
+            or self.communication_method not in (None, "not_recorded")
+            or (self.support_used or "").strip()
+        ):
+            raise ValueError("AI interpretation cannot be attributed as the person's expression or communication method.")
         decision_fields = (
             self.decision_under_consideration, self.participation, self.outcome,
             self.person_expression, self.decision_context, self.relationship_to_wishes,
