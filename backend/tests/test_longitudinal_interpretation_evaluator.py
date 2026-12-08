@@ -179,6 +179,59 @@ def test_adverse_latest_evidence_review_blocks_longitudinal_interpretation():
     assert "source-reliability review" in item["interpretation_uncertainty_justification"]
 
 
+def test_assertion_interpretation_is_blocked_when_its_upstream_evidence_is_contested():
+    assertion = SimpleNamespace(
+        assertion_status="accepted",
+        epistemic_state="reported",
+        evidence_ids=["evidence-assertion-contested"],
+        source_event_id=None,
+        review_after_days=None,
+        observed_at=None,
+    )
+    evidence = SimpleNamespace(
+        evidence_status="active",
+        epistemic_status="reported",
+    )
+    review = SimpleNamespace(
+        evidence_id="evidence-assertion-contested",
+        review_type="reliability",
+        outcome="contested",
+        created_at=datetime(2026, 12, 8, tzinfo=timezone.utc),
+    )
+    item = _item(source_record_refs=[
+        {"record_type": "care_assertion", "record_id": "claim-with-contested-source"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item],
+        db=_db_rows(
+            assertions=[assertion],
+            evidence=[evidence],
+            evidence_reviews=[review],
+        ),
+        person_id="person-1",
+    )
+    assert result["overall_status"] == "stale_evidence"
+    assert item["interpretation_review_blocked_evidence_ids"] == ["evidence-assertion-contested"]
+
+
+def test_event_interpretation_is_blocked_when_its_linked_evidence_is_withdrawn():
+    event = SimpleNamespace(status="recorded", evidence_ids=["evidence-event-withdrawn"])
+    evidence = SimpleNamespace(
+        evidence_status="withdrawn",
+        epistemic_status="reported",
+    )
+    item = _item(source_record_refs=[
+        {"record_type": "care_event", "record_id": "event-withdrawn-source"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item],
+        db=_db_rows(care_events=[event], evidence=[evidence]),
+        person_id="person-1",
+    )
+    assert result["overall_status"] == "stale_evidence"
+    assert item["interpretation_stale_source_ids"] == ["event-withdrawn-source"]
+
+
 def test_withdrawn_care_assertion_cannot_support_a_longitudinal_interpretation():
     assertion = SimpleNamespace(
         assertion_status="withdrawn",
