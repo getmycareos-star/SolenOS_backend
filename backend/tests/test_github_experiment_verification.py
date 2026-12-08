@@ -60,6 +60,8 @@ def _api_responses():
             "updated_at": completed.isoformat(),
         },
         {"sha": "1fbf379958572afd4f1c2c8db4774313578aeb90"},
+        {"sha": "a1488844402bca74d94a5709589fc0326b9a00a3"},
+        {"sha": "acafd6651eba6b3c5c51f0b387143e8962fb9724"},
         {"jobs": [{
             "name": "test", "status": "completed", "conclusion": "success",
             "head_sha": "a" * 40,
