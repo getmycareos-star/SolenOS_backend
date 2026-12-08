@@ -390,6 +390,43 @@ def build_companion_caregiver_context(
         except (ZoneInfoNotFoundError, ValueError, TypeError):
             timezone_status = "invalid"
 
+    caregiver_capacity = _safe_adaptation_capacity(adaptation_capacity, now=now)
+    caregiver_capacity_assessment = (
+        build_caregiver_capacity_assessment(
+            adaptation_capacity, now=now, sample_truncated=adaptation_capacity_truncated,
+        )
+        if isinstance(adaptation_capacity, (list, tuple)) else None
+    )
+    if caregiver_capacity_assessment is not None:
+        reported_dimensions = caregiver_capacity_assessment["dimensions"]
+        latest_values = {
+            key: item["latest_value"] if item["status"] == "reported" else "unknown"
+            for key, item in reported_dimensions.items()
+        }
+        available_time = latest_values.get("available_time", "unknown")
+        capacity_value = (
+            "very_limited" if available_time == "very_limited"
+            else "limited" if available_time == "limited"
+            else "normal" if available_time in {"some", "available"}
+            else "unknown"
+        )
+        reported_times = [
+            item["occurred_at"] for item in reported_dimensions.values()
+            if item["status"] == "reported" and item.get("occurred_at")
+        ]
+        caregiver_capacity = dict(caregiver_capacity or {})
+        caregiver_capacity.update({
+            "kind": "capacity_report",
+            "capacity": capacity_value,
+            "available_time": available_time,
+            "sleep": latest_values.get("sleep", "unknown"),
+            "support_available": latest_values.get("support_available", "unknown"),
+            "wellbeing_dimensions": {
+                key: value for key, value in latest_values.items() if value != "unknown"
+            },
+            "reported_at": max(reported_times) if reported_times else None,
+            "source": "caregiver_report",
+        })
     return {
         "caregiver_id": caregiver_id,
         "conversation_stage": (
@@ -421,13 +458,8 @@ def build_companion_caregiver_context(
         "measurement_system": _clean(getattr(caregiver, "measurement_system", None), limit=24),
         "communication_style": _clean(getattr(caregiver, "communication_style", None), limit=24),
         "adaptation_preferences": _safe_adaptation_preferences(getattr(adaptation_profile, "preferences", None)),
-        "caregiver_capacity": _safe_adaptation_capacity(adaptation_capacity, now=now),
-        "caregiver_capacity_assessment": (
-            build_caregiver_capacity_assessment(
-                adaptation_capacity, now=now, sample_truncated=adaptation_capacity_truncated,
-            )
-            if isinstance(adaptation_capacity, (list, tuple)) else None
-        ),
+        "caregiver_capacity": caregiver_capacity,
+        "caregiver_capacity_assessment": caregiver_capacity_assessment,
         "notification_preferences": ({
             "quiet_hours_enabled": bool(getattr(notification_preferences, "quiet_hours_enabled", False)),
             "quiet_hours_start": _clean(getattr(notification_preferences, "quiet_hours_start", None), limit=5),
