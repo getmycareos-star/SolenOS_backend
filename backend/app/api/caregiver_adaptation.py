@@ -524,12 +524,15 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         CaregiverAdaptationEvent.event_type == "capacity_check_in",
         CaregiverAdaptationEvent.recorded_at >= since,
     ).order_by(
-        CaregiverAdaptationEvent.occurred_at.asc(),
-        CaregiverAdaptationEvent.recorded_at.asc(),
+        CaregiverAdaptationEvent.occurred_at.desc(),
+        CaregiverAdaptationEvent.recorded_at.desc(),
     ).limit(251).all()
     truncated = len(rows) > 250
+    # Keep the newest bounded window, then restore chronological order for
+    # deterministic correction chains and longitudinal persistence checks.
+    selected_rows = list(reversed(rows[:250]))
     assessment = build_caregiver_capacity_assessment(
-        rows[:250], now=now, sample_truncated=truncated,
+        selected_rows, now=now, sample_truncated=truncated,
     )
     # Keep private wellbeing evidence caregiver-scoped. Only attach the same
     # aggregate coordination facts already available through the care-team
