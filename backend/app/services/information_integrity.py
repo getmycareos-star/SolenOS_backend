@@ -472,12 +472,6 @@ def build_information_integrity_overview(
         "completeness_assessments": {
             str(value) for row in completeness for value in (row.evidence_ids or []) if value
         },
-        "evidence_reference_integrity": {
-            "references_by_source_family": {family: len(values) for family, values in evidence_references_by_family.items()},
-            "unresolvable_references_by_source_family": invalid_evidence_references_by_family,
-            "unresolvable_reference_total_across_families": invalid_evidence_reference_total,
-            "interpretation_limit": "Unresolvable means the evidence ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
-        },
         "evidence_reviews": {
             str(row.evidence_id) for row in evidence_reviews if row.evidence_id
         },
@@ -605,6 +599,14 @@ def build_information_integrity_overview(
             "evidence_without_any_review_in_bounded_inventory": evidence_without_any_review,
             "reviews_truncated": reviews_truncated,
             "interpretation_limit": "A review outcome is purpose-specific and does not automatically verify the underlying medical assertion.",
+        },
+        "evidence_reference_integrity": {
+            "references_by_source_family": {
+                family: len(values) for family, values in evidence_references_by_family.items()
+            },
+            "unresolvable_references_by_source_family": invalid_evidence_references_by_family,
+            "unresolvable_reference_total_across_families": invalid_evidence_reference_total,
+            "interpretation_limit": "Unresolvable means the evidence ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
         },
         "assertions": {
             "examined": len(assertions),
