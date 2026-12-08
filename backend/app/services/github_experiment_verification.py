@@ -102,8 +102,11 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
         raise GitHubEvidenceError("Workflow run commit SHA does not match submitted evidence.")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         raise GitHubEvidenceError("GitHub does not report this workflow run as successful.")
-    if run.get("created_at") and evidence.completed_at < datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")):
-        raise GitHubEvidenceError("Evidence completion predates the workflow run.")
+    actual_completed_at = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+    if run.get("created_at") and actual_completed_at < datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")):
+        raise GitHubEvidenceError("GitHub workflow completion timestamp is invalid.")
+    if abs((evidence.completed_at - actual_completed_at).total_seconds()) > 300:
+        raise GitHubEvidenceError("Submitted completion time does not match GitHub's workflow timestamp.")
 
     jobs_payload = _api_json(f"/repos/{REPOSITORY}/actions/runs/{evidence.workflow_run_id}/jobs?per_page=100")
     jobs = jobs_payload.get("jobs", [])
@@ -121,8 +124,9 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     ), None)
     if not artifact:
         raise GitHubEvidenceError("The exact-commit quality test artifact is missing or expired.")
-    if int(artifact.get("size_in_bytes") or 0) > 10 * 1024 * 1024:
-        raise GitHubEvidenceError("The exact-commit quality artifact exceeds the verification size limit.")
+    artifact_size = artifact.get("size_in_bytes")
+    if not isinstance(artifact_size, int) or artifact_size <= 0 or artifact_size > 10 * 1024 * 1024:
+        raise GitHubEvidenceError("The exact-commit quality artifact has an invalid or excessive size.")
 
     try:
         archive = zipfile.ZipFile(io.BytesIO(_artifact_zip(int(artifact["id"]))))
@@ -148,7 +152,7 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     if missing or failed:
         raise GitHubEvidenceError("One or more submitted test IDs are missing or not passed.")
 
-    completed_at = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+    completed_at = actual_completed_at
     return {
         "verified": True,
         "repository": REPOSITORY,
