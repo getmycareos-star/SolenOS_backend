@@ -224,7 +224,8 @@ def _load_source_record_lookup(
         evidence_review_rows, [row.id for row in evidence_rows]
     )
     for row in evidence_rows:
-        retired = _value(row.evidence_status) in RETIRED_EVIDENCE_STATUSES
+        effective_status = _value(row.evidence_status or row.epistemic_status)
+        retired = effective_status in RETIRED_EVIDENCE_STATUSES
         review_blocked = str(row.id) in review_blocked_ids
         lookup[str(row.id)] = {
             "record_type": "evidence",
