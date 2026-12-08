@@ -76,8 +76,21 @@ def build_caregiver_capacity_assessment(
     grouped: dict[str, list[tuple[datetime, datetime, str]]] = defaultdict(list)
     stale_count = 0
     rejected_count = 0
+    withdrawn_or_superseded: set[str] = set()
+    for marker in rows:
+        marker_data = getattr(marker, "event_data", None)
+        if (
+            getattr(marker, "source", None) == "caregiver_report"
+            and getattr(marker, "event_type", None) == "capacity_check_in"
+            and isinstance(marker_data, dict)
+            and marker_data.get("report_action") in {"correct", "withdraw"}
+            and isinstance(marker_data.get("target_event_id"), str)
+        ):
+            withdrawn_or_superseded.add(marker_data["target_event_id"])
 
     for event in rows:
+        if str(getattr(event, "id", "")) in withdrawn_or_superseded:
+            continue
         if getattr(event, "source", None) != "caregiver_report":
             rejected_count += 1
             continue
@@ -87,6 +100,9 @@ def build_caregiver_capacity_assessment(
         recorded = _utc(getattr(event, "recorded_at", None))
         if occurred is None or recorded is None or occurred > instant + timedelta(minutes=5):
             rejected_count += 1
+            continue
+        data = getattr(event, "event_data", None)
+        if isinstance(data, dict) and data.get("report_action") == "withdraw":
             continue
         if occurred < instant - timedelta(days=MAX_AGE_DAYS):
             stale_count += 1
