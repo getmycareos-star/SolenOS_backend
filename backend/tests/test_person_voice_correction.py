@@ -408,6 +408,7 @@ def test_postgres_person_voice_accepts_identity_and_individuality_domain():
     assert body["field"] == "persons_voice.identity_individuality"
     assert body["source_context"]["category"] == "identity_individuality"
     assert body["source_context"]["source_kind"] == "direct_expression"
+    assert body["review_after_days"] == 365
 
     db = SessionLocal()
     try:
@@ -451,6 +452,12 @@ def test_postgres_historical_person_voice_entry_requires_and_preserves_original_
         json={**payload, "event_time_text": None},
     )
     assert missing_time.status_code == 422, missing_time.text
+    missing_review_window = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={**payload, "review_after_days": None},
+    )
+    assert missing_review_window.status_code == 422, missing_review_window.text
 
     response = client.post(
         "/api/v1/care-continuity/assertions",
@@ -460,6 +467,7 @@ def test_postgres_historical_person_voice_entry_requires_and_preserves_original_
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["event_time_text"] == "A conversation in 2022"
+    assert body["review_after_days"] == 365
     assert body["source_context"]["source_kind"] == "historical_person_statement"
     assert body["epistemic_state"] == "reported"
 
@@ -506,6 +514,7 @@ def test_postgres_generic_person_voice_capture_requires_nonverbal_certainty():
     )
     assert response.status_code == 201, response.text
     assert response.json()["source_context"]["communication_certainty"] == "uncertain"
+    assert response.json()["review_after_days"] == 90
 
 
 def test_postgres_person_voice_decision_participation_is_structured_and_never_infers_assent():
