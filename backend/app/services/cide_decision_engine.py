@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.evidence_status import (
     RETIRED_EVIDENCE_STATUSES,
     blocked_by_latest_source_reviews,
+    latest_unique_rows_by_scope,
 )
 from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord
@@ -223,10 +224,27 @@ def _load_source_record_lookup(
     review_blocked_ids = blocked_by_latest_source_reviews(
         evidence_review_rows, [row.id for row in evidence_rows]
     )
+    latest_reviews, ambiguous_review_scopes = latest_unique_rows_by_scope(
+        evidence_review_rows, ("evidence_id", "review_type"), "created_at"
+    )
     for row in evidence_rows:
         effective_status = _value(row.evidence_status or row.epistemic_status)
         retired = effective_status in RETIRED_EVIDENCE_STATUSES
         review_blocked = str(row.id) in review_blocked_ids
+        latest_source_reviews = {}
+        for review_type in ("quality", "reliability"):
+            scope = (str(row.id), review_type)
+            if scope in ambiguous_review_scopes:
+                latest_source_reviews[review_type] = {"status": "ambiguous_latest_review"}
+            elif scope in latest_reviews:
+                review = latest_reviews[scope]
+                latest_source_reviews[review_type] = {
+                    "status": "reviewed",
+                    "outcome": _value(review.outcome),
+                    "recorded_at": _iso(review.created_at),
+                }
+            else:
+                latest_source_reviews[review_type] = {"status": "not_reviewed"}
         lookup[str(row.id)] = {
             "record_type": "evidence",
             "source_id": str(row.id),
@@ -234,6 +252,7 @@ def _load_source_record_lookup(
             "retired": retired,
             "review_blocked": review_blocked,
             "source_review_state": "blocked_by_latest_review" if review_blocked else "no_adverse_latest_review",
+            "latest_source_reviews": latest_source_reviews,
             "source_type": row.source_type,
             "evidence_kind": row.evidence_kind,
             "epistemic_status": row.epistemic_status,
