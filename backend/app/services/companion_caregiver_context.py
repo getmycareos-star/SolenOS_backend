@@ -145,7 +145,9 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
             if isinstance(item_data, dict) and item_data.get("report_action") == "withdraw":
                 continue
             correction = correction_data_by_target.get(item_id)
-            if correction is not None and ({"capacity", "available_time"} & set(correction)):
+            if correction is not None and (
+                "available_time" in correction or correction.get("capacity") not in {None, "unknown"}
+            ):
                 continue
             # Correction events with no capacity/time replacement are not a
             # new capacity assertion; preserve the target's unmodified capacity.
