@@ -103,6 +103,14 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
         )
         for name in ("contested", "insufficient", "ambiguous", "limited")
     ]
+    evidence_rows.append(SimpleNamespace(
+        **{
+            **evidence_rows[0].__dict__,
+            "id": "evidence-epistemic-withdrawn",
+            "evidence_status": None,
+            "epistemic_status": "withdrawn",
+        }
+    ))
     review_rows = [
         SimpleNamespace(
             evidence_id="evidence-contested", review_type="reliability",
@@ -152,12 +160,13 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
         assert lookup[source_id]["review_blocked"] is True
     assert lookup["evidence-limited"]["eligible"] is True
     assert lookup["evidence-limited"]["review_blocked"] is False
+    assert lookup["evidence-epistemic-withdrawn"]["retired"] is True
 
     records, eligible, retired, unresolved, truncated = _source_record_snapshots(
         [row.id for row in evidence_rows], lookup
     )
     assert eligible == ["evidence-limited"]
-    assert retired == []
+    assert retired == ["evidence-epistemic-withdrawn"]
     assert unresolved == []
     assert truncated is False
     assert {
