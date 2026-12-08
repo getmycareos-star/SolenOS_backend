@@ -105,10 +105,10 @@ class PersonVoiceDecisionRecord(BaseModel):
             "expressed_choice", "asked_questions", "shared_preference", "declined",
         }:
             raise ValueError("Record what the person communicated, or choose an observation/report source.")
-        if self.source_kind != "direct_expression" and (
+        if self.source_kind not in {"direct_expression", "historical_person_statement"} and (
             self.communication_method not in (None, "not_recorded") or (self.support_provided or "").strip()
         ):
-            raise ValueError("Communication method and support details require a direct expression.")
+            raise ValueError("Communication method and support details require a direct or historically documented person expression.")
         if self.participation == "no_response" and self.outcome == "decided" and self.relationship_to_wishes == "consistent":
             raise ValueError("A decision outcome cannot be described as reflecting the person's wishes when no response was recorded.")
         return self
