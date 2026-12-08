@@ -2400,7 +2400,7 @@ def _safe_person_voice_source_context(raw_context: Any) -> dict:
         key: value
         for key in (
             "kind", "category", "source_kind", "contributor_label",
-            "communication_method", "support_used", "record_kind",
+            "communication_method", "communication_certainty", "support_used", "record_kind",
             "decision_under_consideration", "decision_context", "participation",
             "person_expression", "support_provided", "outcome",
             "relationship_to_wishes", "rationale", "unresolved_questions",
@@ -2436,6 +2436,7 @@ def _handoff_source_attribution(item: dict) -> dict | None:
             "attribution_status": attribution_status,
             "contributor_label": str(context.get("contributor_label") or "")[:160] or None,
             "communication_method": str(context.get("communication_method") or "")[:48] or None,
+            "communication_certainty": str(context.get("communication_certainty") or "")[:24] or None,
             "support_used": str(context.get("support_used") or "")[:500] or None,
             "record_kind": str(context.get("record_kind") or "")[:80] or None,
             "decision_under_consideration": str(context.get("decision_under_consideration") or "")[:1000] or None,
