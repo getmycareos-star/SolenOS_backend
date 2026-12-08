@@ -230,10 +230,10 @@ def _load_source_record_lookup(
     for row in evidence_rows:
         lifecycle_status = _value(row.evidence_status).casefold()
         epistemic_status = _value(row.epistemic_status).casefold()
-        retired = (
-            lifecycle_status in RETIRED_EVIDENCE_STATUSES
-            or epistemic_status in RETIRED_EVIDENCE_STATUSES
-        )
+        retired = lifecycle_status in RETIRED_EVIDENCE_STATUSES
+        epistemic_blocked = epistemic_status in {
+            "inferred", "assumed", "unsupported", "conflicting", "conflicted",
+        }
         review_blocked = str(row.id) in review_blocked_ids
         latest_source_reviews = {}
         for review_type in ("quality", "reliability"):
@@ -252,10 +252,14 @@ def _load_source_record_lookup(
         lookup[str(row.id)] = {
             "record_type": "evidence",
             "source_id": str(row.id),
-            "eligible": not retired and not review_blocked,
+            "eligible": not retired and not epistemic_blocked and not review_blocked,
             "retired": retired,
             "review_blocked": review_blocked,
-            "source_review_state": "blocked_by_latest_review" if review_blocked else "no_adverse_latest_review",
+            "source_review_state": (
+                "blocked_by_latest_review" if review_blocked else
+                "blocked_by_epistemic_inference" if epistemic_blocked else
+                "no_adverse_latest_review"
+            ),
             "latest_source_reviews": latest_source_reviews,
             "source_type": row.source_type,
             "evidence_kind": row.evidence_kind,
