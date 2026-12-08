@@ -293,6 +293,12 @@ EVENT_VALUE_ALLOWLIST = {
     "capacity": {"very_limited", "limited", "normal", "unknown"},
     "available_time": {"very_limited", "limited", "some", "available", "unknown"},
     "sleep": {"severely_disrupted", "disrupted", "adequate", "unknown"},
+    "emotional_exhaustion": {"none", "mild", "moderate", "high", "severe", "unknown"},
+    "stress_overwhelm": {"manageable", "somewhat_overwhelmed", "overwhelmed", "unable_to_manage", "unknown"},
+    "care_confidence": {"confident", "mostly_confident", "uncertain", "low", "unknown"},
+    "condition_understanding": {"understands", "some_questions", "uncertain", "needs_explanation", "unknown"},
+    "responsibility_difficulty": {"manageable", "difficult", "very_difficult", "unmanageable", "unknown"},
+    "respite_need": {"not_needed", "would_help", "needed", "urgent", "unknown"},
     "support_available": {"none", "limited", "reliable", "unknown"},
     "intensity": {"low", "moderate", "high", "unknown"},
     "report_action": {"correct", "withdraw"},
@@ -478,7 +484,7 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
             id=str(target_event_id), person_id=person_id, caregiver_id=caregiver_id,
             event_type="capacity_check_in", source="caregiver_report",
         ).first()
-        if target is None or target.event_data.get("report_action") == "withdraw":
+        if target is None or (isinstance(target.event_data, dict) and target.event_data.get("report_action") == "withdraw"):
             raise HTTPException(status_code=404, detail="The report could not be found.")
         existing_marker = db.query(CaregiverAdaptationEvent).filter(
             CaregiverAdaptationEvent.person_id == person_id,
