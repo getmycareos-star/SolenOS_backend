@@ -449,9 +449,14 @@ def evaluate_longitudinal_interpretations(
                         if source is not None:
                             assertion_status = str(source.assertion_status or "").casefold()
                             epistemic_status = str(source.epistemic_state or "").casefold()
+                            source_context = source.source_context if isinstance(source.source_context, dict) else {}
                             database_stale = (
                                 assertion_status in {"withdrawn", "rejected", "superseded", "retracted", "deleted"}
-                                or epistemic_status in {"withdrawn", "superseded", "retracted"}
+                                or epistemic_status in {
+                                    "withdrawn", "superseded", "retracted", "inferred",
+                                    "assumed", "unsupported", "conflicting", "conflicted",
+                                }
+                                or source_context.get("source_kind") == "ai_interpretation"
                             )
                             # A claim is not source-grounded merely because its row
                             # still exists. Every declared upstream source must also
