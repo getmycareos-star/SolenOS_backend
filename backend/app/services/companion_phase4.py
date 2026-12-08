@@ -484,9 +484,15 @@ def extract_person_identity_context_records(
                 "event_time_text": str(item.get("event_time_text") or "")[:160] or None,
                 "recorded_at": _iso(item.get("recorded_at") or item.get("created_at")),
                 "currentness": "not_established",
-                "wording_status": "not_verified_verbatim",
+                "wording_status": (
+                    "historical_person_words_not_independently_verified"
+                    if source_kind == "historical_person_statement"
+                    else "not_verified_verbatim"
+                ),
                 "attribution_limit": (
-                    "Caregiver or third-party identity context; not the person's own words and not independently verified."
+                    "A historical statement attributed to the person at the recorded time; it is not automatically a current wish or preference, and its exact wording is not independently verified."
+                    if source_kind == "historical_person_statement"
+                    else "Caregiver or third-party identity context; not the person's own words and not independently verified."
                 ),
             },
         })
