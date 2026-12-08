@@ -253,3 +253,12 @@ def test_orphaned_correction_does_not_revive_source_withdrawn_outside_bounded_sa
     withdrawal.id = "root-withdrawal"
     result = build_caregiver_capacity_assessment([correction, withdrawal], now=NOW)
     assert result["state"] == "insufficient_information"
+
+
+def test_orphaned_correction_without_source_is_explicitly_partial():
+    correction = event(days_ago=1, capacity="unknown", report_action="correct",
+                       target_event_id="older-root-not-in-window", sleep="disrupted")
+    correction.id = "orphan-correction"
+    result = build_caregiver_capacity_assessment([correction], now=NOW)
+    assert result["evidence"]["unresolved_correction_sources"] == 1
+    assert result["evidence"]["partial"] is True
