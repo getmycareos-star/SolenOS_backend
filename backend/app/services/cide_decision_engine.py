@@ -228,8 +228,12 @@ def _load_source_record_lookup(
         evidence_review_rows, ("evidence_id", "review_type"), "created_at"
     )
     for row in evidence_rows:
-        effective_status = _value(row.evidence_status or row.epistemic_status)
-        retired = effective_status in RETIRED_EVIDENCE_STATUSES
+        lifecycle_status = _value(row.evidence_status).casefold()
+        epistemic_status = _value(row.epistemic_status).casefold()
+        retired = (
+            lifecycle_status in RETIRED_EVIDENCE_STATUSES
+            or epistemic_status in RETIRED_EVIDENCE_STATUSES
+        )
         review_blocked = str(row.id) in review_blocked_ids
         latest_source_reviews = {}
         for review_type in ("quality", "reliability"):
