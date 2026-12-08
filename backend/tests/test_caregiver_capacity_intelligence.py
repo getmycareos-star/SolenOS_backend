@@ -1,0 +1,120 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
+
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+
+
+def event(days_ago=0, **data):
+    occurred = NOW - timedelta(days=days_ago)
+    return SimpleNamespace(
+        source="caregiver_report",
+        event_type="capacity_check_in",
+        event_data={"capacity": "unknown", **data},
+        occurred_at=occurred,
+        recorded_at=occurred + timedelta(minutes=2),
+    )
+
+
+def test_no_reports_is_insufficient_not_wellbeing_or_recovery():
+    result = build_caregiver_capacity_assessment([], now=NOW)
+    assert result["state"] == "insufficient_information"
+    assert result["state_is_diagnostic"] is False
+    assert result["pressure_dimensions"] == []
+
+
+def test_unknown_answers_are_not_converted_to_recovery_or_capacity():
+    result = build_caregiver_capacity_assessment([
+        event(emotional_exhaustion="unknown", sleep="unknown", respite_need="unknown")
+    ], now=NOW)
+    assert result["state"] == "insufficient_information"
+    assert result["dimensions"]["sleep"]["status"] == "not_reported"
+
+
+def test_single_reported_pressure_is_emerging_pressure_not_diagnosis():
+    result = build_caregiver_capacity_assessment([
+        event(sleep="severely_disrupted")
+    ], now=NOW)
+    assert result["state"] == "emerging_pressure"
+    assert result["pressure_dimensions"] == ["sleep"]
+    assert result["severe_pressure_dimensions"] == ["sleep"]
+    assert result["state_is_diagnostic"] is False
+
+
+def test_multiple_distinct_pressure_domains_create_explainable_support_concern():
+    result = build_caregiver_capacity_assessment([
+        event(
+            emotional_exhaustion="high",
+            stress_overwhelm="overwhelmed",
+            available_time="very_limited",
+            respite_need="needed",
+        )
+    ], now=NOW)
+    assert result["state"] == "sustainability_concern"
+    assert set(result["pressure_dimensions"]) == {
+        "emotional_exhaustion", "stress_overwhelm", "available_time", "respite_need"
+    }
+    assert result["reason_codes"]
+
+
+def test_persistence_requires_multiple_report_days_and_minimum_span():
+    result = build_caregiver_capacity_assessment([
+        event(days_ago=10, sleep="disrupted"),
+        event(days_ago=1, sleep="disrupted"),
+    ], now=NOW)
+    assert result["state"] == "increasing_strain"
+    assert result["persistent_pressure_dimensions"] == ["sleep"]
+
+
+def test_one_day_repeated_reports_do_not_claim_persistent_pressure():
+    result = build_caregiver_capacity_assessment([
+        event(days_ago=1, sleep="disrupted"),
+        event(days_ago=1, sleep="severely_disrupted"),
+    ], now=NOW)
+    assert result["persistent_pressure_dimensions"] == []
+
+
+def test_stale_reports_are_excluded_and_counted():
+    result = build_caregiver_capacity_assessment([
+        event(days_ago=60, sleep="severely_disrupted")
+    ], now=NOW)
+    assert result["state"] == "insufficient_information"
+    assert result["evidence"]["stale_events_excluded"] == 1
+
+
+def test_non_caregiver_report_source_is_rejected():
+    row = event(sleep="severely_disrupted")
+    row.source = "product_observation"
+    result = build_caregiver_capacity_assessment([row], now=NOW)
+    assert result["state"] == "insufficient_information"
+    assert result["evidence"]["non_caregiver_or_invalid_events_excluded"] == 1
+
+
+def test_future_or_timezone_naive_event_is_rejected():
+    future = event(sleep="severely_disrupted")
+    future.occurred_at = NOW + timedelta(days=2)
+    naive = event(available_time="very_limited")
+    naive.occurred_at = NOW.replace(tzinfo=None)
+    result = build_caregiver_capacity_assessment([future, naive], now=NOW)
+    assert result["state"] == "insufficient_information"
+    assert result["evidence"]["non_caregiver_or_invalid_events_excluded"] == 2
+
+
+def test_truncated_sample_is_explicitly_partial():
+    result = build_caregiver_capacity_assessment(
+        [event(sleep="disrupted")], now=NOW, sample_truncated=True
+    )
+    assert result["evidence"]["partial"] is True
+    assert result["evidence"]["sample_truncated"] is True
+
+
+def test_product_telemetry_is_never_an_input_or_reason_code():
+    result = build_caregiver_capacity_assessment([
+        event(sleep="adequate")
+    ], now=NOW)
+    serialized = str(result).casefold()
+    assert "workflow_abandoned" not in serialized
+    assert "response_delay" not in serialized
+    assert "missed_task" not in serialized
