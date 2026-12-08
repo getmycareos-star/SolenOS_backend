@@ -29,6 +29,10 @@ def _report():
         "commit_sha": "a" * 40,
         "workflow_run_id": 123456,
         "overall_result": "passed",
+        "expected_nodeids": [
+            "backend/tests/test_learning_maintenance_postgres.py::test_retention",
+            "backend/tests/test_learning_maintenance_postgres.py::test_aggregation",
+        ],
         "test_results": {
             "backend/tests/test_learning_maintenance_postgres.py::test_retention": "passed",
             "backend/tests/test_learning_maintenance_postgres.py::test_aggregation": "passed",
