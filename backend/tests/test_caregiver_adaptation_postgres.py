@@ -864,6 +864,21 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert report.status_code == 201, report.text
     report_id = report.json()["id"]
 
+    non_caregiver_marker = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=first_headers,
+        json={
+            "event_type": "capacity_check_in",
+            "source": "product_observation",
+            "event_data": {
+                "capacity": "unknown",
+                "report_action": "withdraw",
+                "target_event_id": report_id,
+            },
+        },
+    )
+    assert non_caregiver_marker.status_code == 422
+
     first_assessment = client.get(
         "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
     )
