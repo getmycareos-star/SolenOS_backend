@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord
 from app.services.delta_engine import evaluate_longitudinal_interpretations
 
 
@@ -34,6 +34,7 @@ def _db_rows(**rows):
     return _ScopedDB({
         CareEvent: rows.get("care_events", []),
         Evidence: rows.get("evidence", []),
+        EvidenceReviewRecord: rows.get("evidence_reviews", []),
         CareAssertion: rows.get("assertions", []),
         EvidenceObservation: rows.get("observations", []),
         EvidenceObservation.id: rows.get("observation_successors", []),
@@ -150,6 +151,32 @@ def test_invalid_source_reference_overrides_conflicting_interpretation():
     assert item["interpretation_caregiver_visible"] is False
     assert item["interpretation_supporting_evidence_ids"] == []
     assert item["interpretation_invalid_source_ids"] == ["unverifiable-report", "unverifiable-report-2"]
+
+
+def test_adverse_latest_evidence_review_blocks_longitudinal_interpretation():
+    evidence = SimpleNamespace(
+        evidence_status="active",
+        epistemic_status="reported",
+    )
+    review = SimpleNamespace(
+        evidence_id="evidence-contested",
+        review_type="reliability",
+        outcome="contested",
+        created_at=datetime(2026, 12, 8, tzinfo=timezone.utc),
+    )
+    item = _item(source_record_refs=[
+        {"record_type": "evidence", "record_id": "evidence-contested"}
+    ])
+    result = evaluate_longitudinal_interpretations(
+        [item],
+        db=_db_rows(evidence=[evidence], evidence_reviews=[review]),
+        person_id="person-1",
+    )
+    assert result["overall_status"] == "stale_evidence"
+    assert item["interpretation_status"] == "stale_evidence"
+    assert item["interpretation_caregiver_visible"] is False
+    assert item["interpretation_review_blocked_evidence_ids"] == ["evidence-contested"]
+    assert "source-reliability review" in item["interpretation_uncertainty_justification"]
 
 
 def test_withdrawn_care_assertion_cannot_support_a_longitudinal_interpretation():
