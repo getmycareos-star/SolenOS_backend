@@ -6,6 +6,7 @@ import logging
 import uuid
 import os
 import re
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -18,7 +19,7 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_lates
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Caregiver, Evidence
-from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, EvidenceObservation, EvidenceReviewRecord
+from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, EvidenceObservation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.services.care_continuity import has_valid_caregiver_necessity
 from app.services.uncertainty_intelligence import analyze_uncertainty, evidence_record_to_uncertainty_item
@@ -803,6 +804,7 @@ def _delta_excerpt(value: Any, limit: int = 280) -> str | None:
 
 def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str]) -> list[dict[str, Any]]:
     from app.models.care_continuity import CareAssertion, EvidenceObservation
+    from sqlalchemy import MetaData, Table, and_, inspect, select
 
     ids = list(dict.fromkeys(str(value) for value in (record_ids or []) if value))
     if not ids:
@@ -811,20 +813,62 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
         "deleted", "deleted_by_caregiver", "invalidated", "superseded",
         "unparsed_raw", "rejected", "withdrawn", "retracted", "cancelled", "canceled",
     }
+    connection = db.connection()
+    inspector = inspect(connection)
+    table_names = set(inspector.get_table_names())
+    metadata = MetaData()
+    evidence_table = (
+        Table("evidence", metadata, autoload_with=connection)
+        if "evidence" in table_names else None
+    )
+    review_table = (
+        Table("evidence_review_records", metadata, autoload_with=connection)
+        if "evidence_review_records" in table_names else None
+    )
+
+    def load_evidence_rows(evidence_ids: list[str]):
+        if evidence_table is None or not {"id", "person_id"}.issubset(evidence_table.c.keys()):
+            return []
+        fields = [
+            name for name in (
+                "id", "person_id", "evidence_status", "epistemic_status",
+                "source_type", "evidence_kind", "source_text", "reported_by_label",
+                "original_author", "occurred_at", "reported_at", "collected_at",
+                "uploaded_at", "occurred_at_precision", "time_provenance",
+                "source_span_start", "source_span_end", "type",
+            ) if name in evidence_table.c
+        ]
+        return db.execute(
+            select(*(evidence_table.c[name] for name in fields)).where(
+                evidence_table.c.person_id == str(person_id),
+                evidence_table.c.id.in_(evidence_ids or ["__no_evidence__"]),
+            )
+        ).mappings().all()
+
+    def load_evidence_reviews(evidence_ids: list[str]):
+        required = {"evidence_id", "person_id", "review_type", "outcome", "created_at"}
+        if review_table is None or not required.issubset(review_table.c.keys()):
+            return []
+        rows = db.execute(
+            select(
+                review_table.c.evidence_id, review_table.c.person_id,
+                review_table.c.review_type, review_table.c.outcome,
+                review_table.c.created_at,
+            ).where(
+                review_table.c.person_id == str(person_id),
+                review_table.c.evidence_id.in_(evidence_ids or ["__no_evidence__"]),
+                review_table.c.review_type.in_(("quality", "reliability")),
+            )
+        ).mappings().all()
+        return [SimpleNamespace(**dict(row)) for row in rows]
+
     events = db.query(CareEvent).filter(
         CareEvent.person_id == person_id, CareEvent.id.in_(ids)
     ).all()
-    evidence_rows = db.query(Evidence).filter(
-        Evidence.person_id == person_id,
-        Evidence.id.in_(ids),
-    ).all()
-    evidence_reviews = db.query(EvidenceReviewRecord).filter(
-        EvidenceReviewRecord.person_id == person_id,
-        EvidenceReviewRecord.evidence_id.in_(ids),
-        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
-    ).all()
+    evidence_rows = load_evidence_rows(ids)
+    evidence_reviews = load_evidence_reviews(ids)
     review_blocked_ids = blocked_by_latest_source_reviews(
-        evidence_reviews, [row.id for row in evidence_rows]
+        evidence_reviews, [row["id"] for row in evidence_rows]
     )
     assertions = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
@@ -843,10 +887,10 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
         not in retired_event_states
     }
     evidence_by_id = {
-        str(item.id): item for item in evidence_rows
-        if str(item.evidence_status or item.epistemic_status or "").strip().casefold()
+        str(item["id"]): item for item in evidence_rows
+        if str(item.get("evidence_status") or item.get("epistemic_status") or "").strip().casefold()
         not in RETIRED_EVIDENCE_STATUSES
-        and str(item.id) not in review_blocked_ids
+        and str(item["id"]) not in review_blocked_ids
     }
     assertion_by_id = {str(item.id): item for item in assertions}
     observation_by_id = {
@@ -858,10 +902,6 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
     # A normalized LCR fact can itself be the evidence reference carried by a
     # Change. Resolve it through the same person-scoped path as events and
     # assertions, then include its explicit source evidence where available.
-    from sqlalchemy import MetaData, Table, and_, inspect, select
-    connection = db.connection()
-    inspector = inspect(connection)
-    metadata = MetaData()
     fact_by_id: dict[str, Any] = {}
     fact_evidence_by_id: dict[str, list[dict[str, Any]]] = {}
     if "care_facts" in inspector.get_table_names():
@@ -906,23 +946,16 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
                     str(linked["evidence_id"]) for linked in linked_rows
                     if linked.get("evidence_id")
                 })
-                linked_evidence_rows = db.query(Evidence).filter(
-                    Evidence.person_id == person_id,
-                    Evidence.id.in_(linked_evidence_ids or ["__no_linked_evidence__"]),
-                ).all()
-                linked_review_rows = db.query(EvidenceReviewRecord).filter(
-                    EvidenceReviewRecord.person_id == person_id,
-                    EvidenceReviewRecord.evidence_id.in_(linked_evidence_ids or ["__no_linked_evidence__"]),
-                    EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
-                ).all()
+                linked_evidence_rows = load_evidence_rows(linked_evidence_ids)
+                linked_review_rows = load_evidence_reviews(linked_evidence_ids)
                 linked_review_blocked = blocked_by_latest_source_reviews(
                     linked_review_rows, linked_evidence_ids
                 )
                 eligible_linked_evidence_ids = {
-                    str(row.id) for row in linked_evidence_rows
-                    if str(row.evidence_status or row.epistemic_status or "").strip().casefold()
+                    str(row["id"]) for row in linked_evidence_rows
+                    if str(row.get("evidence_status") or row.get("epistemic_status") or "").strip().casefold()
                     not in RETIRED_EVIDENCE_STATUSES
-                    and str(row.id) not in linked_review_blocked
+                    and str(row["id"]) not in linked_review_blocked
                 }
                 for linked in linked_rows:
                     evidence_id = str(linked["evidence_id"])
