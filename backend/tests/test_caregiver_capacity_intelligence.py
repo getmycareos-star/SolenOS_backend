@@ -262,3 +262,20 @@ def test_orphaned_correction_without_source_is_explicitly_partial():
     result = build_caregiver_capacity_assessment([correction], now=NOW)
     assert result["evidence"]["unresolved_correction_sources"] == 1
     assert result["evidence"]["partial"] is True
+
+
+def test_duplicate_correction_markers_do_not_depend_on_history_order():
+    original = event(days_ago=3, emotional_exhaustion="high")
+    original.id = "original-report"
+    correction_a = event(days_ago=2, capacity="unknown", report_action="correct",
+                         target_event_id="original-report", emotional_exhaustion="none")
+    correction_a.id = "correction-a"
+    correction_b = event(days_ago=1, capacity="unknown", report_action="correct",
+                         target_event_id="original-report", emotional_exhaustion="severe")
+    correction_b.id = "correction-b"
+    result = build_caregiver_capacity_assessment(
+        [correction_b, original, correction_a], now=NOW
+    )
+    assert result["dimensions"]["emotional_exhaustion"]["latest_value"] == "high"
+    assert result["evidence"]["unresolved_correction_sources"] == 1
+    assert result["evidence"]["partial"] is True
