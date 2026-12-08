@@ -375,14 +375,8 @@ def build_information_integrity_overview(
     )
     relationship_truncated = len(source_relationships) > bounded_limit
     source_relationships = source_relationships[:bounded_limit]
-    independence_statuses = Counter(
-        str(row.source_independence_status or "unclassified").casefold()
-        for row in source_relationships
-    )
-    unassessed_independence = sum(
-        count for state, count in independence_statuses.items()
-        if state not in {"independent", "dependent", "not_independent", "same_origin", "unknown"}
-    ) + independence_statuses.get("unknown", 0)
+    independence_statuses = Counter()
+    unassessed_independence = 0
 
     evidence_reviews = (
         db.query(EvidenceReviewRecord)
@@ -670,6 +664,42 @@ def build_information_integrity_overview(
     }
     invalid_evidence_reference_total = sum(invalid_evidence_references_by_family.values())
 
+    # A source relationship is usable only when both evidence endpoints and
+    # the reviewer resolve inside this same person's care record. A row's
+    # person_id alone is not sufficient to trust its declared independence.
+    relationship_reviewer_ids = {
+        str(row.reviewed_by_caregiver_id)
+        for row in source_relationships if row.reviewed_by_caregiver_id
+    }
+    valid_relationship_reviewer_ids = {
+        str(row[0]) for row in db.query(Caregiver.id).filter(
+            Caregiver.person_id == person_id,
+            Caregiver.id.in_(list(relationship_reviewer_ids or {"__none__"})),
+        ).all()
+    }
+    invalid_source_relationship_ids = [
+        str(row.id) for row in source_relationships
+        if str(row.source_evidence_id) not in all_valid_person_evidence
+        or str(row.related_evidence_id) not in all_valid_person_evidence
+        or not row.reviewed_by_caregiver_id
+        or str(row.reviewed_by_caregiver_id) not in valid_relationship_reviewer_ids
+    ]
+    valid_source_relationships = [
+        row for row in source_relationships
+        if str(row.source_evidence_id) in all_valid_person_evidence
+        and str(row.related_evidence_id) in all_valid_person_evidence
+        and row.reviewed_by_caregiver_id
+        and str(row.reviewed_by_caregiver_id) in valid_relationship_reviewer_ids
+    ]
+    independence_statuses = Counter(
+        str(row.source_independence_status or "unclassified").casefold()
+        for row in valid_source_relationships
+    )
+    unassessed_independence = sum(
+        count for state, count in independence_statuses.items()
+        if state not in {"independent", "dependent", "not_independent", "same_origin", "unknown"}
+    ) + independence_statuses.get("unknown", 0)
+
     # Do not let a review or freshness/completeness assessment attached to
     # another person's evidence contribute to this person's integrity picture.
     for key in list(latest_reviews):
@@ -734,6 +764,8 @@ def build_information_integrity_overview(
         warnings.append("One or more purpose-specific evidence completeness assessments are partial, missing, or undetermined.")
     if invalid_dependency_edges:
         warnings.append("One or more claim dependency edges do not resolve inside this person's record.")
+    if invalid_source_relationship_ids:
+        warnings.append("One or more source relationships have an evidence endpoint or reviewer outside this person's care record; those relationships are excluded from independence assessment.")
     if (
         invalid_evidence_reference_total
         or invalid_assertion_source_event_ids
@@ -878,6 +910,9 @@ def build_information_integrity_overview(
         },
         "source_independence": {
             "relationships_examined": len(source_relationships),
+            "valid_same_person_relationships": len(valid_source_relationships),
+            "invalid_or_cross_person_relationships": len(invalid_source_relationship_ids),
+            "invalid_relationship_ids": invalid_source_relationship_ids[:100],
             "status_counts": dict(independence_statuses),
             "unassessed_or_unclassified": unassessed_independence,
             "interpretation_limit": "A recorded relationship is not proof of independent corroboration; unlinked sources have not been evaluated by this count.",
