@@ -757,8 +757,11 @@ def execute_care_continuity_reconciliation(
             stages["reconciliation"] = "degraded_in_caller_transaction"
             lifecycle_status = "degraded_in_caller_transaction"
         elif reconciliation_status == "completed_with_noncritical_failure":
-            stages["reconciliation"] = "completed_with_noncritical_failure"
-            lifecycle_status = "completed_with_noncritical_failure"
+            # Notification delivery is downstream and non-critical. Preserve
+            # its explicit failed stage, but do not block the saved care update
+            # or mislabel completed evidence reconciliation as degraded.
+            stages["reconciliation"] = "completed_in_caller_transaction"
+            lifecycle_status = "completed_in_caller_transaction"
         else:
             stages["reconciliation"] = "completed_in_caller_transaction"
             lifecycle_status = "completed_in_caller_transaction"
