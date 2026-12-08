@@ -68,6 +68,7 @@ def _correction_payload():
         "source_kind": "direct_expression",
         "contributor_label": None,
         "communication_method": "supported_communication",
+        "communication_certainty": "clear",
         "support_used": "Picture choices and extra time.",
         "event_time_text": "2026-12-05",
         "correction_reason": "The earlier preference was recorded incorrectly.",
@@ -99,6 +100,7 @@ def test_postgres_person_voice_correction_is_atomic_versioned_and_idempotent():
     assert replacement["assertion_status"] == "reported"
     assert replacement["source_context"]["supersedes_assertion_id"] == old_id
     assert replacement["source_context"]["communication_method"] == "supported_communication"
+    assert replacement["source_context"]["communication_certainty"] == "clear"
     assert replacement["source_context"]["support_used"] == "Picture choices and extra time."
 
     db = SessionLocal()
