@@ -429,6 +429,7 @@ def extract_person_identity_context_records(
     output: list[dict[str, Any]] = []
     seen: set[str] = set()
     allowed_sources = {
+        "historical_person_statement",
         "caregiver_observation",
         "third_party_report",
         "professional_documented_assessment",
