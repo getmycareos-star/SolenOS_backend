@@ -38,9 +38,10 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
     for aggregate in db.query(LearningAggregate).all():
         if aggregate.event_name.startswith("feedback_"):
             category = aggregate.event_name[len("feedback_"):]
-            event_count, distinct_people = db.query(
+            event_count, distinct_people, person_ids = db.query(
                 func.count(ProductFeedback.id),
                 func.count(func.distinct(ProductFeedback.person_id)),
+                func.array_agg(func.distinct(ProductFeedback.person_id)),
             ).filter(
                 func.coalesce(ProductFeedback.workflow, "settings") == aggregate.workflow,
                 ProductFeedback.category == category,
@@ -49,9 +50,10 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
                 ProductFeedback.created_at <= aggregate.window_end,
             ).one()
         else:
-            event_count, distinct_people = db.query(
+            event_count, distinct_people, person_ids = db.query(
                 func.count(ProductUsageEvent.id),
                 func.count(func.distinct(ProductUsageEvent.person_id)),
+                func.array_agg(func.distinct(ProductUsageEvent.person_id)),
             ).filter(
                 ProductUsageEvent.workflow == aggregate.workflow,
                 ProductUsageEvent.event_name == aggregate.event_name,
@@ -60,9 +62,13 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
             ).one()
         distinct_people = int(distinct_people or 0)
         next_event_count = int(event_count or 0)
+        scope = f"{aggregate.workflow}:{aggregate.event_name}:{aggregate.window_end.date().isoformat()}"
+        population_material = "\\x1f".join(sorted(str(value) for value in (person_ids or []) if value))
+        next_population_digest = hashlib.sha256(f"{scope}\\x1e{population_material}".encode()).hexdigest()
         changed = (
             next_event_count != aggregate.event_count
             or distinct_people != aggregate.distinct_people
+            or aggregate.subject_population_digest != next_population_digest
         )
         if distinct_people < MIN_DISTINCT_PEOPLE:
             invalidate_improvements(db, aggregate.id, "below_k_threshold")
@@ -79,5 +85,6 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
             aggregate.event_count = next_event_count
             aggregate.distinct_people = distinct_people
             aggregate.minimum_subject_threshold = MIN_DISTINCT_PEOPLE
+            aggregate.subject_population_digest = next_population_digest
             updated += 1
     return {"updated": updated, "removed": removed}
