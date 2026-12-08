@@ -350,6 +350,48 @@ def test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k(revie
         assert db.query(AuditLogEvent).filter_by(action="learning.improvements_invalidated").count() >= 1
 
 
+def test_same_counts_with_changed_subject_membership_invalidates_proposal():
+    client = TestClient(app)
+    people = _seed_people(client, 5)
+    replacement, _ = _participant(client)
+
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).one()
+        original_digest = aggregate.subject_population_digest
+        assert original_digest
+        proposal = LearningImprovement(
+            aggregate_id=aggregate.id,
+            title="Population integrity regression",
+            hypothesis="A replacement subject must invalidate old evidence.",
+            reviewer_id="ci-reviewer",
+            baseline_metrics={"failure_rate": 10},
+        )
+        db.add(proposal)
+        db.commit()
+        original_window_end = aggregate.window_end
+        removed_person_id = people[0][0]["person"]["id"]
+
+    # Replace one subject with another while preserving event_count and k=5.
+    with SessionLocal() as db:
+        deleted = db.query(ProductUsageEvent).filter_by(person_id=removed_person_id).delete()
+        assert deleted == 1
+        _insert_event(
+            db, replacement, original_window_end,
+            workflow="handoffs", name="handoff_shared", occurred_at=original_window_end,
+        )
+        db.commit()
+
+    result = maint.run_maintenance_job("aggregation", trigger="test")
+    assert result["status"] == "succeeded"
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).one()
+        assert aggregate.event_count == 5
+        assert aggregate.distinct_people == 5
+        assert aggregate.subject_population_digest != original_digest
+        assert db.query(LearningImprovement).count() == 0
+
+
 def test_aggregation_never_reads_free_text_feedback(reviewer):
     client = TestClient(app)
     people = [_participant(client) for _ in range(5)]
