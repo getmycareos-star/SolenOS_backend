@@ -1195,6 +1195,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 }.get(person_voice_source_kind, "person_voice_source_kind_unknown"),
                 "contributor_label": source_context.get("contributor_label"),
                 "communication_method": source_context.get("communication_method"),
+                "communication_certainty": source_context.get("communication_certainty"),
                 "support_used": source_context.get("support_used"),
                 "record_kind": str(source_context.get("record_kind") or "")[:80] or None,
                 "decision_under_consideration": str(source_context.get("decision_under_consideration") or "")[:1000] or None,
