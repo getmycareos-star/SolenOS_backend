@@ -135,7 +135,8 @@
         "backend/tests/test_information_integrity.py::test_integrity_reference_aggregation_is_source_family_scoped_and_reports_missing_links",
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_overview_and_history_are_session_scoped",
         "backend/tests/test_information_integrity.py::test_integrity_overview_validates_care_event_and_source_relationship_evidence_ownership",
-        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_surfaces_exact_duplicate_candidates_without_claiming_origin"
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_surfaces_exact_duplicate_candidates_without_claiming_origin",
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_excludes_foreign_reviewer_from_source_independence"
       ],
       "known_gaps": [
         "Every direct ORM/Core assertion writer is not yet covered.",
