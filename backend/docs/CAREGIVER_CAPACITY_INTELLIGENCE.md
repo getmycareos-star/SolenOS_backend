@@ -68,13 +68,11 @@ The frontend presents wellbeing questions collapsed and optional. It does not fo
 
 ## Companion boundary
 
-The Companion context builder can include the deterministic assessment only when the caller supplies the authenticated caregiver's adaptation event history. Greeting-only identity context deliberately omits wellbeing and care-recipient information. The helper has regression tests for this separation.
-
-A repository search did not identify a production call site for the standalone context builder in this branch; therefore the new assessment should not yet be described as proven live in every Companion request path. Verify and wire the actual Companion request assembly before relying on it for production response personalization.
+The production `/conversation/message` route now queries the authenticated caregiver's adaptation events under the same person/caregiver PostgreSQL RLS identity, retrieves a bounded newest history window, records whether that window was truncated, and passes the history into the Companion context builder. The builder resolves the deterministic assessment and includes it in the care-question identity envelope. Greeting-only context deliberately omits caregiver wellbeing and care-recipient information. Focused tests cover the context contract and truncation signal; the full production route still requires PostgreSQL execution.
 
 ## Known remaining work
 
-1. Wire and verify the actual Companion request assembly; current helper-level tests do not prove production-path propagation.
+1. Run and inspect the Companion production-route PostgreSQL tests on the exact current main SHA; helper-level tests alone do not prove runtime database behavior.
 2. Build explicit care-demand reconciliation against time-bounded care tasks, supervision coverage, open loops, appointments, and handoff responsibilities. The current endpoint exposes aggregate accepted/pending/unassigned/gap counts, not a complete demand-vs-capacity model.
 3. Build a caregiver-controlled check-in preference and scheduling policy that respects `never`, `weekly`, and `when_needed`, local quiet hours, cooldowns, refusal, and suppression after repeated skips. No autonomous prompting is enabled by this increment.
 4. Add report-history UI beyond the latest active report, including correction-chain review and export/delete request integration.
