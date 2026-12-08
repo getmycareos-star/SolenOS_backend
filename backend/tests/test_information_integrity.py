@@ -474,3 +474,64 @@ def test_integrity_routes_derive_person_scope_from_authenticated_session():
     assert "/api/v1/care-continuity/information-integrity/history" in routes
     assert "person_id" not in inspect.signature(get_information_integrity_overview).parameters
     assert "person_id" not in inspect.signature(get_information_integrity_history_as_of).parameters
+
+
+def test_integrity_reference_aggregation_is_source_family_scoped_and_reports_missing_links():
+    db = _session()
+    try:
+        person = Person(id="integrity-reference-person", name="Reference owner")
+        caregiver = Caregiver(
+            id="integrity-reference-caregiver", name="Reporter",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        evidence = Evidence(
+            id="integrity-reference-evidence", person_id=person.id,
+            type="text", source_text="Caregiver reported a possible change.",
+            uploaded_by_caregiver_id=caregiver.id,
+        )
+        db.add(evidence)
+        db.flush()
+        db.add_all([
+            CareAssertion(
+                id="integrity-reference-assertion", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="change",
+                asserted_value="possible change", source_label="Caregiver report",
+                source_text="Caregiver reported a possible change.",
+                evidence_ids=[evidence.id], assertion_status="reported",
+                epistemic_state="reported", created_by_caregiver_id=caregiver.id,
+            ),
+            Contradiction(
+                id="integrity-reference-conflict", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="change",
+                description="Conflicting reports need review.",
+                evidence_ids=["missing-conflict-evidence"],
+                resolution_status="unresolved",
+            ),
+            InformationGap(
+                id="integrity-reference-gap", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="event_time",
+                description="The event time is unknown.",
+                epistemic_state=EpistemicState.UNKNOWN,
+                gap_reason=GapReason.NOT_DOCUMENTED,
+                priority=Priority.INFORMATIONAL,
+                lifecycle_status=GapLifecycleStatus.OPEN,
+                evidence_ids=["missing-gap-evidence"],
+            ),
+        ])
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        integrity = result["evidence_reference_integrity"]
+        assert integrity["references_by_source_family"]["assertions"] == 1
+        assert integrity["references_by_source_family"]["conflicts"] == 1
+        assert integrity["references_by_source_family"]["information_gaps"] == 1
+        assert integrity["unresolvable_references_by_source_family"]["assertions"] == 0
+        assert integrity["unresolvable_references_by_source_family"]["conflicts"] == 1
+        assert integrity["unresolvable_references_by_source_family"]["information_gaps"] == 1
+        assert integrity["unresolvable_reference_total_across_families"] == 2
+        assert result["trust_score"] is None
+        assert result["status"] == "attention_required"
+    finally:
+        db.close()
