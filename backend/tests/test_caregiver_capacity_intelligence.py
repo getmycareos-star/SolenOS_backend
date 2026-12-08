@@ -149,3 +149,32 @@ def test_withdrawn_report_does_not_reappear_when_marker_is_newer():
     withdrawal.id = "withdrawal"
     result = build_caregiver_capacity_assessment([original, withdrawal], now=NOW)
     assert "sleep" not in result["pressure_dimensions"]
+
+
+def test_capacity_event_contract_accepts_only_allowlisted_voluntary_dimensions_and_lifecycle_actions():
+    import pytest
+    from fastapi import HTTPException
+    from app.api.caregiver_adaptation import _validate_event_data
+
+    _validate_event_data("capacity_check_in", {
+        "capacity": "unknown",
+        "emotional_exhaustion": "high",
+        "stress_overwhelm": "overwhelmed",
+        "care_confidence": "uncertain",
+        "condition_understanding": "some_questions",
+        "responsibility_difficulty": "difficult",
+        "respite_need": "needed",
+    })
+    _validate_event_data("capacity_check_in", {
+        "capacity": "unknown",
+        "report_action": "withdraw",
+        "target_event_id": "8f3c9c8d-5a7a-4b1e-9b9d-3d1e6c7a8f10",
+    })
+    with pytest.raises(HTTPException):
+        _validate_event_data("capacity_check_in", {
+            "capacity": "unknown", "mental_health_score": 9,
+        })
+    with pytest.raises(HTTPException):
+        _validate_event_data("capacity_check_in", {
+            "capacity": "unknown", "report_action": "withdraw", "target_event_id": "not-a-uuid",
+        })
