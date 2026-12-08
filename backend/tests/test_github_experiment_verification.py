@@ -57,6 +57,7 @@ def _api_responses():
             "created_at": "2026-12-08T11:00:00Z",
             "updated_at": "2026-12-08T12:00:00Z",
         },
+        {"sha": "1fbf379958572afd4f1c2c8db4774313578aeb90"},
         {"jobs": [{
             "name": "test", "status": "completed", "conclusion": "success",
             "head_sha": "a" * 40,
