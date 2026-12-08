@@ -535,3 +535,133 @@ def test_integrity_reference_aggregation_is_source_family_scoped_and_reports_mis
         assert result["status"] == "attention_required"
     finally:
         db.close()
+
+
+def test_integrity_dependency_monitor_propagates_temporal_staleness_transitively_and_respects_alternative_support():
+    from datetime import datetime, timedelta, timezone
+
+    db = _session()
+    try:
+        person = Person(id="integrity-transitive-person", name="Transitive owner")
+        caregiver = Caregiver(
+            id="integrity-transitive-caregiver", name="Reviewer",
+            relationship="Family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+
+        base = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+        claim_specs = [
+            ("transitive-root", "root", base),
+            ("transitive-middle", "derived from root", base + timedelta(hours=1)),
+            ("transitive-downstream", "derived from middle", base + timedelta(hours=3)),
+            ("support-source-stale", "stale support", base),
+            ("support-source-current", "current support", base + timedelta(hours=2)),
+            ("support-dependent-one-current", "one current support remains", base + timedelta(hours=3)),
+            ("support-source-stale-two", "second stale support", base),
+            ("support-dependent-all-stale", "all support sources stale", base + timedelta(hours=3)),
+        ]
+        claims = [
+            CareAssertion(
+                id=claim_id, person_id=person.id,
+                subject_type="person", subject_id=person.id, field=claim_id,
+                asserted_value=value, source_label="Caregiver report",
+                assertion_status="accepted", epistemic_state="reported",
+                created_by_caregiver_id=caregiver.id, recorded_at=recorded_at,
+            )
+            for claim_id, value, recorded_at in claim_specs
+        ]
+        db.add_all(claims)
+        db.flush()
+
+        # The middle claim was reviewed after its original source, but the root
+        # changed again later. The downstream claim is newer than the middle
+        # claim's own last revision, so direct-edge-only logic would miss it.
+        revisions = [
+            CareStateRevision(
+                id="transitive-middle-revision", person_id=person.id,
+                target_type="care_assertions", target_id="transitive-middle",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"old derived value"}',
+                after_state='{"asserted_value":"reviewed derived value"}',
+                changed_at=base + timedelta(hours=2),
+            ),
+            CareStateRevision(
+                id="transitive-root-revision", person_id=person.id,
+                target_type="care_assertions", target_id="transitive-root",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"old root"}',
+                after_state='{"asserted_value":"corrected root"}',
+                changed_at=base + timedelta(hours=4),
+            ),
+            CareStateRevision(
+                id="support-stale-revision", person_id=person.id,
+                target_type="care_assertions", target_id="support-source-stale",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"old support"}',
+                after_state='{"asserted_value":"corrected support"}',
+                changed_at=base + timedelta(hours=4),
+            ),
+            CareStateRevision(
+                id="support-stale-two-revision", person_id=person.id,
+                target_type="care_assertions", target_id="support-source-stale-two",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"old support"}',
+                after_state='{"asserted_value":"corrected support"}',
+                changed_at=base + timedelta(hours=4),
+            ),
+        ]
+        db.add_all(revisions)
+        db.add_all([
+            EvidenceClaimDependency(
+                id="transitive-middle-root-edge", person_id=person.id,
+                claim_id="transitive-middle", depends_on_claim_id="transitive-root",
+                dependency_type="derived_from", rationale="Middle depends on root.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceClaimDependency(
+                id="transitive-downstream-middle-edge", person_id=person.id,
+                claim_id="transitive-downstream", depends_on_claim_id="transitive-middle",
+                dependency_type="derived_from", rationale="Downstream depends on middle.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceClaimDependency(
+                id="support-dependent-one-stale-edge", person_id=person.id,
+                claim_id="support-dependent-one-current",
+                depends_on_claim_id="support-source-stale",
+                dependency_type="supports", rationale="One of two alternative supports.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceClaimDependency(
+                id="support-dependent-one-current-edge", person_id=person.id,
+                claim_id="support-dependent-one-current",
+                depends_on_claim_id="support-source-current",
+                dependency_type="supports", rationale="Independent current alternative support.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceClaimDependency(
+                id="support-dependent-all-stale-edge-a", person_id=person.id,
+                claim_id="support-dependent-all-stale",
+                depends_on_claim_id="support-source-stale",
+                dependency_type="supports", rationale="First alternative support.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceClaimDependency(
+                id="support-dependent-all-stale-edge-b", person_id=person.id,
+                claim_id="support-dependent-all-stale",
+                depends_on_claim_id="support-source-stale-two",
+                dependency_type="supports", rationale="Second alternative support.",
+                created_by_caregiver_id=caregiver.id,
+            ),
+        ])
+        db.commit()
+
+        result = build_information_integrity_overview(db, person.id)
+        stale = set(result["dependencies"]["potentially_stale_dependent_claim_ids"])
+        assert "transitive-middle" in stale
+        assert "transitive-downstream" in stale
+        assert "support-dependent-all-stale" in stale
+        assert "support-dependent-one-current" not in stale
+        assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 3
+    finally:
+        db.close()
