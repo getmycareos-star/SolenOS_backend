@@ -416,6 +416,77 @@ def extract_explicit_person_voice_records(
     return selected[:maximum]
 
 
+def extract_historical_person_voice_context_records(
+    shared_lcr_context: dict[str, Any] | None,
+    *,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """Retrieve historical person statements without promoting them to current wishes."""
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    source = sources.get("assertions")
+    items = source.get("items") if isinstance(source, dict) and isinstance(source.get("items"), list) else []
+    output: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    allowed_categories = {
+        "identity_individuality", "personal_preferences", "expressed_wishes",
+        "communication", "decision_participation", "comfort_distress",
+        "daily_routines", "personal_priorities",
+    }
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        record_id = str(item.get("id") or "").strip()
+        source_context = item.get("source_context") if isinstance(item.get("source_context"), dict) else {}
+        category = str(source_context.get("category") or "").strip()
+        if (
+            not record_id or record_id in seen
+            or source_context.get("kind") != "persons_voice"
+            or source_context.get("source_kind") != "historical_person_statement"
+            or category not in allowed_categories
+        ):
+            continue
+        event_time_text = str(item.get("event_time_text") or "").strip()
+        statement = str(item.get("asserted_value") or "").strip()
+        status_values = {
+            str(item.get(key)).strip().casefold()
+            for key in ("source_lifecycle_status", "record_status", "assertion_status", "status")
+            if item.get(key) is not None and str(item.get(key)).strip()
+        }
+        epistemic = str(item.get("epistemic_state") or item.get("epistemic_status") or "").strip().casefold()
+        if (
+            not event_time_text or not statement
+            or len(status_values) > 1
+            or status_values.intersection(_RETIRED_STATUSES | _NON_CURRENT_STATUSES)
+            or (status_values and not status_values.issubset(_CURRENT_SOURCE_STATUSES | {"recorded", "reported"}))
+            or epistemic in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}
+        ):
+            continue
+        seen.add(record_id)
+        output.append({
+            "source_type": "care_assertion",
+            "source_id": record_id,
+            "record": {
+                "category": category,
+                "historical_statement": statement[:900],
+                "original_source_text": str(item.get("source_text") or "").strip()[:900] or None,
+                "contributor_label": str(source_context.get("contributor_label") or "")[:160] or None,
+                "communication_method": str(source_context.get("communication_method") or "")[:48] or None,
+                "event_time_text": event_time_text[:160],
+                "recorded_at": _iso(item.get("recorded_at") or item.get("created_at")),
+                "currentness": "not_established",
+                "wording_status": "historical_person_words_not_independently_verified",
+                "interpretation_limit": (
+                    "A historical statement attributed to the person at the recorded time; "
+                    "not automatically a current wish, preference or decision, and not independently verified verbatim."
+                ),
+            },
+        })
+        if len(output) >= max(1, int(limit)):
+            break
+    return output
+
+
 def extract_person_identity_context_records(
     shared_lcr_context: dict[str, Any] | None,
     *,
@@ -1631,6 +1702,10 @@ def build_companion_phase4_context_lines(
         extract_person_identity_context_records(person_voice_context, limit=4)
         if include_identity_context else []
     )
+    historical_person_voice_records = (
+        extract_historical_person_voice_context_records(person_voice_context, limit=8)
+        if include_identity_context else []
+    )
     voice_coverage = build_person_voice_retrieval_coverage(
         person_voice_context, voice_records, limit=8,
     )
@@ -1688,6 +1763,17 @@ def build_companion_phase4_context_lines(
                 } for item in voice_records],
                 "expression_summary": voice_expression_summary,
                 "identity_context_records": identity_context_records,
+                "historical_person_voice_records": historical_person_voice_records,
+                "historical_person_voice_retrieval": {
+                    "status": (
+                        "not_requested_for_this_question" if not include_identity_context
+                        else "available" if historical_person_voice_records
+                        else "no_historical_person_statements_found_in_retrieved_slice"
+                    ),
+                    "returned_count": len(historical_person_voice_records),
+                    "limit": 8,
+                    "interpretation_limit": "Historical statements remain attributed to the person at the earlier time; they do not establish current wishes or preferences.",
+                },
                 "identity_context_retrieval": {
                     "status": (
                         "not_requested_for_this_question" if not include_identity_context
@@ -1698,7 +1784,7 @@ def build_companion_phase4_context_lines(
                     "limit": 4,
                     "interpretation_limit": "No matching record in this bounded retrieval does not prove the person has no meaningful interests, roles, relationships or life experiences.",
                 },
-                "identity_context_limit": "These are caregiver or third-party reports about identity and individuality, not the person's own words or independently verified history.",
+                "identity_context_limit": "Identity context may include caregiver or third-party reports and historical statements attributed to the person. Keep each source distinct; none automatically establishes current wishes or independently verified history.",
                 "retrieval_coverage": voice_coverage,
                 "interpretation_limit": voice_limit,
             },
@@ -1710,7 +1796,12 @@ def build_companion_phase4_context_lines(
     ]
     for item in identity_context_records:
         lines.append(
-            "Attributed identity and individuality context (caregiver or third-party report; not the person's own words or verified history): "
+            "Attributed identity and individuality context (caregiver/third-party report or historical person statement; source and currentness remain explicit): "
+            + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
+        )
+    for item in historical_person_voice_records:
+        lines.append(
+            "Historical Person's Voice statement (attributed to the person at an earlier time; not automatically a current wish or preference): "
             + json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
         )
     for item in voice_records:
