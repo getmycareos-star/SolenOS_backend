@@ -436,6 +436,9 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
     assert context["caregiver_capacity_assessment"]["dimensions"]["emotional_exhaustion"]["latest_value"] == "high"
     assert context["caregiver_capacity_assessment"]["dimensions"]["sleep"]["latest_value"] == "disrupted"
     assert context["caregiver_capacity_assessment"]["evidence"]["partial"] is False
+    assert "voluntary self-reports" in prompt
+    assert "Never diagnose burnout" in prompt
+    assert "Do not copy private caregiver wellbeing disclosures" in prompt
     assert captured["audit_context"]["person_id"] == person_id
     assert captured["audit_context"]["caregiver_id"] == caregiver_id
 
