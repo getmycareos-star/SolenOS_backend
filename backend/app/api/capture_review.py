@@ -356,7 +356,7 @@ def review_capture_candidate(
         execution["stages"]["transaction"] = "committed"
         if execution.get("lifecycle_status") == "completed_in_caller_transaction":
             execution["stages"]["reconciliation"] = "committed"
-        execution["lifecycle_status"] = "committed"
+            execution["lifecycle_status"] = "committed"
         try:
             projection = build_lcr_context(
                 db,
