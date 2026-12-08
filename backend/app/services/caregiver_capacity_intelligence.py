@@ -57,7 +57,7 @@ def _valid_report_value(data: Any, dimension: str) -> str | None:
     return value if value in DIMENSIONS[dimension] else None
 
 
-def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[dict, datetime, datetime]], int, int]:
+def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[dict, datetime, datetime]], int, int, int]:
     """Resolve immutable report/correction/withdrawal chains into effective snapshots.
 
     A correction overlays only dimensions it explicitly contains. Unknown explicitly
@@ -92,6 +92,7 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
                 corrections_by_target[data["target_event_id"]] = event
 
     roots: list[tuple[str, Any]] = []
+    unresolved_correction_sources = 0
     for event_id, event in by_id.items():
         data = getattr(event, "event_data", None)
         if not isinstance(data, dict):
@@ -161,7 +162,7 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
 
     # Correction events whose source was outside the sample are already treated
     # as roots. No correction event is independently counted when its source exists.
-    return effective, stale, invalid
+    return effective, stale, invalid, unresolved_correction_sources
 
 
 def build_caregiver_capacity_assessment(
@@ -177,7 +178,7 @@ def build_caregiver_capacity_assessment(
     all_rows = list(events)
     history_truncated = bool(sample_truncated or len(all_rows) > MAX_EVENTS)
     rows = all_rows[:MAX_EVENTS]
-    effective, stale_count, rejected_count = _assessment_sources(rows, instant)
+    effective, stale_count, rejected_count, unresolved_correction_sources = _assessment_sources(rows, instant)
     grouped: dict[str, list[tuple[datetime, datetime, str]]] = defaultdict(list)
     for item, occurred, recorded in effective:
         grouped[item["dimension"]].append((occurred, recorded, item["value"]))
@@ -250,7 +251,8 @@ def build_caregiver_capacity_assessment(
             "stale_events_excluded": stale_count,
             "non_caregiver_or_invalid_events_excluded": rejected_count,
             "sample_truncated": history_truncated,
-            "partial": history_truncated,
+            "unresolved_correction_sources": unresolved_correction_sources,
+            "partial": bool(history_truncated or unresolved_correction_sources),
         },
         "limitations": [
             "This assessment is not a diagnosis or a measure of mental health.",
@@ -259,6 +261,7 @@ def build_caregiver_capacity_assessment(
             "Care-demand coverage is not fully assessed by this report-based evaluator.",
             "Only the authenticated caregiver's own voluntarily shared reports should be supplied.",
             "Operational thresholds have not been clinically or prospectively validated.",
+            "A correction whose original report is outside the retrieved history is assessed only from its explicit replacement fields.",
         ],
         "suggested_next_step": (
             "Ask whether practical support would help, without assuming the caregiver wants to discuss more."
