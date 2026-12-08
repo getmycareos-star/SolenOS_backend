@@ -108,9 +108,13 @@ def retention_policy_approval() -> tuple[bool, str]:
     if not policy_version or len(policy_version) > 80:
         return False, "retention_policy_version_missing"
     try:
-        datetime.fromisoformat(approved_at.replace("Z", "+00:00"))
+        approval_time = datetime.fromisoformat(approved_at.replace("Z", "+00:00"))
     except ValueError:
         return False, "retention_policy_approval_timestamp_invalid"
+    if approval_time.tzinfo is None or approval_time.utcoffset() is None:
+        return False, "retention_policy_approval_timezone_required"
+    if approval_time > datetime.now(timezone.utc) + timedelta(minutes=5):
+        return False, "retention_policy_approval_timestamp_in_future"
     return True, "approved"
 
 
