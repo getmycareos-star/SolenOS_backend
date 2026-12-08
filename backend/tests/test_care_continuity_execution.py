@@ -129,6 +129,37 @@ def test_shared_coordinator_records_degraded_cide_reconciliation_without_false_c
     db.commit.assert_not_called()
 
 
+def test_shared_coordinator_does_not_block_saved_care_for_noncritical_notification_failure(monkeypatch):
+    person = SimpleNamespace(id="person-notification-failure")
+    event = SimpleNamespace(id="event-notification-failure", evidence_ids=["evidence-notification-failure"])
+    evidence = SimpleNamespace(id="evidence-notification-failure", person_id="person-notification-failure")
+    db = _session({Person: person, CareEvent: event, Evidence: evidence})
+    monkeypatch.setattr(
+        execution,
+        "reconcile_person_change_intelligence",
+        Mock(return_value={
+            "status": "completed_with_noncritical_failure",
+            "stage_statuses": {
+                "cide_decision_engine": "completed",
+                "proactive_communications": "failed_noncritical",
+            },
+        }),
+    )
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-notification-failure",
+        workflow="daily_capture_review",
+        source_event_id="event-notification-failure",
+        source_evidence_id="evidence-notification-failure",
+    )
+
+    assert result["lifecycle_status"] == "completed_in_caller_transaction"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
+    assert result["stages"]["proactive_communications"] == "failed_noncritical"
+    db.commit.assert_not_called()
+
+
 def test_shared_coordinator_rejects_cross_person_source_before_reconciliation(monkeypatch):
     person = SimpleNamespace(id="person-1")
     db = _session({Person: person, CareEvent: None, Evidence: None})
