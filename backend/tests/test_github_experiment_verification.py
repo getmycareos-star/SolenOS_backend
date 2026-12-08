@@ -1,0 +1,128 @@
+import io
+import json
+import zipfile
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from app.services.github_experiment_verification import (
+    GitHubEvidenceError,
+    verify_github_actions_evidence,
+)
+
+
+def _evidence():
+    return SimpleNamespace(
+        repository="getmycareos-star/SolenOS_backend",
+        workflow_name="Backend tests — main validation",
+        workflow_run_id=123456,
+        commit_sha="a" * 40,
+        completed_at=datetime(2026, 12, 8, 12, tzinfo=timezone.utc),
+    )
+
+
+def _report():
+    return {
+        "artifact_type": "solenos_quality_contract_test_results",
+        "commit_sha": "a" * 40,
+        "workflow_run_id": 123456,
+        "overall_result": "passed",
+        "test_results": {
+            "backend/tests/test_learning_maintenance_postgres.py::test_retention": "passed",
+            "backend/tests/test_learning_maintenance_postgres.py::test_aggregation": "passed",
+        },
+    }
+
+
+def _archive():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("quality-test-results.json", json.dumps(_report()))
+    return buffer.getvalue()
+
+
+def _api_responses():
+    return [
+        {
+            "repository": {"full_name": "getmycareos-star/SolenOS_backend"},
+            "path": ".github/workflows/backend-tests.yml@refs/heads/main",
+            "name": "Backend tests — main validation",
+            "head_branch": "main",
+            "event": "push",
+            "head_sha": "a" * 40,
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": "2026-12-08T11:00:00Z",
+            "updated_at": "2026-12-08T12:00:00Z",
+        },
+        {"jobs": [{
+            "name": "test", "status": "completed", "conclusion": "success",
+            "head_sha": "a" * 40,
+        }]},
+        {"artifacts": [{
+            "id": 777, "name": "solenos-quality-contract-tests-" + "a" * 40,
+            "expired": False,
+        }]},
+    ]
+
+
+def test_github_evidence_verifies_exact_commit_run_and_test_report():
+    evidence = _evidence()
+    with patch(
+        "app.services.github_experiment_verification._api_json",
+        side_effect=_api_responses(),
+    ), patch(
+        "app.services.github_experiment_verification._artifact_zip",
+        return_value=_archive(),
+    ):
+        result = verify_github_actions_evidence(evidence, [
+            "backend/tests/test_learning_maintenance_postgres.py::test_retention",
+            "backend/tests/test_learning_maintenance_postgres.py::test_aggregation",
+        ])
+    assert result["verified"] is True
+    assert result["verified_test_count"] == 2
+    assert result["artifact_id"] == 777
+
+
+@pytest.mark.parametrize("mutation", [
+    {"head_sha": "b" * 40},
+    {"conclusion": "failure"},
+    {"head_branch": "feature"},
+    {"path": ".github/workflows/other.yml@refs/heads/main"},
+])
+def test_github_evidence_rejects_untrusted_workflow_run(mutation):
+    evidence = _evidence()
+    responses = _api_responses()
+    responses[0] = {**responses[0], **mutation}
+    with patch(
+        "app.services.github_experiment_verification._api_json",
+        side_effect=responses,
+    ):
+        with pytest.raises(GitHubEvidenceError):
+            verify_github_actions_evidence(
+                evidence,
+                ["backend/tests/test_learning_maintenance_postgres.py::test_retention"],
+            )
+
+
+def test_github_evidence_rejects_test_not_present_or_not_passed():
+    evidence = _evidence()
+    report = _report()
+    report["test_results"]["backend/tests/test_learning_maintenance_postgres.py::test_aggregation"] = "failed"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("quality-test-results.json", json.dumps(report))
+    with patch(
+        "app.services.github_experiment_verification._api_json",
+        side_effect=_api_responses(),
+    ), patch(
+        "app.services.github_experiment_verification._artifact_zip",
+        return_value=buffer.getvalue(),
+    ):
+        with pytest.raises(GitHubEvidenceError):
+            verify_github_actions_evidence(
+                evidence,
+                ["backend/tests/test_learning_maintenance_postgres.py::test_aggregation"],
+            )
