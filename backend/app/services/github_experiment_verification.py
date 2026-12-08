@@ -118,8 +118,14 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
         raise GitHubEvidenceError("Workflow run commit SHA does not match submitted evidence.")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         raise GitHubEvidenceError("GitHub does not report this workflow run as successful.")
-    actual_completed_at = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
-    if run.get("created_at") and actual_completed_at < datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")):
+    if not isinstance(run.get("updated_at"), str) or not isinstance(run.get("created_at"), str):
+        raise GitHubEvidenceError("GitHub workflow run timestamps are missing.")
+    try:
+        actual_completed_at = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+        run_created_at = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise GitHubEvidenceError("GitHub workflow run timestamps are invalid.") from exc
+    if actual_completed_at < run_created_at:
         raise GitHubEvidenceError("GitHub workflow completion timestamp is invalid.")
     submitted_completed_at = evidence.completed_at
     if submitted_completed_at.tzinfo is None:
