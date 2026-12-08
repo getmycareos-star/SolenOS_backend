@@ -138,3 +138,21 @@ class LearningMaintenanceRun(Base):
     finished_at = Column(DateTime(timezone=True), nullable=True)
     counts = Column(JSON, nullable=False, default=dict)
     error_type = Column(String(120), nullable=True)
+
+
+
+class LearningReviewerCredential(Base):
+    """Individually revocable, hashed credential for internal product-learning reviewers."""
+    __tablename__ = "learning_reviewer_credentials"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_learning_reviewer_token_hash"),
+        Index("ix_learning_reviewer_active", "reviewer_id", "revoked_at"),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    reviewer_id = Column(String(120), nullable=False)
+    token_hash = Column(String(64), nullable=False)
+    role = Column(String(24), nullable=False, default="reviewer", server_default="reviewer")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
