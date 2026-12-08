@@ -186,3 +186,27 @@ def test_lack_of_reported_support_is_a_separate_pressure_dimension():
     ], now=NOW)
     assert set(result["pressure_dimensions"]) == {"support_available", "respite_need"}
     assert result["state"] == "increasing_strain"
+
+
+def test_partial_correction_changes_only_the_dimensions_the_caregiver_corrected():
+    original = event(days_ago=2, emotional_exhaustion="high", sleep="severely_disrupted")
+    original.id = "original-report"
+    correction = event(days_ago=0, capacity="unknown", report_action="correct",
+                       target_event_id="original-report", emotional_exhaustion="none")
+    correction.id = "correction-report"
+    result = build_caregiver_capacity_assessment([original, correction], now=NOW)
+    assert result["dimensions"]["emotional_exhaustion"]["latest_value"] == "none"
+    assert result["dimensions"]["sleep"]["latest_value"] == "severely_disrupted"
+    assert result["pressure_dimensions"] == ["sleep"]
+
+
+def test_explicit_unknown_correction_clears_only_that_dimension():
+    original = event(days_ago=2, emotional_exhaustion="high", sleep="disrupted")
+    original.id = "original-report"
+    correction = event(days_ago=0, capacity="unknown", report_action="correct",
+                       target_event_id="original-report", emotional_exhaustion="unknown")
+    correction.id = "correction-report"
+    result = build_caregiver_capacity_assessment([original, correction], now=NOW)
+    assert result["dimensions"]["emotional_exhaustion"]["status"] == "not_reported"
+    assert result["dimensions"]["sleep"]["latest_value"] == "disrupted"
+    assert result["pressure_dimensions"] == ["sleep"]
