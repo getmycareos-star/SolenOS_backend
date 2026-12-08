@@ -383,40 +383,76 @@ def build_information_integrity_overview(
         "depends_on_claim_id": str(edge.depends_on_claim_id),
         "dependency_type": str(edge.dependency_type or ""),
     } for edge in dependencies]
-    # Reuse the canonical LCR dependency semantics: derived_from/requires are
-    # conjunctive, supports are alternatives, and qualifies/supersedes do not
-    # invalidate a replacement merely because the older claim was withdrawn.
+    # Reuse canonical LCR semantics for lifecycle blockers. This catches
+    # transitive invalidation from rejected/withdrawn/replaced source claims.
     from app.services.lcr_context import _claim_dependency_blockers
     dependency_blockers = _claim_dependency_blockers(
         dependency_statuses, dependency_edge_data
     )
-    dependent_claim_ids = {
-        str(edge.claim_id) for edge in dependencies
-        if dependency_owner.get(str(edge.claim_id)) == person_id
-        and dependency_owner.get(str(edge.depends_on_claim_id)) == person_id
-    }
-    dependency_reassessment_ids = {
-        claim_id for claim_id in dependent_claim_ids
-        if claim_id in dependency_blockers
-        and dependency_statuses.get(claim_id, "").casefold() not in _TERMINAL_ASSERTION_STATES
+
+    required_dependency_edges: list[tuple[str, str]] = []
+    support_sources_by_dependent: dict[str, set[str]] = {}
+    temporally_stale_claim_ids: set[str] = set()
+    terminal_claim_ids = {
+        claim_id for claim_id, status in dependency_statuses.items()
+        if status.casefold() in _TERMINAL_ASSERTION_STATES
     }
     for edge in dependencies:
-        if str(edge.dependency_type or "").casefold() not in {"derived_from", "requires"}:
-            continue
         dependent_id = str(edge.claim_id)
         upstream_id = str(edge.depends_on_claim_id)
         if dependency_owner.get(dependent_id) != person_id or dependency_owner.get(upstream_id) != person_id:
             continue
-        dependent = dependency_claim_by_id.get(dependent_id)
-        upstream = dependency_claim_by_id.get(upstream_id)
-        if dependent is None or upstream is None:
-            continue
-        upstream_revision = latest_revision_by_target.get(upstream_id)
-        dependent_revision = latest_revision_by_target.get(dependent_id)
-        upstream_changed = _utc(upstream_revision.changed_at if upstream_revision else upstream.recorded_at)
-        dependent_changed = _utc(dependent_revision.changed_at if dependent_revision else dependent.recorded_at)
-        if upstream_changed is not None and dependent_changed is not None and upstream_changed > dependent_changed:
-            dependency_reassessment_ids.add(dependent_id)
+        relationship = str(edge.dependency_type or "").casefold()
+        if relationship in {"derived_from", "requires"}:
+            required_dependency_edges.append((dependent_id, upstream_id))
+            dependent = dependency_claim_by_id.get(dependent_id)
+            upstream = dependency_claim_by_id.get(upstream_id)
+            if dependent is None or upstream is None:
+                continue
+            upstream_revision = latest_revision_by_target.get(upstream_id)
+            dependent_revision = latest_revision_by_target.get(dependent_id)
+            upstream_changed = _utc(
+                upstream_revision.changed_at if upstream_revision else upstream.recorded_at
+            )
+            dependent_changed = _utc(
+                dependent_revision.changed_at if dependent_revision else dependent.recorded_at
+            )
+            if (
+                upstream_changed is not None
+                and dependent_changed is not None
+                and upstream_changed > dependent_changed
+            ):
+                temporally_stale_claim_ids.add(dependent_id)
+        elif relationship == "supports":
+            support_sources_by_dependent.setdefault(dependent_id, set()).add(upstream_id)
+
+    # Propagate temporal staleness through the dependency graph to a fixed
+    # point. A downstream conclusion depending on a stale intermediate claim
+    # is stale too, even when that intermediate claim's row was not rewritten.
+    # "supports" remains alternative support: one current source is sufficient.
+    stale_dependency_sources = set(terminal_claim_ids) | set(dependency_blockers) | set(temporally_stale_claim_ids)
+    changed = True
+    while changed:
+        changed = False
+        for dependent_id, upstream_id in required_dependency_edges:
+            if upstream_id in stale_dependency_sources and dependent_id not in stale_dependency_sources:
+                stale_dependency_sources.add(dependent_id)
+                temporally_stale_claim_ids.add(dependent_id)
+                changed = True
+        for dependent_id, source_ids in support_sources_by_dependent.items():
+            if (
+                source_ids
+                and source_ids.issubset(stale_dependency_sources)
+                and dependent_id not in stale_dependency_sources
+            ):
+                stale_dependency_sources.add(dependent_id)
+                temporally_stale_claim_ids.add(dependent_id)
+                changed = True
+
+    dependency_reassessment_ids = {
+        claim_id for claim_id in (set(dependency_blockers) | temporally_stale_claim_ids)
+        if dependency_statuses.get(claim_id, "").casefold() not in _TERMINAL_ASSERTION_STATES
+    }
 
 
     evidence_time_unknown = _count(
