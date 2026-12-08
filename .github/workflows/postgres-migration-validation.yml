@@ -175,7 +175,8 @@ jobs:
         run: >-
           python -m pytest tests/test_significance_postgres.py
           tests/test_significance_review_postgres.py
-          tests/test_observation_coverage_postgres.py -q -vv
+          tests/test_observation_coverage_postgres.py
+          tests/test_unified_lcr_retrieval.py -q -vv
 
       - name: Verify Daily Care to LCR to Companion retrieval against PostgreSQL
         working-directory: backend
