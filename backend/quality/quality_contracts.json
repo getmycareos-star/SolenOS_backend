@@ -79,7 +79,8 @@
       ],
       "test_files": [
         "backend/tests/test_unified_care_spine_capture.py",
-        "backend/tests/test_unified_lcr_retrieval.py"
+        "backend/tests/test_unified_lcr_retrieval.py",
+        "backend/tests/test_historical_understanding.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
