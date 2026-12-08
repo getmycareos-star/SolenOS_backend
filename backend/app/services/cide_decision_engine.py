@@ -397,18 +397,18 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         return None
 
     source_ids = [str(x) for x in (change.evidence_ids or []) if x]
-    if source_lookup is None and hasattr(db, "query"):
-        evidence_records, eligible_source_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(
-            source_ids, _load_source_record_lookup(db, str(change.person_id), source_ids),
+    resolved_source_lookup = source_lookup
+    if resolved_source_lookup is None and hasattr(db, "query"):
+        resolved_source_lookup = _load_source_record_lookup(
+            db, str(change.person_id), source_ids,
         )
-    else:
-        evidence_records, eligible_source_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(
-            source_ids, source_lookup,
-        )
+    evidence_records, eligible_source_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(
+        source_ids, resolved_source_lookup,
+    )
     review_blocked_source_ids = sorted(
-        str(record.get("source_id"))
-        for record in evidence_records
-        if record.get("review_blocked") is True and record.get("source_id")
+        source_id for source_id in source_ids
+        if resolved_source_lookup
+        and resolved_source_lookup.get(source_id, {}).get("review_blocked") is True
     )
     if classification not in {"clarification_required", "conflicting_evidence"} and not eligible_source_ids:
         classification, urgency = "clarification_required", "unknown"
