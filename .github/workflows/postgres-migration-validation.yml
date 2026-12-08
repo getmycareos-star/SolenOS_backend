@@ -128,6 +128,13 @@ jobs:
         working-directory: backend
         run: python -m pytest tests/test_continuous_learning_postgres.py -q -vv
 
+      - name: Verify learning retention, aggregation, reviewer controls and experiment lifecycle on PostgreSQL
+        working-directory: backend
+        env:
+          APP_ENV: test
+          SOLENOS_QWEN_WORKER_ENABLED: "false"
+        run: python -m pytest tests/test_learning_maintenance_postgres.py -q -vv
+
       - name: Test PostgreSQL security posture evidence collector
         working-directory: backend
         run: python -m pytest tests/test_postgres_security_posture.py tests/test_runtime_role_certification.py tests/test_database_config.py -q -vv
