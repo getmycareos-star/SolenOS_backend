@@ -985,10 +985,15 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
             references.append({
                 "record_type": "evidence",
                 "record_id": record_id,
-                "label": str(getattr(item, "source_label", None) or getattr(item, "type", None) or "Saved care evidence"),
-                "source_excerpt": _delta_excerpt(getattr(item, "source_text", None)),
-                "recorded_at": _delta_iso(getattr(item, "uploaded_at", None)),
-                "time_provenance": getattr(item, "time_provenance", None),
+                "label": str(item.get("source_label") or item.get("type") or item.get("source_type") or "Saved care evidence"),
+                "source_excerpt": _delta_excerpt(item.get("source_text")),
+                "recorded_at": _delta_iso(item.get("uploaded_at")),
+                "time_provenance": item.get("time_provenance"),
+                "evidence_status": item.get("evidence_status") or item.get("epistemic_status"),
+                "source_review_state": (
+                    "blocked_by_latest_review"
+                    if record_id in review_blocked_ids else "no_adverse_latest_review"
+                ),
             })
         elif record_id in assertion_by_id:
             item = assertion_by_id[record_id]
