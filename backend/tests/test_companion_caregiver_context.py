@@ -641,3 +641,41 @@ def test_companion_capacity_assessment_respects_withdrawn_reports():
         adaptation_capacity=[original, withdrawal],
     )
     assert context["caregiver_capacity_assessment"]["state"] == "insufficient_information"
+
+
+def test_companion_partial_wellbeing_correction_preserves_unchanged_capacity_report():
+    reported_at = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    original = SimpleNamespace(
+        id="original-capacity-report",
+        event_type="capacity_check_in",
+        source="caregiver_report",
+        event_data={
+            "capacity": "limited",
+            "available_time": "limited",
+            "emotional_exhaustion": "high",
+        },
+        occurred_at=reported_at,
+        recorded_at=reported_at,
+    )
+    correction = SimpleNamespace(
+        id="partial-correction",
+        event_type="capacity_check_in",
+        source="caregiver_report",
+        event_data={
+            "capacity": "unknown",
+            "report_action": "correct",
+            "target_event_id": "original-capacity-report",
+            "emotional_exhaustion": "none",
+        },
+        occurred_at=reported_at + timedelta(hours=1),
+        recorded_at=reported_at + timedelta(hours=1),
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), now=datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc),
+        adaptation_capacity=[original, correction],
+    )
+    assert context["caregiver_capacity"]["capacity"] == "limited"
+    assert context["caregiver_capacity"]["available_time"] == "limited"
+    assessment = context["caregiver_capacity_assessment"]
+    assert assessment["dimensions"]["emotional_exhaustion"]["latest_value"] == "none"
+    assert assessment["dimensions"]["available_time"]["latest_value"] == "limited"
