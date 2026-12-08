@@ -10060,13 +10060,15 @@ async def companion_message(
     adaptation_profile = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
-    adaptation_capacity_history = db.query(CaregiverAdaptationEvent).filter(
+    adaptation_capacity_rows = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == person_id,
         CaregiverAdaptationEvent.caregiver_id == caregiver_id,
     ).order_by(
         CaregiverAdaptationEvent.recorded_at.desc(),
         CaregiverAdaptationEvent.id.desc(),
-    ).limit(100).all()
+    ).limit(101).all()
+    adaptation_capacity_truncated = len(adaptation_capacity_rows) > 100
+    adaptation_capacity_history = adaptation_capacity_rows[:100]
     active_roles = []
     active_roles_truncated = False
     active_responsibilities = []
@@ -10154,6 +10156,7 @@ async def companion_message(
         notification_preferences=notification_preference,
         adaptation_profile=adaptation_profile,
         adaptation_capacity=adaptation_capacity_history,
+        adaptation_capacity_truncated=adaptation_capacity_truncated,
         caregiver_profile=caregiver_profile,
         active_roles=active_roles,
         active_roles_truncated=active_roles_truncated,
