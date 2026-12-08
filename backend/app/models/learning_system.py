@@ -77,6 +77,8 @@ class LearningAggregate(Base):
     distinct_people = Column(Integer, nullable=False, default=0)
     minimum_subject_threshold = Column(Integer, nullable=False, default=5)
     fingerprint = Column(String(64), nullable=False)
+    # Scoped digest of the contributing subject set. Raw subject IDs are never stored.
+    subject_population_digest = Column(String(64), nullable=True)
     window_start = Column(DateTime(timezone=True), nullable=False)
     window_end = Column(DateTime(timezone=True), nullable=False)
     status = Column(String(24), nullable=False, default="needs_review", server_default="needs_review")
