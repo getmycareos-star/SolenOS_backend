@@ -435,8 +435,6 @@ def evaluate_longitudinal_interpretations(
                                     database_stale = True
                                 if upstream_state["review_blocked"]:
                                     item_review_blocked_evidence_ids.add(upstream_id)
-                                if upstream_state["review_blocked"]:
-                                    item_review_blocked_evidence_ids.add(upstream_id)
                     elif record_type == "evidence":
                         state = resolve_evidence_state(record_id)
                         exists = state["exists"]
@@ -482,6 +480,8 @@ def evaluate_longitudinal_interpretations(
                                         exists = False
                                     if upstream_state["stale"]:
                                         database_stale = True
+                                    if upstream_state["review_blocked"]:
+                                        item_review_blocked_evidence_ids.add(upstream_id)
                             upstream_event_id = str(getattr(source, "source_event_id", None) or "")
                             if upstream_event_id:
                                 upstream_event = db.query(CareEvent).filter(
