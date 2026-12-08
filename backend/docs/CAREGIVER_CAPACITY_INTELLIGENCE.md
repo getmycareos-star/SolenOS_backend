@@ -24,7 +24,7 @@ The capability is deliberately separate from care-recipient clinical facts. It d
 - Unknown and undisclosed answers are not converted into positive capacity or recovery.
 - A report older than the lookback window is excluded from current assessment and counted as stale.
 - The result includes dimension-level evidence, reason codes, sample truncation, limitations, and a non-diagnostic operational state.
-- The endpoint adds only aggregate care-team responsibility/availability facts already available to the authenticated caregiver. It does not attach other caregivers' private wellbeing reports.
+- The endpoint adds only aggregate care-team responsibility/availability facts already available to the authenticated caregiver. The Companion context separately reconciles this caregiver's own explicit responsibilities and assigned open loops against their self-reported capacity. It does not attach other caregivers' private wellbeing reports.
 
 ## Event lifecycle
 
@@ -73,7 +73,7 @@ The production `/conversation/message` route now queries the authenticated careg
 ## Known remaining work
 
 1. Run and inspect the Companion production-route PostgreSQL tests on the exact current main SHA; helper-level tests alone do not prove runtime database behavior.
-2. Build explicit care-demand reconciliation against time-bounded care tasks, supervision coverage, open loops, appointments, and handoff responsibilities. The current endpoint exposes aggregate accepted/pending/unassigned/gap counts, not a complete demand-vs-capacity model.
+2. Extend the current bounded Companion reconciliation with time-weighted responsibility demand, supervision coverage, appointments, handoff acceptance, and explicit replacement-care coverage. The current model counts explicit responsibilities and assigned unresolved open loops; it does not estimate hours, complexity, actual task performance, or complete care-demand coverage.
 3. Extend the in-app cadence policy with explicit dismissal cooldowns and suppression after repeated skips. The current implementation does not send push/email notifications or run background monitoring.
 4. Add report-history UI beyond the latest active report, including correction-chain review and export/delete request integration.
 5. Verify deletion/export and retention semantics with the existing privacy-request subsystem; no new retention policy is inferred here.
