@@ -109,7 +109,12 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     actual_completed_at = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
     if run.get("created_at") and actual_completed_at < datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")):
         raise GitHubEvidenceError("GitHub workflow completion timestamp is invalid.")
-    if abs((evidence.completed_at - actual_completed_at).total_seconds()) > 300:
+    submitted_completed_at = evidence.completed_at
+    if submitted_completed_at.tzinfo is None:
+        submitted_completed_at = submitted_completed_at.replace(tzinfo=timezone.utc)
+    else:
+        submitted_completed_at = submitted_completed_at.astimezone(timezone.utc)
+    if abs((submitted_completed_at - actual_completed_at).total_seconds()) > 300:
         raise GitHubEvidenceError("Submitted completion time does not match GitHub's workflow timestamp.")
 
     jobs_payload = _api_json(f"/repos/{REPOSITORY}/actions/runs/{evidence.workflow_run_id}/jobs?per_page=100")
@@ -139,6 +144,9 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     report_file = next((name for name in archive.namelist() if name.endswith("quality-test-results.json")), None)
     if not report_file:
         raise GitHubEvidenceError("The quality test artifact contains no test-results report.")
+    report_info = archive.getinfo(report_file)
+    if report_info.file_size <= 0 or report_info.file_size > 5 * 1024 * 1024:
+        raise GitHubEvidenceError("The quality test report has an invalid or excessive uncompressed size.")
     report = json.loads(archive.read(report_file).decode("utf-8"))
     if report.get("artifact_type") != "solenos_quality_contract_test_results":
         raise GitHubEvidenceError("The uploaded test report has an unsupported schema.")
