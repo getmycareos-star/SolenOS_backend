@@ -20,6 +20,7 @@ def upgrade():
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=True),
         sa.UniqueConstraint("token_hash", name="uq_learning_reviewer_token_hash"),
+        sa.CheckConstraint("role IN ('admin','reviewer','read_only')", name="ck_learning_reviewer_role"),
     )
     op.create_index(
         "ix_learning_reviewer_active",
