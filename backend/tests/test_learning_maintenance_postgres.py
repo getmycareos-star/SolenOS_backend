@@ -577,8 +577,8 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
         lambda evidence, required: {
             "verified": True, "repository": evidence.repository,
             "workflow_name": evidence.workflow_name, "workflow_run_id": evidence.workflow_run_id,
-            "commit_sha": evidence.commit_sha, "verified_test_count": len(required),
-            "verified_test_ids": required,
+            "commit_sha": evidence.commit_sha, "completed_at": evidence.completed_at.isoformat(),
+            "verified_test_count": len(required), "verified_test_ids": required,
         },
     )
     client = TestClient(app)
