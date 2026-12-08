@@ -91,7 +91,7 @@ class _Connection:
             return _Result(rows=self.tables)
         if "relation.relname = 'access_policy_decisions'" in sql:
             return _Result(first=self.scal_privileges)
-        if "FROM pg_proc AS procedure" in sql:
+        if "FROM pg_proc AS p" in sql:
             return _Result(rows=self.security_definer_functions)
         if "FROM pg_policies" in sql:
             return _Result(rows=self.policies)
