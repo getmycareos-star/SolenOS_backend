@@ -772,6 +772,66 @@ def _claim_dependency_blockers(
 
 
 
+
+def _claim_dependency_temporal_staleness(
+    assertion_times: dict[str, Any],
+    dependency_rows: list[dict[str, Any]],
+    revision_times: dict[str, Any] | None = None,
+) -> set[str]:
+    """Identify claims whose declared upstream lineage changed after the claim."""
+    def as_utc(value: Any) -> datetime | None:
+        if isinstance(value, str):
+            try:
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        if not isinstance(value, datetime):
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+    revision_times = revision_times or {}
+    changed_at = {
+        str(claim_id): as_utc(revision_times.get(str(claim_id)) or assertion_times.get(str(claim_id)))
+        for claim_id in set(assertion_times) | set(revision_times)
+    }
+    required_edges: list[tuple[str, str]] = []
+    support_sources: dict[str, set[str]] = {}
+    stale_support_sources: dict[str, set[str]] = {}
+    stale: set[str] = set()
+    for row in dependency_rows:
+        dependent = str(row.get("claim_id") or "")
+        upstream = str(row.get("depends_on_claim_id") or "")
+        relationship = str(row.get("dependency_type") or "").strip().casefold()
+        if not dependent or not upstream or dependent == upstream:
+            continue
+        if relationship not in {"derived_from", "requires", "supports"}:
+            continue
+        upstream_time = changed_at.get(upstream)
+        dependent_time = changed_at.get(dependent)
+        if relationship in {"derived_from", "requires"}:
+            required_edges.append((dependent, upstream))
+            if upstream_time is not None and dependent_time is not None and upstream_time > dependent_time:
+                stale.add(dependent)
+        else:
+            support_sources.setdefault(dependent, set()).add(upstream)
+            if upstream_time is not None and dependent_time is not None and upstream_time > dependent_time:
+                stale_support_sources.setdefault(dependent, set()).add(upstream)
+
+    changed = True
+    while changed:
+        changed = False
+        for dependent, upstream in required_edges:
+            if upstream in stale and dependent not in stale:
+                stale.add(dependent)
+                changed = True
+        for dependent, sources in support_sources.items():
+            if sources and sources.issubset(stale | stale_support_sources.get(dependent, set())) and dependent not in stale:
+                stale.add(dependent)
+                changed = True
+    return stale
+
+
+
 def _claim_source_lifecycle(
     assertion_rows: list[dict[str, Any]],
     evidence_rows: list[dict[str, Any]] | None,
@@ -3113,14 +3173,22 @@ def build_lcr_context(
         )
         if dependency_schema_ready:
             try:
+                assertion_columns = [assertion_table.c.id, assertion_table.c.assertion_status]
+                if "recorded_at" in assertion_table.c:
+                    assertion_columns.append(assertion_table.c.recorded_at)
+                assertion_rows_for_currentness = db.execute(
+                    select(*assertion_columns).where(
+                        assertion_table.c.person_id == str(person_id)
+                    )
+                ).mappings().all()
                 assertion_statuses = {
                     str(row.get("id")): str(row.get("assertion_status") or "")
-                    for row in db.execute(
-                        select(assertion_table.c.id, assertion_table.c.assertion_status).where(
-                            assertion_table.c.person_id == str(person_id)
-                        )
-                    ).mappings().all()
-                    if row.get("id") is not None
+                    for row in assertion_rows_for_currentness if row.get("id") is not None
+                }
+                assertion_times = {
+                    str(row.get("id")): row.get("recorded_at")
+                    for row in assertion_rows_for_currentness
+                    if row.get("id") is not None and row.get("recorded_at") is not None
                 }
                 dependency_rows = [
                     dict(row)
@@ -3274,10 +3342,34 @@ def build_lcr_context(
                 unknown_source_claims = {
                     claim_id for claim_id, state in source_states.items() if state == "unknown"
                 }
-                blockers = _claim_dependency_blockers(
-                    {**assertion_statuses, **{claim_id: "withdrawn" for claim_id in terminal_source_claims}},
-                    dependency_rows,
+                revision_times: dict[str, Any] = {}
+                revision_table = metadata.tables.get("care_state_revisions")
+                if revision_table is not None and {
+                    "person_id", "target_type", "target_id", "changed_at"
+                }.issubset(revision_table.c.keys()):
+                    revision_rows = db.execute(
+                        select(revision_table.c.target_id, revision_table.c.changed_at)
+                        .where(
+                            revision_table.c.person_id == str(person_id),
+                            revision_table.c.target_type.in_(["care_assertions", "care_assertion"]),
+                        )
+                        .order_by(revision_table.c.changed_at.desc(), revision_table.c.target_id.asc())
+                    ).mappings().all()
+                    for revision_row in revision_rows:
+                        target_id = str(revision_row.get("target_id") or "")
+                        if target_id and target_id not in revision_times and revision_row.get("changed_at") is not None:
+                            revision_times[target_id] = revision_row.get("changed_at")
+                temporally_stale_claims = _claim_dependency_temporal_staleness(
+                    assertion_times, dependency_rows, revision_times,
                 )
+                blocker_statuses = {
+                    **assertion_statuses,
+                    **{claim_id: "withdrawn" for claim_id in terminal_source_claims},
+                    **{claim_id: "withdrawn" for claim_id in temporally_stale_claims},
+                }
+                blockers = _claim_dependency_blockers(blocker_statuses, dependency_rows)
+                for stale_claim_id in temporally_stale_claims:
+                    blockers.setdefault(stale_claim_id, [stale_claim_id])
                 unknowns = _claim_dependency_unknowns(
                     unknown_source_claims, dependency_rows, assertion_statuses,
                     blocked_source_ids=set(blockers),
