@@ -438,6 +438,11 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         if resolved_source_lookup
         and resolved_source_lookup.get(source_id, {}).get("review_blocked") is True
     )
+    epistemic_blocked_source_ids = sorted(
+        source_id for source_id in source_ids
+        if resolved_source_lookup
+        and resolved_source_lookup.get(source_id, {}).get("epistemic_blocked") is True
+    )
     if classification not in {"clarification_required", "conflicting_evidence"} and not eligible_source_ids:
         classification, urgency = "clarification_required", "unknown"
         action = "There is not enough linked source information to support this change yet. Review the original care notes before treating it as established."
@@ -447,6 +452,8 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         missing.append("Some linked records are no longer eligible to support the current assessment.")
     if review_blocked_source_ids:
         missing.append("A current quality or reliability review blocks some linked records from supporting this decision.")
+    if epistemic_blocked_source_ids:
+        missing.append("AI-generated or otherwise unsupported inferences cannot be used as source evidence for this decision.")
     if unresolved_source_ids:
         missing.append("Some linked source references could not be found in this person's care record.")
     snapshot = {
@@ -457,6 +464,7 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         "evidence_records_truncated": evidence_records_truncated,
         "retired_source_ids": retired_source_ids,
         "review_blocked_source_ids": review_blocked_source_ids,
+        "epistemic_blocked_source_ids": epistemic_blocked_source_ids,
         "unresolved_source_ids": unresolved_source_ids,
         "subject_type": change.subject_type,
         "subject_id": change.subject_id,
@@ -486,6 +494,7 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
             "evidence_records_truncated": evidence_records_truncated,
             "retired_source_ids": retired_source_ids,
             "review_blocked_source_ids": review_blocked_source_ids,
+            "epistemic_blocked_source_ids": epistemic_blocked_source_ids,
             "unresolved_source_ids": unresolved_source_ids,
             "change_confidence": change.confidence,
             "significance_verdict": verdict,
