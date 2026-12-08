@@ -79,9 +79,10 @@ def build_caregiver_capacity_assessment(
     stale_count = 0
     rejected_count = 0
     withdrawn_ids: set[str] = set()
-    correction_data_by_target: dict[str, dict[str, Any]] = {}
+    correction_markers: list[tuple[str, str, dict[str, Any]]] = []
     for marker in rows:
         marker_data = getattr(marker, "event_data", None)
+        marker_id = str(getattr(marker, "id", ""))
         if (
             getattr(marker, "source", None) == "caregiver_report"
             and getattr(marker, "event_type", None) == "capacity_check_in"
@@ -91,7 +92,14 @@ def build_caregiver_capacity_assessment(
             if marker_data.get("report_action") == "withdraw":
                 withdrawn_ids.add(marker_data["target_event_id"])
             elif marker_data.get("report_action") == "correct":
-                correction_data_by_target[marker_data["target_event_id"]] = marker_data
+                correction_markers.append((marker_data["target_event_id"], marker_id, marker_data))
+    # A correction that is itself withdrawn must not continue superseding its
+    # source. A later correction of a correction remains a layered override.
+    correction_data_by_target = {
+        target_id: marker_data
+        for target_id, marker_id, marker_data in correction_markers
+        if marker_id not in withdrawn_ids
+    }
 
     for event in rows:
         event_id = str(getattr(event, "id", ""))
