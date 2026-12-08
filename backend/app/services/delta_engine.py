@@ -383,7 +383,10 @@ def evaluate_longitudinal_interpretations(
                 lifecycle_status in RETIRED_EVIDENCE_STATUSES
                 or epistemic_status in RETIRED_EVIDENCE_STATUSES
                 or lifecycle_status in {"stale", "historical", "historical_only", "archived", "needs_confirmation"}
-                or epistemic_status in {"stale", "historical", "historical_only", "archived", "needs_confirmation"}
+                or epistemic_status in {
+                    "stale", "historical", "historical_only", "archived", "needs_confirmation",
+                    "inferred", "assumed", "unsupported", "conflicting", "conflicted",
+                }
             )
             reviews = db.query(EvidenceReviewRecord).filter(
                 EvidenceReviewRecord.person_id == person_id,
@@ -950,6 +953,8 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
             str(item.get("evidence_status") or "").strip().casefold(),
             str(item.get("epistemic_status") or "").strip().casefold(),
         }.intersection(RETIRED_EVIDENCE_STATUSES)
+        and str(item.get("epistemic_status") or "").strip().casefold()
+        not in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}
         and str(item["id"]) not in review_blocked_ids
     }
     assertion_by_id = {
@@ -1039,6 +1044,8 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
                         str(row.get("evidence_status") or "").strip().casefold(),
                         str(row.get("epistemic_status") or "").strip().casefold(),
                     }.intersection(RETIRED_EVIDENCE_STATUSES)
+                    and str(row.get("epistemic_status") or "").strip().casefold()
+                    not in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}
                     and str(row["id"]) not in linked_review_blocked
                 }
                 for linked in linked_rows:
