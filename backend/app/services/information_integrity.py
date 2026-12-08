@@ -25,7 +25,7 @@ from app.models.care_continuity import (
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 
 
-POLICY_VERSION = "information-integrity-overview.v1"
+POLICY_VERSION = "information-integrity-overview.v2"
 MAX_ROWS = 5000
 _TERMINAL_ASSERTION_STATES = {"rejected", "superseded", "retracted", "withdrawn"}
 _INCOMPLETE_EXECUTION_STATUSES = {
