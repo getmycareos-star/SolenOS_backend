@@ -312,6 +312,7 @@ def build_companion_caregiver_context(
     notification_preferences=None,
     adaptation_profile=None,
     adaptation_capacity=None,
+    adaptation_capacity_truncated: bool = False,
     active_roles=None,
     active_roles_truncated: bool = False,
     active_responsibilities=None,
@@ -422,7 +423,9 @@ def build_companion_caregiver_context(
         "adaptation_preferences": _safe_adaptation_preferences(getattr(adaptation_profile, "preferences", None)),
         "caregiver_capacity": _safe_adaptation_capacity(adaptation_capacity, now=now),
         "caregiver_capacity_assessment": (
-            build_caregiver_capacity_assessment(adaptation_capacity, now=now)
+            build_caregiver_capacity_assessment(
+                adaptation_capacity, now=now, sample_truncated=adaptation_capacity_truncated,
+            )
             if isinstance(adaptation_capacity, (list, tuple)) else None
         ),
         "notification_preferences": ({
