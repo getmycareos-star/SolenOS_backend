@@ -938,8 +938,9 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
             "source": "caregiver_report",
             "event_data": {
                 "capacity": "unknown",
-                "report_action": "withdraw",
+                "report_action": "correct",
                 "target_event_id": report_id,
+                "emotional_exhaustion": "high",
             },
         },
     )
