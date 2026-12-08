@@ -19,7 +19,7 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_lates
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Caregiver, Evidence
-from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, EvidenceObservation
+from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, EvidenceObservation, EvidenceReviewRecord
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.services.care_continuity import has_valid_caregiver_necessity
 from app.services.uncertainty_intelligence import analyze_uncertainty, evidence_record_to_uncertainty_item
@@ -365,6 +365,41 @@ def evaluate_longitudinal_interpretations(
         "no_change_detected": 0,
     }
     evaluated = []
+    evidence_state_cache: dict[str, dict[str, Any]] = {}
+    review_blocked_evidence_ids: set[str] = set()
+
+    def resolve_evidence_state(evidence_id: str) -> dict[str, Any]:
+        normalized_id = str(evidence_id)
+        if normalized_id in evidence_state_cache:
+            return evidence_state_cache[normalized_id]
+        source = db.query(Evidence).filter(
+            Evidence.id == normalized_id, Evidence.person_id == person_id
+        ).first()
+        if source is None:
+            state = {"exists": False, "stale": False, "review_blocked": False}
+        else:
+            source_status = str(source.evidence_status or source.epistemic_status or "").casefold()
+            stale = source_status in RETIRED_EVIDENCE_STATUSES or source_status in {
+                "stale", "historical", "historical_only", "archived", "needs_confirmation",
+            }
+            reviews = db.query(EvidenceReviewRecord).filter(
+                EvidenceReviewRecord.person_id == person_id,
+                EvidenceReviewRecord.evidence_id == normalized_id,
+                EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+            ).all()
+            review_blocked = normalized_id in blocked_by_latest_source_reviews(
+                reviews, [normalized_id]
+            )
+            state = {
+                "exists": True,
+                "stale": stale or review_blocked,
+                "review_blocked": review_blocked,
+            }
+            if review_blocked:
+                review_blocked_evidence_ids.add(normalized_id)
+        evidence_state_cache[normalized_id] = state
+        return state
+
     for item in computed_changes:
         references = [
             ref for ref in (item.get("source_record_refs") or [])
@@ -389,19 +424,21 @@ def evaluate_longitudinal_interpretations(
                         database_stale = bool(
                             source is not None and str(source.status or "").casefold()
                             in {"stale", "historical", "historical_only", "archived", "superseded",
-                                "invalidated", "deleted", "rejected", "withdrawn", "retracted"}
+                                "invalidated", "deleted", "deleted_by_caregiver", "rejected", "withdrawn", "retracted"}
                         )
+                        if source is not None:
+                            for upstream_id in list(dict.fromkeys(
+                                str(value) for value in (source.evidence_ids or []) if value
+                            )):
+                                upstream_state = resolve_evidence_state(upstream_id)
+                                if not upstream_state["exists"]:
+                                    exists = False
+                                if upstream_state["stale"]:
+                                    database_stale = True
                     elif record_type == "evidence":
-                        source = db.query(Evidence).filter(
-                            Evidence.id == record_id, Evidence.person_id == person_id
-                        ).first()
-                        source_status = str(source.evidence_status or "").casefold() if source is not None else ""
-                        exists = source is not None
-                        database_stale = bool(
-                            source is not None and source_status
-                            in {"stale", "historical", "historical_only", "archived", "superseded",
-                                "needs_confirmation", "deleted_by_caregiver", "withdrawn", "retracted"}
-                        )
+                        state = resolve_evidence_state(record_id)
+                        exists = state["exists"]
+                        database_stale = state["stale"]
                     elif record_type == "care_assertion":
                         source = db.query(CareAssertion).filter(
                             CareAssertion.id == record_id, CareAssertion.person_id == person_id
@@ -435,19 +472,12 @@ def evaluate_longitudinal_interpretations(
                                 str(value) for value in upstream_evidence_ids if value
                             ))
                             if upstream_evidence_ids:
-                                upstream_evidence = db.query(Evidence).filter(
-                                    Evidence.person_id == person_id,
-                                    Evidence.id.in_(upstream_evidence_ids),
-                                ).all()
-                                upstream_by_id = {str(item.id): item for item in upstream_evidence}
-                                if set(upstream_by_id) != set(upstream_evidence_ids):
-                                    exists = False
-                                if any(
-                                    str(item.evidence_status or "").casefold()
-                                    in {"deleted_by_caregiver", "withdrawn", "retracted", "superseded", "archived", "historical_only"}
-                                    for item in upstream_evidence
-                                ):
-                                    database_stale = True
+                                for upstream_id in upstream_evidence_ids:
+                                    upstream_state = resolve_evidence_state(upstream_id)
+                                    if not upstream_state["exists"]:
+                                        exists = False
+                                    if upstream_state["stale"]:
+                                        database_stale = True
                             upstream_event_id = str(getattr(source, "source_event_id", None) or "")
                             if upstream_event_id:
                                 upstream_event = db.query(CareEvent).filter(
@@ -488,16 +518,10 @@ def evaluate_longitudinal_interpretations(
                                     EvidenceObservation.supersedes_observation_id == record_id,
                                 ).first() is not None
                             )
-                            parent_evidence = db.query(Evidence).filter(
-                                Evidence.id == source.evidence_id,
-                                Evidence.person_id == person_id,
-                            ).first()
-                            if parent_evidence is None:
+                            parent_state = resolve_evidence_state(str(source.evidence_id or ""))
+                            if not parent_state["exists"]:
                                 exists = False
-                            elif str(parent_evidence.evidence_status or "").casefold() in {
-                                "deleted_by_caregiver", "withdrawn", "retracted", "superseded",
-                                "archived", "historical", "historical_only", "needs_confirmation",
-                            }:
+                            if parent_state["stale"]:
                                 database_stale = True
             if exists:
                 verified_references.append(ref)
@@ -571,7 +595,15 @@ def evaluate_longitudinal_interpretations(
         )
         item["interpretation_invalid_source_ids"] = invalid_reference_ids
         item["interpretation_stale_source_ids"] = stale_source_ids
-        item["interpretation_uncertainty_justification"] = justification
+        item["interpretation_review_blocked_evidence_ids"] = sorted(review_blocked_evidence_ids)
+        if review_blocked_evidence_ids and status == "stale_evidence":
+            justification = (
+                "A current evidence-quality or source-reliability review blocks one or more linked records "
+                "from supporting this interpretation. The earlier assessment is retained as history."
+            )
+            item["interpretation_uncertainty_justification"] = justification
+        else:
+            item["interpretation_uncertainty_justification"] = justification
         counts[status] += 1
         evaluated.append({
             "change_id": str(item.get("authoritative_change_id") or ""),
