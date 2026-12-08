@@ -460,8 +460,8 @@ def review_question_answer(
                 ) from exc
         if execution is not None:
             execution["stages"]["transaction"] = "committed"
-        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
-            execution["stages"]["reconciliation"] = "committed"
+            if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+                execution["stages"]["reconciliation"] = "committed"
             # Finalize the immutable receipt before the event is first flushed.
             event.care_continuity_execution = execution
         # Persist the review event once, with its complete immutable payload.
