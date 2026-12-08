@@ -491,10 +491,21 @@ def evaluate_longitudinal_interpretations(
                                 if upstream_event is None:
                                     exists = False
                                 elif str(upstream_event.status or "").casefold() in {
-                                    "invalidated", "deleted", "rejected", "withdrawn", "retracted",
+                                    "invalidated", "deleted", "deleted_by_caregiver", "rejected", "withdrawn", "retracted",
                                     "superseded", "historical", "historical_only", "archived",
                                 }:
                                     database_stale = True
+                                if upstream_event is not None:
+                                    for upstream_id in list(dict.fromkeys(
+                                        str(value) for value in (upstream_event.evidence_ids or []) if value
+                                    )):
+                                        upstream_state = resolve_evidence_state(upstream_id)
+                                        if not upstream_state["exists"]:
+                                            exists = False
+                                        if upstream_state["stale"]:
+                                            database_stale = True
+                                        if upstream_state["review_blocked"]:
+                                            item_review_blocked_evidence_ids.add(upstream_id)
                             if source.review_after_days is not None and source.observed_at is not None:
                                 observed_at = source.observed_at
                                 if observed_at.tzinfo is None:
