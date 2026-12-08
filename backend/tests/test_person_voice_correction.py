@@ -455,6 +455,48 @@ def test_postgres_historical_person_voice_entry_requires_and_preserves_original_
     assert body["epistemic_state"] == "reported"
 
 
+def test_postgres_generic_person_voice_capture_requires_nonverbal_certainty():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Person Voice nonverbal certainty")
+    person_id = session["person"]["id"]
+    payload = {
+        "subject_type": "person",
+        "subject_id": person_id,
+        "field": "persons_voice.communication",
+        "assertion_kind": "current_state",
+        "asserted_value": "The person looked toward the picture board and then away.",
+        "source_label": "Person's Voice",
+        "source_text": "Caregiver observed the person's gaze toward the picture board.",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "communication",
+            "source_kind": "direct_expression",
+            "communication_method": "observable_expression",
+        },
+        "epistemic_state": "reported",
+    }
+    missing_certainty = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json=payload,
+    )
+    assert missing_certainty.status_code == 422, missing_certainty.text
+
+    response = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={
+            **payload,
+            "source_context": {
+                **payload["source_context"],
+                "communication_certainty": "uncertain",
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["source_context"]["communication_certainty"] == "uncertain"
+
+
 def test_postgres_person_voice_decision_participation_is_structured_and_never_infers_assent():
     client = TestClient(app)
     session, headers = _create_session(client, "Person Voice decision participation")
