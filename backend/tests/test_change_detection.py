@@ -6231,6 +6231,40 @@ def test_shared_reconciliation_never_runs_event_detector_for_assertion_or_numeri
 
 
 
+def test_shared_reconciliation_reports_cide_failure_as_degraded_not_completed(monkeypatch):
+    setup_db()
+    try:
+        from app.services import change_intelligence_reconciliation as reconciliation
+        from app.services import cide_decision_engine as cide
+        db = TestingSessionLocal()
+        person = Person(id="person-reconcile-cide-failure", name="CIDE failure visibility")
+        db.add(person)
+        db.flush()
+        monkeypatch.setattr(reconciliation, "detect_event_changes", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "detect_patterns", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "detect_cross_domain_patterns", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "detect_assertion_changes", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "detect_numeric_observation_changes", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "reconcile_information_gaps_from_accepted_assertions", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "next_best_questions", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "reassess_open_question_lifecycle", lambda *args, **kwargs: [])
+        monkeypatch.setattr(reconciliation, "create_proactive_care_notifications", lambda *args, **kwargs: [])
+        monkeypatch.setattr(cide, "screen_cide_emergency_safety", lambda *args, **kwargs: [])
+        def fail_cide(*args, **kwargs):
+            raise RuntimeError("synthetic CIDE persistence failure")
+        monkeypatch.setattr(cide, "evaluate_cide_for_person", fail_cide)
+
+        result = reconciliation.reconcile_person_change_intelligence(
+            db, person.id, datetime.now(timezone.utc)
+        )
+        assert result["status"] == "degraded"
+        assert result["stage_statuses"]["cide_decision_engine"] == "failed"
+        assert result["stage_statuses"]["proactive_communications"] == "completed"
+        db.close()
+    finally:
+        teardown_db()
+
+
 def test_subject_scoped_observation_coverage_api_persists_and_reads_exact_scope():
     setup_db()
     try:
