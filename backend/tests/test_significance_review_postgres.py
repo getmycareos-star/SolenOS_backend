@@ -662,7 +662,7 @@ def test_postgres_significance_review_database_rejects_invalid_direct_writes():
     finally:
         db.close()
 
-@pytest.mark.parametrize("source_failure", ["withdrawn", "reliability_contested"])
+@pytest.mark.parametrize("source_failure", ["withdrawn", "reliability_contested", "epistemic_inferred"])
 def test_postgres_review_trigger_rejects_live_ineligible_evidence(source_failure):
     client = TestClient(app)
     owner, _headers = _session(client, f"Significance database evidence guard {source_failure}")
@@ -672,6 +672,9 @@ def test_postgres_review_trigger_rejects_live_ineligible_evidence(source_failure
         source = db.query(Evidence).filter_by(id=source_id).one()
         if source_failure == "withdrawn":
             source.evidence_status = "withdrawn"
+        elif source_failure == "epistemic_inferred":
+            source.evidence_status = "active"
+            source.epistemic_status = "inferred"
         else:
             caregiver = db.query(Caregiver).filter_by(
                 person_id=owner["person"]["id"]
