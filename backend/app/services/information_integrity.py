@@ -79,6 +79,26 @@ def build_information_integrity_overview(
     evidence_inventory_truncated = len(evidence_inventory) > bounded_limit
     evidence_inventory = evidence_inventory[:bounded_limit]
 
+    # Exact-content matches are review candidates only. They must never be
+    # interpreted as proof of common origin or independent corroboration.
+    evidence_ids_by_source_digest: dict[str, list[str]] = {}
+    for evidence_row in evidence_inventory:
+        digest = str(getattr(evidence_row, "source_text_sha256", "") or "").strip().lower()
+        if len(digest) == 64 and all(char in "0123456789abcdef" for char in digest):
+            evidence_ids_by_source_digest.setdefault(digest, []).append(str(evidence_row.id))
+    exact_content_duplicate_candidates = [
+        {
+            "status": "exact_content_duplicate_candidate",
+            "evidence_ids": sorted(set(evidence_ids)),
+            "source_text_sha256": digest,
+            "common_origin_established": False,
+            "independent_corroboration_established": False,
+            "review_required": True,
+        }
+        for digest, evidence_ids in sorted(evidence_ids_by_source_digest.items())
+        if len(set(evidence_ids)) > 1
+    ]
+
     care_event_inventory = (
         db.query(CareEvent)
         .filter(CareEvent.person_id == person_id)
@@ -725,6 +745,8 @@ def build_information_integrity_overview(
         warnings.append("One or more assertion source or actor references are missing or belong to another care record.")
     if unassessed_independence:
         warnings.append("Some recorded source relationships have unknown or unclassified independence; they must not be counted as independent corroboration.")
+    if exact_content_duplicate_candidates:
+        warnings.append("Exact source-text duplicates were found; identical wording does not establish common origin or independent corroboration.")
     if pending_receipts:
         warnings.append("One or more care-continuity executions are pending, failed, blocked, or awaiting review.")
     if assertions_without_revision:
@@ -846,6 +868,13 @@ def build_information_integrity_overview(
             "dependent_claims_potentially_requiring_reassessment": len(dependency_reassessment_ids),
             "potentially_stale_dependent_claim_ids": sorted(dependency_reassessment_ids)[:100],
             "interpretation_limit": "A dependency edge identifies a relationship, not proof that downstream recomputation occurred. Potentially affected claims are surfaced conservatively.",
+        },
+        "exact_content_duplicate_candidates": {
+            "candidate_groups": len(exact_content_duplicate_candidates),
+            "evidence_inventory_truncated": evidence_inventory_truncated,
+            "items": exact_content_duplicate_candidates[:100],
+            "details_truncated": len(exact_content_duplicate_candidates) > 100,
+            "interpretation_limit": "Exact source-text equality is a duplicate-content signal only. It does not prove shared origin, copying, independent witnessing, or claim truth. A truncated inventory cannot establish that no additional duplicate candidates exist.",
         },
         "source_independence": {
             "relationships_examined": len(source_relationships),
