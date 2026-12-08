@@ -188,7 +188,8 @@
         "backend/tests/test_unified_care_spine_capture.py::test_postgres_historical_context_excludes_corrected_event_as_current_but_keeps_lineage",
         "backend/tests/test_information_integrity.py::test_integrity_overview_flags_dependents_of_withdrawn_upstream_claim",
         "backend/tests/test_information_integrity.py::test_integrity_dependency_monitor_respects_supersession_and_alternative_support_edges",
-        "backend/tests/test_information_integrity.py::test_integrity_overview_surfaces_corrections_not_fully_applied"
+        "backend/tests/test_information_integrity.py::test_integrity_overview_surfaces_corrections_not_fully_applied",
+        "backend/tests/test_information_integrity.py::test_integrity_dependency_monitor_propagates_temporal_staleness_transitively_and_respects_alternative_support"
       ],
       "known_gaps": [
         "Correction-triggered invalidation across every downstream projection is not yet proven.",
