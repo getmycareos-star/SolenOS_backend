@@ -480,6 +480,14 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     if action is not None or target_event_id is not None:
         if payload.event_type != "capacity_check_in" or payload.source != "caregiver_report" or action not in {"correct", "withdraw"} or not target_event_id:
             raise HTTPException(status_code=422, detail="This report correction is not supported.")
+        if db.get_bind().dialect.name == "postgresql":
+            # Serialize lifecycle writes for this exact report so concurrent
+            # correction/withdrawal requests cannot both pass the duplicate check.
+            lifecycle_lock_key = f"caregiver-capacity-report:{person_id}:{caregiver_id}:{target_event_id}"
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+                {"lock_key": lifecycle_lock_key},
+            )
         target = db.query(CaregiverAdaptationEvent).filter_by(
             id=str(target_event_id), person_id=person_id, caregiver_id=caregiver_id,
             event_type="capacity_check_in", source="caregiver_report",
