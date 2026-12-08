@@ -118,3 +118,34 @@ def test_product_telemetry_is_never_an_input_or_reason_code():
     assert "workflow_abandoned" not in serialized
     assert "response_delay" not in serialized
     assert "missed_task" not in serialized
+
+
+def test_withdrawal_marker_removes_target_from_current_assessment_without_mutating_history():
+    original = event(days_ago=1, sleep="severely_disrupted")
+    original.id = "original-report"
+    withdrawal = event(days_ago=0, capacity="unknown", report_action="withdraw", target_event_id="original-report")
+    withdrawal.id = "withdrawal-marker"
+    result = build_caregiver_capacity_assessment([original, withdrawal], now=NOW)
+    assert result["state"] == "insufficient_information"
+    assert result["dimensions"]["sleep"]["status"] == "not_reported"
+
+
+def test_correction_marker_supersedes_original_and_contributes_corrected_answer():
+    original = event(days_ago=2, sleep="severely_disrupted")
+    original.id = "original-report"
+    correction = event(days_ago=0, capacity="unknown", report_action="correct",
+                       target_event_id="original-report", sleep="adequate")
+    correction.id = "correction-report"
+    result = build_caregiver_capacity_assessment([original, correction], now=NOW)
+    assert result["state"] == "no_current_pressure_reported"
+    assert result["dimensions"]["sleep"]["latest_value"] == "adequate"
+    assert result["dimensions"]["sleep"]["report_count"] == 1
+
+
+def test_withdrawn_report_does_not_reappear_when_marker_is_newer():
+    original = event(days_ago=20, sleep="disrupted")
+    original.id = "old-report"
+    withdrawal = event(days_ago=0, capacity="unknown", report_action="withdraw", target_event_id="old-report")
+    withdrawal.id = "withdrawal"
+    result = build_caregiver_capacity_assessment([original, withdrawal], now=NOW)
+    assert "sleep" not in result["pressure_dimensions"]
