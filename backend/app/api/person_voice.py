@@ -133,6 +133,7 @@ class PersonVoiceCorrection(BaseModel):
     communication_certainty: VoiceCommunicationCertainty | None = None
     support_used: str | None = Field(default=None, max_length=500)
     event_time_text: str | None = Field(default=None, max_length=80)
+    review_after_days: int | None = Field(default=None, ge=1, le=3650)
     correction_reason: str = Field(min_length=8, max_length=1000)
     expected_assertion_status: Literal[
         "reported", "review_required", "accepted", "caregiver_reviewed"
@@ -253,6 +254,8 @@ def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, pr
         and str(context.get("communication_certainty") or "") == str(payload.communication_certainty or "")
         and str(context.get("support_used") or "") == str(payload.support_used or "").strip()
         and str(existing.event_time_text or "") == str(payload.event_time_text or "")
+        and int(context.get("review_after_days") or existing.review_after_days or 0)
+        == int(payload.review_after_days if payload.review_after_days is not None else existing.review_after_days or 0)
         and str(context.get("correction_reason") or "") == payload.correction_reason.strip()
         and (
             payload.category != "decision_participation"
@@ -409,6 +412,7 @@ def create_person_voice_decision_record(
                 source_label="Person's Voice — decision participation",
                 source_text=source_text,
                 event_time_text=payload.event_time_text,
+                review_after_days=effective_review_after_days,
                 created_by_caregiver_id=caregiver_id,
             ),
             commit=False,
@@ -572,6 +576,16 @@ def correct_person_voice_entry(
 
         value = payload.asserted_value.strip()
         source_kind = payload.source_kind
+        effective_review_after_days = (
+            payload.review_after_days
+            if payload.review_after_days is not None
+            else previous.review_after_days
+        )
+        if payload.category != "decision_participation" and effective_review_after_days is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Choose when this Person's Voice entry should be checked again. It will not expire automatically.",
+            )
         if source_kind not in {"direct_expression", "historical_person_statement"} and (payload.communication_method or payload.support_used):
             raise HTTPException(
                 status_code=422,
@@ -599,6 +613,7 @@ def correct_person_voice_entry(
             ),
             "supersedes_assertion_id": str(previous.id),
             "correction_reason": payload.correction_reason.strip(),
+            "review_after_days": effective_review_after_days,
             "previous_source_kind": previous_context.get("source_kind"),
             **({
                 "record_kind": "care_decision_participation",
