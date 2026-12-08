@@ -111,6 +111,14 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
             "epistemic_status": "withdrawn",
         }
     ))
+    evidence_rows.append(SimpleNamespace(
+        **{
+            **evidence_rows[0].__dict__,
+            "id": "evidence-inferred",
+            "evidence_status": "active",
+            "epistemic_status": "inferred",
+        }
+    ))
     review_rows = [
         SimpleNamespace(
             evidence_id="evidence-contested", review_type="reliability",
@@ -181,6 +189,8 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
     assert lookup["evidence-contested"]["latest_source_reviews"]["reliability"]["outcome"] == "contested"
     assert lookup["evidence-ambiguous"]["latest_source_reviews"]["reliability"]["status"] == "ambiguous_latest_review"
     assert lookup["evidence-epistemic-withdrawn"]["retired"] is True
+    assert lookup["evidence-inferred"]["eligible"] is False
+    assert lookup["evidence-inferred"]["epistemic_blocked"] is True
     assert lookup["assertion-ai-inference"]["eligible"] is False
     assert lookup["assertion-ai-inference"]["epistemic_blocked"] is True
 
@@ -189,7 +199,7 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
     )
     assert eligible == ["evidence-limited"]
     assert retired == ["evidence-epistemic-withdrawn"]
-    assert unresolved == ["assertion-ai-inference"]
+    assert unresolved == ["assertion-ai-inference", "evidence-inferred"]
     assert truncated is False
     assert {
         row["source_id"] for row in records if row.get("review_blocked")
