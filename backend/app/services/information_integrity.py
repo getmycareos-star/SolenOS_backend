@@ -832,7 +832,13 @@ def build_information_integrity_overview(
         warnings.append("Some active assertions have no matching care-state revision in the available revision history.")
     if corrections_needing_attention:
         warnings.append("Some corrections are queued, processing, failed, or have legacy-unverified application status.")
-    if any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated, reviews_truncated)):
+    if any((
+        truncated, claim_assessments_truncated, conflict_truncated, gap_truncated,
+        dependency_truncated, relationship_truncated, revision_truncated,
+        evidence_inventory_truncated, care_event_inventory_truncated,
+        observations_truncated, freshness_truncated, open_questions_truncated,
+        completeness_truncated, corrections_truncated, reviews_truncated,
+    )):
         warnings.append("One or more integrity collections reached the requested bound; counts are incomplete.")
 
     return {
