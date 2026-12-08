@@ -125,6 +125,28 @@ def maintenance_enabled() -> bool:
     return enabled and approved
 
 
+def maintenance_runtime_ready() -> bool:
+    """Require PostgreSQL at the exact repository migration heads before purge can run."""
+    if not maintenance_enabled() or engine.dialect.name != "postgresql":
+        return False
+    try:
+        from pathlib import Path
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        alembic_ini = Path(__file__).resolve().parents[2] / "alembic.ini"
+        expected = set(ScriptDirectory.from_config(Config(str(alembic_ini))).get_heads())
+        with engine.connect() as connection:
+            applied = {
+                row[0] for row in connection.execute(text("SELECT version_num FROM alembic_version")).all()
+            }
+        return bool(expected) and applied == expected
+    except Exception:
+        # Missing migration table, stale schema, unavailable database or invalid
+        # migration graph must never be interpreted as permission to delete.
+        return False
+
+
 def maintenance_interval_seconds() -> int:
     try:
         return max(300, min(int(os.getenv("SOLENOS_LEARNING_MAINTENANCE_INTERVAL_SECONDS", "21600")), 86400))
@@ -339,7 +361,15 @@ def run_maintenance_job(job: str, *, trigger: str = "scheduler", policy: Retenti
             lock_conn.commit()
 
 
-def run_all_maintenance(trigger: str = "scheduler") -> list[dict]:
+def run_all_maintenance(trigger: str = "scheduler", *, enforce_activation: bool = False) -> list[dict]:
+    # The worker and one-shot scheduler require explicit retention approval and
+    # the exact current Alembic heads. Tests may exercise job ordering without
+    # enabling a destructive runtime.
+    if enforce_activation and not maintenance_runtime_ready():
+        return [
+            {"job": "retention", "status": "blocked_not_ready", "counts": {}, "reason": "activation_or_migration_gate"},
+            {"job": "aggregation", "status": "skipped_retention_not_complete", "counts": {}, "reason": "retention_not_succeeded"},
+        ]
     # Do not let aggregation race a retention run on another replica. The jobs
     # use separate advisory locks, so a replica that skips a locked retention
     # job must also skip aggregation. A failed purge likewise blocks aggregation.
