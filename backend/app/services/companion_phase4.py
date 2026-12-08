@@ -429,9 +429,9 @@ def extract_historical_person_voice_context_records(
     output: list[dict[str, Any]] = []
     seen: set[str] = set()
     allowed_categories = {
-        "identity_individuality", "personal_preferences", "expressed_wishes",
-        "communication", "decision_participation", "comfort_distress",
-        "daily_routines", "personal_priorities",
+        "personal_preferences", "expressed_wishes", "communication",
+        "decision_participation", "comfort_distress", "daily_routines",
+        "personal_priorities",
     }
     for item in items:
         if not isinstance(item, dict):
