@@ -8004,7 +8004,14 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
             data["review_after_days"] = review_days
         person_voice_context = data.get("source_context") if isinstance(data.get("source_context"), dict) else {}
         is_person_voice = person_voice_context.get("kind") == "persons_voice"
+        is_person_voice_field = str(data.get("field") or "").startswith("persons_voice.")
+        if is_person_voice_field != is_person_voice:
+            raise HTTPException(status_code=422, detail="Person's Voice fields require explicit Person's Voice source attribution")
         if is_person_voice:
+            if data.get("subject_type") != "person" or str(data.get("subject_id") or "") != str(person_id):
+                raise HTTPException(status_code=422, detail="Person's Voice entries must belong to the current person's own record")
+            if str(data.get("field") or "") != f"persons_voice.{person_voice_context.get('category')}":
+                raise HTTPException(status_code=422, detail="Person's Voice field and category must match")
             allowed_categories = {
                 "identity_individuality", "personal_preferences", "expressed_wishes",
                 "communication", "decision_participation", "comfort_distress",
@@ -8022,6 +8029,11 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
             }
             category = person_voice_context.get("category")
             source_kind = person_voice_context.get("source_kind")
+            if category == "decision_participation":
+                raise HTTPException(
+                    status_code=422,
+                    detail="Decision participation must use the structured Person's Voice decision workflow.",
+                )
             communication_method = person_voice_context.get("communication_method")
             communication_certainty = person_voice_context.get("communication_certainty")
             support_used = person_voice_context.get("support_used")
@@ -8075,8 +8087,13 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 raise HTTPException(status_code=422, detail="A caregiver interpretation must remain uncertain")
             if source_kind == "direct_expression" and epistemic_state != "reported":
                 raise HTTPException(status_code=422, detail="A direct expression is recorded as reported, not independently verified")
+            if review_days is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Choose when this preference, wish or care detail should be checked again. It will not expire automatically.",
+                )
             data["assertion_kind"] = "current_state"
-            data["review_after_days"] = None
+            data["review_after_days"] = review_days
             data["event_time_text"] = event_text
             data["observed_at"] = None
         elif assertion_kind == "current_state" and review_days is None:
