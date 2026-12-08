@@ -616,6 +616,7 @@ def test_companion_context_exposes_only_deterministic_caregiver_report_assessmen
     assert identity["caregiver_capacity_assessment"]["state"] == "increasing_strain"
     greeting = build_companion_prompt_identity_context(context, "Mum", greeting_only=True)
     assert "caregiver_capacity_assessment" not in greeting
+    assert "caregiver_capacity" not in greeting
 
 
 def test_companion_capacity_assessment_respects_withdrawn_reports():
@@ -676,6 +677,8 @@ def test_companion_partial_wellbeing_correction_preserves_unchanged_capacity_rep
     )
     assert context["caregiver_capacity"]["capacity"] == "limited"
     assert context["caregiver_capacity"]["available_time"] == "limited"
+    assert context["caregiver_capacity"]["sleep"] == "severely_disrupted"
+    assert context["caregiver_capacity"]["wellbeing_dimensions"]["emotional_exhaustion"] == "none"
     assessment = context["caregiver_capacity_assessment"]
     assert assessment["dimensions"]["emotional_exhaustion"]["latest_value"] == "none"
     assert assessment["dimensions"]["available_time"]["latest_value"] == "limited"
