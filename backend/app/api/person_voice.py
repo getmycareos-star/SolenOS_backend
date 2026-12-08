@@ -51,9 +51,12 @@ VoiceCommunicationMethod = Literal[
     "gesture_or_sign",
     "communication_aid",
     "supported_communication",
+    "familiar_person_assistance",
+    "observable_expression",
     "other",
     "not_recorded",
 ]
+VoiceCommunicationCertainty = Literal["clear", "uncertain", "not_assessed"]
 
 
 class PersonVoiceDecisionRecord(BaseModel):
@@ -67,6 +70,7 @@ class PersonVoiceDecisionRecord(BaseModel):
     ]
     person_expression: str | None = Field(default=None, max_length=2000)
     communication_method: VoiceCommunicationMethod | None = None
+    communication_certainty: VoiceCommunicationCertainty | None = None
     support_provided: str | None = Field(default=None, max_length=1000)
     outcome: Literal["considering", "decided", "deferred", "not_recorded"]
     relationship_to_wishes: Literal[
@@ -106,9 +110,13 @@ class PersonVoiceDecisionRecord(BaseModel):
         }:
             raise ValueError("Record what the person communicated, or choose an observation/report source.")
         if self.source_kind not in {"direct_expression", "historical_person_statement"} and (
-            self.communication_method not in (None, "not_recorded") or (self.support_provided or "").strip()
+            self.communication_method not in (None, "not_recorded")
+            or self.communication_certainty is not None
+            or (self.support_provided or "").strip()
         ):
-            raise ValueError("Communication method and support details require a direct or historically documented person expression.")
+            raise ValueError("Communication method, certainty and support details require a direct or historically documented person expression.")
+        if self.communication_method in {"gesture_or_sign", "observable_expression"} and self.communication_certainty is None:
+            raise ValueError("Record whether the meaning of a gesture or observable expression is clear, uncertain or not assessed.")
         if self.participation == "no_response" and self.outcome == "decided" and self.relationship_to_wishes == "consistent":
             raise ValueError("A decision outcome cannot be described as reflecting the person's wishes when no response was recorded.")
         return self
@@ -120,6 +128,7 @@ class PersonVoiceCorrection(BaseModel):
     source_kind: VoiceSource
     contributor_label: str | None = Field(default=None, max_length=160)
     communication_method: VoiceCommunicationMethod | None = None
+    communication_certainty: VoiceCommunicationCertainty | None = None
     support_used: str | None = Field(default=None, max_length=500)
     event_time_text: str | None = Field(default=None, max_length=80)
     correction_reason: str = Field(min_length=8, max_length=1000)
@@ -145,9 +154,18 @@ class PersonVoiceCorrection(BaseModel):
     def validate_decision_correction(self):
         if self.source_kind == "historical_person_statement" and not (self.event_time_text or "").strip():
             raise ValueError("A historical person statement needs its original time context.")
+        if self.source_kind not in {"direct_expression", "historical_person_statement"} and (
+            self.communication_method not in (None, "not_recorded")
+            or self.communication_certainty is not None
+            or (self.support_used or "").strip()
+        ):
+            raise ValueError("Communication method, certainty and support details require a direct or historical person expression.")
+        if self.communication_method in {"gesture_or_sign", "observable_expression"} and self.communication_certainty is None:
+            raise ValueError("Record whether the meaning of a gesture or observable expression is clear, uncertain or not assessed.")
         if self.source_kind == "ai_interpretation" and (
             self.person_expression
             or self.communication_method not in (None, "not_recorded")
+            or self.communication_certainty is not None
             or (self.support_used or "").strip()
         ):
             raise ValueError("AI interpretation cannot be attributed as the person's expression or communication method.")
@@ -228,6 +246,7 @@ def _same_correction(existing: CareAssertion, payload: PersonVoiceCorrection, pr
             if payload.communication_method not in (None, "not_recorded")
             else ""
         )
+        and str(context.get("communication_certainty") or "") == str(payload.communication_certainty or "")
         and str(context.get("support_used") or "") == str(payload.support_used or "").strip()
         and str(existing.event_time_text or "") == str(payload.event_time_text or "")
         and str(context.get("correction_reason") or "") == payload.correction_reason.strip()
@@ -338,6 +357,11 @@ def create_person_voice_decision_record(
             "communication_method": (
                 payload.communication_method
                 if payload.source_kind in {"direct_expression", "historical_person_statement"} and payload.communication_method != "not_recorded"
+                else None
+            ),
+            "communication_certainty": (
+                payload.communication_certainty
+                if payload.source_kind in {"direct_expression", "historical_person_statement"}
                 else None
             ),
             "support_provided": (
