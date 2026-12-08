@@ -106,12 +106,12 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
             and data.get("target_event_id") not in withdrawn_ids
         ):
             # The source fell outside the bounded sample. Keep only the explicit
-            # replacement fields unless the missing source was explicitly withdrawn.
+            # replacement fields and mark the assessment partial.
+            unresolved_correction_sources += 1
             roots.append((event_id, event))
 
     effective: list[tuple[dict, datetime, datetime]] = []
     stale = 0
-    visited_corrections: set[str] = set()
 
     for root_id, root in roots:
         if root_id in withdrawn_ids:
@@ -151,7 +151,6 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
             next_id = str(getattr(next_event, "id", "") or "")
             if not next_id or next_id in withdrawn_ids or next_id in seen:
                 break
-            visited_corrections.add(next_id)
             current_id, current = next_id, next_event
 
         effective_data = {}
