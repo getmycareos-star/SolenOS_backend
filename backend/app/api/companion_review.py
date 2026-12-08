@@ -260,7 +260,9 @@ def review_qwen_assistance_proposal(
             detail="The Qwen care suggestion review could not be saved with its care-record reassessment. Retry after refreshing.",
         ) from exc
     if execution is not None:
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
     return {
         "proposal_id": proposal.id,
         "status": proposal.status,
@@ -703,7 +705,9 @@ def review_companion_care_update(
             detail="Your review could not be saved. No Care Record change is confirmed; please retry.",
         ) from exc
     if execution is not None:
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
     db.refresh(proposal)
     if corrected_proposal is not None:
         db.refresh(corrected_proposal)
