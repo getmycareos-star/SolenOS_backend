@@ -25,6 +25,10 @@ class GitHubEvidenceError(ValueError):
     pass
 
 
+class GitHubEvidenceUnavailable(GitHubEvidenceError):
+    pass
+
+
 def _api_json(path: str):
     headers = {
         "Accept": "application/vnd.github+json",
@@ -39,7 +43,7 @@ def _api_json(path: str):
         with urllib.request.urlopen(request, timeout=12) as response:
             return json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-        raise GitHubEvidenceError("GitHub verification service is unavailable.") from exc
+        raise GitHubEvidenceUnavailable("GitHub verification service is temporarily unavailable.") from exc
 
 
 class _NoCredentialRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -73,7 +77,7 @@ def _artifact_zip(artifact_id: int, max_bytes: int = 10 * 1024 * 1024) -> bytes:
                 raise GitHubEvidenceError("The exact-commit quality artifact exceeds the verification size limit.")
             return payload
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise GitHubEvidenceError("GitHub test evidence artifact could not be downloaded.") from exc
+        raise GitHubEvidenceUnavailable("GitHub test evidence artifact could not be downloaded.") from exc
 
 
 def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> dict:
