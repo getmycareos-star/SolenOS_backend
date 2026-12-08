@@ -939,7 +939,7 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
             "event_data": {
                 "capacity": "unknown",
                 "report_action": "withdraw",
-                "target_event_id": correction.json()["id"],
+                "target_event_id": report_id,
             },
         },
     )
