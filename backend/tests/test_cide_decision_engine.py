@@ -160,6 +160,9 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
         assert lookup[source_id]["review_blocked"] is True
     assert lookup["evidence-limited"]["eligible"] is True
     assert lookup["evidence-limited"]["review_blocked"] is False
+    assert lookup["evidence-limited"]["latest_source_reviews"]["quality"]["outcome"] == "limited"
+    assert lookup["evidence-contested"]["latest_source_reviews"]["reliability"]["outcome"] == "contested"
+    assert lookup["evidence-ambiguous"]["latest_source_reviews"]["reliability"]["status"] == "ambiguous_latest_review"
     assert lookup["evidence-epistemic-withdrawn"]["retired"] is True
 
     records, eligible, retired, unresolved, truncated = _source_record_snapshots(
