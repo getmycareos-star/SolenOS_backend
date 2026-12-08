@@ -14,10 +14,11 @@ from fastapi import HTTPException
 from app.services.qwen_gateway import get_ollama_config, qwen_chat
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from sqlalchemy import or_
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Caregiver, Evidence
-from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, EvidenceObservation
+from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, EvidenceObservation, EvidenceReviewRecord
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.services.care_continuity import has_valid_caregiver_necessity
 from app.services.uncertainty_intelligence import analyze_uncertainty, evidence_record_to_uncertainty_item
@@ -806,21 +807,53 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
     ids = list(dict.fromkeys(str(value) for value in (record_ids or []) if value))
     if not ids:
         return []
-    events = db.query(CareEvent).filter(CareEvent.person_id == person_id, CareEvent.id.in_(ids)).all()
+    retired_event_states = {
+        "deleted", "deleted_by_caregiver", "invalidated", "superseded",
+        "unparsed_raw", "rejected", "withdrawn", "retracted", "cancelled", "canceled",
+    }
+    events = db.query(CareEvent).filter(
+        CareEvent.person_id == person_id, CareEvent.id.in_(ids)
+    ).all()
     evidence_rows = db.query(Evidence).filter(
         Evidence.person_id == person_id,
         Evidence.id.in_(ids),
-        Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
     ).all()
-    assertions = db.query(CareAssertion).filter(CareAssertion.person_id == person_id, CareAssertion.id.in_(ids)).all()
+    evidence_reviews = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == person_id,
+        EvidenceReviewRecord.evidence_id.in_(ids),
+        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+    ).all()
+    review_blocked_ids = blocked_by_latest_source_reviews(
+        evidence_reviews, [row.id for row in evidence_rows]
+    )
+    assertions = db.query(CareAssertion).filter(
+        CareAssertion.person_id == person_id,
+        CareAssertion.id.in_(ids),
+        CareAssertion.assertion_status.in_(
+            ("reported", "review_required", "accepted", "caregiver_reviewed")
+        ),
+    ).all()
     observations = db.query(EvidenceObservation).filter(
         EvidenceObservation.person_id == person_id,
         EvidenceObservation.id.in_(ids),
     ).all()
-    event_by_id = {str(item.id): item for item in events}
-    evidence_by_id = {str(item.id): item for item in evidence_rows}
+    event_by_id = {
+        str(item.id): item for item in events
+        if str(getattr(item, "status", "") or "").strip().casefold()
+        not in retired_event_states
+    }
+    evidence_by_id = {
+        str(item.id): item for item in evidence_rows
+        if str(item.evidence_status or item.epistemic_status or "").strip().casefold()
+        not in RETIRED_EVIDENCE_STATUSES
+        and str(item.id) not in review_blocked_ids
+    }
     assertion_by_id = {str(item.id): item for item in assertions}
-    observation_by_id = {str(item.id): item for item in observations}
+    observation_by_id = {
+        str(item.id): item for item in observations
+        if str(item.epistemic_status or "").strip().casefold()
+        not in RETIRED_EVIDENCE_STATUSES
+    }
 
     # A normalized LCR fact can itself be the evidence reference carried by a
     # Change. Resolve it through the same person-scoped path as events and
