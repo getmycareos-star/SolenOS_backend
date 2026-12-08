@@ -414,6 +414,47 @@ def test_postgres_person_voice_accepts_identity_and_individuality_domain():
 
 
 
+def test_postgres_historical_person_voice_entry_requires_and_preserves_original_time():
+    client = TestClient(app)
+    session, headers = _create_session(client, "Historical Person Voice entry")
+    person_id = session["person"]["id"]
+    payload = {
+        "subject_type": "person",
+        "subject_id": person_id,
+        "field": "persons_voice.personal_preferences",
+        "assertion_kind": "current_state",
+        "asserted_value": "I always preferred to have breakfast before getting dressed.",
+        "source_label": "Person's historical statement",
+        "source_text": "The person said this during a conversation in 2022.",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "personal_preferences",
+            "source_kind": "historical_person_statement",
+            "contributor_label": "Daughter recalling a prior conversation",
+            "communication_method": "spoken",
+        },
+        "event_time_text": "A conversation in 2022",
+        "epistemic_state": "reported",
+    }
+    missing_time = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json={**payload, "event_time_text": None},
+    )
+    assert missing_time.status_code == 422, missing_time.text
+
+    response = client.post(
+        "/api/v1/care-continuity/assertions",
+        headers=headers,
+        json=payload,
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["event_time_text"] == "A conversation in 2022"
+    assert body["source_context"]["source_kind"] == "historical_person_statement"
+    assert body["epistemic_state"] == "reported"
+
+
 def test_postgres_person_voice_decision_participation_is_structured_and_never_infers_assent():
     client = TestClient(app)
     session, headers = _create_session(client, "Person Voice decision participation")
