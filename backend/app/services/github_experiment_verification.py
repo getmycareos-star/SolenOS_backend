@@ -163,7 +163,7 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
         report = json.loads(archive.read(report_file).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
         raise GitHubEvidenceError("The quality test report is not valid UTF-8 JSON.") from exc
-    if report.get("schema_version") != 1 or report.get("artifact_type") != "solenos_quality_contract_test_results":
+    if not isinstance(report, dict) or report.get("schema_version") != 1 or report.get("artifact_type") != "solenos_quality_contract_test_results":
         raise GitHubEvidenceError("The uploaded test report has an unsupported schema.")
     if report.get("commit_sha") != evidence.commit_sha or int(report.get("workflow_run_id") or 0) != evidence.workflow_run_id:
         raise GitHubEvidenceError("The test report is not bound to this exact workflow run and commit.")
