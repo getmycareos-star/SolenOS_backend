@@ -1343,6 +1343,11 @@ def test_shared_reconciliation_uses_one_reference_time_for_assertion_and_numeric
     from app.models.care import CareEvent
     from app.models.change import Change, Baseline
     from app.services import change_intelligence_reconciliation as reconciliation
+    from app.services import cide_decision_engine
+
+    # This test isolates the shared reference-time contract. The emergency
+    # screen has its own persistence and PostgreSQL integration coverage.
+    monkeypatch.setattr(cide_decision_engine, "screen_cide_emergency_safety", Mock())
 
     class EmptyQuery:
         def filter(self, *args):
