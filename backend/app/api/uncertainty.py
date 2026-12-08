@@ -459,6 +459,8 @@ def review_question_answer(
                     detail="Care-continuity reconciliation failed; the clarification review was not committed. Retry the review.",
                 ) from exc
         if execution is not None:
+            execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
             execution["stages"]["reconciliation"] = "committed"
             # Finalize the immutable receipt before the event is first flushed.
             event.care_continuity_execution = execution
