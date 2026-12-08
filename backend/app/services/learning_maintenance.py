@@ -95,9 +95,30 @@ class RetentionPolicy:
         ).validate()
 
 
+def retention_policy_approval() -> tuple[bool, str]:
+    """Require an explicit, attributable retention-policy sign-off before unattended purge."""
+    enabled = os.getenv("SOLENOS_LEARNING_RETENTION_POLICY_APPROVED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    approver = os.getenv("SOLENOS_LEARNING_RETENTION_POLICY_APPROVED_BY", "").strip()
+    approved_at = os.getenv("SOLENOS_LEARNING_RETENTION_POLICY_APPROVED_AT", "").strip()
+    policy_version = os.getenv("SOLENOS_LEARNING_RETENTION_POLICY_VERSION", "").strip()
+    if not enabled:
+        return False, "retention_policy_not_approved"
+    if not approver or len(approver) > 120:
+        return False, "retention_policy_approver_missing"
+    if not policy_version or len(policy_version) > 80:
+        return False, "retention_policy_version_missing"
+    try:
+        datetime.fromisoformat(approved_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False, "retention_policy_approval_timestamp_invalid"
+    return True, "approved"
+
+
 def maintenance_enabled() -> bool:
-    """Off unless explicitly enabled so deploying code never starts deleting data by itself."""
-    return os.getenv("SOLENOS_LEARNING_MAINTENANCE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    """Fail closed unless explicitly enabled and the retention policy has attributable sign-off."""
+    enabled = os.getenv("SOLENOS_LEARNING_MAINTENANCE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    approved, _ = retention_policy_approval()
+    return enabled and approved
 
 
 def maintenance_interval_seconds() -> int:
