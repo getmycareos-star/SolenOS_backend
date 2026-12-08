@@ -189,7 +189,8 @@
         "backend/tests/test_information_integrity.py::test_integrity_overview_flags_dependents_of_withdrawn_upstream_claim",
         "backend/tests/test_information_integrity.py::test_integrity_dependency_monitor_respects_supersession_and_alternative_support_edges",
         "backend/tests/test_information_integrity.py::test_integrity_overview_surfaces_corrections_not_fully_applied",
-        "backend/tests/test_information_integrity.py::test_integrity_dependency_monitor_propagates_temporal_staleness_transitively_and_respects_alternative_support"
+        "backend/tests/test_information_integrity.py::test_integrity_dependency_monitor_propagates_temporal_staleness_transitively_and_respects_alternative_support",
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_propagates_corrections_through_dependency_graph"
       ],
       "known_gaps": [
         "Correction-triggered invalidation across every downstream projection is not yet proven.",
