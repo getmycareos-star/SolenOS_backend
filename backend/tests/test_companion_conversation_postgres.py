@@ -439,6 +439,7 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
     assert "voluntary self-reports" in prompt
     assert "Never diagnose burnout" in prompt
     assert "Do not copy private caregiver wellbeing disclosures" in prompt
+    assert "does not measure workload, prove task performance, or authorize reassignment" in prompt
     assert captured["audit_context"]["person_id"] == person_id
     assert captured["audit_context"]["caregiver_id"] == caregiver_id
 
