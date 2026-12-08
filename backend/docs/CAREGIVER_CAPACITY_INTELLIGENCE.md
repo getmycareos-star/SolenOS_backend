@@ -40,7 +40,7 @@ A withdrawal is another `capacity_check_in` event containing:
 - `target_event_id` pointing to an earlier event in the same authenticated caregiver/person scope
 - no replacement dimensions
 
-The API rejects cross-caregiver targets, non-capacity targets, malformed IDs, and attempts to supersede the same report more than once. The evaluator excludes superseded source events; a correction event itself becomes the current evidence. A withdrawal marker is retained for audit/history but contributes no capacity assertion.
+The API rejects cross-caregiver targets, non-capacity targets, malformed IDs, and attempts to supersede the same report more than once. The evaluator resolves correction chains dimension by dimension. Only explicitly corrected dimensions are overlaid; unmentioned dimensions retain their original source and timestamps. An explicit `unknown` correction clears that dimension. Withdrawing a correction removes that layer and restores the preceding active evidence. A withdrawal marker is retained for audit/history but contributes no capacity assertion.
 
 This is an application-level append-only lifecycle over the existing event table. Database immutability and RLS protections remain the underlying storage boundary.
 
@@ -52,7 +52,7 @@ This is an application-level append-only lifecycle over the existing event table
 - `increasing_strain`: multiple current pressure dimensions or a persistent pressure report.
 - `sustainability_concern`: multiple severe dimensions, or several dimensions with repeated pressure reports.
 
-These are deterministic routing states, not validated clinical thresholds. They must never be presented as a probability, diagnosis, or objective statement about the caregiver. The threshold policy requires validation with caregivers and domain experts before any claim of predictive accuracy or clinical utility.
+These are deterministic routing states, not validated clinical thresholds. The response explicitly sets `thresholds_validated: false`. They must never be presented as a probability, diagnosis, or objective statement about the caregiver. The threshold policy requires validation with caregivers and domain experts before any claim of predictive accuracy or clinical utility.
 
 ## API
 
