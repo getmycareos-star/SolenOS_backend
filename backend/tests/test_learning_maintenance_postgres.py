@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 pytestmark = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires migrated PostgreSQL DATABASE_URL")
 
@@ -29,8 +30,35 @@ NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
 SHA = "a" * 40
 
 
+def _assert_safe_postgres_test_target(url, app_env):
+    """Refuse destructive integration tests unless the target is an isolated local test DB."""
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "postgresql":
+        raise ValueError("learning maintenance integration tests require PostgreSQL")
+    if app_env != "test":
+        raise ValueError("refusing destructive learning tests unless APP_ENV=test")
+    database = (parsed.database or "").lower()
+    if "test" not in database:
+        raise ValueError("refusing destructive learning tests: database name must contain 'test'")
+    host = (parsed.host or "").lower()
+    if host not in {"localhost", "127.0.0.1", "::1", "postgres"}:
+        raise ValueError("refusing destructive learning tests against a non-local PostgreSQL host")
+
+
+def test_learning_maintenance_suite_refuses_unsafe_database_targets():
+    for url, app_env in (
+        ("sqlite:///production.db", "test"),
+        ("postgresql://user:pass@db.example.com/solenos_test", "test"),
+        ("postgresql://user:pass@localhost/solenos", "test"),
+        ("postgresql://user:pass@localhost/solenos_test", "production"),
+    ):
+        with pytest.raises(ValueError):
+            _assert_safe_postgres_test_target(url, app_env)
+
+
 @pytest.fixture(autouse=True)
 def clean_learning_tables():
+    _assert_safe_postgres_test_target(os.environ["DATABASE_URL"], os.getenv("APP_ENV", ""))
     with SessionLocal() as db:
         for table in ("learning_improvements", "learning_aggregates", "learning_signals", "product_feedback",
                       "product_usage_events", "improvement_training_examples", "learning_maintenance_runs"):
