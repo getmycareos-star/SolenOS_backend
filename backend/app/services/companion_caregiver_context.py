@@ -161,8 +161,11 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
         ]
         clearing_events = [
             item for item in eligible
-            if _enum_value(getattr(item[2], "event_type", None)) == "recovery_reported"
-            or (
+            if (
+                _enum_value(getattr(item[2], "event_type", None)) == "recovery_reported"
+                and isinstance(getattr(item[2], "event_data", None), dict)
+                and item[2].event_data.get("capacity") == "normal"
+            ) or (
                 _enum_value(getattr(item[2], "event_type", None)) == "capacity_check_in"
                 and isinstance(getattr(item[2], "event_data", None), dict)
                 and item[2].event_data.get("capacity") == "normal"
@@ -219,8 +222,6 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
     available_time = data.get("available_time")
     if capacity not in {"very_limited", "limited", "normal", "unknown"}:
         return None
-    if event_type == "recovery_reported" and capacity == "unknown":
-        capacity = "normal"
     if available_time is not None and available_time not in {"very_limited", "limited", "some", "available", "unknown"}:
         return None
     result = {
