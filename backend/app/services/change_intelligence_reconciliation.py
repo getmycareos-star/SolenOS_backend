@@ -40,6 +40,7 @@ def reconcile_person_change_intelligence(
     protected_ids = list(dict.fromkeys(
         str(value) for value in (protected_assertion_ids or []) if value
     ))
+    stage_statuses: dict[str, str] = {}
 
     def assert_source_assertions_preserved(stage: str) -> None:
         if not protected_ids:
@@ -104,6 +105,7 @@ def reconcile_person_change_intelligence(
     # work; the guard must validate the pending row, not a pre-flush snapshot.
     db.flush()
     assert_source_assertions_preserved("start")
+    stage_statuses["source_assertion_preservation"] = "completed"
     # Screen explicit safety phrases before baseline, trend and pattern work.
     # This path is deterministic and does not call Qwen or any AI service.
     from app.services.cide_decision_engine import screen_cide_emergency_safety
@@ -115,7 +117,10 @@ def reconcile_person_change_intelligence(
         # source event. Retry the deterministic screen after ordinary
         # reconciliation and retain an explicit operational failure in logs.
         db.info["cide_emergency_screen_failed"] = True
+        stage_statuses["cide_emergency_safety_screen"] = "retry_required"
         logger.exception("CIDE emergency screening failed for person %s", person_id)
+    else:
+        stage_statuses["cide_emergency_safety_screen"] = "completed"
     assert_source_assertions_preserved("cide_emergency_safety_screen")
     # Reconcile every event category that has ever produced a persisted
     # baseline or change record for this person, not only categories still
@@ -149,7 +154,10 @@ def reconcile_person_change_intelligence(
         assert_source_assertions_preserved("event_change_detection")
         # Run patterns after change assessments have been flushed in this transaction.
         detect_patterns(db, person_id, event_type, None, reference_time)
+    stage_statuses["event_change_detection"] = "completed"
+    stage_statuses["within_domain_patterns"] = "completed"
     detect_cross_domain_patterns(db, person_id, reference_time)
+    stage_statuses["cross_domain_patterns"] = "completed"
     assert_source_assertions_preserved("cross_domain_patterns")
     # Use one caller-supplied temporal boundary for every assessment family.
     # Mixing a historical event reference_time with wall-clock assertion and
@@ -157,27 +165,33 @@ def reconcile_person_change_intelligence(
     # same source set differently on a later retry.
     detect_assertion_changes(db, person_id, reference_time)
     assert_source_assertions_preserved("assertion_change_detection")
+    stage_statuses["assertion_change_detection"] = "completed"
     detect_numeric_observation_changes(db, person_id, reference_time)
     assert_source_assertions_preserved("numeric_observation_changes")
+    stage_statuses["numeric_observation_changes"] = "completed"
     # A reviewed, evidence-backed current-state assertion can settle the
     # existence of an exact matching information gap. Conflicts and unreviewed
     # reports remain unresolved; no assertion is upgraded to verified.
     reconcile_information_gaps_from_accepted_assertions(db, person_id)
     assert_source_assertions_preserved("information_gap_reconciliation")
+    stage_statuses["information_gap_reconciliation"] = "completed"
     # Keep source-linked clarification questions in step with every ordinary
     # evidence/assertion reconciliation. The caller retains transaction ownership.
     next_best_questions(db, person_id, persist=True, commit=False)
     assert_source_assertions_preserved("question_reconciliation")
+    stage_statuses["question_reconciliation"] = "completed"
     # Reassess previously necessary, source-linked requests after new evidence
     # has been reconciled. Automatic close/reopen transitions are captured by
     # the existing append-only care-state revision history.
     reassess_open_question_lifecycle(db, person_id)
     assert_source_assertions_preserved("question_lifecycle")
+    stage_statuses["question_lifecycle"] = "completed"
     # CIDE consumes the persisted change/baseline/situation projections after
     # their source-linked reconciliation, in this same caller-owned transaction.
     # It writes only immutable decision snapshots, never accepted LCR facts.
     from app.services.cide_decision_engine import evaluate_cide_for_person
     retry_emergency_screen = bool(db.info.pop("cide_emergency_screen_failed", False))
+    cide_failed = False
     try:
         with db.begin_nested():
             evaluate_cide_for_person(
@@ -185,8 +199,14 @@ def reconcile_person_change_intelligence(
                 include_emergency=retry_emergency_screen,
             )
     except Exception:
+        cide_failed = True
         logger.exception("CIDE decision reconciliation failed for person %s", person_id)
     assert_source_assertions_preserved("cide_decision_engine")
+    stage_statuses["cide_decision_engine"] = "failed" if cide_failed else "completed"
+    if retry_emergency_screen:
+        stage_statuses["cide_emergency_safety_screen"] = (
+            "failed" if cide_failed else "completed_after_retry"
+        )
     db.flush()
     # Communication is downstream of reconciliation. Keep notification writes
     # inside a savepoint so an inbox failure cannot undo the care-record update.
@@ -195,4 +215,18 @@ def reconcile_person_change_intelligence(
             create_proactive_care_notifications(db, person_id, now=reference_time)
             assert_source_assertions_preserved("proactive_communications")
     except Exception:
+        stage_statuses["proactive_communications"] = "failed_noncritical"
         logger.exception("Proactive in-app care communication failed for person %s", person_id)
+    else:
+        stage_statuses["proactive_communications"] = "completed"
+    critical_failure = cide_failed
+    noncritical_failure = stage_statuses["proactive_communications"] == "failed_noncritical"
+    return {
+        "status": (
+            "degraded" if critical_failure else
+            "completed_with_noncritical_failure" if noncritical_failure else
+            "completed"
+        ),
+        "stage_statuses": stage_statuses,
+        "reference_time": reference_time.isoformat() if reference_time else None,
+    }
