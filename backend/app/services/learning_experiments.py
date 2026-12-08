@@ -30,7 +30,7 @@ class VerificationEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     repository: Literal["getmycareos-star/SolenOS_backend"]
     commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
-    workflow_name: str = Field(pattern=r"^[A-Za-z0-9 _.\-]{3,120}$")
+    workflow_name: str = Field(pattern=r"^[A-Za-z0-9 _\.\-—]{3,120}$")
     workflow_run_id: int = Field(gt=0, lt=10**13)
     run_conclusion: Literal["success"]
     completed_at: datetime
