@@ -87,7 +87,7 @@ Mechanics: each batch deletes (or scrubs) up to `SOLENOS_LEARNING_RETENTION_BATC
 
 ## Unattended maintenance contract
 
-There was no general scheduler in the backend; existing background work is a set of asyncio loops started from `lifespan` in `app/main.py`. The learning loop follows that pattern and is **off unless `SOLENOS_LEARNING_MAINTENANCE_ENABLED=true` and explicit retention-policy sign-off metadata is present**. This prevents deployment from silently beginning data deletion and blocks activation until the retention windows have been reviewed.
+There was no general scheduler in the backend; existing background work is a set of asyncio loops started from `lifespan` in `app/main.py`. The learning loop follows that pattern and is **off unless `SOLENOS_LEARNING_MAINTENANCE_ENABLED=true`, explicit retention-policy sign-off metadata is present, and PostgreSQL is at every current Alembic head**. The lifespan gate checks all three before starting the worker; the worker and one-shot runner recheck them before each maintenance cycle. This prevents deployment from silently beginning data deletion and blocks activation until the retention windows have been reviewed and the migration is applied.
 
 - Each cycle runs retention, then aggregation. Interval: `SOLENOS_LEARNING_MAINTENANCE_INTERVAL_SECONDS` (default 21600, clamped to 300-86400).
 - Singleton across replicas: each job takes a PostgreSQL session advisory lock on a dedicated connection; a replica that cannot take it records nothing and skips. The lock is released on crash because the connection ends.
@@ -137,6 +137,6 @@ No console was built. The frontend is a Next.js app whose only identity is an an
 - Reviewer operations are audit logged.
 - Aggregation can still be triggered by a reviewer (`POST /reviewer/aggregate`); the unattended loop is opt-in. No production model-training job exists.
 - The feedback screen is heuristic and does not guarantee de-identification. Do not describe redaction as anonymization.
-- Run `tests/test_learning_maintenance_postgres.py`, `tests/test_github_experiment_verification.py` and `tests/test_learning_maintenance_policy_gate.py` against the intended CI test environment, in addition to the continuous-learning tests. Before activation, run `python scripts/preflight_learning_maintenance.py`; it is read-only and fails unless PostgreSQL is at the repository migration head, retention settings validate, attributable sign-off is present and maintenance is explicitly enabled.
+- Run `tests/test_learning_maintenance_postgres.py`, `tests/test_github_experiment_verification.py` and `tests/test_learning_maintenance_policy_gate.py` against the intended CI test environment, in addition to the continuous-learning tests. Before activation, configure the required env values and run `python scripts/preflight_learning_maintenance.py`; it is read-only and fails unless PostgreSQL is at the repository migration head, retention settings validate, attributable sign-off is present and maintenance is explicitly enabled. The worker and one-shot runner independently enforce the migration-head and sign-off gates, so bypassing the preflight script does not bypass runtime protection.
 - A successful Git commit is not evidence of a successful PostgreSQL migration, passing CI, or production deployment.
 
