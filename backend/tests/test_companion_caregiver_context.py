@@ -702,3 +702,53 @@ def test_companion_capacity_assessment_propagates_truncated_history_as_partial()
     assert context["caregiver_capacity_assessment"]["evidence"]["partial"] is True
     identity = build_companion_prompt_identity_context(context, "Mum")
     assert identity["caregiver_capacity_assessment"]["evidence"]["partial"] is True
+
+
+def test_companion_reconciles_reported_capacity_with_explicit_assigned_care_demands():
+    reported_at = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    report = SimpleNamespace(
+        id="capacity-demand-report",
+        event_type="capacity_check_in",
+        source="caregiver_report",
+        event_data={"capacity": "unknown", "emotional_exhaustion": "high", "sleep": "disrupted"},
+        occurred_at=reported_at,
+        recorded_at=reported_at,
+    )
+    responsibility = SimpleNamespace(
+        responsibility_type="night_supervision",
+        status="active",
+        acceptance_status="explicit",
+        scope="Overnight supervision",
+        effective_start=reported_at,
+        effective_end=None,
+        assignment_source="caregiver_confirmed",
+        is_joint=False,
+        schedule_pattern="nightly",
+        provenance="caregiver_report",
+    )
+    open_loop = SimpleNamespace(
+        id="open-loop-capacity-demand",
+        status="open",
+        priority="high",
+        deadline_at=reported_at - timedelta(days=1),
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), now=datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc),
+        adaptation_capacity=[report],
+        active_responsibilities=[responsibility],
+        assigned_open_loops=[open_loop],
+        responsibilities_truncated=False,
+        open_loops_truncated=True,
+    )
+    reconciliation = context["caregiver_demand_reconciliation"]
+    assert reconciliation["state"] == "reported_pressure_with_assigned_care_demands"
+    assert reconciliation["potential_mismatch"] is True
+    assert reconciliation["explicitly_accepted_responsibilities"] == 1
+    assert reconciliation["assigned_unresolved_open_loops"] == 1
+    assert reconciliation["high_or_urgent_open_loops"] == 1
+    assert reconciliation["past_deadline_open_loops"] == 1
+    assert reconciliation["partial"] is True
+    identity = build_companion_prompt_identity_context(context, "Mum")
+    assert identity["caregiver_demand_reconciliation"]["potential_mismatch"] is True
+    greeting = build_companion_prompt_identity_context(context, "Mum", greeting_only=True)
+    assert "caregiver_demand_reconciliation" not in greeting
