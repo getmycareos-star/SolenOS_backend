@@ -3393,6 +3393,16 @@ def build_lcr_context(
                         item["dependency_currentness"] = "current"
                     item["dependency_blocker_claim_ids"] = list(blockers.get(claim_id, []))
                     item["dependency_unknown_source_claim_ids"] = list(unknowns.get(claim_id, []))
+                    item["dependency_temporally_stale"] = claim_id in temporally_stale_claims
+                    item["dependency_currentness_reason"] = (
+                        "upstream_revision_newer"
+                        if claim_id in temporally_stale_claims
+                        else "dependency_source_blocked"
+                        if claim_id in blockers
+                        else "dependency_source_unavailable"
+                        if claim_id in unknowns or claim_id not in assertion_statuses
+                        else "lineage_checked"
+                    )
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "assertions", item
                     )
@@ -3411,6 +3421,16 @@ def build_lcr_context(
                         item["dependency_currentness"] = "current"
                     item["dependency_blocker_claim_ids"] = list(blockers.get(claim_id, []))
                     item["dependency_unknown_source_claim_ids"] = list(unknowns.get(claim_id, []))
+                    item["dependency_temporally_stale"] = claim_id in temporally_stale_claims
+                    item["dependency_currentness_reason"] = (
+                        "upstream_revision_newer"
+                        if claim_id in temporally_stale_claims
+                        else "dependency_source_blocked"
+                        if claim_id in blockers
+                        else "dependency_source_unavailable"
+                        if claim_id in unknowns or claim_id not in assertion_statuses
+                        else "lineage_checked"
+                    )
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "claim_assessments", item
                     )
