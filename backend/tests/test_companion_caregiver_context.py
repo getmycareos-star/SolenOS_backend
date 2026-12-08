@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -589,3 +589,55 @@ def test_companion_capacity_unknown_recovery_does_not_clear_prior_burden():
     assert context["caregiver_capacity"]["capacity"] == "unknown"
     assert context["caregiver_capacity"]["burden_signal_active"] is True
     assert context["caregiver_capacity"]["prior_burden"]["status"] == "active"
+
+
+def test_companion_context_exposes_only_deterministic_caregiver_report_assessment_to_care_questions():
+    reported_at = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    report = SimpleNamespace(
+        id="caregiver-wellbeing-report",
+        event_type="capacity_check_in",
+        source="caregiver_report",
+        event_data={
+            "capacity": "unknown",
+            "emotional_exhaustion": "high",
+            "care_confidence": "uncertain",
+        },
+        occurred_at=reported_at,
+        recorded_at=reported_at,
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), now=datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc),
+        adaptation_capacity=[report],
+    )
+    assessment = context["caregiver_capacity_assessment"]
+    assert assessment["state"] == "increasing_strain"
+    assert set(assessment["pressure_dimensions"]) == {"emotional_exhaustion", "care_confidence"}
+    identity = build_companion_prompt_identity_context(context, "Mum")
+    assert identity["caregiver_capacity_assessment"]["state"] == "increasing_strain"
+    greeting = build_companion_prompt_identity_context(context, "Mum", greeting_only=True)
+    assert "caregiver_capacity_assessment" not in greeting
+
+
+def test_companion_capacity_assessment_respects_withdrawn_reports():
+    reported_at = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    original = SimpleNamespace(
+        id="withdrawn-source",
+        event_type="capacity_check_in",
+        source="caregiver_report",
+        event_data={"capacity": "unknown", "sleep": "severely_disrupted"},
+        occurred_at=reported_at,
+        recorded_at=reported_at,
+    )
+    withdrawal = SimpleNamespace(
+        id="withdrawal-marker",
+        event_type="capacity_check_in",
+        source="caregiver_report",
+        event_data={"capacity": "unknown", "report_action": "withdraw", "target_event_id": "withdrawn-source"},
+        occurred_at=reported_at + timedelta(hours=1),
+        recorded_at=reported_at + timedelta(hours=1),
+    )
+    context = build_companion_caregiver_context(
+        _caregiver(), _grant(), now=datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc),
+        adaptation_capacity=[original, withdrawal],
+    )
+    assert context["caregiver_capacity_assessment"]["state"] == "insufficient_information"
