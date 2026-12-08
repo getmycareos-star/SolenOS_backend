@@ -1,9 +1,11 @@
 """Deterministic maintenance for de-identified continuous-learning aggregates."""
 import hashlib
+import hmac
 from datetime import datetime, timezone
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.core.config import get_settings
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent, ProductFeedback
 
@@ -18,7 +20,14 @@ def subject_population_digest(workflow: str, event_name: str, window_end: dateti
     """
     scope = f"{workflow}:{event_name}:{window_end.date().isoformat()}"
     population_material = "\x1f".join(sorted({str(value) for value in (person_ids or []) if value}))
-    return hashlib.sha256(f"{scope}\x1e{population_material}".encode()).hexdigest()
+    settings = get_settings()
+    secret = settings.secret_key.strip()
+    if len(secret) < 32:
+        if settings.is_production or settings.is_railway_runtime:
+            raise RuntimeError("A strong server secret is required for learning population digests.")
+        secret = "solenos-local-only-population-digest-key-v1"
+    key = hashlib.sha256(("solenos-learning-population-v1:" + secret).encode()).digest()
+    return hmac.new(key, f"{scope}\x1e{population_material}".encode(), hashlib.sha256).hexdigest()
 
 
 def invalidate_improvements(db: Session, aggregate_id: str, reason: str) -> int:
@@ -50,28 +59,34 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
     for aggregate in db.query(LearningAggregate).all():
         if aggregate.event_name.startswith("feedback_"):
             category = aggregate.event_name[len("feedback_"):]
-            event_count, distinct_people, person_ids = db.query(
-                func.count(ProductFeedback.id),
-                func.count(func.distinct(ProductFeedback.person_id)),
-                func.array_agg(func.distinct(ProductFeedback.person_id)),
-            ).filter(
+            filters = (
                 func.coalesce(ProductFeedback.workflow, "settings") == aggregate.workflow,
                 ProductFeedback.category == category,
                 ProductFeedback.withdrawn_at.is_(None),
                 ProductFeedback.created_at >= aggregate.window_start,
                 ProductFeedback.created_at <= aggregate.window_end,
-            ).one()
+            )
+            event_count, distinct_people = db.query(
+                func.count(ProductFeedback.id),
+                func.count(func.distinct(ProductFeedback.person_id)),
+            ).filter(*filters).one()
+            person_ids = [
+                row[0] for row in db.query(ProductFeedback.person_id).filter(*filters).distinct().all()
+            ]
         else:
-            event_count, distinct_people, person_ids = db.query(
-                func.count(ProductUsageEvent.id),
-                func.count(func.distinct(ProductUsageEvent.person_id)),
-                func.array_agg(func.distinct(ProductUsageEvent.person_id)),
-            ).filter(
+            filters = (
                 ProductUsageEvent.workflow == aggregate.workflow,
                 ProductUsageEvent.event_name == aggregate.event_name,
                 ProductUsageEvent.occurred_at >= aggregate.window_start,
                 ProductUsageEvent.occurred_at <= aggregate.window_end,
-            ).one()
+            )
+            event_count, distinct_people = db.query(
+                func.count(ProductUsageEvent.id),
+                func.count(func.distinct(ProductUsageEvent.person_id)),
+            ).filter(*filters).one()
+            person_ids = [
+                row[0] for row in db.query(ProductUsageEvent.person_id).filter(*filters).distinct().all()
+            ]
         distinct_people = int(distinct_people or 0)
         next_event_count = int(event_count or 0)
         next_population_digest = subject_population_digest(
