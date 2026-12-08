@@ -384,15 +384,24 @@ def build_information_integrity_overview(
     active_assertion_ids = {str(row.id) for row in active_assertions}
     assertions_without_revision = sorted(active_assertion_ids - assertion_revision_ids)
 
-    dependency_statuses = {
-        str(row.id): str(row.assertion_status or "")
-        for row in dependency_claim_rows
+    same_person_dependency_claims = {
+        str(row.id): row for row in dependency_claim_rows
+        if str(row.person_id) == person_id
     }
+    dependency_statuses = {
+        claim_id: str(row.assertion_status or "")
+        for claim_id, row in same_person_dependency_claims.items()
+    }
+    # Invalid cross-person edges are counted as integrity failures but are
+    # excluded from dependency reasoning. Foreign claims must never influence
+    # this person's currentness assessment.
     dependency_edge_data = [{
         "claim_id": str(edge.claim_id),
         "depends_on_claim_id": str(edge.depends_on_claim_id),
         "dependency_type": str(edge.dependency_type or ""),
-    } for edge in dependencies]
+    } for edge in dependencies
+      if dependency_owner.get(str(edge.claim_id)) == person_id
+      and dependency_owner.get(str(edge.depends_on_claim_id)) == person_id]
     # Reuse canonical LCR semantics for lifecycle blockers. This catches
     # transitive invalidation from rejected/withdrawn/replaced source claims.
     from app.services.lcr_context import _claim_dependency_blockers
