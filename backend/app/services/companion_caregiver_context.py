@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.services.caregiver_permissions import CAREGIVER_PERMISSION_KEYS, caregiver_has_permission
+from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
 
 
 def _clean(value, *, limit: int = 120) -> str | None:
@@ -122,7 +123,23 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
             instant = instant.replace(tzinfo=timezone.utc)
         cutoff = instant - timedelta(days=21)
         eligible = []
+        superseded_ids = set()
+        for marker in event:
+            marker_data = getattr(marker, "event_data", None)
+            if (
+                _enum_value(getattr(marker, "source", None)) == "caregiver_report"
+                and _enum_value(getattr(marker, "event_type", None)) == "capacity_check_in"
+                and isinstance(marker_data, dict)
+                and marker_data.get("report_action") in {"correct", "withdraw"}
+                and isinstance(marker_data.get("target_event_id"), str)
+            ):
+                superseded_ids.add(marker_data["target_event_id"])
         for item in event:
+            if str(getattr(item, "id", "")) in superseded_ids:
+                continue
+            item_data = getattr(item, "event_data", None)
+            if isinstance(item_data, dict) and item_data.get("report_action") == "withdraw":
+                continue
             if _enum_value(getattr(item, "source", None)) != "caregiver_report":
                 continue
             occurred = getattr(item, "occurred_at", None)
@@ -380,6 +397,10 @@ def build_companion_caregiver_context(
         "communication_style": _clean(getattr(caregiver, "communication_style", None), limit=24),
         "adaptation_preferences": _safe_adaptation_preferences(getattr(adaptation_profile, "preferences", None)),
         "caregiver_capacity": _safe_adaptation_capacity(adaptation_capacity, now=now),
+        "caregiver_capacity_assessment": (
+            build_caregiver_capacity_assessment(adaptation_capacity, now=now)
+            if isinstance(adaptation_capacity, (list, tuple)) else None
+        ),
         "notification_preferences": ({
             "quiet_hours_enabled": bool(getattr(notification_preferences, "quiet_hours_enabled", False)),
             "quiet_hours_start": _clean(getattr(notification_preferences, "quiet_hours_start", None), limit=5),
@@ -473,6 +494,7 @@ def build_companion_prompt_identity_context(
 
     result["care_recipient_name"] = _clean(care_recipient_name, limit=160)
     result["caregiver_capacity"] = context.get("caregiver_capacity")
+    result["caregiver_capacity_assessment"] = context.get("caregiver_capacity_assessment")
     result["notification_preferences"] = context.get("notification_preferences")
     result["caregiver_profile"] = context.get("caregiver_profile")
     result["active_roles"] = context.get("active_roles", [])
