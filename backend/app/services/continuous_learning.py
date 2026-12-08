@@ -1,4 +1,5 @@
 """Deterministic maintenance for de-identified continuous-learning aggregates."""
+import hashlib
 from datetime import datetime, timezone
 
 from sqlalchemy import func
@@ -7,6 +8,17 @@ from app.models.privacy_delivery import AuditLogEvent
 from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent, ProductFeedback
 
 MIN_DISTINCT_PEOPLE = 5
+
+
+def subject_population_digest(workflow: str, event_name: str, window_end: datetime, person_ids) -> str:
+    """Hash a scoped subject set without persisting raw identifiers.
+
+    The scope prevents the digest from becoming a cross-workflow subject tracker.
+    UUID-like subject IDs are used only transiently while calculating the digest.
+    """
+    scope = f"{workflow}:{event_name}:{window_end.date().isoformat()}"
+    population_material = "\x1f".join(sorted({str(value) for value in (person_ids or []) if value}))
+    return hashlib.sha256(f"{scope}\x1e{population_material}".encode()).hexdigest()
 
 
 def invalidate_improvements(db: Session, aggregate_id: str, reason: str) -> int:
@@ -62,9 +74,9 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
             ).one()
         distinct_people = int(distinct_people or 0)
         next_event_count = int(event_count or 0)
-        scope = f"{aggregate.workflow}:{aggregate.event_name}:{aggregate.window_end.date().isoformat()}"
-        population_material = "\\x1f".join(sorted(str(value) for value in (person_ids or []) if value))
-        next_population_digest = hashlib.sha256(f"{scope}\\x1e{population_material}".encode()).hexdigest()
+        next_population_digest = subject_population_digest(
+            aggregate.workflow, aggregate.event_name, aggregate.window_end, person_ids,
+        )
         changed = (
             next_event_count != aggregate.event_count
             or distinct_people != aggregate.distinct_people
