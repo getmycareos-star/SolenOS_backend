@@ -1049,9 +1049,14 @@ def test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserve
             for row in context["sources"]["assertions"]["items"]
         }
         assert items["middle-derived"]["dependency_currentness"] == "blocked"
+        assert items["middle-derived"]["dependency_temporally_stale"] is True
+        assert items["middle-derived"]["dependency_currentness_reason"] == "upstream_revision_newer"
         assert items["downstream-derived"]["dependency_currentness"] == "blocked"
+        assert items["downstream-derived"]["dependency_temporally_stale"] is True
         assert items["supported-dependent"]["dependency_currentness"] == "current"
+        assert items["supported-dependent"]["dependency_temporally_stale"] is False
         assert items["all-supports-dependent"]["dependency_currentness"] == "blocked"
+        assert items["all-supports-dependent"]["dependency_temporally_stale"] is True
         assert items["middle-derived"]["information_status"] == "dependent_assertion_not_current"
         assert items["downstream-derived"]["information_status"] == "dependent_assertion_not_current"
     finally:
