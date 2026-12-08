@@ -18,6 +18,8 @@ REPOSITORY = "getmycareos-star/SolenOS_backend"
 WORKFLOW_NAME = "Backend tests — main validation"
 WORKFLOW_PATH = ".github/workflows/backend-tests.yml"
 TRUSTED_WORKFLOW_BLOB_SHA = "1fbf379958572afd4f1c2c8db4774313578aeb90"
+TRUSTED_REPORT_PLUGIN_BLOB_SHA = "a1488844402bca74d94a5709589fc0326b9a00a3"
+TRUSTED_CONTRACT_REGISTRY_BLOB_SHA = "acafd6651eba6b3c5c51f0b387143e8962fb9724"
 API_ROOT = "https://api.github.com"
 
 
@@ -100,6 +102,16 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     )
     if workflow_blob.get("sha") != TRUSTED_WORKFLOW_BLOB_SHA:
         raise GitHubEvidenceError("The workflow definition at this commit is not the pinned trusted version.")
+    report_plugin = _api_json(
+        f"/repos/{REPOSITORY}/contents/backend/scripts/quality_pytest_plugin.py?ref={evidence.commit_sha}"
+    )
+    if report_plugin.get("sha") != TRUSTED_REPORT_PLUGIN_BLOB_SHA:
+        raise GitHubEvidenceError("The test-result reporter at this commit is not the pinned trusted version.")
+    contract_registry = _api_json(
+        f"/repos/{REPOSITORY}/contents/backend/quality/quality_contracts.json?ref={evidence.commit_sha}"
+    )
+    if contract_registry.get("sha") != TRUSTED_CONTRACT_REGISTRY_BLOB_SHA:
+        raise GitHubEvidenceError("The quality-contract registry at this commit is not the pinned trusted version.")
     if run.get("head_branch") != "main" or run.get("event") not in {"push", "workflow_dispatch"}:
         raise GitHubEvidenceError("Evidence must come from a main-branch backend validation run.")
     if run.get("head_sha") != evidence.commit_sha:
@@ -148,7 +160,7 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     if report_info.file_size <= 0 or report_info.file_size > 5 * 1024 * 1024:
         raise GitHubEvidenceError("The quality test report has an invalid or excessive uncompressed size.")
     report = json.loads(archive.read(report_file).decode("utf-8"))
-    if report.get("artifact_type") != "solenos_quality_contract_test_results":
+    if report.get("schema_version") != 1 or report.get("artifact_type") != "solenos_quality_contract_test_results":
         raise GitHubEvidenceError("The uploaded test report has an unsupported schema.")
     if report.get("commit_sha") != evidence.commit_sha or int(report.get("workflow_run_id") or 0) != evidence.workflow_run_id:
         raise GitHubEvidenceError("The test report is not bound to this exact workflow run and commit.")
@@ -156,8 +168,11 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
         raise GitHubEvidenceError("The exact-commit quality test report is not fully passing.")
 
     results = report.get("test_results")
-    if not isinstance(results, dict):
+    expected_nodeids = report.get("expected_nodeids")
+    if not isinstance(results, dict) or not isinstance(expected_nodeids, list):
         raise GitHubEvidenceError("The quality test report has no exact test-result map.")
+    if set(results) != set(expected_nodeids):
+        raise GitHubEvidenceError("The quality test report's expected test list and result map disagree.")
     requested = set(required_test_ids)
     missing = sorted(requested - results.keys())
     failed = sorted(test_id for test_id in requested if results.get(test_id) != "passed")
