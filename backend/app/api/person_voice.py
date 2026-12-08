@@ -86,8 +86,10 @@ class PersonVoiceDecisionRecord(BaseModel):
         expression = (self.person_expression or "").strip()
         if expression and self.source_kind not in {"direct_expression", "historical_person_statement"}:
             raise ValueError("A person's own words must be attributed as a direct or historical person statement.")
-        if self.source_kind == "historical_person_statement" and not (self.event_time_text or "").strip():
-            raise ValueError("A historical person statement needs its original time context.")
+        if self.source_kind == "historical_person_statement" and (
+            not expression or not (self.event_time_text or "").strip()
+        ):
+            raise ValueError("A historical person statement requires the person's words and their original time context.")
         if self.source_kind == "ai_interpretation" and (
             expression
             or self.communication_method not in (None, "not_recorded")
@@ -149,8 +151,21 @@ class PersonVoiceCorrection(BaseModel):
         if self.category == "decision_participation":
             if not self.decision_under_consideration or not self.participation or not self.outcome:
                 raise ValueError("Correcting a decision participation entry requires its decision, participation and outcome details.")
-            if self.person_expression and self.source_kind != "direct_expression":
-                raise ValueError("A person's own expression must be attributed as a direct expression.")
+            if self.person_expression and self.source_kind not in {"direct_expression", "historical_person_statement"}:
+                raise ValueError("A person's own words must be attributed as a direct or historical person statement.")
+            if self.source_kind == "historical_person_statement" and (
+                not (self.person_expression or "").strip() or not (self.event_time_text or "").strip()
+            ):
+                raise ValueError("A historical person statement requires the person's words and their original time context.")
+            if self.source_kind == "ai_interpretation" and (
+                self.person_expression
+                or self.communication_method not in (None, "not_recorded")
+                or (self.support_used or "").strip()
+                or self.participation != "unable_to_determine"
+                or self.outcome != "not_recorded"
+                or self.relationship_to_wishes not in {"not_assessed", "unknown"}
+            ):
+                raise ValueError("AI interpretation cannot be recorded as the person's expression, participation, decision or wishes.")
             if self.participation in {"no_response", "not_involved", "unable_to_determine"} and self.person_expression:
                 raise ValueError("Do not record attributed words when no expression was established.")
             if self.source_kind == "direct_expression" and not self.person_expression and self.participation in {
@@ -521,10 +536,10 @@ def correct_person_voice_entry(
 
         value = payload.asserted_value.strip()
         source_kind = payload.source_kind
-        if source_kind != "direct_expression" and (payload.communication_method or payload.support_used):
+        if source_kind not in {"direct_expression", "historical_person_statement"} and (payload.communication_method or payload.support_used):
             raise HTTPException(
                 status_code=422,
-                detail="Communication method and support details apply only to a direct expression by the person.",
+                detail="Communication method and support details require a direct or historically documented person expression.",
             )
         source_context = {
             "kind": "persons_voice",
@@ -533,12 +548,12 @@ def correct_person_voice_entry(
             "contributor_label": (payload.contributor_label or "").strip() or None,
             "communication_method": (
                 payload.communication_method
-                if source_kind == "direct_expression" and payload.communication_method != "not_recorded"
+                if source_kind in {"direct_expression", "historical_person_statement"} and payload.communication_method != "not_recorded"
                 else None
             ),
             "support_used": (
                 (payload.support_used or "").strip() or None
-                if source_kind == "direct_expression"
+                if source_kind in {"direct_expression", "historical_person_statement"}
                 else None
             ),
             "supersedes_assertion_id": str(previous.id),
@@ -570,7 +585,11 @@ def correct_person_voice_entry(
                 subject_id=person_id,
                 field=f"persons_voice.{payload.category}",
                 assertion_kind=str(previous.assertion_kind or "current_state"),
-                epistemic_state="uncertain" if source_kind == "caregiver_interpretation" else "reported",
+                epistemic_state=(
+                    "inferred" if source_kind == "ai_interpretation"
+                    else "uncertain" if source_kind == "caregiver_interpretation"
+                    else "reported"
+                ),
                 asserted_value=value,
                 source_label="Person's Voice",
                 source_text=value,
@@ -579,7 +598,7 @@ def correct_person_voice_entry(
             ),
             commit=False,
             source_context=source_context,
-            assertion_status="reported",
+            assertion_status=("review_required" if source_kind == "ai_interpretation" else "reported"),
         )
         _append_assertion_revision(
             db,
