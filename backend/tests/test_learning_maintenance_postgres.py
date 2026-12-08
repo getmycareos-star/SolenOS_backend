@@ -62,7 +62,7 @@ def clean_learning_tables():
     _assert_safe_postgres_test_target(os.environ["DATABASE_URL"], os.getenv("APP_ENV", ""))
     with SessionLocal() as db:
         for table in ("learning_improvements", "learning_aggregates", "learning_signals", "product_feedback",
-                      "product_usage_events", "improvement_training_examples", "learning_maintenance_runs"):
+                      "product_usage_events", "improvement_training_examples", "learning_maintenance_runs", "learning_reviewer_credentials"):
             db.execute(text(f"DELETE FROM {table}"))
         db.commit()
     yield
