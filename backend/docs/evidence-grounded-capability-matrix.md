@@ -202,10 +202,25 @@ endpoint does not claim that downstream recomputation has happened. A clean
 result is deliberately labelled `no_detected_blocker_with_partial_coverage`,
 not `healthy` or `complete`.
 
-Regression coverage was added for reported-versus-verified separation,
+Regression coverage now includes reported-versus-verified separation,
 open conflict and information-gap visibility, missing source anchors,
-cross-person evidence references without disclosing the foreign identifier,
-and dependent-claim reassessment after an upstream withdrawal.
+cross-person evidence references without disclosing foreign identifiers,
+transitive correction propagation, and preservation of alternative support
+when at least one current support source remains.
+
+The v2 overview additionally:
+- Validates claim-assessment claim, evidence, and reviewer references against
+  the authenticated person's record.
+- Excludes source-independence relationships whose evidence endpoints or
+  reviewer do not resolve to that same person.
+- Surfaces exact source-text duplicate candidates as review signals only;
+  identical text never establishes common origin or independent corroboration.
+- Exposes bounded candidate counts and explicit truncation limitations.
+
+PostgreSQL regressions now exercise transitive derived-from chains, alternative
+support, exact duplicate candidates, foreign reviewer isolation, cross-person
+evidence references, and authenticated history/overview retrieval. These tests
+are registered under the provenance and correction quality contracts.
 
 **Verification state:** implementation committed to `main`; exact-main
 backend/PostgreSQL workflow execution remains pending. This slice must not be
