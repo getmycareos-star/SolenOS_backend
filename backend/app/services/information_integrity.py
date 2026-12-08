@@ -76,6 +76,16 @@ def build_information_integrity_overview(
     )
     evidence_inventory_truncated = len(evidence_inventory) > bounded_limit
     evidence_inventory = evidence_inventory[:bounded_limit]
+
+    care_event_inventory = (
+        db.query(CareEvent)
+        .filter(CareEvent.person_id == person_id)
+        .order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc())
+        .limit(bounded_limit + 1)
+        .all()
+    )
+    care_event_inventory_truncated = len(care_event_inventory) > bounded_limit
+    care_event_inventory = care_event_inventory[:bounded_limit]
     evidence_without_reporter = sum(
         1 for row in evidence_inventory
         if not (getattr(row, "reported_by_label", None)
@@ -488,8 +498,33 @@ def build_information_integrity_overview(
         )
     )
 
+    assertion_source_event_ids = {
+        str(row.source_event_id) for row in active_assertions if row.source_event_id
+    }
+    valid_assertion_source_event_ids = set()
+    if assertion_source_event_ids:
+        valid_assertion_source_event_ids = {
+            str(row[0]) for row in db.query(CareEvent.id).filter(
+                CareEvent.person_id == person_id,
+                CareEvent.id.in_(list(assertion_source_event_ids)),
+            ).all()
+        }
+    invalid_assertion_source_event_ids = sorted(
+        assertion_source_event_ids - valid_assertion_source_event_ids
+    )
+
     evidence_references_by_family = {
         "assertions": referenced_evidence_ids,
+        "care_event_evidence": {
+            str(value) for row in care_event_inventory
+            for value in (row.evidence_ids or []) if value
+        },
+        "source_relationships": {
+            str(value)
+            for row in source_relationships
+            for value in (row.source_evidence_id, row.related_evidence_id)
+            if value
+        },
         "conflicts": {
             str(value) for row in conflicts for value in (row.evidence_ids or []) if value
         },
@@ -543,7 +578,7 @@ def build_information_integrity_overview(
             review_outcomes_by_type[str(row.review_type)].get(outcome, 0) + 1
         )
     reviewed_evidence_ids = {key[0] for key in latest_reviews}
-    evidence_without_any_review = max(0, len(evidence_inventory) - len(reviewed_evidence_ids))
+    evidence_without_any_review = len(evidence_inventory_ids - reviewed_evidence_ids)
     latest_reviews_needing_attention = sum(
         1 for row in latest_reviews.values()
         if str(row.outcome or "unclassified").casefold()
@@ -594,8 +629,8 @@ def build_information_integrity_overview(
         warnings.append("One or more purpose-specific evidence completeness assessments are partial, missing, or undetermined.")
     if invalid_dependency_edges:
         warnings.append("One or more claim dependency edges do not resolve inside this person's record.")
-    if invalid_evidence_reference_total:
-        warnings.append("One or more source families reference evidence that is missing or belongs to another care record.")
+    if invalid_evidence_reference_total or invalid_assertion_source_event_ids:
+        warnings.append("One or more source families reference evidence or events that are missing or belong to another care record.")
     if unassessed_independence:
         warnings.append("Some recorded source relationships have unknown or unclassified independence; they must not be counted as independent corroboration.")
     if pending_receipts:
@@ -617,7 +652,7 @@ def build_information_integrity_overview(
         "trust_score": None,
         "coverage": {
             "bounded_limit": bounded_limit,
-            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated, reviews_truncated)),
+            "truncated": any((truncated, conflict_truncated, gap_truncated, dependency_truncated, relationship_truncated, revision_truncated, evidence_inventory_truncated, care_event_inventory_truncated, observations_truncated, freshness_truncated, open_questions_truncated, completeness_truncated, corrections_truncated, reviews_truncated)),
             "revision_tables_declared_tracked": len(TRACKED_TABLES),
             "revision_rows_examined": len(revisions),
             "active_assertions_without_revision": len(assertions_without_revision),
@@ -642,7 +677,9 @@ def build_information_integrity_overview(
             },
             "unresolvable_references_by_source_family": invalid_evidence_references_by_family,
             "unresolvable_reference_total_across_families": invalid_evidence_reference_total,
-            "interpretation_limit": "Unresolvable means the evidence ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
+            "assertion_source_event_references": len(assertion_source_event_ids),
+            "unresolvable_assertion_source_event_references": len(invalid_assertion_source_event_ids),
+            "interpretation_limit": "Unresolvable means the evidence or event ID does not resolve inside this person's record; the overview does not disclose whether a foreign record exists.",
         },
         "assertions": {
             "examined": len(assertions),
@@ -726,6 +763,11 @@ def build_information_integrity_overview(
             "queued_processing_failed_or_legacy_unverified": corrections_needing_attention,
             "truncated": corrections_truncated,
             "interpretation_limit": "A saved correction is not assumed to have completed downstream reassessment; inspect its processing state and linked revision history.",
+        },
+        "care_events": {
+            "examined": len(care_event_inventory),
+            "evidence_references": sum(len(row.evidence_ids or []) for row in care_event_inventory),
+            "truncated": care_event_inventory_truncated,
         },
         "reconciliation": {
             "incomplete_execution_receipts": pending_receipts,
