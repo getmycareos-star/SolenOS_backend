@@ -525,6 +525,22 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
     assessment = build_caregiver_capacity_assessment(
         rows[:250], now=now, sample_truncated=truncated,
     )
+    # Keep private wellbeing evidence caregiver-scoped. Only attach the same
+    # aggregate coordination facts already available through the care-team
+    # endpoint; never expose another caregiver's private wellbeing reports.
+    family = get_family_capacity_summary(request, db)
+    assessment["care_coordination"] = {
+        "responsibilities": dict(family.get("responsibilities") or {}),
+        "availability": dict(family.get("availability") or {}),
+        "willingness": dict(family.get("willingness") or {}),
+        "responsibility_data_truncated": bool(family.get("responsibilities_truncated")),
+        "availability_data_truncated": bool(family.get("availability_reports_truncated")),
+        "interpretation": (
+            "Only explicitly accepted responsibilities count as accepted. "
+            "Unassigned, pending, ambiguous, or conflicting responsibilities remain unresolved. "
+            "A family member's availability report is not proof that respite or replacement coverage is arranged."
+        ),
+    }
     return assessment
 
 
