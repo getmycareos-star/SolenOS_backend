@@ -242,3 +242,14 @@ def test_more_than_event_limit_is_bounded_and_marked_partial():
     assert result["evidence"]["examined_events"] == 250
     assert result["evidence"]["sample_truncated"] is True
     assert result["evidence"]["partial"] is True
+
+
+def test_orphaned_correction_does_not_revive_source_withdrawn_outside_bounded_sample():
+    correction = event(days_ago=1, capacity="unknown", report_action="correct",
+                       target_event_id="older-root-not-in-window", sleep="severely_disrupted")
+    correction.id = "orphan-correction"
+    withdrawal = event(days_ago=0, capacity="unknown", report_action="withdraw",
+                       target_event_id="older-root-not-in-window")
+    withdrawal.id = "root-withdrawal"
+    result = build_caregiver_capacity_assessment([correction, withdrawal], now=NOW)
+    assert result["state"] == "insufficient_information"
