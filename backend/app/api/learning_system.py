@@ -773,6 +773,11 @@ def update_learning_improvement(
             )
         except GitHubEvidenceError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        actual_completed = as_utc(datetime.fromisoformat(
+            github_verification["completed_at"].replace("Z", "+00:00"),
+        ))
+        if actual_completed < as_utc(row.test_window_start) or actual_completed > now + timedelta(minutes=5):
+            raise HTTPException(status_code=422, detail="GitHub's verified workflow completion must fall inside or after the experiment test window.")
         evidence_json = evidence.model_dump(mode="json")
         evidence_json["github_verification"] = github_verification
         row.verification_evidence = evidence_json
