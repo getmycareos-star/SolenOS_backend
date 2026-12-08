@@ -156,6 +156,13 @@ def _postgres_conversation_db():
             Column("person_id", String, nullable=False),
             Column("review_type", String, nullable=False),
             Column("outcome", String, nullable=False),
+            Column("rationale", Text, nullable=False),
+            Column("criteria", Text, nullable=False),
+            Column("policy_version", String, nullable=False),
+            Column("source_attribution_snapshot", Text, nullable=False),
+            Column("reviewed_by_caregiver_id", String),
+            Column("request_key", String),
+            Column("request_fingerprint", String),
             Column("created_at", DateTime(timezone=True), nullable=False),
         )
     if "care_fact_evidence" not in metadata.tables:
