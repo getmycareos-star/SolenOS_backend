@@ -472,6 +472,7 @@ def extract_historical_person_voice_context_records(
                 "original_source_text": str(item.get("source_text") or "").strip()[:900] or None,
                 "contributor_label": str(source_context.get("contributor_label") or "")[:160] or None,
                 "communication_method": str(source_context.get("communication_method") or "")[:48] or None,
+                "communication_certainty": str(source_context.get("communication_certainty") or "")[:24] or None,
                 "event_time_text": event_time_text[:160],
                 "recorded_at": _iso(item.get("recorded_at") or item.get("created_at")),
                 "currentness": "not_established",
@@ -1422,7 +1423,7 @@ def _safe_person_voice_source_context(raw_context: Any) -> dict[str, Any]:
         return {}
     limits = {
         "kind": 40, "category": 80, "source_kind": 48, "contributor_label": 160,
-        "communication_method": 48, "support_used": 500, "record_kind": 80,
+        "communication_method": 48, "communication_certainty": 24, "support_used": 500, "record_kind": 80,
         "decision_under_consideration": 1000, "decision_context": 1200,
         "participation": 48, "person_expression": 1000, "support_provided": 500,
         "outcome": 48, "relationship_to_wishes": 48, "rationale": 1000,
