@@ -210,3 +210,20 @@ def test_explicit_unknown_correction_clears_only_that_dimension():
     assert result["dimensions"]["emotional_exhaustion"]["status"] == "not_reported"
     assert result["dimensions"]["sleep"]["latest_value"] == "disrupted"
     assert result["pressure_dimensions"] == ["sleep"]
+
+
+def test_withdrawing_a_correction_restores_the_original_reported_dimension():
+    original = event(days_ago=3, emotional_exhaustion="high", sleep="disrupted")
+    original.id = "original-report"
+    correction = event(days_ago=2, capacity="unknown", report_action="correct",
+                       target_event_id="original-report", emotional_exhaustion="none")
+    correction.id = "correction-report"
+    withdrawal = event(days_ago=0, capacity="unknown", report_action="withdraw",
+                       target_event_id="correction-report")
+    withdrawal.id = "withdraw-correction"
+    result = build_caregiver_capacity_assessment(
+        [original, correction, withdrawal], now=NOW
+    )
+    assert result["dimensions"]["emotional_exhaustion"]["latest_value"] == "high"
+    assert result["dimensions"]["sleep"]["latest_value"] == "disrupted"
+    assert set(result["pressure_dimensions"]) == {"emotional_exhaustion", "sleep"}
