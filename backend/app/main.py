@@ -269,12 +269,12 @@ async def learning_maintenance_loop():
         started = datetime.now(timezone.utc)
         try:
             results = await asyncio.to_thread(run_all_maintenance, enforce_activation=True)
-            failed = [r for r in results if r["status"] == "failed"]
+            failed = [r for r in results if r["status"] in {"failed", "blocked_not_ready"}]
             await asyncio.to_thread(
                 record_worker_heartbeat, "learning_maintenance",
                 outcome="error" if failed else "success",
                 processed_count=sum(sum(v for v in r["counts"].values() if isinstance(v, int)) for r in results),
-                error_type=failed[0].get("error_type") if failed else None, started_at=started,
+                error_type=(failed[0].get("error_type") or failed[0].get("reason") or failed[0]["status"]) if failed else None, started_at=started,
             )
         except asyncio.CancelledError:
             raise
@@ -382,7 +382,7 @@ async def lifespan(app: FastAPI):
             app.state.learning_maintenance_task = asyncio.create_task(learning_maintenance_loop())
             tasks.append(app.state.learning_maintenance_task)
         else:
-            logger.info("Learning maintenance worker disabled; set SOLENOS_LEARNING_MAINTENANCE_ENABLED=true to enable")
+            logger.info("Learning maintenance worker disabled; current PostgreSQL migrations, retention-policy sign-off and explicit enablement are required")
         yield
     finally:
         for task in tasks:
