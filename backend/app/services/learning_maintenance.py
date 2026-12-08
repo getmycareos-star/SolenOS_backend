@@ -199,7 +199,8 @@ def _upsert_aggregate(db, workflow, event_name, event_count, distinct_people, wi
         constraint="uq_learning_aggregate_fingerprint",
         set_={"event_count": int(event_count), "distinct_people": int(distinct_people),
               "subject_population_digest": population_digest,
-              "window_start": window_start, "window_end": window_end},
+              "window_start": window_start, "window_end": window_end,
+              "status": existing.status if existing else "needs_review"},
     ))
     return invalidated
 
