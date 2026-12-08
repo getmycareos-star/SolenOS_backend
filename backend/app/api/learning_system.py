@@ -25,7 +25,7 @@ from app.services.learning_experiments import (
     guardrail_breaches, stop_condition_hits,
 )
 from app.services.github_experiment_verification import (
-    GitHubEvidenceError, verify_github_actions_evidence,
+    GitHubEvidenceError, GitHubEvidenceUnavailable, verify_github_actions_evidence,
 )
 from app.services.learning_maintenance import recompute_learning_aggregates, AGGREGATION_WINDOW_DAYS
 
@@ -771,6 +771,8 @@ def update_learning_improvement(
             github_verification = verify_github_actions_evidence(
                 evidence, [test.test_id for test in evidence.tests],
             )
+        except GitHubEvidenceUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except GitHubEvidenceError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         actual_completed = as_utc(datetime.fromisoformat(
