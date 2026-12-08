@@ -12,6 +12,7 @@ from sqlalchemy.exc import DBAPIError
 from app.core.database import SessionLocal
 from app.main import app
 from app.core.change_enums import EvidenceStatus, SignificanceVerdict
+from app.models.care import Caregiver, Evidence
 from app.models.significance import (
     SignificanceAssessment,
     SignificanceAssessmentEvidence,
@@ -40,6 +41,20 @@ def _assessment(person_id: str, source_status: str = "recorded"):
     source_id = f"sig-review-source-{suffix}"
     db = SessionLocal()
     try:
+        caregiver = db.query(Caregiver).filter(
+            Caregiver.person_id == person_id
+        ).order_by(Caregiver.id.asc()).first()
+        assert caregiver is not None
+        db.add(Evidence(
+            id=source_id,
+            person_id=person_id,
+            type="caregiver_note",
+            source_text="A caregiver-reported source used for significance review testing.",
+            uploaded_by_caregiver_id=caregiver.id,
+            reported_by_caregiver_id=caregiver.id,
+            evidence_status=source_status,
+            epistemic_status="reported",
+        ))
         row = SignificanceAssessment(
             id=assessment_id,
             person_id=person_id,
@@ -69,7 +84,7 @@ def _assessment(person_id: str, source_status: str = "recorded"):
         db.add(SignificanceAssessmentEvidence(
             assessment_id=assessment_id,
             person_id=person_id,
-            source_type="care_event",
+            source_type="evidence",
             source_id=source_id,
             evidence_role="supporting",
             source_status=source_status,
@@ -282,7 +297,8 @@ def test_postgres_significance_review_rejects_retired_source_links():
             "expected_previous_review_id": None,
         },
     )
-    assert response.status_code == 422, response.text
+    assert response.status_code == 409, response.text
+    assert "retired_evidence_ids" in response.json()["detail"]
     db = SessionLocal()
     try:
         assert db.query(SignificanceAssessmentReviewEvent).filter_by(
