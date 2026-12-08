@@ -353,7 +353,9 @@ def review_capture_candidate(
     # a silently stale longitudinal projection.
     db.commit()
     if execution is not None:
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
         execution["lifecycle_status"] = "committed"
         try:
             projection = build_lcr_context(
