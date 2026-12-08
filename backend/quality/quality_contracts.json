@@ -137,7 +137,8 @@
         "backend/tests/test_information_integrity.py::test_integrity_overview_validates_care_event_and_source_relationship_evidence_ownership",
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_surfaces_exact_duplicate_candidates_without_claiming_origin",
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_excludes_foreign_reviewer_from_source_independence",
-        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_assessment_links"
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_assessment_links",
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_integrity_overview_marks_care_event_truncation_as_attention_required"
       ],
       "known_gaps": [
         "Every direct ORM/Core assertion writer is not yet covered.",
