@@ -111,6 +111,7 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
             action == "correct"
             and data.get("target_event_id") not in by_id
             and data.get("target_event_id") not in withdrawn_ids
+            and data.get("target_event_id") not in correction_conflicts
         ):
             # The source fell outside the bounded sample. Keep only the explicit
             # replacement fields and mark the assessment partial.
