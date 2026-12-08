@@ -24,6 +24,9 @@ from app.services.learning_experiments import (
     VerificationEvidence, baseline_hash, design_gaps, evidence_binding, as_utc,
     guardrail_breaches, stop_condition_hits,
 )
+from app.services.github_experiment_verification import (
+    GitHubEvidenceError, verify_github_actions_evidence,
+)
 from app.services.learning_maintenance import recompute_learning_aggregates, AGGREGATION_WINDOW_DAYS
 
 router = APIRouter(prefix="/learning", tags=["continuous-learning"])
@@ -764,7 +767,14 @@ def update_learning_improvement(
         hits = stop_condition_hits(row, results)
         if hits:
             raise HTTPException(status_code=409, detail="A stop condition was reached; reject the experiment: " + ", ".join(hits) + ".")
+        try:
+            github_verification = verify_github_actions_evidence(
+                evidence, [test.test_id for test in evidence.tests],
+            )
+        except GitHubEvidenceError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         evidence_json = evidence.model_dump(mode="json")
+        evidence_json["github_verification"] = github_verification
         row.verification_evidence = evidence_json
         row.evidence_binding_sha256 = evidence_binding(row.id, row.baseline_sha256, evidence_json, results)
         row.verified_at = now
