@@ -416,6 +416,8 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         escalation_reason = None
     if retired_source_ids:
         missing.append("Some linked records are no longer eligible to support the current assessment.")
+    if review_blocked_source_ids:
+        missing.append("A current quality or reliability review blocks some linked records from supporting this decision.")
     if unresolved_source_ids:
         missing.append("Some linked source references could not be found in this person's care record.")
     snapshot = {
