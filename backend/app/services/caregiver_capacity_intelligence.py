@@ -78,20 +78,24 @@ def build_caregiver_capacity_assessment(
     grouped: dict[str, list[tuple[datetime, datetime, str]]] = defaultdict(list)
     stale_count = 0
     rejected_count = 0
-    withdrawn_or_superseded: set[str] = set()
+    withdrawn_ids: set[str] = set()
+    correction_data_by_target: dict[str, dict[str, Any]] = {}
     for marker in rows:
         marker_data = getattr(marker, "event_data", None)
         if (
             getattr(marker, "source", None) == "caregiver_report"
             and getattr(marker, "event_type", None) == "capacity_check_in"
             and isinstance(marker_data, dict)
-            and marker_data.get("report_action") in {"correct", "withdraw"}
             and isinstance(marker_data.get("target_event_id"), str)
         ):
-            withdrawn_or_superseded.add(marker_data["target_event_id"])
+            if marker_data.get("report_action") == "withdraw":
+                withdrawn_ids.add(marker_data["target_event_id"])
+            elif marker_data.get("report_action") == "correct":
+                correction_data_by_target[marker_data["target_event_id"]] = marker_data
 
     for event in rows:
-        if str(getattr(event, "id", "")) in withdrawn_or_superseded:
+        event_id = str(getattr(event, "id", ""))
+        if event_id in withdrawn_ids:
             continue
         if getattr(event, "source", None) != "caregiver_report":
             rejected_count += 1
@@ -109,7 +113,16 @@ def build_caregiver_capacity_assessment(
         if occurred < instant - timedelta(days=MAX_AGE_DAYS):
             stale_count += 1
             continue
+        # A correction supersedes only the dimensions it explicitly includes.
+        # Unmentioned dimensions retain their original source/time; an explicit
+        # "unknown" correction clears that dimension instead of reviving old data.
+        overridden_dimensions = set()
+        correction = correction_data_by_target.get(event_id)
+        if correction is not None:
+            overridden_dimensions = set(correction) & set(DIMENSIONS)
         for dimension in DIMENSIONS:
+            if dimension in overridden_dimensions:
+                continue
             value = _event_value(event, dimension)
             if value is not None and value != "unknown":
                 grouped[dimension].append((occurred, recorded, value))
