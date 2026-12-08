@@ -102,6 +102,20 @@ def _fast_policy(**kw):
     return maint.RetentionPolicy(**kw).validate()
 
 
+def test_run_all_maintenance_blocks_before_touching_database_when_runtime_gate_fails(monkeypatch):
+    monkeypatch.setattr(maint, "maintenance_runtime_ready", lambda: False)
+
+    def forbidden_run(*args, **kwargs):
+        raise AssertionError("maintenance job must not execute before activation gates pass")
+
+    monkeypatch.setattr(maint, "run_maintenance_job", forbidden_run)
+    results = maint.run_all_maintenance(trigger="preflight-regression", enforce_activation=True)
+
+    assert [result["status"] for result in results] == [
+        "blocked_not_ready", "skipped_retention_not_complete",
+    ]
+
+
 @pytest.mark.parametrize("retention_status", ["failed", "skipped_locked"])
 def test_run_all_maintenance_blocks_aggregation_until_retention_succeeds(monkeypatch, retention_status):
     calls = []
