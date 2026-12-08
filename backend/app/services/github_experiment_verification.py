@@ -41,7 +41,17 @@ def _api_json(path: str):
         raise GitHubEvidenceError("GitHub verification service is unavailable.") from exc
 
 
-def _artifact_zip(artifact_id: int) -> bytes:
+class _NoCredentialRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Do not forward API credentials to GitHub's signed artifact storage URL."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            redirected.remove_header("Authorization")
+            redirected.remove_header("Cookie")
+        return redirected
+
+
+def _artifact_zip(artifact_id: int, max_bytes: int = 10 * 1024 * 1024) -> bytes:
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -55,8 +65,12 @@ def _artifact_zip(artifact_id: int) -> bytes:
         headers=headers,
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return response.read()
+        opener = urllib.request.build_opener(_NoCredentialRedirectHandler())
+        with opener.open(request, timeout=20) as response:
+            payload = response.read(max_bytes + 1)
+            if len(payload) > max_bytes:
+                raise GitHubEvidenceError("The exact-commit quality artifact exceeds the verification size limit.")
+            return payload
     except (urllib.error.URLError, TimeoutError) as exc:
         raise GitHubEvidenceError("GitHub test evidence artifact could not be downloaded.") from exc
 
@@ -98,8 +112,13 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     ), None)
     if not artifact:
         raise GitHubEvidenceError("The exact-commit quality test artifact is missing or expired.")
+    if int(artifact.get("size_in_bytes") or 0) > 10 * 1024 * 1024:
+        raise GitHubEvidenceError("The exact-commit quality artifact exceeds the verification size limit.")
 
-    archive = zipfile.ZipFile(io.BytesIO(_artifact_zip(int(artifact["id"]))))
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(_artifact_zip(int(artifact["id"]))))
+    except (zipfile.BadZipFile, KeyError) as exc:
+        raise GitHubEvidenceError("The quality test artifact is not a valid ZIP archive.") from exc
     report_file = next((name for name in archive.namelist() if name.endswith("quality-test-results.json")), None)
     if not report_file:
         raise GitHubEvidenceError("The quality test artifact contains no test-results report.")
