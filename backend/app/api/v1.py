@@ -478,7 +478,9 @@ def create_evidence(evidence: EvidenceCreate, request: Request, db: Session = De
             source_evidence_id=db_evidence.id,
         )
         db.commit()
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
     except Exception:
         db.rollback()
         db.refresh(db_evidence)
