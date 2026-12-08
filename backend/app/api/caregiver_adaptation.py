@@ -492,7 +492,12 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
             CaregiverAdaptationEvent.event_data["target_event_id"].as_string() == str(target_event_id),
         ).first()
         if existing_marker is not None:
-            raise HTTPException(status_code=409, detail="That report has already been corrected or withdrawn. Review the latest report instead.")
+            marker_data = existing_marker.event_data if isinstance(existing_marker.event_data, dict) else {}
+            # A root report may be withdrawn after one or more corrections; this
+            # withdraws the complete chain. Corrections cannot be stacked onto
+            # an already corrected source; correct the latest active version.
+            if action == "correct" or marker_data.get("report_action") == "withdraw":
+                raise HTTPException(status_code=409, detail="That report has already been corrected or withdrawn. Review the latest report instead.")
         if action == "withdraw" and set(payload.event_data) != {"capacity", "report_action", "target_event_id"}:
             raise HTTPException(status_code=422, detail="A withdrawal cannot include replacement answers.")
         if action == "correct" and not (set(payload.event_data) - {"capacity", "report_action", "target_event_id"}):
