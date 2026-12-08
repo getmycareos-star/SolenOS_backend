@@ -526,7 +526,7 @@ def test_reviewer_endpoints_require_credentials_and_are_audited(reviewer, monkey
     with SessionLocal() as db:
         assert db.query(AuditLogEvent).filter_by(action="learning.aggregates_accessed", actor_id="ci-maintenance-reviewer").count() == before + 1
     monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", "short")
-    assert client.get("/api/v1/learning/reviewer/aggregates", headers={"X-SolenOS-Learning-Reviewer-Token": "short"}).status_code == 503
+    assert client.get("/api/v1/learning/reviewer/aggregates", headers={"X-SolenOS-Learning-Reviewer-Token": "short"}).status_code == 401
 
 
 # ---------------- experiment lifecycle ----------------
