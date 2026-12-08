@@ -19,7 +19,7 @@ from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.learning_system import (
     LearningAggregate, LearningImprovement, LearningMaintenanceRun, LearningSignal,
-    ProductFeedback, ProductUsageEvent,
+    ProductFeedback, ProductUsageEvent, LearningReviewerCredential,
 )
 from app.models.improvement_training_example import ImprovementTrainingExample
 from app.models.privacy_delivery import AuditLogEvent
@@ -472,6 +472,43 @@ def test_email_is_redacted_and_rejected_feedback_is_never_stored():
 
 
 # ---------------- reviewer authorization and audit ----------------
+
+def test_individual_reviewer_credentials_support_read_only_and_revocation():
+    client = TestClient(app)
+    read_token = "solenos-reviewer-read-" + uuid.uuid4().hex
+    write_token = "solenos-reviewer-write-" + uuid.uuid4().hex
+    revoked_token = "solenos-reviewer-revoked-" + uuid.uuid4().hex
+    with SessionLocal() as db:
+        db.add_all([
+            LearningReviewerCredential(
+                reviewer_id="auditor-read-only",
+                token_hash=__import__("hashlib").sha256(read_token.encode()).hexdigest(),
+                role="read_only",
+                expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+            ),
+            LearningReviewerCredential(
+                reviewer_id="operator-reviewer",
+                token_hash=__import__("hashlib").sha256(write_token.encode()).hexdigest(),
+                role="reviewer",
+                expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+            ),
+            LearningReviewerCredential(
+                reviewer_id="revoked-reviewer",
+                token_hash=__import__("hashlib").sha256(revoked_token.encode()).hexdigest(),
+                role="reviewer",
+                revoked_at=datetime.now(timezone.utc),
+            ),
+        ])
+        db.commit()
+
+    read_headers = {"X-SolenOS-Learning-Reviewer-Token": read_token}
+    write_headers = {"X-SolenOS-Learning-Reviewer-Token": write_token}
+    revoked_headers = {"X-SolenOS-Learning-Reviewer-Token": revoked_token}
+    assert client.get("/api/v1/learning/reviewer/aggregates", headers=read_headers).status_code == 200
+    assert client.post("/api/v1/learning/reviewer/aggregate", headers=read_headers).status_code == 403
+    assert client.post("/api/v1/learning/reviewer/aggregate", headers=write_headers).status_code in {200, 500}
+    assert client.get("/api/v1/learning/reviewer/aggregates", headers=revoked_headers).status_code == 401
+
 
 def test_reviewer_endpoints_require_credentials_and_are_audited(reviewer, monkeypatch):
     client = TestClient(app)
