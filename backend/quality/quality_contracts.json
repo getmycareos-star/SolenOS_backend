@@ -133,7 +133,8 @@
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_relationship_projection_rejects_foreign_or_unresolved_endpoints",
         "backend/tests/test_information_integrity.py::test_integrity_overview_detects_cross_person_evidence_reference_without_exposing_foreign_record",
         "backend/tests/test_information_integrity.py::test_integrity_reference_aggregation_is_source_family_scoped_and_reports_missing_links",
-        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_overview_and_history_are_session_scoped"
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_overview_and_history_are_session_scoped",
+        "backend/tests/test_information_integrity.py::test_integrity_overview_validates_care_event_and_source_relationship_evidence_ownership"
       ],
       "known_gaps": [
         "Every direct ORM/Core assertion writer is not yet covered.",
