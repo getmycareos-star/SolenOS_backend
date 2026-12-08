@@ -21,7 +21,7 @@ import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import Caregiver, Person, Evidence
-from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency
+from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency, EvidenceSourceRelationship
 from app.services.information_integrity import build_information_integrity_overview
 from app.models.care import CareEvent
 from app.models.care_continuity import CareRecordRelationship
@@ -1979,5 +1979,58 @@ def test_postgres_information_integrity_surfaces_exact_duplicate_candidates_with
             assert candidate["independent_corroboration_established"] is False
             assert candidate["review_required"] is True
             assert any("Exact source-text duplicates" in warning for warning in result["warnings"])
+    finally:
+        engine.dispose()
+
+
+def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_independence():
+    """A relationship row cannot establish independence when its reviewer is foreign."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    person_id = f"integrity-review-owner-{suffix}"
+    caregiver_id = f"integrity-review-owner-caregiver-{suffix}"
+    foreign_person_id = f"integrity-review-foreign-{suffix}"
+    foreign_caregiver_id = f"integrity-review-foreign-caregiver-{suffix}"
+    try:
+        with Session() as db:
+            db.add_all([
+                Person(id=person_id, name="Relationship owner"),
+                Person(id=foreign_person_id, name="Foreign reviewer owner"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(id=caregiver_id, name="Owner caregiver", relationship="family", person_id=person_id),
+                Caregiver(id=foreign_caregiver_id, name="Foreign reviewer", relationship="family", person_id=foreign_person_id),
+            ])
+            db.flush()
+            evidence_a = Evidence(
+                id=f"integrity-review-evidence-a-{suffix}", person_id=person_id,
+                type="text", source_text="First report.", uploaded_by_caregiver_id=caregiver_id,
+            )
+            evidence_b = Evidence(
+                id=f"integrity-review-evidence-b-{suffix}", person_id=person_id,
+                type="text", source_text="Second report.", uploaded_by_caregiver_id=caregiver_id,
+            )
+            db.add_all([evidence_a, evidence_b])
+            db.flush()
+            db.add(EvidenceSourceRelationship(
+                id=f"integrity-review-link-{suffix}", person_id=person_id,
+                source_evidence_id=evidence_a.id, related_evidence_id=evidence_b.id,
+                relationship_type="corroborates",
+                source_independence_status="independent",
+                rationale="Deliberately invalid foreign reviewer fixture.",
+                reviewed_by_caregiver_id=foreign_caregiver_id,
+            ))
+            db.commit()
+
+            result = build_information_integrity_overview(db, person_id)
+            source_independence = result["source_independence"]
+            assert source_independence["relationships_examined"] == 1
+            assert source_independence["valid_same_person_relationships"] == 0
+            assert source_independence["invalid_or_cross_person_relationships"] == 1
+            assert source_independence["status_counts"] == {}
+            assert result["trust_score"] is None
+            assert any("reviewer outside this person's care record" in warning for warning in result["warnings"])
     finally:
         engine.dispose()
