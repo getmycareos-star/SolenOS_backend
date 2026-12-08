@@ -831,3 +831,127 @@ def test_duration_baseline_is_opt_in_and_persisted():
     listed = client.get("/api/v1/caregiver/adaptation/duration-baselines", headers=headers)
     assert listed.status_code == 200, listed.text
     assert listed.json()["items"][0]["baseline_seconds"] == 180
+
+
+def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
+    client = TestClient(app)
+    first_created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Capacity recipient one", "caregiver_name": "Capacity caregiver one"},
+    )
+    second_created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Capacity recipient two", "caregiver_name": "Capacity caregiver two"},
+    )
+    assert first_created.status_code == second_created.status_code == 201
+    first_headers = {"Authorization": f"Bearer {first_created.json()['access_token']}"}
+    second_headers = {"Authorization": f"Bearer {second_created.json()['access_token']}"}
+
+    report = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=first_headers,
+        json={
+            "event_type": "capacity_check_in",
+            "source": "caregiver_report",
+            "event_data": {
+                "capacity": "unknown",
+                "emotional_exhaustion": "high",
+                "sleep": "severely_disrupted",
+                "respite_need": "needed",
+            },
+        },
+    )
+    assert report.status_code == 201, report.text
+    report_id = report.json()["id"]
+
+    first_assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
+    )
+    assert first_assessment.status_code == 200, first_assessment.text
+    assert first_assessment.json()["state"] == "sustainability_concern"
+    assert "emotional_exhaustion" in first_assessment.json()["pressure_dimensions"]
+    assert "care_coordination" in first_assessment.json()
+
+    cross_scope = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=second_headers,
+        json={
+            "event_type": "capacity_check_in",
+            "source": "caregiver_report",
+            "event_data": {
+                "capacity": "unknown",
+                "report_action": "withdraw",
+                "target_event_id": report_id,
+            },
+        },
+    )
+    assert cross_scope.status_code == 404
+    second_assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=second_headers,
+    )
+    assert second_assessment.status_code == 200
+    assert second_assessment.json()["state"] == "insufficient_information"
+
+    correction = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=first_headers,
+        json={
+            "event_type": "capacity_check_in",
+            "source": "caregiver_report",
+            "event_data": {
+                "capacity": "unknown",
+                "report_action": "correct",
+                "target_event_id": report_id,
+                "emotional_exhaustion": "none",
+                "sleep": "adequate",
+                "respite_need": "not_needed",
+            },
+        },
+    )
+    assert correction.status_code == 201, correction.text
+    corrected_assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
+    )
+    assert corrected_assessment.status_code == 200
+    assert corrected_assessment.json()["state"] == "no_current_pressure_reported"
+
+    duplicate_correction = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=first_headers,
+        json={
+            "event_type": "capacity_check_in",
+            "source": "caregiver_report",
+            "event_data": {
+                "capacity": "unknown",
+                "report_action": "withdraw",
+                "target_event_id": report_id,
+            },
+        },
+    )
+    assert duplicate_correction.status_code == 409
+
+    withdrawal = client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=first_headers,
+        json={
+            "event_type": "capacity_check_in",
+            "source": "caregiver_report",
+            "event_data": {
+                "capacity": "unknown",
+                "report_action": "withdraw",
+                "target_event_id": correction.json()["id"],
+            },
+        },
+    )
+    assert withdrawal.status_code == 201, withdrawal.text
+    withdrawn_assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
+    )
+    assert withdrawn_assessment.status_code == 200
+    assert withdrawn_assessment.json()["state"] == "insufficient_information"
+
+    history = client.get("/api/v1/caregiver/adaptation/events", headers=first_headers)
+    assert history.status_code == 200
+    assert {item["id"] for item in history.json()["items"]} >= {
+        report_id, correction.json()["id"], withdrawal.json()["id"],
+    }
