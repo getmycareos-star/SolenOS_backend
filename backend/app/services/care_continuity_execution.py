@@ -734,15 +734,40 @@ def execute_care_continuity_reconciliation(
     # caller-owned transaction. If reconciliation fails, the caller rolls the
     # transaction back and no success-shaped receipt can survive.
     if should_reconcile:
-        reconcile_person_change_intelligence(
+        reconciliation_result = reconcile_person_change_intelligence(
             db, person_id, reference_time,
             protected_assertion_ids=assertion_ids or None,
         )
+        if isinstance(reconciliation_result, dict):
+            reported_stages = reconciliation_result.get("stage_statuses")
+            if isinstance(reported_stages, dict):
+                stages.update({
+                    str(name): str(status)
+                    for name, status in reported_stages.items()
+                    if isinstance(name, str) and isinstance(status, str)
+                })
         db.flush()
-        stages["reconciliation"] = "completed_in_caller_transaction"
-        lifecycle_status = "completed_in_caller_transaction"
+        reconciliation_status = (
+            str(reconciliation_result.get("status") or "completed")
+            if isinstance(reconciliation_result, dict) else "completed"
+        )
+        if reconciliation_status == "degraded":
+            # Preserve the source write and an honest durable receipt, but do
+            # not stamp a full-reconciliation completion time or success status.
+            stages["reconciliation"] = "degraded_in_caller_transaction"
+            lifecycle_status = "degraded_in_caller_transaction"
+        elif reconciliation_status == "completed_with_noncritical_failure":
+            stages["reconciliation"] = "completed_with_noncritical_failure"
+            lifecycle_status = "completed_with_noncritical_failure"
+        else:
+            stages["reconciliation"] = "completed_in_caller_transaction"
+            lifecycle_status = "completed_in_caller_transaction"
 
-    completion_time = datetime.now(timezone.utc) if should_reconcile else None
+    completion_time = (
+        datetime.now(timezone.utc)
+        if should_reconcile and lifecycle_status == "completed_in_caller_transaction"
+        else None
+    )
     receipt = CareContinuityExecutionReceipt(
         id=str(uuid.uuid4()),
         person_id=person_id,
