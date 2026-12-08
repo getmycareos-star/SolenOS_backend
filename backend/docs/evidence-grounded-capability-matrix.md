@@ -305,3 +305,6 @@ unknown dependencies from being presented as current facts.
 - The exact-main workflow also exposed independent failures in the PostgreSQL security-posture test doubles and a reconciliation unit-test fixture. The latter fixture has been isolated from the emergency-screen persistence behavior; the security-posture failures remain a separate blocker.
 
 **Verification status:** pending exact-SHA full backend and PostgreSQL results. No deployment or production database mutation was performed.
+
+- The integrity overview now also validates same-person ownership for evidence referenced by care events and both endpoints of source-lineage relationships. It separately checks assertion-to-event links, and reports aggregate failures without exposing foreign event/evidence IDs.
+- The dependency diagnostic now includes temporal staleness propagation through multi-hop required lineage and disjunctive alternative-support semantics. A later upstream revision can therefore flag every downstream derived claim, while one still-current alternative support prevents an unnecessary block.
