@@ -1,6 +1,6 @@
 """Product-learning records. These tables are deliberately separate from the Living Care Record."""
 import uuid
-from sqlalchemy import Column, String, DateTime, Text, Integer, Float, ForeignKey, JSON, UniqueConstraint, Index
+from sqlalchemy import Column, String, DateTime, Text, Integer, Float, ForeignKey, JSON, UniqueConstraint, Index, CheckConstraint
 from sqlalchemy.sql import func
 from app.core.database import Base
 
@@ -105,3 +105,34 @@ class LearningImprovement(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
     verified_at = Column(DateTime(timezone=True), nullable=True)
+    # Controlled-experiment fields (migration 20261208_01). The baseline is
+    # hashed at creation and protected from later mutation by a database trigger.
+    owner = Column(String(120), nullable=True)
+    test_window_start = Column(DateTime(timezone=True), nullable=True)
+    test_window_end = Column(DateTime(timezone=True), nullable=True)
+    cohort = Column(JSON, nullable=False, default=dict)
+    guardrails = Column(JSON, nullable=False, default=dict)
+    stop_conditions = Column(JSON, nullable=False, default=dict)
+    evaluation_plan = Column(JSON, nullable=False, default=dict)
+    baseline_sha256 = Column(String(64), nullable=True)
+    approved_by = Column(String(120), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    verification_evidence = Column(JSON, nullable=False, default=dict)
+    evidence_binding_sha256 = Column(String(64), nullable=True)
+
+
+class LearningMaintenanceRun(Base):
+    """Audit record for each unattended or one-shot retention/aggregation run. Counts only."""
+    __tablename__ = "learning_maintenance_runs"
+    __table_args__ = (
+        Index("ix_learning_maintenance_runs_job_started", "job", "started_at"),
+        CheckConstraint("status IN ('running','succeeded','failed','abandoned')", name="ck_learning_maintenance_run_status"),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    job = Column(String(24), nullable=False)
+    trigger = Column(String(24), nullable=False, default="scheduler")
+    status = Column(String(16), nullable=False, default="running")
+    started_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    counts = Column(JSON, nullable=False, default=dict)
+    error_type = Column(String(120), nullable=True)

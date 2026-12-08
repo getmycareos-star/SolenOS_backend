@@ -259,6 +259,30 @@ async def privacy_export_expiry_loop():
         await asyncio.sleep(300)
 
 
+async def learning_maintenance_loop():
+    """Opt-in product-learning retention then aggregation; replicas coordinate via advisory locks."""
+    from app.services.learning_maintenance import maintenance_interval_seconds, run_all_maintenance
+    from app.services.operational_heartbeats import record_worker_heartbeat
+
+    interval = maintenance_interval_seconds()
+    while True:
+        started = datetime.now(timezone.utc)
+        try:
+            results = await asyncio.to_thread(run_all_maintenance)
+            failed = [r for r in results if r["status"] == "failed"]
+            await asyncio.to_thread(
+                record_worker_heartbeat, "learning_maintenance",
+                outcome="error" if failed else "success",
+                processed_count=sum(sum(v for v in r["counts"].values() if isinstance(v, int)) for r in results),
+                error_type=failed[0].get("error_type") if failed else None, started_at=started,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Learning maintenance cycle failed")
+        await asyncio.sleep(interval)
+
+
 @lru_cache(maxsize=1)
 def _expected_alembic_heads() -> frozenset[str]:
     """Load immutable migration metadata once per application process."""
@@ -352,6 +376,13 @@ async def lifespan(app: FastAPI):
         tasks.append(app.state.correction_recovery_task)
         app.state.privacy_export_expiry_task = asyncio.create_task(privacy_export_expiry_loop())
         tasks.append(app.state.privacy_export_expiry_task)
+        from app.services.learning_maintenance import maintenance_enabled
+        app.state.learning_maintenance_task = None
+        if maintenance_enabled():
+            app.state.learning_maintenance_task = asyncio.create_task(learning_maintenance_loop())
+            tasks.append(app.state.learning_maintenance_task)
+        else:
+            logger.info("Learning maintenance worker disabled; set SOLENOS_LEARNING_MAINTENANCE_ENABLED=true to enable")
         yield
     finally:
         for task in tasks:

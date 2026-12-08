@@ -1,0 +1,509 @@
+"""PostgreSQL integration tests: learning retention, unattended aggregation,
+de-identification, reviewer authorization/audit and the experiment lifecycle.
+
+Requires a migrated PostgreSQL DATABASE_URL (no SQLite fallback, no mocks of the database).
+"""
+import os
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+pytestmark = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires migrated PostgreSQL DATABASE_URL")
+
+from app.main import app
+from app.core.database import SessionLocal, engine
+from app.models.learning_system import (
+    LearningAggregate, LearningImprovement, LearningMaintenanceRun, LearningSignal,
+    ProductFeedback, ProductUsageEvent,
+)
+from app.models.improvement_training_example import ImprovementTrainingExample
+from app.models.privacy_delivery import AuditLogEvent
+from app.services import learning_maintenance as maint
+from app.services.learning_deidentification import screen_feedback_detail
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+SHA = "a" * 40
+
+
+@pytest.fixture(autouse=True)
+def clean_learning_tables():
+    with SessionLocal() as db:
+        for table in ("learning_improvements", "learning_aggregates", "learning_signals", "product_feedback",
+                      "product_usage_events", "improvement_training_examples", "learning_maintenance_runs"):
+            db.execute(text(f"DELETE FROM {table}"))
+        db.commit()
+    yield
+
+
+@pytest.fixture
+def reviewer(monkeypatch):
+    token = "learning-maintenance-reviewer-" + uuid.uuid4().hex
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", token)
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "ci-maintenance-reviewer")
+    return {"X-SolenOS-Learning-Reviewer-Token": token}
+
+
+def _participant(client, consent=True):
+    r = client.post("/api/v1/sessions/anonymous", json={"name": "Maint " + uuid.uuid4().hex[:8], "caregiver_name": "Pilot caregiver"})
+    assert r.status_code == 201, r.text
+    created = r.json()
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    if consent:
+        r = client.post("/api/v1/consent", headers=headers, json={
+            "person_id": created["person"]["id"], "caregiver_id": created["caregiver"]["id"],
+            "medical_disclaimer_acknowledged": True, "privacy_model_acknowledged": True,
+            "multi_caregiver_acknowledged": True, "no_advertising_acknowledged": True,
+            "data_improvement_consent": True, "accepted_terms_version": "2026-10"})
+        assert r.status_code == 200, r.text
+    return created, headers
+
+
+def _insert_event(db, created, received_at, workflow="documents", name="api_write_failed", occurred_at=None):
+    db.add(ProductUsageEvent(
+        person_id=created["person"]["id"], caregiver_id=created["caregiver"]["id"],
+        idempotency_key=uuid.uuid4().hex, event_name=name, workflow=workflow, outcome="failure",
+        properties={}, occurred_at=occurred_at or received_at, received_at=received_at))
+
+
+def _fast_policy(**kw):
+    return maint.RetentionPolicy(**kw).validate()
+
+
+# ---------------- retention ----------------
+
+def test_retention_boundaries_are_exact_and_rerun_is_idempotent():
+    client = TestClient(app)
+    created, _ = _participant(client)
+    policy = _fast_policy()
+    cutoff = NOW - timedelta(days=policy.usage_events_days)
+    with SessionLocal() as db:
+        _insert_event(db, created, cutoff - timedelta(seconds=1))  # expired
+        _insert_event(db, created, cutoff)                         # exactly at the cutoff: kept (strictly older purged)
+        _insert_event(db, created, cutoff + timedelta(seconds=1))  # kept
+        db.commit()
+    first = maint.purge_expired_learning_data(policy, NOW)
+    assert first["usage_events"] == 1
+    again = maint.purge_expired_learning_data(policy, NOW)
+    assert all(v == 0 for v in again.values()), again
+    with SessionLocal() as db:
+        assert db.query(ProductUsageEvent).count() == 2
+
+
+def test_feedback_detail_is_scrubbed_before_rows_expire_and_training_examples_expire():
+    client = TestClient(app)
+    created, _ = _participant(client)
+    policy = _fast_policy()
+    pid, cid = created["person"]["id"], created["caregiver"]["id"]
+    with SessionLocal() as db:
+        old = NOW - timedelta(days=policy.feedback_detail_days, seconds=1)
+        young = NOW - timedelta(days=policy.feedback_detail_days) + timedelta(seconds=1)
+        expired = NOW - timedelta(days=policy.feedback_rows_days, seconds=1)
+        db.add_all([
+            ProductFeedback(person_id=pid, caregiver_id=cid, category="confusing", detail="old detail", resolution_note="old note", created_at=old),
+            ProductFeedback(person_id=pid, caregiver_id=cid, category="confusing", detail="young detail", created_at=young),
+            ProductFeedback(person_id=pid, caregiver_id=cid, category="other", detail="gone", created_at=expired),
+            ImprovementTrainingExample(person_id=pid, caregiver_id=cid, category="x", sample_text="s", consent_version="v",
+                consented_at=expired, created_at=expired),
+        ])
+        db.commit()
+    counts = maint.purge_expired_learning_data(policy, NOW)
+    assert counts["feedback_rows"] == 1 and counts["training_examples"] == 1
+    assert counts["feedback_detail_scrubbed"] >= 1
+    with SessionLocal() as db:
+        rows = {r.detail is None for r in db.query(ProductFeedback).all()}
+        assert db.query(ProductFeedback).count() == 2
+        assert db.query(ProductFeedback).filter(ProductFeedback.detail == "young detail").count() == 1
+        assert db.query(ProductFeedback).filter(ProductFeedback.resolution_note.isnot(None)).count() == 0
+        assert db.query(ImprovementTrainingExample).count() == 0
+
+
+def test_retention_policy_rejects_unsafe_windows(monkeypatch):
+    with pytest.raises(ValueError):
+        maint.RetentionPolicy(usage_events_days=30).validate()  # must exceed aggregation window
+    with pytest.raises(ValueError):
+        maint.RetentionPolicy(feedback_detail_days=100, feedback_rows_days=50).validate()
+    monkeypatch.setenv("SOLENOS_LEARNING_RETAIN_USAGE_DAYS", "abc")
+    with pytest.raises(ValueError):
+        maint.RetentionPolicy.from_env()
+
+
+def test_concurrent_purges_do_not_double_delete_or_fail():
+    client = TestClient(app)
+    created, _ = _participant(client)
+    policy = _fast_policy(batch_size=7, max_batches=100)
+    old = NOW - timedelta(days=policy.usage_events_days + 5)
+    with SessionLocal() as db:
+        for i in range(60):
+            _insert_event(db, created, old - timedelta(seconds=i))
+        db.commit()
+    results, errors = [], []
+    barrier = threading.Barrier(4)
+
+    def worker():
+        try:
+            barrier.wait()
+            results.append(maint.purge_expired_learning_data(policy, NOW)["usage_events"])
+        except Exception as exc:  # pragma: no cover - failure path asserted below
+            errors.append(repr(exc))
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors, errors
+    assert sum(results) == 60
+    with SessionLocal() as db:
+        assert db.query(ProductUsageEvent).count() == 0
+
+
+def test_purge_skips_rows_locked_by_an_in_flight_consent_withdrawal():
+    client = TestClient(app)
+    created, _ = _participant(client)
+    policy = _fast_policy()
+    old = NOW - timedelta(days=policy.usage_events_days + 1)
+    with SessionLocal() as db:
+        _insert_event(db, created, old)
+        db.commit()
+    holder = SessionLocal()
+    try:
+        holder.execute(text("SELECT id FROM product_usage_events FOR UPDATE"))
+        assert maint.purge_expired_learning_data(policy, NOW)["usage_events"] == 0  # does not block or delete
+    finally:
+        holder.rollback()
+        holder.close()
+    assert maint.purge_expired_learning_data(policy, NOW)["usage_events"] == 1
+
+
+def test_withdrawal_then_purge_leaves_care_tables_untouched_and_counts_only_in_audit():
+    client = TestClient(app)
+    created, headers = _participant(client)
+    care_tables = _care_table_counts()
+    with SessionLocal() as db:
+        _insert_event(db, created, NOW - timedelta(days=400))
+        db.commit()
+    r = client.post("/api/v1/consent", headers=headers, json={
+        "action": "revoke", "person_id": created["person"]["id"], "caregiver_id": created["caregiver"]["id"]})
+    assert r.status_code == 200, r.text
+    result = maint.run_maintenance_job("retention", trigger="test")
+    assert result["status"] == "succeeded"
+    care_after = _care_table_counts()
+    for table, count in care_tables.items():
+        assert care_after[table] >= count, table  # maintenance never deletes care data
+    with SessionLocal() as db:
+        audit = db.query(AuditLogEvent).filter(AuditLogEvent.action == "learning.maintenance.succeeded").order_by(AuditLogEvent.occurred_at.desc()).first()
+        blob = str(audit.record_metadata)
+        assert created["person"]["id"] not in blob and created["caregiver"]["id"] not in blob
+        assert audit.person_id is None and audit.caregiver_id is None
+
+
+def _care_table_counts():
+    with engine.connect() as conn:
+        names = [r[0] for r in conn.execute(text(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema='public' "
+            "AND (table_name LIKE 'care\\_%' OR table_name IN ('persons','caregivers'))"))]
+        return {n: conn.execute(text(f'SELECT count(*) FROM "{n}"')).scalar() for n in names}
+
+
+# ---------------- singleton / audit / fail-closed ----------------
+
+def test_second_replica_skips_while_lock_is_held_and_runs_are_audited():
+    with engine.connect() as holder:
+        assert holder.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": maint._LOCK_KEYS["aggregation"]}).scalar()
+        holder.commit()
+        skipped = maint.run_maintenance_job("aggregation", trigger="test")
+        assert skipped["status"] == "skipped_locked"
+        holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": maint._LOCK_KEYS["aggregation"]})
+        holder.commit()
+    ok = maint.run_maintenance_job("aggregation", trigger="test")
+    assert ok["status"] == "succeeded"
+    with SessionLocal() as db:
+        runs = db.query(LearningMaintenanceRun).filter_by(job="aggregation").all()
+        assert len(runs) == 1 and runs[0].status == "succeeded" and runs[0].finished_at is not None
+
+
+def test_failed_run_fails_closed_and_is_recorded(monkeypatch):
+    def boom(db, now=None):
+        raise RuntimeError("synthetic failure")
+    monkeypatch.setattr(maint, "recompute_learning_aggregates", boom)
+    result = maint.run_maintenance_job("aggregation", trigger="test")
+    assert result["status"] == "failed" and result["error_type"] == "RuntimeError"
+    with SessionLocal() as db:
+        run = db.query(LearningMaintenanceRun).filter_by(job="aggregation").one()
+        assert run.status == "failed" and run.error_type == "RuntimeError"
+        assert db.query(LearningAggregate).count() == 0
+    # Lock was released: a later run can proceed.
+    monkeypatch.undo()
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+
+
+# ---------------- aggregation, k-anonymity, invalidation ----------------
+
+def _seed_people(client, n, workflow="handoffs", name="handoff_shared"):
+    people = [_participant(client) for _ in range(n)]
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        for created, _ in people:
+            _insert_event(db, created, now, workflow=workflow, name=name)
+        db.commit()
+    return people
+
+
+def test_k_anonymity_boundary_and_idempotent_recomputation():
+    client = TestClient(app)
+    _seed_people(client, 4)
+    assert maint.run_maintenance_job("aggregation", trigger="test")["counts"]["aggregates_written"] == 0
+    with SessionLocal() as db:
+        assert db.query(LearningAggregate).count() == 0
+    fifth, _ = _participant(client)
+    with SessionLocal() as db:
+        _insert_event(db, fifth, datetime.now(timezone.utc), workflow="handoffs", name="handoff_shared")
+        db.commit()
+    first = maint.run_maintenance_job("aggregation", trigger="test")
+    assert first["counts"]["aggregates_written"] == 1
+    second = maint.run_maintenance_job("aggregation", trigger="test")
+    assert second["counts"]["aggregates_written"] == 1
+    with SessionLocal() as db:
+        agg = db.query(LearningAggregate).one()  # same fingerprint: updated in place, not duplicated
+        assert agg.distinct_people == 5 and agg.event_count == 5 and agg.minimum_subject_threshold == 5
+
+
+def test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k(reviewer):
+    client = TestClient(app)
+    people = _seed_people(client, 5)
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+    with SessionLocal() as db:
+        aggregate_id = db.query(LearningAggregate).one().id
+    created = client.post("/api/v1/learning/reviewer/improvements", headers=reviewer, json=_proposal(aggregate_id))
+    assert created.status_code == 201, created.text
+    created_person, headers = people[0]
+    r = client.post("/api/v1/consent", headers=headers, json={
+        "action": "revoke", "person_id": created_person["person"]["id"], "caregiver_id": created_person["caregiver"]["id"]})
+    assert r.status_code == 200, r.text
+    with SessionLocal() as db:
+        assert db.query(LearningAggregate).count() == 0       # 4 people < k
+        assert db.query(LearningImprovement).count() == 0     # proposal invalidated with it
+        assert db.query(AuditLogEvent).filter_by(action="learning.improvements_invalidated").count() >= 1
+
+
+def test_aggregation_never_reads_free_text_feedback(reviewer):
+    client = TestClient(app)
+    people = [_participant(client) for _ in range(5)]
+    for _, headers in people:
+        r = client.post("/api/v1/learning/feedback", headers=headers, json={"category": "confusing", "workflow": "documents", "detail": "Hard to find the save button"})
+        assert r.status_code == 201, r.text
+    assert maint.run_maintenance_job("aggregation", trigger="test")["counts"]["aggregates_written"] == 1
+    listed = client.get("/api/v1/learning/reviewer/aggregates", headers=reviewer).text
+    assert "save button" not in listed and "person_id" not in listed
+
+
+# ---------------- de-identification ----------------
+
+REJECTED = [
+    "Mum takes 500mg metformin twice daily",
+    "She was diagnosed with Alzheimer's last year",
+    "m e t f o r m i n in the morning",
+    "d1abetes medication was missing",
+    "ａｍｌｏｄｉｐｉｎｅ was not listed",            # full-width Unicode
+    "a\u200bmlodipine was not listed",                  # zero-width evasion
+    "he's on warfarin and it fell off the list",
+    "Pt: 84F hx of CHF, c/o dyspnoea",                  # pasted clinical note
+    "line one\nline two\nline three\nline four",        # multiline paste
+    "I live at 12 Oak Road",
+    "my postcode is SW1A 1AA",
+    "Mr Jones fell yesterday",
+    "my name is Anna and I was confused",
+    "Margaret Thompson cannot use it",
+    "appointment on 15 March was wrong",
+    "she is 84 years old",
+    "NHS number 943 476 5919",
+    "MRN A1234567 shows wrong data",
+    "blood pressure 150/90 was shown",
+    "she was admitted to hospital after the fall",
+    "x" * 501,
+    "Call me on 07700 900123",
+    "the rare condition huntington's disease was not found",
+]
+ACCEPTED = [
+    "The document review screen was difficult to understand.",
+    "Too many questions during daily care",
+    "The Daily Care page is slow to load",
+]
+
+
+@pytest.mark.parametrize("text_value", REJECTED)
+def test_risky_feedback_text_is_rejected_with_reason_codes_only(text_value):
+    result = screen_feedback_detail(text_value)
+    assert result.accepted is False and result.text is None and result.reason_codes
+    assert all(code.replace("_", "").isalpha() for code in result.reason_codes)
+
+
+@pytest.mark.parametrize("text_value", ACCEPTED)
+def test_ordinary_usability_feedback_is_accepted(text_value):
+    assert screen_feedback_detail(text_value).accepted is True
+
+
+def test_numeric_dates_and_emails_are_redacted_in_otherwise_acceptable_text():
+    out = screen_feedback_detail("Hard to use. Write to a@b.example on 2026-05-31.")
+    assert out.accepted and "2026-05-31" not in out.text and "a@b.example" not in out.text
+
+
+def test_email_is_redacted_and_rejected_feedback_is_never_stored():
+    assert screen_feedback_detail("Hard to use, write to a@b.example").text == "Hard to use, write to [redacted email]"
+    client = TestClient(app)
+    created, headers = _participant(client)
+    bad = client.post("/api/v1/learning/feedback", headers=headers, json={"category": "confusing", "detail": "Mum takes 500mg metformin"})
+    assert bad.status_code == 422
+    body = bad.json()["detail"]
+    assert "not saved" in body and "medication" in body and "metformin" not in body
+    structured = client.post("/api/v1/learning/feedback", headers=headers, json={"category": "confusing", "rating": 2})
+    assert structured.status_code == 201
+    with SessionLocal() as db:
+        rows = db.query(ProductFeedback).all()
+        assert len(rows) == 1 and rows[0].detail is None
+
+
+# ---------------- reviewer authorization and audit ----------------
+
+def test_reviewer_endpoints_require_credentials_and_are_audited(reviewer, monkeypatch):
+    client = TestClient(app)
+    for path in ("/aggregates", "/improvements", "/signals", "/feedback"):
+        assert client.get(f"/api/v1/learning/reviewer{path}").status_code == 401
+        assert client.get(f"/api/v1/learning/reviewer{path}", headers={"X-SolenOS-Learning-Reviewer-Token": "wrong" * 10}).status_code == 401
+    # A caregiver bearer token is not a reviewer credential.
+    _, caregiver_headers = _participant(client)
+    assert client.get("/api/v1/learning/reviewer/aggregates", headers=caregiver_headers).status_code == 401
+    with SessionLocal() as db:
+        before = db.query(AuditLogEvent).filter_by(action="learning.aggregates_accessed", actor_id="ci-maintenance-reviewer").count()
+    ok = client.get("/api/v1/learning/reviewer/aggregates", headers=reviewer)
+    assert ok.status_code == 200
+    with SessionLocal() as db:
+        assert db.query(AuditLogEvent).filter_by(action="learning.aggregates_accessed", actor_id="ci-maintenance-reviewer").count() == before + 1
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", "short")
+    assert client.get("/api/v1/learning/reviewer/aggregates", headers={"X-SolenOS-Learning-Reviewer-Token": "short"}).status_code == 503
+
+
+# ---------------- experiment lifecycle ----------------
+
+def _proposal(aggregate_id, **overrides):
+    start = datetime.now(timezone.utc) - timedelta(hours=1)
+    body = {
+        "aggregate_id": aggregate_id, "title": "Reduce handoff failures",
+        "hypothesis": "Better retry handling reduces repeated handoff failures.",
+        "success_criteria": {"failure_rate_reduction_pct": 20}, "baseline_metrics": {"failure_rate_pct": 12},
+        "owner": "product-owner", "test_window_start": start.isoformat(),
+        "test_window_end": (start + timedelta(days=14)).isoformat(),
+        "cohort": {"eligibility": "consented_pilot_caregivers", "min_people": 5},
+        "guardrails": {"save_failure_rate_pct": 5}, "stop_conditions": {"error_rate_pct": 15},
+        "evaluation_plan": {"artifact": "ci_workflow_run", "method": "before_after"},
+    }
+    body.update(overrides)
+    return body
+
+
+def _evidence(**overrides):
+    ev = {"repository": "getmycareos-star/SolenOS_backend", "commit_sha": SHA, "workflow_name": "Postgres migration validation",
+          "workflow_run_id": 123456789, "run_conclusion": "success",
+          "completed_at": datetime.now(timezone.utc).isoformat(),
+          "tests": [{"test_id": "backend/tests/test_learning_maintenance_postgres.py::test_experiment_lifecycle", "outcome": "passed"}]}
+    ev.update(overrides)
+    return ev
+
+
+def test_experiment_lifecycle_invariants_and_audit(reviewer):
+    client = TestClient(app)
+    _seed_people(client, 5)
+    maint.run_maintenance_job("aggregation", trigger="test")
+    with SessionLocal() as db:
+        aggregate_id = db.query(LearningAggregate).one().id
+    base = "/api/v1/learning/reviewer/improvements"
+
+    # An incomplete design cannot be approved.
+    incomplete = client.post(base, headers=reviewer, json=_proposal(aggregate_id, owner=None, guardrails={}))
+    assert incomplete.status_code == 201
+    assert set(incomplete.json()["design_gaps"]) == {"owner", "guardrails"}
+    blocked = client.patch(f"{base}/{incomplete.json()['id']}", headers=reviewer, json={"status": "approved"})
+    assert blocked.status_code == 422 and all(g in blocked.json()["detail"] for g in ("owner", "guardrails"))
+    # Missing designs can be completed while proposed, and the baseline hash is stable.
+    fixed = client.patch(f"{base}/{incomplete.json()['id']}/design", headers=reviewer, json={"owner": "owner-a", "guardrails": {"save_failure_rate_pct": 5}})
+    assert fixed.status_code == 200 and fixed.json()["design_gaps"] == []
+
+    created = client.post(base, headers=reviewer, json=_proposal(aggregate_id))
+    pid = created.json()["id"]
+    baseline_hash = created.json()["baseline_sha256"]
+    assert len(baseline_hash) == 64 and created.json()["design_gaps"] == []
+    # Illegal jumps.
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "testing"}).status_code == 409
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified"}).status_code == 409
+    approved = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "approved"})
+    assert approved.status_code == 200, approved.text
+    # Design is frozen after approval.
+    assert client.patch(f"{base}/{pid}/design", headers=reviewer, json={"owner": "someone-else"}).status_code == 409
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "testing"}).status_code == 200
+
+    metrics = {"save_failure_rate_pct": 3, "error_rate_pct": 4, "failure_rate_pct": 6}
+    note = "Measured against the immutable baseline."
+    # Free-form artifact strings are not evidence.
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": metrics,
+        "verification_note": note, "verification_artifact_ref": "trust me"}).status_code == 422
+    for bad in (_evidence(commit_sha="main"), _evidence(run_conclusion="failure"), _evidence(tests=[]),
+                _evidence(tests=[{"test_id": "x", "outcome": "passed"}]),
+                _evidence(tests=[{"test_id": "backend/tests/a.py::t", "outcome": "failed"}]),
+                _evidence(repository="someone/else")):
+        r = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": metrics, "verification_note": note, "verification_evidence": bad})
+        assert r.status_code == 422, bad
+    # Guardrail breach and stop condition block verification.
+    breach = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": {**metrics, "save_failure_rate_pct": 9}, "verification_note": note, "verification_evidence": _evidence()})
+    assert breach.status_code == 409
+    stop = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": {**metrics, "error_rate_pct": 16}, "verification_note": note, "verification_evidence": _evidence()})
+    assert stop.status_code == 409
+    missing_guardrail = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": {"failure_rate_pct": 6}, "verification_note": note, "verification_evidence": _evidence()})
+    assert missing_guardrail.status_code == 409
+
+    verified = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": metrics, "verification_note": note, "verification_evidence": _evidence()})
+    assert verified.status_code == 200, verified.text
+    assert len(verified.json()["evidence_binding_sha256"]) == 64
+    # Terminal state.
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "rejected"}).status_code == 409
+    with SessionLocal() as db:
+        row = db.query(LearningImprovement).filter_by(id=pid).one()
+        assert row.baseline_sha256 == baseline_hash and row.verification_evidence["commit_sha"] == SHA
+        assert row.approved_by == "ci-maintenance-reviewer" and row.approved_at is not None
+        actions = [a.action for a in db.query(AuditLogEvent).filter_by(target_id=pid).all()]
+        assert actions.count("learning.improvement_updated") == 3 and "learning.improvement_proposed" in actions
+        # The baseline is immutable at the database level, even for direct SQL.
+        with pytest.raises(Exception):
+            db.execute(text("UPDATE learning_improvements SET baseline_metrics = '{\"x\": 1}' WHERE id = :i"), {"i": pid})
+            db.commit()
+        db.rollback()
+
+
+def test_testing_requires_open_window_and_stale_aggregate_blocks_approval(reviewer):
+    client = TestClient(app)
+    people = _seed_people(client, 5)
+    maint.run_maintenance_job("aggregation", trigger="test")
+    with SessionLocal() as db:
+        aggregate_id = db.query(LearningAggregate).one().id
+    base = "/api/v1/learning/reviewer/improvements"
+    future = datetime.now(timezone.utc) + timedelta(days=2)
+    pid = client.post(base, headers=reviewer, json=_proposal(aggregate_id, test_window_start=future.isoformat(),
+        test_window_end=(future + timedelta(days=7)).isoformat())).json()["id"]
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "approved"}).status_code == 200
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "testing"}).status_code == 409
+    # Window longer than 90 days is an incomplete design.
+    long = client.post(base, headers=reviewer, json=_proposal(aggregate_id, test_window_end=(datetime.now(timezone.utc) + timedelta(days=200)).isoformat()))
+    assert "test_window" in long.json()["design_gaps"]
+    # Evidence population shifts under an approved proposal: withdrawal invalidates it entirely.
+    created, headers = people[1]
+    client.post("/api/v1/consent", headers=headers, json={"action": "revoke", "person_id": created["person"]["id"], "caregiver_id": created["caregiver"]["id"]})
+    assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "testing"}).status_code == 404
+
+
+def test_product_learning_maintenance_does_not_mutate_care_record_tables():
+    client = TestClient(app)
+    _seed_people(client, 5)
+    before = _care_table_counts()
+    maint.run_maintenance_job("retention", trigger="test")
+    maint.run_maintenance_job("aggregation", trigger="test")
+    assert _care_table_counts() == before

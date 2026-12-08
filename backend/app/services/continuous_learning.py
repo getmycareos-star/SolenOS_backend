@@ -1,9 +1,31 @@
 """Deterministic maintenance for de-identified continuous-learning aggregates."""
+from datetime import datetime, timezone
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.models.privacy_delivery import AuditLogEvent
 from app.models.learning_system import LearningAggregate, LearningImprovement, ProductUsageEvent, ProductFeedback
 
 MIN_DISTINCT_PEOPLE = 5
+
+
+def invalidate_improvements(db: Session, aggregate_id: str, reason: str) -> int:
+    """Delete proposals/evidence derived from an aggregate whose population changed.
+
+    Audited with counts and the aggregate id only (aggregates hold no subject data).
+    """
+    deleted = db.query(LearningImprovement).filter(
+        LearningImprovement.aggregate_id == aggregate_id
+    ).delete(synchronize_session=False)
+    if deleted:
+        db.add(AuditLogEvent(
+            actor_id="system:learning-maintenance", subject_id=None, person_id=None, caregiver_id=None,
+            action="learning.improvements_invalidated", target_type="learning_aggregate", target_id=aggregate_id,
+            occurred_at=datetime.now(timezone.utc), outcome="success",
+            policy_version="continuous-learning-maintenance-v1",
+            record_metadata={"invalidated": deleted, "reason": reason},
+        ))
+    return deleted
 
 
 def refresh_learning_aggregates(db: Session) -> dict[str, int]:
@@ -43,9 +65,8 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
             or distinct_people != aggregate.distinct_people
         )
         if distinct_people < MIN_DISTINCT_PEOPLE:
-            db.query(LearningImprovement).filter(
-                LearningImprovement.aggregate_id == aggregate.id
-            ).delete(synchronize_session=False)
+            invalidate_improvements(db, aggregate.id, "below_k_threshold")
+            db.flush()
             db.delete(aggregate)
             removed += 1
         else:
@@ -53,9 +74,7 @@ def refresh_learning_aggregates(db: Session) -> dict[str, int]:
                 # A consent withdrawal changes the evidence population. Existing
                 # proposals and verification results were derived from the old
                 # population and must not survive as if still evidence-backed.
-                db.query(LearningImprovement).filter(
-                    LearningImprovement.aggregate_id == aggregate.id
-                ).delete(synchronize_session=False)
+                invalidate_improvements(db, aggregate.id, "evidence_population_changed")
                 aggregate.status = "needs_review"
             aggregate.event_count = next_event_count
             aggregate.distinct_people = distinct_people

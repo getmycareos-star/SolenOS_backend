@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.collaboration import ConsentRecord
 from app.models.improvement_training_example import ImprovementTrainingExample
+from app.services.learning_deidentification import screen_feedback_detail
 
 
 _EMAIL = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
@@ -51,9 +52,11 @@ def stage_consented_feedback(
     ):
         return None
 
-    sample_text = redact_improvement_text(detail)
-    if not sample_text:
+    # Fail closed: text that looks clinical or identifying is never staged.
+    screened = screen_feedback_detail(detail)
+    if not screened.accepted or not screened.text:
         return None
+    sample_text = screened.text
 
     sample = ImprovementTrainingExample(
         person_id=person_id,

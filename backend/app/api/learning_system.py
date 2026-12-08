@@ -18,8 +18,13 @@ from app.models.collaboration import ConsentRecord
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement
 from app.services.caregiver_permissions import require_caregiver_permission
-from app.services.improvement_learning import redact_improvement_text
+from app.services.learning_deidentification import screen_feedback_detail
 from app.services.continuous_learning import refresh_learning_aggregates
+from app.services.learning_experiments import (
+    VerificationEvidence, baseline_hash, design_gaps, evidence_binding, as_utc,
+    guardrail_breaches, stop_condition_hits,
+)
+from app.services.learning_maintenance import recompute_learning_aggregates, AGGREGATION_WINDOW_DAYS
 
 router = APIRouter(prefix="/learning", tags=["continuous-learning"])
 WORKFLOWS = {"daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"}
@@ -185,8 +190,19 @@ class FeedbackReviewInput(BaseModel):
         return value
 
 
-class ImprovementCreateInput(BaseModel):
+class ImprovementDesign(BaseModel):
+    """Experiment design fields; all required before approval, bounded scalars only."""
     model_config = ConfigDict(extra="forbid")
+    owner: Optional[str] = Field(default=None, min_length=2, max_length=120, pattern=r"^[A-Za-z0-9_.@:\- ]+$")
+    test_window_start: Optional[datetime] = None
+    test_window_end: Optional[datetime] = None
+    cohort: dict[str, Any] = Field(default_factory=dict)
+    guardrails: dict[str, Any] = Field(default_factory=dict)
+    stop_conditions: dict[str, Any] = Field(default_factory=dict)
+    evaluation_plan: dict[str, Any] = Field(default_factory=dict)
+
+
+class ImprovementCreateInput(ImprovementDesign):
     aggregate_id: str = Field(min_length=1, max_length=36)
     title: str = Field(min_length=5, max_length=180)
     hypothesis: str = Field(min_length=10, max_length=3000)
@@ -200,6 +216,7 @@ class ImprovementUpdateInput(BaseModel):
     result_metrics: dict[str, Any] = Field(default_factory=dict)
     verification_note: Optional[str] = Field(default=None, max_length=3000)
     verification_artifact_ref: Optional[str] = Field(default=None, max_length=255)
+    verification_evidence: Optional[VerificationEvidence] = None
 
     @field_validator("status")
     @classmethod
@@ -321,7 +338,14 @@ def submit_feedback(payload: FeedbackInput, request: Request, db: Session = Depe
     consent = db.query(ConsentRecord).filter_by(person_id=person_id, caregiver_id=caregiver_id).first()
     if not _has_learning_consent(consent):
         raise HTTPException(status_code=403, detail="Optional improvement feedback requires verified privacy acknowledgements and explicit opt-in.")
-    detail = redact_improvement_text(payload.detail or "")[:4000] or None
+    screened = screen_feedback_detail(payload.detail)
+    if not screened.accepted:
+        # Nothing is stored or logged from the rejected text; only reason codes are returned.
+        raise HTTPException(status_code=422, detail=(
+            "Feedback details were not saved because they may contain personal or medical information ("
+            + ", ".join(screened.reason_codes).replace("_", " ")
+            + "). Remove them or send feedback without details."))
+    detail = screened.text
     row = ProductFeedback(person_id=person_id, caregiver_id=caregiver_id, category=payload.category,
         workflow=payload.workflow, rating=payload.rating, detail=detail, status="received")
     try:
@@ -498,96 +522,18 @@ def compute_learning_aggregates(
     reviewer_id: str = Depends(_learning_reviewer),
     db: Session = Depends(get_db),
 ):
+    # Same implementation as the unattended maintenance job.
     window_end = datetime.now(timezone.utc)
-    window_start = window_end - timedelta(days=30)
-    grouped = db.query(
-        ProductUsageEvent.workflow,
-        ProductUsageEvent.event_name,
-        func.count(ProductUsageEvent.id).label("event_count"),
-        func.count(func.distinct(ProductUsageEvent.person_id)).label("distinct_people"),
-    ).filter(
-        ProductUsageEvent.occurred_at >= window_start,
-        ProductUsageEvent.occurred_at <= window_end,
-    ).group_by(
-        ProductUsageEvent.workflow, ProductUsageEvent.event_name,
-    ).having(
-        func.count(func.distinct(ProductUsageEvent.person_id)) >= 5,
-    ).all()
-    updated = 0
-    for workflow, event_name, event_count, distinct_people in grouped:
-        fingerprint = hashlib.sha256(
-            f"{workflow}:{event_name}:{window_end.date().isoformat()}".encode()
-        ).hexdigest()
-        existing = db.query(LearningAggregate).filter_by(fingerprint=fingerprint).with_for_update().first()
-        if existing and (
-            existing.event_count != int(event_count)
-            or existing.distinct_people != int(distinct_people)
-        ):
-            db.query(LearningImprovement).filter_by(aggregate_id=existing.id).delete(synchronize_session=False)
-            existing.status = "needs_review"
-        statement = pg_insert(LearningAggregate.__table__).values(
-            id=str(uuid.uuid4()), workflow=workflow, event_name=event_name,
-            event_count=int(event_count), distinct_people=int(distinct_people),
-            minimum_subject_threshold=5, fingerprint=fingerprint,
-            window_start=window_start, window_end=window_end, status="needs_review",
-        ).on_conflict_do_update(
-            constraint="uq_learning_aggregate_fingerprint",
-            set_={
-                "event_count": int(event_count),
-                "distinct_people": int(distinct_people),
-                "window_start": window_start,
-                "window_end": window_end,
-            },
-        )
-        db.execute(statement)
-        updated += 1
-    feedback_groups = db.query(
-        func.coalesce(ProductFeedback.workflow, "settings").label("workflow"),
-        ProductFeedback.category,
-        func.count(ProductFeedback.id).label("event_count"),
-        func.count(func.distinct(ProductFeedback.person_id)).label("distinct_people"),
-    ).filter(
-        ProductFeedback.created_at >= window_start,
-        ProductFeedback.created_at <= window_end,
-        ProductFeedback.withdrawn_at.is_(None),
-    ).group_by(
-        func.coalesce(ProductFeedback.workflow, "settings"),
-        ProductFeedback.category,
-    ).having(
-        func.count(func.distinct(ProductFeedback.person_id)) >= 5,
-    ).all()
-    for workflow, category, event_count, distinct_people in feedback_groups:
-        event_name = f"feedback_{category}"
-        fingerprint = hashlib.sha256(
-            f"{workflow}:{event_name}:{window_end.date().isoformat()}".encode()
-        ).hexdigest()
-        existing = db.query(LearningAggregate).filter_by(fingerprint=fingerprint).with_for_update().first()
-        if existing and (
-            existing.event_count != int(event_count)
-            or existing.distinct_people != int(distinct_people)
-        ):
-            db.query(LearningImprovement).filter_by(aggregate_id=existing.id).delete(synchronize_session=False)
-            existing.status = "needs_review"
-        statement = pg_insert(LearningAggregate.__table__).values(
-            id=str(uuid.uuid4()), workflow=workflow, event_name=event_name,
-            event_count=int(event_count), distinct_people=int(distinct_people),
-            minimum_subject_threshold=5, fingerprint=fingerprint,
-            window_start=window_start, window_end=window_end, status="needs_review",
-        ).on_conflict_do_update(
-            constraint="uq_learning_aggregate_fingerprint",
-            set_={
-                "event_count": int(event_count),
-                "distinct_people": int(distinct_people),
-                "window_start": window_start,
-                "window_end": window_end,
-            },
-        )
-        db.execute(statement)
-        updated += 1
-    _audit_learning_review(db, reviewer_id, "learning.aggregates_computed", "learning_aggregate",
-        window_end.date().isoformat(), {"window_days": 30, "minimum_distinct_people": 5, "aggregate_count": updated})
-    db.commit()
-    return {"aggregates_updated": updated, "minimum_distinct_people": 5, "window_days": 30}
+    try:
+        counts = recompute_learning_aggregates(db, window_end)
+        updated = counts["aggregates_written"]
+        _audit_learning_review(db, reviewer_id, "learning.aggregates_computed", "learning_aggregate",
+            window_end.date().isoformat(), {"window_days": AGGREGATION_WINDOW_DAYS, "minimum_distinct_people": 5, "aggregate_count": updated})
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return {"aggregates_updated": updated, "minimum_distinct_people": 5, "window_days": AGGREGATION_WINDOW_DAYS}
 
 
 @router.get("/reviewer/aggregates")
@@ -631,9 +577,36 @@ def list_learning_improvements(
             "success_criteria": row.success_criteria, "baseline_metrics": row.baseline_metrics,
             "result_metrics": row.result_metrics, "verification_note": row.verification_note,
             "verification_artifact_ref": row.verification_artifact_ref,
+            "owner": row.owner, "test_window_start": row.test_window_start, "test_window_end": row.test_window_end,
+            "cohort": row.cohort, "guardrails": row.guardrails, "stop_conditions": row.stop_conditions,
+            "evaluation_plan": row.evaluation_plan, "baseline_sha256": row.baseline_sha256,
+            "approved_by": row.approved_by, "approved_at": row.approved_at,
+            "verification_evidence": row.verification_evidence,
+            "evidence_binding_sha256": row.evidence_binding_sha256,
             "created_at": row.created_at, "verified_at": row.verified_at,
         } for row in rows],
     }
+
+
+def _apply_design(row: LearningImprovement, design: ImprovementDesign):
+    fields = design.model_fields_set
+    if "owner" in fields:
+        row.owner = (design.owner or "").strip() or None
+    if "test_window_start" in fields:
+        row.test_window_start = as_utc(design.test_window_start) if design.test_window_start else None
+    if "test_window_end" in fields:
+        row.test_window_end = as_utc(design.test_window_end) if design.test_window_end else None
+    for name in ("cohort", "guardrails", "stop_conditions", "evaluation_plan"):
+        if name in fields:
+            setattr(row, name, _safe_metrics(getattr(design, name)))
+
+
+def _qualifying_aggregate(db: Session, aggregate_id: str):
+    return db.query(LearningAggregate).filter(
+        LearningAggregate.id == aggregate_id,
+        LearningAggregate.distinct_people >= 5,
+        LearningAggregate.minimum_subject_threshold >= 5,
+    ).first()
 
 
 @router.post("/reviewer/improvements", status_code=201)
@@ -642,11 +615,7 @@ def create_learning_improvement(
     reviewer_id: str = Depends(_learning_reviewer),
     db: Session = Depends(get_db),
 ):
-    aggregate = db.query(LearningAggregate).filter(
-        LearningAggregate.id == payload.aggregate_id,
-        LearningAggregate.distinct_people >= 5,
-        LearningAggregate.minimum_subject_threshold >= 5,
-    ).first()
+    aggregate = _qualifying_aggregate(db, payload.aggregate_id)
     if aggregate is None:
         raise HTTPException(status_code=404, detail="A qualifying aggregate learning signal was not found.")
     if not payload.success_criteria or not payload.baseline_metrics:
@@ -658,14 +627,38 @@ def create_learning_improvement(
         aggregate_id=aggregate.id, title=payload.title.strip(),
         hypothesis=payload.hypothesis.strip(), status="proposed",
         success_criteria=_safe_metrics(payload.success_criteria), baseline_metrics=baseline,
+        baseline_sha256=baseline_hash(aggregate.fingerprint, baseline),
         result_metrics={}, reviewer_id=reviewer_id,
+        cohort={}, guardrails={}, stop_conditions={}, evaluation_plan={}, verification_evidence={},
     )
+    _apply_design(row, payload)
     db.add(row)
     db.flush()
     _audit_learning_review(db, reviewer_id, "learning.improvement_proposed", "learning_improvement", row.id,
-        {"aggregate_id": aggregate.id, "status": "proposed"})
+        {"aggregate_id": aggregate.id, "status": "proposed", "baseline_sha256": row.baseline_sha256})
     db.commit()
-    return {"id": row.id, "status": row.status, "aggregate_id": row.aggregate_id}
+    return {"id": row.id, "status": row.status, "aggregate_id": row.aggregate_id,
+            "baseline_sha256": row.baseline_sha256, "design_gaps": design_gaps(row)}
+
+
+@router.patch("/reviewer/improvements/{improvement_id}/design")
+def update_improvement_design(
+    improvement_id: str,
+    payload: ImprovementDesign,
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    """Edit experiment design; only while proposed. The baseline is never editable."""
+    row = db.query(LearningImprovement).filter(LearningImprovement.id == improvement_id).with_for_update().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Improvement proposal was not found.")
+    if row.status != "proposed":
+        raise HTTPException(status_code=409, detail="Experiment design is frozen once a proposal is approved.")
+    _apply_design(row, payload)
+    _audit_learning_review(db, reviewer_id, "learning.improvement_design_updated", "learning_improvement", row.id,
+        {"fields": sorted(payload.model_fields_set)})
+    db.commit()
+    return {"id": row.id, "status": row.status, "design_gaps": design_gaps(row)}
 
 
 @router.patch("/reviewer/improvements/{improvement_id}")
@@ -687,15 +680,50 @@ def update_learning_improvement(
     }
     if payload.status not in allowed.get(row.status, set()):
         raise HTTPException(status_code=409, detail="This improvement cannot move to that status.")
-    if payload.status == "verified":
-        if not payload.result_metrics or not (payload.verification_note or "").strip() or not (payload.verification_artifact_ref or "").strip():
-            raise HTTPException(status_code=422, detail="Verification requires measured results, an evidence note, and a durable test or CI artifact reference.")
-        row.verified_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    if payload.status in {"approved", "testing", "verified"}:
+        aggregate = _qualifying_aggregate(db, row.aggregate_id)
+        if aggregate is None or (
+            aggregate.event_count != row.baseline_metrics.get("source_event_count")
+            or aggregate.distinct_people != row.baseline_metrics.get("source_distinct_people")
+        ):
+            raise HTTPException(status_code=409, detail="The evidence population changed since this proposal was created; propose again.")
+    if payload.status == "approved":
+        gaps = design_gaps(row)
+        if gaps:
+            raise HTTPException(status_code=422, detail="Experiment design is incomplete: " + ", ".join(gaps) + ".")
+        row.approved_by = reviewer_id
+        row.approved_at = now
+    elif payload.status == "testing":
+        if not (as_utc(row.test_window_start) <= now < as_utc(row.test_window_end)):
+            raise HTTPException(status_code=409, detail="Testing can only start inside the approved test window.")
+    elif payload.status == "verified":
+        evidence = payload.verification_evidence
+        if evidence is None or not payload.result_metrics or not (payload.verification_note or "").strip():
+            raise HTTPException(status_code=422, detail="Verification requires measured results, an evidence note and structured commit, workflow and test evidence.")
+        completed = as_utc(evidence.completed_at)
+        if completed < as_utc(row.test_window_start) or completed > now + timedelta(minutes=5):
+            raise HTTPException(status_code=422, detail="Evidence must be completed inside or after the test window and not in the future.")
+        results = _safe_metrics(payload.result_metrics)
+        breaches = guardrail_breaches(row, results)
+        if breaches:
+            raise HTTPException(status_code=409, detail="Guardrail metrics are missing or breached: " + ", ".join(breaches) + ".")
+        hits = stop_condition_hits(row, results)
+        if hits:
+            raise HTTPException(status_code=409, detail="A stop condition was reached; reject the experiment: " + ", ".join(hits) + ".")
+        evidence_json = evidence.model_dump(mode="json")
+        row.verification_evidence = evidence_json
+        row.evidence_binding_sha256 = evidence_binding(row.id, row.baseline_sha256, evidence_json, results)
+        row.verified_at = now
     row.status = payload.status
-    row.result_metrics = _safe_metrics(payload.result_metrics)
-    row.verification_note = (payload.verification_note or "").strip() or None
-    row.verification_artifact_ref = (payload.verification_artifact_ref or "").strip() or None
+    if payload.status != "approved" and payload.status != "testing":
+        row.result_metrics = _safe_metrics(payload.result_metrics)
+    row.verification_note = (payload.verification_note or "").strip() or row.verification_note
+    row.verification_artifact_ref = (payload.verification_artifact_ref or "").strip() or row.verification_artifact_ref
     _audit_learning_review(db, reviewer_id, "learning.improvement_updated", "learning_improvement", row.id,
-        {"status": row.status, "verified": row.status == "verified", "verification_artifact_present": bool(row.verification_artifact_ref)})
+        {"status": row.status, "verified": row.status == "verified",
+         "evidence_binding_sha256": row.evidence_binding_sha256,
+         "commit_sha": (row.verification_evidence or {}).get("commit_sha")})
     db.commit()
-    return {"id": row.id, "status": row.status, "verified_at": row.verified_at}
+    return {"id": row.id, "status": row.status, "verified_at": row.verified_at,
+            "evidence_binding_sha256": row.evidence_binding_sha256}

@@ -1,7 +1,7 @@
 """PostgreSQL integration tests for caregiver-scoped continuous learning."""
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
@@ -163,29 +163,40 @@ def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
     assert "person_id" not in document_pattern
     assert "caregiver_id" not in document_pattern
 
+    window_start = datetime.now(timezone.utc) - timedelta(hours=1)
     proposal = client.post("/api/v1/learning/reviewer/improvements", headers=reviewer_headers, json={
         "aggregate_id": aggregate_id,
         "title": "Reduce document save failures",
         "hypothesis": "Improving retry handling will reduce repeated document save failures.",
         "success_criteria": {"failure_rate_reduction_pct": 25},
         "baseline_metrics": {"failure_rate_pct": 18},
+        "owner": "ci-owner", "test_window_start": window_start.isoformat(),
+        "test_window_end": (window_start + timedelta(days=14)).isoformat(),
+        "cohort": {"eligibility": "consented_pilot"}, "guardrails": {"save_failure_rate_pct": 5},
+        "stop_conditions": {"error_rate_pct": 15}, "evaluation_plan": {"method": "before_after"},
     })
     assert proposal.status_code == 201, proposal.text
     improvement_id = proposal.json()["id"]
-    for status, metrics, note in [
-        ("approved", {}, None),
-        ("testing", {}, None),
-        ("verified", {"failure_rate_pct": 6}, "Measured in the regression suite and pilot cohort."),
-    ]:
+    evidence = {
+        "repository": "getmycareos-star/SolenOS_backend", "commit_sha": "b" * 40,
+        "workflow_name": "Postgres migration validation", "workflow_run_id": 42, "run_conclusion": "success",
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "tests": [{"test_id": "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement", "outcome": "passed"}],
+    }
+    metrics = {"failure_rate_pct": 6, "save_failure_rate_pct": 3}
+    for status in ("approved", "testing", "verified"):
+        body = {"status": status}
         if status == "verified":
-            missing_artifact = client.patch(
+            note = "Measured in the regression suite and pilot cohort."
+            missing_evidence = client.patch(
                 f"/api/v1/learning/reviewer/improvements/{improvement_id}",
                 headers=reviewer_headers,
-                json={"status": "verified", "result_metrics": metrics, "verification_note": note},
+                json={"status": "verified", "result_metrics": metrics, "verification_note": note,
+                      "verification_artifact_ref": "free-form string is not evidence"},
             )
-            assert missing_artifact.status_code == 422
-        updated = client.patch(f"/api/v1/learning/reviewer/improvements/{improvement_id}",
-            headers=reviewer_headers, json={"status": status, "result_metrics": metrics, "verification_note": note, "verification_artifact_ref": "tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement" if status == "verified" else None})
+            assert missing_evidence.status_code == 422
+            body.update({"result_metrics": metrics, "verification_note": note, "verification_evidence": evidence})
+        updated = client.patch(f"/api/v1/learning/reviewer/improvements/{improvement_id}", headers=reviewer_headers, json=body)
         assert updated.status_code == 200, updated.text
         assert updated.json()["status"] == status
 
