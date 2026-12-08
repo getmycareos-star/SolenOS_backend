@@ -283,6 +283,102 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
     return result
 
 
+def _caregiver_demand_reconciliation(
+    capacity_assessment: dict | None,
+    active_responsibilities,
+    assigned_open_loops,
+    *,
+    responsibilities_truncated: bool = False,
+    open_loops_truncated: bool = False,
+    now: datetime | None = None,
+) -> dict:
+    """Compare explicit caregiver reports with records assigned to that caregiver.
+
+    This is a bounded operational cross-check, not a workload score or proof that
+    a responsibility is being performed.
+    """
+    instant = now or datetime.now(timezone.utc)
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    responsibilities = list(active_responsibilities or [])
+    open_loops = list(assigned_open_loops or [])
+
+    accepted = [
+        row for row in responsibilities
+        if _enum_value(getattr(row, "status", None)) in {"active", "joint", "temporary"}
+        and _enum_value(getattr(row, "acceptance_status", None)) == "explicit"
+    ]
+    unconfirmed = [
+        row for row in responsibilities
+        if _enum_value(getattr(row, "acceptance_status", None)) in {"inferred", "unconfirmed", "unknown"}
+    ]
+    gaps = [
+        row for row in responsibilities
+        if _enum_value(getattr(row, "status", None)) in {"unassigned", "gap", "ambiguous", "conflicting"}
+        or _enum_value(getattr(row, "acceptance_status", None)) == "rejected"
+    ]
+    unresolved_loops = [
+        row for row in open_loops
+        if _clean(getattr(row, "status", None), limit=40) not in {"resolved", "completed", "cancelled", "closed"}
+    ]
+    high_priority = [
+        row for row in unresolved_loops
+        if _clean(getattr(row, "priority", None), limit=16) in {"critical", "high", "urgent"}
+    ]
+    due_loops = []
+    for row in unresolved_loops:
+        deadline = getattr(row, "deadline_at", None)
+        if isinstance(deadline, datetime):
+            if deadline.tzinfo is None:
+                deadline = deadline.replace(tzinfo=timezone.utc)
+            if deadline <= instant:
+                due_loops.append(row)
+
+    capacity_state = (
+        capacity_assessment.get("state")
+        if isinstance(capacity_assessment, dict) else "insufficient_information"
+    )
+    pressure = capacity_state in {"emerging_pressure", "increasing_strain", "sustainability_concern"}
+    demand_count = len(accepted) + len(unconfirmed) + len(gaps) + len(unresolved_loops)
+    if capacity_state == "insufficient_information":
+        state = "insufficient_capacity_information"
+    elif pressure and demand_count:
+        state = "reported_pressure_with_assigned_care_demands"
+    elif pressure:
+        state = "reported_pressure_without_confirmed_demand_rows"
+    elif demand_count:
+        state = "assigned_demands_without_current_pressure_report"
+    else:
+        state = "no_current_assigned_demand_rows"
+
+    partial = bool(
+        responsibilities_truncated
+        or open_loops_truncated
+        or (isinstance(capacity_assessment, dict) and capacity_assessment.get("evidence", {}).get("partial"))
+    )
+    return {
+        "state": state,
+        "potential_mismatch": bool(pressure and demand_count),
+        "capacity_state": capacity_state,
+        "explicitly_accepted_responsibilities": len(accepted),
+        "unconfirmed_or_inferred_responsibilities": len(unconfirmed),
+        "responsibility_gaps_or_rejections": len(gaps),
+        "assigned_unresolved_open_loops": len(unresolved_loops),
+        "high_or_urgent_open_loops": len(high_priority),
+        "past_deadline_open_loops": len(due_loops),
+        "responsibility_history_truncated": bool(responsibilities_truncated),
+        "open_loop_history_truncated": bool(open_loops_truncated),
+        "partial": partial,
+        "scope": "authenticated_caregiver_only",
+        "limitations": [
+            "Assignment records do not prove that a task was performed or measure its time or complexity.",
+            "No rows returned does not prove that no caregiving work exists.",
+            "This is not a diagnosis, workload score, or automatic responsibility reassignment.",
+            "Only explicitly accepted responsibility rows count as accepted.",
+        ],
+    }
+
+
 def _safe_adaptation_preferences(value) -> dict:
     """Return only caregiver-selected presentation preferences, never inferred burden."""
     if not isinstance(value, dict):
@@ -434,6 +530,14 @@ def build_companion_caregiver_context(
             "reported_at": max(reported_times) if reported_times else None,
             "source": "caregiver_report",
         })
+    caregiver_demand_reconciliation = _caregiver_demand_reconciliation(
+        caregiver_capacity_assessment,
+        active_responsibilities,
+        assigned_open_loops,
+        responsibilities_truncated=responsibilities_truncated,
+        open_loops_truncated=open_loops_truncated,
+        now=now,
+    )
     return {
         "caregiver_id": caregiver_id,
         "conversation_stage": (
@@ -467,6 +571,7 @@ def build_companion_caregiver_context(
         "adaptation_preferences": _safe_adaptation_preferences(getattr(adaptation_profile, "preferences", None)),
         "caregiver_capacity": caregiver_capacity,
         "caregiver_capacity_assessment": caregiver_capacity_assessment,
+        "caregiver_demand_reconciliation": caregiver_demand_reconciliation,
         "notification_preferences": ({
             "quiet_hours_enabled": bool(getattr(notification_preferences, "quiet_hours_enabled", False)),
             "quiet_hours_start": _clean(getattr(notification_preferences, "quiet_hours_start", None), limit=5),
