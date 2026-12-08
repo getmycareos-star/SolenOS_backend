@@ -8053,6 +8053,8 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 raise HTTPException(status_code=422, detail="Communication method, certainty and support details require a direct or historically documented person expression")
             if communication_method in {"gesture_or_sign", "observable_expression"} and communication_certainty is None:
                 raise HTTPException(status_code=422, detail="Record whether the meaning of a gesture or observable expression is clear, uncertain or not assessed")
+            if communication_method == "familiar_person_assistance" and not str(support_used or "").strip():
+                raise HTTPException(status_code=422, detail="Describe how the familiar person supported communication")
             if source_kind == "historical_person_statement" and not (event_text := data.get("event_time_text")):
                 raise HTTPException(status_code=422, detail="Historical person statements require their original time context")
             if support_used is not None and (not isinstance(support_used, str) or len(support_used) > 500):
