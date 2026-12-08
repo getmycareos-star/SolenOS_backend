@@ -260,7 +260,7 @@ def test_delta_source_refs_exclude_withdrawn_and_review_blocked_evidence():
                 {
                     "id": "delta-source-review-contested",
                     "rationale": "A source review decision for the Delta lifecycle test.",
-                    "criteria": "[]", "policy_version": "delta-source-review-v1",
+                    "criteria": [], "policy_version": "delta-source-review-v1",
                     "source_attribution_snapshot": "{}",
                     "reviewed_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_id": "delta-source-contested",
