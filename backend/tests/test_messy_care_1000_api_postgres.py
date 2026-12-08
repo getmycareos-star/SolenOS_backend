@@ -2166,3 +2166,60 @@ def test_postgres_integrity_overview_marks_care_event_truncation_as_attention_re
             )
     finally:
         engine.dispose()
+
+
+def test_postgres_integrity_overview_marks_claim_assessment_truncation():
+    """Claim-assessment bounds participate in both coverage and attention status."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    person_id = f"integrity-assessment-bound-person-{suffix}"
+    caregiver_id = f"integrity-assessment-bound-caregiver-{suffix}"
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Assessment bound test person"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Reviewer",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            claim = CareAssertion(
+                id=f"integrity-assessment-bound-claim-{suffix}",
+                person_id=person_id, subject_type="person",
+                subject_id=person_id, field="reported_change",
+                asserted_value="possible change", source_label="Caregiver report",
+                assertion_status="reported", epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add(claim)
+            db.flush()
+            first = EvidenceClaimAssessment(
+                id=f"integrity-assessment-bound-v1-{suffix}",
+                person_id=person_id, claim_id=claim.id, claim_version=1,
+                status="reviewed", rationale="Initial review.",
+                policy_version="test.v1", evidence_links=[],
+                reviewed_by_caregiver_id=caregiver_id,
+            )
+            db.add(first)
+            db.flush()
+            db.add(EvidenceClaimAssessment(
+                id=f"integrity-assessment-bound-v2-{suffix}",
+                person_id=person_id, claim_id=claim.id, claim_version=2,
+                status="reviewed", rationale="Second review.",
+                policy_version="test.v1", evidence_links=[],
+                reviewed_by_caregiver_id=caregiver_id,
+                supersedes_assessment_id=first.id,
+            ))
+            db.commit()
+
+            result = build_information_integrity_overview(db, person_id, limit=1)
+            assert result["claim_assessments"]["truncated"] is True
+            assert result["coverage"]["truncated"] is True
+            assert result["status"] == "attention_required"
+            assert any(
+                "reached the requested bound" in warning
+                for warning in result["warnings"]
+            )
+    finally:
+        engine.dispose()
