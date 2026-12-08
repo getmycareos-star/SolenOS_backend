@@ -71,7 +71,7 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     run = _api_json(f"/repos/{REPOSITORY}/actions/runs/{evidence.workflow_run_id}")
     if run.get("repository", {}).get("full_name", REPOSITORY).lower() != REPOSITORY.lower():
         raise GitHubEvidenceError("Workflow run belongs to a different repository.")
-    if run.get("path") != WORKFLOW_PATH or run.get("name") != WORKFLOW_NAME:
+    if (run.get("path") or "").split("@", 1)[0] != WORKFLOW_PATH or run.get("name") != WORKFLOW_NAME:
         raise GitHubEvidenceError("Workflow run does not match the trusted workflow definition.")
     if run.get("head_branch") != "main" or run.get("event") not in {"push", "workflow_dispatch"}:
         raise GitHubEvidenceError("Evidence must come from a main-branch backend validation run.")
