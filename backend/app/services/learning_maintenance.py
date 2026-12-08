@@ -300,5 +300,18 @@ def run_maintenance_job(job: str, *, trigger: str = "scheduler", policy: Retenti
 
 
 def run_all_maintenance(trigger: str = "scheduler") -> list[dict]:
-    # Retention first so aggregation never recomputes from expired rows.
-    return [run_maintenance_job("retention", trigger=trigger), run_maintenance_job("aggregation", trigger=trigger)]
+    # Do not let aggregation race a retention run on another replica. The jobs
+    # use separate advisory locks, so a replica that skips a locked retention
+    # job must also skip aggregation. A failed purge likewise blocks aggregation.
+    retention = run_maintenance_job("retention", trigger=trigger)
+    results = [retention]
+    if retention.get("status") != "succeeded":
+        results.append({
+            "job": "aggregation",
+            "status": "skipped_retention_not_complete",
+            "counts": {},
+            "reason": "retention_not_succeeded",
+        })
+        return results
+    results.append(run_maintenance_job("aggregation", trigger=trigger))
+    return results
