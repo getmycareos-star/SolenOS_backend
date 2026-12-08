@@ -99,9 +99,13 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
         action = data.get("report_action")
         if action not in {"correct", "withdraw"}:
             roots.append((event_id, event))
-        elif action == "correct" and data.get("target_event_id") not in by_id:
+        elif (
+            action == "correct"
+            and data.get("target_event_id") not in by_id
+            and data.get("target_event_id") not in withdrawn_ids
+        ):
             # The source fell outside the bounded sample. Keep only the explicit
-            # replacement fields and expose partial evidence in the caller.
+            # replacement fields unless the missing source was explicitly withdrawn.
             roots.append((event_id, event))
 
     effective: list[tuple[dict, datetime, datetime]] = []
