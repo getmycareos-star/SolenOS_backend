@@ -8017,11 +8017,13 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
             }
             allowed_communication_methods = {
                 "spoken", "written", "gesture_or_sign", "communication_aid",
-                "supported_communication", "other", "not_recorded",
+                "supported_communication", "familiar_person_assistance",
+                "observable_expression", "other", "not_recorded",
             }
             category = person_voice_context.get("category")
             source_kind = person_voice_context.get("source_kind")
             communication_method = person_voice_context.get("communication_method")
+            communication_certainty = person_voice_context.get("communication_certainty")
             support_used = person_voice_context.get("support_used")
             if (
                 not isinstance(category, str) or category not in allowed_categories
@@ -8038,13 +8040,19 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 or communication_method not in allowed_communication_methods
             ):
                 raise HTTPException(status_code=422, detail="Person’s Voice communication method is not supported")
+            if communication_certainty is not None and communication_certainty not in {"clear", "uncertain", "not_assessed"}:
+                raise HTTPException(status_code=422, detail="Person’s Voice communication certainty is not supported")
             contributor_label = person_voice_context.get("contributor_label")
             if contributor_label is not None and (
                 not isinstance(contributor_label, str) or len(contributor_label) > 160
             ):
                 raise HTTPException(status_code=422, detail="Person’s Voice source label must be 160 characters or fewer")
-            if source_kind not in {"direct_expression", "historical_person_statement"} and (communication_method or support_used):
-                raise HTTPException(status_code=422, detail="Communication method and support details require a direct or historically documented person expression")
+            if source_kind not in {"direct_expression", "historical_person_statement"} and (
+                communication_method or communication_certainty is not None or support_used
+            ):
+                raise HTTPException(status_code=422, detail="Communication method, certainty and support details require a direct or historically documented person expression")
+            if communication_method in {"gesture_or_sign", "observable_expression"} and communication_certainty is None:
+                raise HTTPException(status_code=422, detail="Record whether the meaning of a gesture or observable expression is clear, uncertain or not assessed")
             if source_kind == "historical_person_statement" and not (event_text := data.get("event_time_text")):
                 raise HTTPException(status_code=422, detail="Historical person statements require their original time context")
             if support_used is not None and (not isinstance(support_used, str) or len(support_used) > 500):
