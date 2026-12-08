@@ -49,6 +49,7 @@ def upgrade():
         DECLARE
             selected_id text;
             live_status text;
+            latest_review_type text;
             latest_review_at timestamptz;
             latest_review_count integer;
             latest_review_outcome text;
@@ -115,27 +116,27 @@ def upgrade():
                         USING ERRCODE = '23514';
                 END IF;
 
-                FOR latest_review_at IN
-                    SELECT max(created_at)
+                FOR latest_review_type, latest_review_at IN
+                    SELECT review_type, max(created_at)
                       FROM evidence_review_records
                      WHERE person_id = NEW.person_id
                        AND evidence_id = selected_id
                        AND review_type IN ('quality', 'reliability')
-                    GROUP BY review_type
+                     GROUP BY review_type
                 LOOP
                     SELECT count(*), min(lower(outcome))
                       INTO latest_review_count, latest_review_outcome
                       FROM evidence_review_records
                      WHERE person_id = NEW.person_id
                        AND evidence_id = selected_id
-                       AND review_type IN ('quality', 'reliability')
+                       AND review_type = latest_review_type
                        AND created_at = latest_review_at;
                     IF latest_review_count <> 1 THEN
                         RAISE EXCEPTION 'Ambiguous latest evidence review blocks significance review'
                             USING ERRCODE = '23514';
                     END IF;
-                    IF latest_review_outcome = 'contested'
-                       OR latest_review_outcome = 'insufficient' THEN
+                    IF (latest_review_type = 'quality' AND latest_review_outcome = 'insufficient')
+                       OR (latest_review_type = 'reliability' AND latest_review_outcome = 'contested') THEN
                         RAISE EXCEPTION 'Adverse latest evidence review blocks significance review'
                             USING ERRCODE = '23514';
                     END IF;
