@@ -688,7 +688,10 @@ def review_companion_care_update(
                 source_message_id=source_message.id,
                 source_conversation_id=session.id,
             )
-            change_intelligence_status = "available"
+            change_intelligence_status = (
+                "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction"
+                else "available"
+            )
         except Exception as exc:
             db.rollback()
             raise HTTPException(
