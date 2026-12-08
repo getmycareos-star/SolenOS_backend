@@ -1,0 +1,81 @@
+"""Provision and revoke individual learning reviewer credentials.
+
+Run only from a trusted operator shell with the intended DATABASE_URL:
+  python scripts/manage_learning_reviewers.py create --reviewer-id alice --role reviewer --expires-days 90
+  python scripts/manage_learning_reviewers.py revoke --credential-id <id>
+  python scripts/manage_learning_reviewers.py revoke --reviewer-id alice
+
+The raw token is printed once and is never stored. Only its SHA-256 hash is persisted.
+"""
+import argparse
+import hashlib
+import json
+import secrets
+import sys
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.core.database import SessionLocal, engine  # noqa: E402
+from app.models.learning_system import LearningReviewerCredential  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Manage individual SolenOS learning reviewer credentials")
+    sub = parser.add_subparsers(dest="command", required=True)
+    create = sub.add_parser("create")
+    create.add_argument("--reviewer-id", required=True, choices=None)
+    create.add_argument("--role", choices=("admin", "reviewer", "read_only"), default="reviewer")
+    create.add_argument("--expires-days", type=int, default=90)
+    revoke = sub.add_parser("revoke")
+    group = revoke.add_mutually_exclusive_group(required=True)
+    group.add_argument("--credential-id")
+    group.add_argument("--reviewer-id")
+    args = parser.parse_args()
+
+    if engine.dialect.name != "postgresql":
+        raise SystemExit("Reviewer credential administration requires PostgreSQL.")
+    if args.command == "create":
+        reviewer_id = args.reviewer_id.strip()
+        if not reviewer_id or len(reviewer_id) > 120:
+            raise SystemExit("reviewer-id must be 1-120 non-whitespace characters.")
+        if args.expires_days < 1 or args.expires_days > 365:
+            raise SystemExit("expires-days must be between 1 and 365.")
+        token = secrets.token_urlsafe(48)
+        row = LearningReviewerCredential(
+            id=str(uuid.uuid4()),
+            reviewer_id=reviewer_id,
+            token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            role=args.role,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=args.expires_days),
+        )
+        with SessionLocal() as db:
+            db.add(row)
+            db.commit()
+        print(json.dumps({
+            "credential_id": row.id,
+            "reviewer_id": row.reviewer_id,
+            "role": row.role,
+            "expires_at": row.expires_at.isoformat(),
+            "token": token,
+            "warning": "Copy this token now. It cannot be retrieved later.",
+        }, sort_keys=True))
+        return 0
+
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        query = db.query(LearningReviewerCredential).filter(LearningReviewerCredential.revoked_at.is_(None))
+        if args.credential_id:
+            query = query.filter(LearningReviewerCredential.id == args.credential_id)
+        else:
+            query = query.filter(LearningReviewerCredential.reviewer_id == args.reviewer_id.strip())
+        affected = query.update({"revoked_at": now}, synchronize_session=False)
+        db.commit()
+    print(json.dumps({"revoked_credentials": affected, "revoked_at": now.isoformat()}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
