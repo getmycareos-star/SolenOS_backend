@@ -117,6 +117,10 @@ class PersonVoiceDecisionRecord(BaseModel):
             raise ValueError("Communication method, certainty and support details require a direct or historically documented person expression.")
         if self.communication_method in {"gesture_or_sign", "observable_expression"} and self.communication_certainty is None:
             raise ValueError("Record whether the meaning of a gesture or observable expression is clear, uncertain or not assessed.")
+        if self.communication_method == "familiar_person_assistance" and not (self.support_used or "").strip():
+            raise ValueError("Describe how the familiar person supported communication.")
+        if self.communication_method == "familiar_person_assistance" and not (self.support_provided or "").strip():
+            raise ValueError("Describe how the familiar person supported communication.")
         if self.participation == "no_response" and self.outcome == "decided" and self.relationship_to_wishes == "consistent":
             raise ValueError("A decision outcome cannot be described as reflecting the person's wishes when no response was recorded.")
         return self
