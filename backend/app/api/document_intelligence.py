@@ -2657,7 +2657,9 @@ def review_document_candidate(
     delta_reconciliation_status = "not_applicable"
     delta_run_id = None
     if execution is not None and assertion_id:
-        execution["stages"]["reconciliation"] = "committed"
+        execution["stages"]["transaction"] = "committed"
+        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+            execution["stages"]["reconciliation"] = "committed"
         try:
             # The shared reconciliation above updates the source-backed Change
             # records. Persist the corresponding Delta Engine run as well so the
