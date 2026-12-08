@@ -66,9 +66,8 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
     standalone report; the response marks the sample partial.
     """
     by_id: dict[str, Any] = {}
-    actions: dict[str, Any] = {}
     withdrawn_ids: set[str] = set()
-    corrections_by_target: dict[str, Any] = {}
+    correction_candidates: dict[str, list[Any]] = defaultdict(list)
     invalid = 0
 
     for index, event in enumerate(rows):
@@ -85,14 +84,22 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
             continue
         action = data.get("report_action")
         if action in {"correct", "withdraw"} and isinstance(data.get("target_event_id"), str):
-            actions[event_id] = action
             if action == "withdraw":
                 withdrawn_ids.add(data["target_event_id"])
             else:
-                corrections_by_target[data["target_event_id"]] = event
+                correction_candidates[data["target_event_id"]].append(event)
 
+    correction_conflicts = {
+        target_id for target_id, candidates in correction_candidates.items()
+        if len(candidates) > 1
+    }
+    corrections_by_target = {
+        target_id: candidates[0]
+        for target_id, candidates in correction_candidates.items()
+        if len(candidates) == 1
+    }
     roots: list[tuple[str, Any]] = []
-    unresolved_correction_sources = 0
+    unresolved_correction_sources = len(correction_conflicts)
     for event_id, event in by_id.items():
         data = getattr(event, "event_data", None)
         if not isinstance(data, dict):
