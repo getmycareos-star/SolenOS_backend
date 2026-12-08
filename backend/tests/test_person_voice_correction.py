@@ -100,6 +100,7 @@ def test_postgres_person_voice_correction_is_atomic_versioned_and_idempotent():
     replacement = body["replacement_assertion"]
     assert replacement["asserted_value"] == "She prefers breakfast after getting dressed."
     assert replacement["assertion_status"] == "reported"
+    assert replacement["review_after_days"] == 90
     assert replacement["source_context"]["supersedes_assertion_id"] == old_id
     assert replacement["source_context"]["communication_method"] == "supported_communication"
     assert replacement["source_context"]["communication_certainty"] == "clear"
