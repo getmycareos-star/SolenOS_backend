@@ -308,6 +308,93 @@ def test_postgres_significance_review_rejects_retired_source_links():
         db.close()
 
 
+def test_postgres_cide_source_eligibility_tracks_latest_quality_and_reliability_reviews():
+    from app.services.cide_decision_engine import _load_source_record_lookup
+
+    client = TestClient(app)
+    owner, _headers = _session(client, "CIDE live source review integration")
+    _assessment_id, source_id = _assessment(owner["person"]["id"])
+    db = SessionLocal()
+    try:
+        base_time = datetime.now(timezone.utc) - timedelta(minutes=3)
+        db.add(EvidenceReviewRecord(
+            id=f"cide-review-contested-{uuid.uuid4().hex}",
+            person_id=owner["person"]["id"],
+            evidence_id=source_id,
+            review_type="reliability",
+            outcome="contested",
+            rationale="The source attribution is contested.",
+            criteria=["source_attribution"],
+            policy_version="cide-review-test-v1",
+            source_attribution_snapshot="Family caregiver report",
+            reviewed_by_caregiver_id=owner["caregiver"]["id"],
+            request_fingerprint=f"cide-review-contested-{uuid.uuid4().hex}",
+            created_at=base_time,
+        ))
+        db.flush()
+        blocked = _load_source_record_lookup(db, owner["person"]["id"], [source_id])
+        assert blocked[source_id]["eligible"] is False
+        assert blocked[source_id]["review_blocked"] is True
+
+        later_time = base_time + timedelta(minutes=1)
+        db.add(EvidenceReviewRecord(
+            id=f"cide-review-supported-{uuid.uuid4().hex}",
+            person_id=owner["person"]["id"],
+            evidence_id=source_id,
+            review_type="reliability",
+            outcome="supported",
+            rationale="A later review supports the source attribution.",
+            criteria=["source_attribution"],
+            policy_version="cide-review-test-v1",
+            source_attribution_snapshot="Family caregiver report",
+            reviewed_by_caregiver_id=owner["caregiver"]["id"],
+            request_fingerprint=f"cide-review-supported-{uuid.uuid4().hex}",
+            created_at=later_time,
+        ))
+        db.flush()
+        eligible = _load_source_record_lookup(db, owner["person"]["id"], [source_id])
+        assert eligible[source_id]["eligible"] is True
+        assert eligible[source_id]["review_blocked"] is False
+
+        db.add_all([
+            EvidenceReviewRecord(
+                id=f"cide-review-tie-a-{uuid.uuid4().hex}",
+                person_id=owner["person"]["id"],
+                evidence_id=source_id,
+                review_type="reliability",
+                outcome="supported",
+                rationale="One decision in an ambiguous same-time pair.",
+                criteria=["source_attribution"],
+                policy_version="cide-review-test-v1",
+                source_attribution_snapshot="Family caregiver report",
+                reviewed_by_caregiver_id=owner["caregiver"]["id"],
+                request_fingerprint=f"cide-review-tie-a-{uuid.uuid4().hex}",
+                created_at=later_time + timedelta(minutes=1),
+            ),
+            EvidenceReviewRecord(
+                id=f"cide-review-tie-b-{uuid.uuid4().hex}",
+                person_id=owner["person"]["id"],
+                evidence_id=source_id,
+                review_type="reliability",
+                outcome="contested",
+                rationale="Conflicting same-time decision; chronology is ambiguous.",
+                criteria=["source_attribution"],
+                policy_version="cide-review-test-v1",
+                source_attribution_snapshot="Family caregiver report",
+                reviewed_by_caregiver_id=owner["caregiver"]["id"],
+                request_fingerprint=f"cide-review-tie-b-{uuid.uuid4().hex}",
+                created_at=later_time + timedelta(minutes=1),
+            ),
+        ])
+        db.flush()
+        ambiguous = _load_source_record_lookup(db, owner["person"]["id"], [source_id])
+        assert ambiguous[source_id]["eligible"] is False
+        assert ambiguous[source_id]["review_blocked"] is True
+    finally:
+        db.rollback()
+        db.close()
+
+
 def test_postgres_significance_review_rechecks_source_withdrawn_after_assessment():
     client = TestClient(app)
     owner, headers = _session(client, "Significance review changed source owner")
