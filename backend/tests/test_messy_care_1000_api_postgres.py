@@ -2062,3 +2062,66 @@ def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_in
             assert any("reviewer outside this person's care record" in warning for warning in result["warnings"])
     finally:
         engine.dispose()
+
+
+def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_assessment_links():
+    """A same-person review row cannot launder another person's evidence ID."""
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex[:10]
+    owner_id = f"integrity-assessment-owner-{suffix}"
+    foreign_id = f"integrity-assessment-foreign-{suffix}"
+    owner_caregiver_id = f"integrity-assessment-owner-caregiver-{suffix}"
+    foreign_caregiver_id = f"integrity-assessment-foreign-caregiver-{suffix}"
+    try:
+        with Session() as db:
+            db.add_all([
+                Person(id=owner_id, name="Assessment owner"),
+                Person(id=foreign_id, name="Foreign evidence owner"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(
+                    id=owner_caregiver_id, name="Owner reviewer",
+                    relationship="family", person_id=owner_id,
+                ),
+                Caregiver(
+                    id=foreign_caregiver_id, name="Foreign uploader",
+                    relationship="family", person_id=foreign_id,
+                ),
+            ])
+            db.flush()
+            db.add(Evidence(
+                id=f"integrity-foreign-evidence-{suffix}", person_id=foreign_id,
+                type="text", source_text="Private evidence for another person.",
+                uploaded_by_caregiver_id=foreign_caregiver_id,
+            ))
+            db.flush()
+            claim = CareAssertion(
+                id=f"integrity-owner-claim-{suffix}", person_id=owner_id,
+                subject_type="person", subject_id=owner_id, field="reported_change",
+                asserted_value="possible change", source_label="Caregiver report",
+                assertion_status="reported", epistemic_state="reported",
+                created_by_caregiver_id=owner_caregiver_id,
+            )
+            db.add(claim)
+            db.flush()
+            db.add(EvidenceClaimAssessment(
+                id=f"integrity-claim-assessment-{suffix}", person_id=owner_id,
+                claim_id=claim.id, claim_version=1, status="reviewed",
+                rationale="Adversarial cross-person evidence-link fixture.",
+                policy_version="test.v1",
+                evidence_links=[{"evidence_id": f"integrity-foreign-evidence-{suffix}", "role": "support"}],
+                reviewed_by_caregiver_id=owner_caregiver_id,
+            ))
+            db.commit()
+
+            result = build_information_integrity_overview(db, owner_id)
+            references = result["evidence_reference_integrity"]
+            assert references["unresolvable_references_by_source_family"]["claim_assessments"] == 1
+            assert references["unresolvable_reference_total_across_families"] == 1
+            assert result["claim_assessments"]["unresolvable_or_cross_person_claim_references"] == 0
+            assert result["claim_assessments"]["unresolvable_or_cross_person_reviewer_references"] == 0
+            assert f"integrity-foreign-evidence-{suffix}" not in str(result)
+    finally:
+        engine.dispose()
