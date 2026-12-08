@@ -64,7 +64,7 @@ When consent is withdrawn, delete that caregiver's usage events, feedback, recur
 | Experiment lifecycle (`app/services/learning_experiments.py`) | Implemented: immutable baseline, design gates, structured evidence. |
 | Reviewer console (frontend) | **Not built.** Blocked on an internal identity provider and server-side secret (see below). |
 | Enabling the worker, setting env vars, applying migration `20261208_01_learn_maint` | **Configured outside code.** No migration or deployment has been performed by this change. |
-| CI wiring of `tests/test_learning_maintenance_postgres.py` into `.github/workflows/postgres-migration-validation.yml` | **Not done.** The push credential lacks GitHub `workflows` permission. A maintainer must add a step after the continuous-learning test step running `python -m pytest tests/test_learning_maintenance_postgres.py -q -vv` (working-directory `backend`) and add `learning_maintenance_runs` to the expected-table loop. Until then this suite runs only when invoked manually. |
+| CI wiring of `tests/test_learning_maintenance_postgres.py` into `.github/workflows/postgres-migration-validation.yml` | **Implemented on main.** The PostgreSQL migration workflow runs the maintenance suite after the continuous-learning PostgreSQL suite. The test module also refuses to run destructive cleanup unless `APP_ENV=test`, the target is PostgreSQL, the database name contains `test`, and the host is local. CI result must still be checked for each exact commit. |
 | GitHub verification of evidence commit/run/tests | **Not implemented**; evidence is shape-validated and hash-bound only. |
 
 Nothing in this document claims a production deployment, a passing production migration or a running worker.
@@ -92,7 +92,7 @@ There was no general scheduler in the backend; existing background work is a set
 - Singleton across replicas: each job takes a PostgreSQL session advisory lock on a dedicated connection; a replica that cannot take it records nothing and skips. The lock is released on crash because the connection ends.
 - Every run writes a `learning_maintenance_runs` row (job, trigger, status, counts, error type) and an audit event `learning.maintenance.succeeded|failed`. Runs still `running` after one hour are marked `abandoned` at the next start.
 - Fail closed: an aggregation error rolls back the whole transaction, so no partial aggregate set is committed; the failure is recorded and the lock released.
-- Aggregation is idempotent: the fingerprint is workflow, event name and window-end date, so re-running the same day updates rows in place. Rows below k=5 are never written, and existing sub-k aggregates are removed with their proposals.
+- Aggregation is idempotent: the fingerprint is workflow, event name and window-end date, so re-running the same day updates rows in place. Each aggregate also stores a scoped SHA-256 digest of the contributing subject set (never raw subject IDs); a membership change invalidates proposals even when event count and distinct-subject count remain unchanged. Rows below k=5 are never written, and existing sub-k aggregates are removed with their proposals. If retention fails or is locked by another replica, aggregation is skipped for that cycle.
 - Heartbeat: worker name `learning_maintenance` in `operational_worker_heartbeats`.
 - One-shot alternative for an external scheduler: `python scripts/run_learning_maintenance.py` (exit 1 if a job failed). It uses whatever `DATABASE_URL` is set.
 
