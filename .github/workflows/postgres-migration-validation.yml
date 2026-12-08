@@ -128,6 +128,12 @@ jobs:
         working-directory: backend
         run: python -m pytest tests/test_continuous_learning_postgres.py -q -vv
 
+      - name: Verify GitHub experiment evidence and retention approval gates
+        working-directory: backend
+        env:
+          APP_ENV: test
+        run: python -m pytest tests/test_github_experiment_verification.py tests/test_learning_maintenance_policy_gate.py -q -vv
+
       - name: Verify learning retention, aggregation, reviewer controls and experiment lifecycle on PostgreSQL
         working-directory: backend
         env:
