@@ -282,6 +282,36 @@ def _learning_reviewer(
     return credential.reviewer_id
 
 
+def _learning_reviewer_writer(
+    token: Optional[str] = Header(default=None, alias="X-SolenOS-Learning-Reviewer-Token"),
+    db: Session = Depends(get_db),
+) -> str:
+    """Require a write-capable individual reviewer credential."""
+    if not token or len(token) > 512:
+        raise HTTPException(status_code=401, detail="Invalid learning reviewer credentials.")
+    if os.getenv("APP_ENV", "").strip().lower() == "test":
+        expected = os.getenv("SOLENOS_LEARNING_REVIEWER_TOKEN", "").strip()
+        reviewer_id = os.getenv("SOLENOS_LEARNING_REVIEWER_ID", "").strip()
+        if len(expected) >= 32 and reviewer_id and len(reviewer_id) <= 120:
+            import hmac
+            if hmac.compare_digest(token, expected):
+                return reviewer_id
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    credential = db.query(LearningReviewerCredential).filter(
+        LearningReviewerCredential.token_hash == digest,
+        LearningReviewerCredential.revoked_at.is_(None),
+        (LearningReviewerCredential.expires_at.is_(None)
+         | (LearningReviewerCredential.expires_at > datetime.now(timezone.utc))),
+    ).first()
+    if credential is None:
+        raise HTTPException(status_code=401, detail="Invalid learning reviewer credentials.")
+    if credential.role not in {"reviewer", "admin"}:
+        raise HTTPException(status_code=403, detail="This reviewer credential is read-only.")
+    credential.last_used_at = datetime.now(timezone.utc)
+    db.commit()
+    return credential.reviewer_id
+
+
 def _audit_learning_review(db: Session, reviewer_id: str, action: str, target_type: str, target_id: str, metadata: dict):
     db.add(AuditLogEvent(
         actor_id=reviewer_id,
@@ -447,7 +477,7 @@ def reviewer_feedback(
 def review_product_feedback(
     feedback_id: str,
     payload: FeedbackReviewInput,
-    reviewer_id: str = Depends(_learning_reviewer),
+    reviewer_id: str = Depends(_learning_reviewer_writer),
     db: Session = Depends(get_db),
 ):
     row = db.query(ProductFeedback).filter(
@@ -514,7 +544,7 @@ def reviewer_learning_signals(
 def review_learning_signal(
     signal_id: str,
     payload: LearningSignalReviewInput,
-    reviewer_id: str = Depends(_learning_reviewer),
+    reviewer_id: str = Depends(_learning_reviewer_writer),
     db: Session = Depends(get_db),
 ):
     row = db.query(LearningSignal).filter(LearningSignal.id == signal_id).with_for_update().first()
@@ -542,7 +572,7 @@ def review_learning_signal(
 
 @router.post("/reviewer/aggregate")
 def compute_learning_aggregates(
-    reviewer_id: str = Depends(_learning_reviewer),
+    reviewer_id: str = Depends(_learning_reviewer_writer),
     db: Session = Depends(get_db),
 ):
     # Same implementation as the unattended maintenance job.
@@ -635,7 +665,7 @@ def _qualifying_aggregate(db: Session, aggregate_id: str):
 @router.post("/reviewer/improvements", status_code=201)
 def create_learning_improvement(
     payload: ImprovementCreateInput,
-    reviewer_id: str = Depends(_learning_reviewer),
+    reviewer_id: str = Depends(_learning_reviewer_writer),
     db: Session = Depends(get_db),
 ):
     aggregate = _qualifying_aggregate(db, payload.aggregate_id)
@@ -668,7 +698,7 @@ def create_learning_improvement(
 def update_improvement_design(
     improvement_id: str,
     payload: ImprovementDesign,
-    reviewer_id: str = Depends(_learning_reviewer),
+    reviewer_id: str = Depends(_learning_reviewer_writer),
     db: Session = Depends(get_db),
 ):
     """Edit experiment design; only while proposed. The baseline is never editable."""
@@ -688,7 +718,7 @@ def update_improvement_design(
 def update_learning_improvement(
     improvement_id: str,
     payload: ImprovementUpdateInput,
-    reviewer_id: str = Depends(_learning_reviewer),
+    reviewer_id: str = Depends(_learning_reviewer_writer),
     db: Session = Depends(get_db),
 ):
     row = db.query(LearningImprovement).filter(
