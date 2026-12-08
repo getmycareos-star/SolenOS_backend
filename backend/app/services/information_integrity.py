@@ -31,7 +31,8 @@ _TERMINAL_ASSERTION_STATES = {"rejected", "superseded", "retracted", "withdrawn"
 _INCOMPLETE_EXECUTION_STATUSES = {
     "pending", "failed", "awaiting_reconciliation", "reconciliation_failed",
     "blocked_by_failed_source_stage", "awaiting_source_processing", "awaiting_review",
-    "reconciliation_staged",
+    "reconciliation_staged", "degraded_in_caller_transaction",
+    "completed_with_noncritical_failure",
 }
 _ACTIVE_CONFLICT_STATES = {"unresolved", "reopened", "partially_resolved", "qualified"}
 _UNKNOWN_TIME_STATES = {"unknown", "legacy_unverified", "approximate", "date", "week", "month", "year"}
