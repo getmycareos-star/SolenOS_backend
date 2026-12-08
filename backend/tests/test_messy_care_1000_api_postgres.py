@@ -21,7 +21,7 @@ import app.main as main_module
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import Caregiver, Person, Evidence
-from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency, EvidenceSourceRelationship
+from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceSourceRelationship
 from app.services.information_integrity import build_information_integrity_overview
 from app.models.care import CareEvent
 from app.models.care_continuity import CareRecordRelationship
@@ -2014,14 +2014,38 @@ def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_in
             )
             db.add_all([evidence_a, evidence_b])
             db.flush()
-            db.add(EvidenceSourceRelationship(
-                id=f"integrity-review-link-{suffix}", person_id=person_id,
-                source_evidence_id=evidence_a.id, related_evidence_id=evidence_b.id,
-                relationship_type="corroborates",
-                source_independence_status="independent",
-                rationale="Deliberately invalid foreign reviewer fixture.",
-                reviewed_by_caregiver_id=foreign_caregiver_id,
-            ))
+            foreign_evidence = Evidence(
+                id=f"integrity-review-foreign-evidence-{suffix}", person_id=foreign_person_id,
+                type="text", source_text="Foreign care record source.",
+                uploaded_by_caregiver_id=foreign_caregiver_id,
+            )
+            claim = CareAssertion(
+                id=f"integrity-review-claim-{suffix}", person_id=person_id,
+                subject_type="person", subject_id=person_id, field="reported_change",
+                asserted_value="possible change", source_label="Caregiver report",
+                assertion_status="reported", epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add_all([foreign_evidence, claim])
+            db.flush()
+            db.add_all([
+                EvidenceSourceRelationship(
+                    id=f"integrity-review-link-{suffix}", person_id=person_id,
+                    source_evidence_id=evidence_a.id, related_evidence_id=evidence_b.id,
+                    relationship_type="corroborates",
+                    source_independence_status="independent",
+                    rationale="Deliberately invalid foreign reviewer fixture.",
+                    reviewed_by_caregiver_id=foreign_caregiver_id,
+                ),
+                EvidenceClaimAssessment(
+                    id=f"integrity-review-claim-assessment-{suffix}",
+                    person_id=person_id, claim_id=claim.id, claim_version=1,
+                    status="supported", rationale="Deliberately invalid foreign lineage fixture.",
+                    policy_version="test-v1",
+                    evidence_links=[{"evidence_id": foreign_evidence.id, "relationship": "neutral"}],
+                    reviewed_by_caregiver_id=foreign_caregiver_id,
+                ),
+            ])
             db.commit()
 
             result = build_information_integrity_overview(db, person_id)
@@ -2030,6 +2054,10 @@ def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_in
             assert source_independence["valid_same_person_relationships"] == 0
             assert source_independence["invalid_or_cross_person_relationships"] == 1
             assert source_independence["status_counts"] == {}
+            assert result["claim_assessments"]["examined"] == 1
+            assert result["claim_assessments"]["unresolvable_or_cross_person_claim_references"] == 0
+            assert result["claim_assessments"]["unresolvable_or_cross_person_reviewer_references"] == 1
+            assert result["evidence_reference_integrity"]["unresolvable_references_by_source_family"]["claim_assessments"] == 1
             assert result["trust_score"] is None
             assert any("reviewer outside this person's care record" in warning for warning in result["warnings"])
     finally:
