@@ -18,9 +18,12 @@ from sqlalchemy import MetaData, Table, case, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import (
+    RETIRED_EVIDENCE_STATUSES,
+    blocked_by_latest_source_reviews,
+)
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord
 from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 
@@ -212,13 +215,24 @@ def _load_source_record_lookup(
     evidence_rows = db.query(Evidence).filter(
         Evidence.person_id == person_id, Evidence.id.in_(ids),
     ).all()
+    evidence_review_rows = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == person_id,
+        EvidenceReviewRecord.evidence_id.in_(ids),
+        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+    ).all()
+    review_blocked_ids = blocked_by_latest_source_reviews(
+        evidence_review_rows, [row.id for row in evidence_rows]
+    )
     for row in evidence_rows:
         retired = _value(row.evidence_status) in RETIRED_EVIDENCE_STATUSES
+        review_blocked = str(row.id) in review_blocked_ids
         lookup[str(row.id)] = {
             "record_type": "evidence",
             "source_id": str(row.id),
-            "eligible": not retired,
+            "eligible": not retired and not review_blocked,
             "retired": retired,
+            "review_blocked": review_blocked,
+            "source_review_state": "blocked_by_latest_review" if review_blocked else "no_adverse_latest_review",
             "source_type": row.source_type,
             "evidence_kind": row.evidence_kind,
             "epistemic_status": row.epistemic_status,
@@ -281,16 +295,22 @@ def _load_source_record_lookup(
 
 def _source_record_snapshots(
     source_ids: list[str], source_lookup: dict[str, dict[str, Any]] | None = None,
-) -> tuple[list[dict[str, Any]], list[str], list[str], list[str], bool]:
+) -> tuple[list[dict[str, Any]], list[str], list[str], list[str], list[str], bool]:
     ids = sorted({str(value) for value in source_ids if value})
     lookup = source_lookup or {}
     records = [lookup[source_id] for source_id in ids if source_id in lookup]
     eligible_ids = sorted(source_id for source_id in ids if source_id in lookup and lookup[source_id]["eligible"])
     retired_ids = sorted(source_id for source_id in ids if source_id in lookup and lookup[source_id]["retired"])
-    unresolved_ids = sorted(set(ids) - set(eligible_ids) - set(retired_ids))
+    review_blocked_ids = sorted(
+        source_id for source_id in ids
+        if source_id in lookup and lookup[source_id].get("review_blocked") is True
+    )
+    unresolved_ids = sorted(
+        set(ids) - set(eligible_ids) - set(retired_ids) - set(review_blocked_ids)
+    )
     records.sort(key=lambda item: (item["record_type"], item["source_id"]))
     records_truncated = len(records) > 20
-    return records[:20], eligible_ids, retired_ids, unresolved_ids, records_truncated
+    return records[:20], eligible_ids, retired_ids, unresolved_ids, review_blocked_ids, records_truncated
 
 
 def _baseline_is_usable(change: Change, baseline_row: Baseline | None) -> bool:
@@ -377,7 +397,7 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
 
     source_ids = [str(x) for x in (change.evidence_ids or []) if x]
     if source_lookup is None and hasattr(db, "query"):
-        evidence_records, eligible_source_ids, retired_source_ids, unresolved_source_ids, evidence_records_truncated = _source_record_snapshots(
+        evidence_records, eligible_source_ids, retired_source_ids, unresolved_source_ids, review_blocked_source_ids, evidence_records_truncated = _source_record_snapshots(
             source_ids, _load_source_record_lookup(db, str(change.person_id), source_ids),
         )
     else:
@@ -400,6 +420,7 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
         "evidence_records": evidence_records,
         "evidence_records_truncated": evidence_records_truncated,
         "retired_source_ids": retired_source_ids,
+        "review_blocked_source_ids": review_blocked_source_ids,
         "unresolved_source_ids": unresolved_source_ids,
         "subject_type": change.subject_type,
         "subject_id": change.subject_id,
@@ -428,6 +449,7 @@ def _change_candidate(db: Session, change: Change, now: datetime, baseline_looku
             "evidence_records": evidence_records,
             "evidence_records_truncated": evidence_records_truncated,
             "retired_source_ids": retired_source_ids,
+            "review_blocked_source_ids": review_blocked_source_ids,
             "unresolved_source_ids": unresolved_source_ids,
             "change_confidence": change.confidence,
             "significance_verdict": verdict,
