@@ -6354,14 +6354,16 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             )
             db.commit()
             execution["stages"]["transaction"] = "committed"
-        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
-            execution["stages"]["reconciliation"] = "committed"
+            if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+                execution["stages"]["reconciliation"] = "committed"
             updated = db.execute(select(assertions).where(
                 assertions.c.id == assertion_id,
                 assertions.c.person_id == person_id,
             )).mappings().one()
             response = _jsonable(dict(updated))
-            response["change_intelligence_status"] = "available"
+            response["change_intelligence_status"] = (
+                "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction" else "available"
+            )
             response["care_continuity_execution"] = execution
             response["withdrawal_reason"] = reason
             return response
@@ -6433,14 +6435,16 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
             )
             db.commit()
             execution["stages"]["transaction"] = "committed"
-        if execution.get("lifecycle_status") == "completed_in_caller_transaction":
-            execution["stages"]["reconciliation"] = "committed"
+            if execution.get("lifecycle_status") == "completed_in_caller_transaction":
+                execution["stages"]["reconciliation"] = "committed"
             updated = db.execute(select(assertions).where(
                 assertions.c.id == assertion_id,
                 assertions.c.person_id == person_id,
             )).mappings().one()
             response = _jsonable(dict(updated))
-            response["change_intelligence_status"] = "available"
+            response["change_intelligence_status"] = (
+            "degraded" if execution.get("lifecycle_status") == "degraded_in_caller_transaction" else "available"
+        )
             response["care_continuity_execution"] = execution
             return response
         except HTTPException:
