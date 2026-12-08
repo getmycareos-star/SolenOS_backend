@@ -101,6 +101,41 @@ def _fast_policy(**kw):
     return maint.RetentionPolicy(**kw).validate()
 
 
+@pytest.mark.parametrize("retention_status", ["failed", "skipped_locked"])
+def test_run_all_maintenance_blocks_aggregation_until_retention_succeeds(monkeypatch, retention_status):
+    calls = []
+
+    def fake_run(job, *, trigger="scheduler", policy=None):
+        calls.append(job)
+        return {"job": job, "status": retention_status, "counts": {}}
+
+    monkeypatch.setattr(maint, "run_maintenance_job", fake_run)
+    results = maint.run_all_maintenance(trigger="regression")
+
+    assert calls == ["retention"]
+    assert results[0]["status"] == retention_status
+    assert results[1] == {
+        "job": "aggregation",
+        "status": "skipped_retention_not_complete",
+        "counts": {},
+        "reason": "retention_not_succeeded",
+    }
+
+
+def test_run_all_maintenance_runs_aggregation_after_successful_retention(monkeypatch):
+    calls = []
+
+    def fake_run(job, *, trigger="scheduler", policy=None):
+        calls.append(job)
+        return {"job": job, "status": "succeeded", "counts": {}}
+
+    monkeypatch.setattr(maint, "run_maintenance_job", fake_run)
+    results = maint.run_all_maintenance(trigger="regression")
+
+    assert calls == ["retention", "aggregation"]
+    assert [result["status"] for result in results] == ["succeeded", "succeeded"]
+
+
 # ---------------- retention ----------------
 
 def test_retention_boundaries_are_exact_and_rerun_is_idempotent():
