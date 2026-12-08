@@ -15,6 +15,7 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from sqlalchemy import text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -26,13 +27,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Manage individual SolenOS learning reviewer credentials")
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("create")
-    create.add_argument("--reviewer-id", required=True, choices=None)
+    create.add_argument("--reviewer-id", required=True)
+    create.add_argument("--confirm-database", required=True, help="Exact PostgreSQL database name returned by current_database()")
     create.add_argument("--role", choices=("admin", "reviewer", "read_only"), default="reviewer")
     create.add_argument("--expires-days", type=int, default=90)
     revoke = sub.add_parser("revoke")
     group = revoke.add_mutually_exclusive_group(required=True)
     group.add_argument("--credential-id")
     group.add_argument("--reviewer-id")
+    revoke.add_argument("--confirm-database", required=True, help="Exact PostgreSQL database name returned by current_database()")
     args = parser.parse_args()
 
     if engine.dialect.name != "postgresql":
@@ -52,6 +55,9 @@ def main() -> int:
             expires_at=datetime.now(timezone.utc) + timedelta(days=args.expires_days),
         )
         with SessionLocal() as db:
+            actual_database = db.execute(text("SELECT current_database()")).scalar_one()
+            if actual_database != args.confirm_database:
+                raise SystemExit(f"Database confirmation mismatch: connected to {actual_database!r}. No credential was created.")
             db.add(row)
             db.commit()
         print(json.dumps({
@@ -66,6 +72,9 @@ def main() -> int:
 
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
+        actual_database = db.execute(text("SELECT current_database()")).scalar_one()
+        if actual_database != args.confirm_database:
+            raise SystemExit(f"Database confirmation mismatch: connected to {actual_database!r}. No credential was revoked.")
         query = db.query(LearningReviewerCredential).filter(LearningReviewerCredential.revoked_at.is_(None))
         if args.credential_id:
             query = query.filter(LearningReviewerCredential.id == args.credential_id)
