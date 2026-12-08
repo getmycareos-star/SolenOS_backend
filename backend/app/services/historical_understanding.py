@@ -136,7 +136,7 @@ def _person_voice_attribution_from_row(row: dict[str, Any]) -> dict[str, Any] | 
         "participation": source_context.get("participation"),
         "person_expression": (
             source_context.get("person_expression")
-            if source_kind == "direct_expression" else None
+            if source_kind in {"direct_expression", "historical_person_statement"} else None
         ),
         "outcome": source_context.get("outcome"),
         "relationship_to_wishes": source_context.get("relationship_to_wishes"),
@@ -144,10 +144,19 @@ def _person_voice_attribution_from_row(row: dict[str, Any]) -> dict[str, Any] | 
         "unresolved_questions": source_context.get("unresolved_questions"),
         "assent_inferred": source_context.get("assent_inferred") is True,
         "currentness": "not_established",
-        "wording_status": "not_verified_verbatim",
+        "wording_status": (
+            "historical_person_words_not_independently_verified"
+            if source_kind == "historical_person_statement"
+            else "ai_generated_inference_not_person_expression"
+            if source_kind == "ai_interpretation"
+            else "not_verified_verbatim"
+        ),
         "interpretation_limit": (
-            "This is source-attributed Person's Voice information. It is not proof of current wishes, "
-            "decision-making capacity, consent, or agreement."
+            "This is a historical statement attributed to the person at an earlier time. It is not automatically a current wish or preference, and its exact wording is not independently verified."
+            if source_kind == "historical_person_statement"
+            else "This is an AI-generated inference awaiting caregiver review. It is not the person's expression, an established wish, or a verified care fact."
+            if source_kind == "ai_interpretation"
+            else "This is source-attributed Person's Voice information. It is not proof of current wishes, decision-making capacity, consent, or agreement."
         ),
     }
 
