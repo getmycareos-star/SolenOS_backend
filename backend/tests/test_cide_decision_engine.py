@@ -1,4 +1,7 @@
 from datetime import datetime, timezone
+
+from app.models.care import Evidence
+from app.models.care_continuity import EvidenceReviewRecord
 from types import SimpleNamespace
 
 from sqlalchemy import Column, DateTime, JSON, MetaData, String, Table, create_engine, insert
@@ -9,6 +12,8 @@ import app.services.cide_decision_engine as cide_engine
 from app.services.cide_decision_engine import (
     detect_emergency_phrases,
     _change_candidate,
+    _load_source_record_lookup,
+    _source_record_snapshots,
     _situation_candidate,
     _contradiction_candidate,
     _information_gap_candidate,
@@ -83,6 +88,83 @@ def test_insufficient_baseline_does_not_become_a_deterioration_claim():
     assert candidate["classification"] == "clarification_required"
     assert candidate["urgency"] == "unknown"
     assert "not established" in candidate["missing_information"][0]
+
+
+def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_reviews():
+    now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+    evidence_rows = [
+        SimpleNamespace(
+            id=f"evidence-{name}", evidence_status="accepted", source_type="caregiver_report",
+            evidence_kind="caregiver_note", epistemic_status="reported", source_text=f"Source {name}",
+            reported_by_label="Family caregiver", original_author=None, occurred_at=now,
+            reported_at=now, collected_at=now, uploaded_at=now,
+            occurred_at_precision="exact", time_provenance="reported",
+            source_span_start=None, source_span_end=None,
+        )
+        for name in ("contested", "insufficient", "ambiguous", "limited")
+    ]
+    review_rows = [
+        SimpleNamespace(
+            evidence_id="evidence-contested", review_type="reliability",
+            outcome="contested", created_at=now,
+        ),
+        SimpleNamespace(
+            evidence_id="evidence-insufficient", review_type="quality",
+            outcome="insufficient", created_at=now,
+        ),
+        SimpleNamespace(
+            evidence_id="evidence-ambiguous", review_type="reliability",
+            outcome="supported", created_at=now,
+        ),
+        SimpleNamespace(
+            evidence_id="evidence-ambiguous", review_type="reliability",
+            outcome="contested", created_at=now,
+        ),
+        SimpleNamespace(
+            evidence_id="evidence-limited", review_type="quality",
+            outcome="limited", created_at=now,
+        ),
+    ]
+
+    class Query:
+        def __init__(self, rows):
+            self.rows = rows
+        def filter(self, *args):
+            return self
+        def all(self):
+            return list(self.rows)
+
+    class DB:
+        def query(self, model):
+            if model is Evidence:
+                return Query(evidence_rows)
+            if model is EvidenceReviewRecord:
+                return Query(review_rows)
+            return Query([])
+
+    lookup = _load_source_record_lookup(
+        DB(), "person-1", [row.id for row in evidence_rows]
+    )
+    for source_id in (
+        "evidence-contested", "evidence-insufficient", "evidence-ambiguous",
+    ):
+        assert lookup[source_id]["eligible"] is False
+        assert lookup[source_id]["review_blocked"] is True
+    assert lookup["evidence-limited"]["eligible"] is True
+    assert lookup["evidence-limited"]["review_blocked"] is False
+
+    records, eligible, retired, unresolved, truncated = _source_record_snapshots(
+        [row.id for row in evidence_rows], lookup
+    )
+    assert eligible == ["evidence-limited"]
+    assert retired == []
+    assert unresolved == []
+    assert truncated is False
+    assert {
+        row["source_id"] for row in records if row.get("review_blocked")
+    } == {
+        "evidence-contested", "evidence-insufficient", "evidence-ambiguous",
+    }
 
 
 def test_unresolved_contradiction_becomes_conflicting_evidence_not_a_guessed_resolution():
