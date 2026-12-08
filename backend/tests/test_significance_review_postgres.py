@@ -535,7 +535,7 @@ def test_postgres_significance_review_database_rejects_invalid_direct_writes():
             ("malformed-fingerprint", {"request_fingerprint": "not-a-sha256"}),
             ("unlinked-evidence", {"evidence_ids": '["evidence-not-linked-to-assessment"]'}),
             ("duplicate-evidence", {"evidence_ids": '["source-a","source-a"]'}),
-            ("blank-evidence", {"evidence_ids": '["   "']}),
+            ("blank-evidence", {"evidence_ids": '["   "]'}),
         ]
         for label, override in invalid_cases:
             values = {**common, **override, "id": f"{label}-{uuid.uuid4().hex}"}
