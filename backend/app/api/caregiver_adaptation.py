@@ -478,7 +478,7 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     action = payload.event_data.get("report_action")
     target_event_id = payload.event_data.get("target_event_id")
     if action is not None or target_event_id is not None:
-        if payload.event_type != "capacity_check_in" or action not in {"correct", "withdraw"} or not target_event_id:
+        if payload.event_type != "capacity_check_in" or payload.source != "caregiver_report" or action not in {"correct", "withdraw"} or not target_event_id:
             raise HTTPException(status_code=422, detail="This report correction is not supported.")
         target = db.query(CaregiverAdaptationEvent).filter_by(
             id=str(target_event_id), person_id=person_id, caregiver_id=caregiver_id,
