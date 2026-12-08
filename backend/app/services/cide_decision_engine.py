@@ -269,6 +269,7 @@ def _load_source_record_lookup(
             "occurred_at_precision": row.occurred_at_precision,
             "time_provenance": row.time_provenance,
             "evidence_status": row.evidence_status,
+            "epistemic_status": row.epistemic_status,
             "source_span_start": row.source_span_start,
             "source_span_end": row.source_span_end,
         }
