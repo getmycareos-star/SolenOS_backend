@@ -8,8 +8,8 @@ from datetime import timezone
 from app.core.database import Base
 from app.main import app  # register the complete ORM metadata before create_all
 from app.api.care_continuity import get_information_integrity_overview, get_information_integrity_history_as_of
-from app.models.care import Person, Caregiver, Evidence, Correction
-from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency, EvidenceReviewRecord
+from app.models.care import Person, Caregiver, Evidence, CareEvent, Correction
+from app.models.care_continuity import CareAssertion, CareStateRevision, EvidenceClaimDependency, EvidenceReviewRecord, EvidenceSourceRelationship
 from app.models.uncertainty import Contradiction, InformationGap
 from app.core.uncertainty_enums import EpistemicState, GapReason, Priority, GapLifecycleStatus
 from app.services.information_integrity import build_information_integrity_overview, reconstruct_revision_backed_history_as_of
@@ -663,5 +663,80 @@ def test_integrity_dependency_monitor_propagates_temporal_staleness_transitively
         assert "support-dependent-all-stale" in stale
         assert "support-dependent-one-current" not in stale
         assert result["dependencies"]["dependent_claims_potentially_requiring_reassessment"] == 3
+    finally:
+        db.close()
+
+
+def test_integrity_overview_validates_care_event_and_source_relationship_evidence_ownership():
+    db = _session()
+    try:
+        owner = Person(id="integrity-lineage-owner", name="Owner")
+        foreign = Person(id="integrity-lineage-foreign", name="Foreign")
+        owner_caregiver = Caregiver(
+            id="integrity-lineage-owner-caregiver", name="Owner caregiver",
+            relationship="Family", person_id=owner.id,
+        )
+        foreign_caregiver = Caregiver(
+            id="integrity-lineage-foreign-caregiver", name="Foreign caregiver",
+            relationship="Family", person_id=foreign.id,
+        )
+        db.add_all([owner, foreign, owner_caregiver, foreign_caregiver])
+        db.flush()
+        owner_evidence = Evidence(
+            id="integrity-lineage-owner-evidence", person_id=owner.id,
+            type="text", source_text="Owner evidence.",
+            uploaded_by_caregiver_id=owner_caregiver.id,
+        )
+        foreign_evidence = Evidence(
+            id="integrity-lineage-foreign-evidence", person_id=foreign.id,
+            type="text", source_text="Private foreign evidence.",
+            uploaded_by_caregiver_id=foreign_caregiver.id,
+        )
+        db.add_all([owner_evidence, foreign_evidence])
+        db.flush()
+        foreign_event = CareEvent(
+            id="integrity-lineage-foreign-event", person_id=foreign.id,
+            event_type="daily_observation", title="Foreign private event",
+            created_by_caregiver_id=foreign_caregiver.id,
+            evidence_ids=[foreign_evidence.id],
+        )
+        owner_event = CareEvent(
+            id="integrity-lineage-owner-event", person_id=owner.id,
+            event_type="daily_observation", title="Owner event with invalid evidence link",
+            created_by_caregiver_id=owner_caregiver.id,
+            evidence_ids=[foreign_evidence.id],
+        )
+        db.add_all([foreign_event, owner_event])
+        db.flush()
+        db.add_all([
+            CareAssertion(
+                id="integrity-lineage-owner-assertion", person_id=owner.id,
+                subject_type="person", subject_id=owner.id, field="event",
+                asserted_value="reported event", source_label="Caregiver report",
+                source_text="A report references another record's event.",
+                source_event_id=foreign_event.id, evidence_ids=[owner_evidence.id],
+                assertion_status="reported", epistemic_state="reported",
+                created_by_caregiver_id=owner_caregiver.id,
+            ),
+            EvidenceSourceRelationship(
+                id="integrity-lineage-cross-person-relationship", person_id=owner.id,
+                source_evidence_id=owner_evidence.id,
+                related_evidence_id=foreign_evidence.id,
+                relationship_type="copied_from",
+                source_independence_status="dependent",
+                rationale="Invalid cross-person source relationship fixture.",
+                reviewed_by_caregiver_id=owner_caregiver.id,
+            ),
+        ])
+        db.commit()
+
+        result = build_information_integrity_overview(db, owner.id)
+        integrity = result["evidence_reference_integrity"]
+        assert integrity["unresolvable_references_by_source_family"]["care_event_evidence"] == 1
+        assert integrity["unresolvable_references_by_source_family"]["source_relationships"] == 1
+        assert integrity["assertion_source_event_references"] == 1
+        assert integrity["unresolvable_assertion_source_event_references"] == 1
+        assert "integrity-lineage-foreign-evidence" not in str(result)
+        assert "integrity-lineage-foreign-event" not in str(result)
     finally:
         db.close()
