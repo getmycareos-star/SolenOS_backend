@@ -20,6 +20,7 @@ RETIRED = (
     "withdrawn", "rejected", "retracted", "archived", "historical",
     "historical_only", "blocked",
 )
+UNUSABLE_EPISTEMIC = RETIRED + ("inferred", "assumed", "unsupported", "conflicting", "conflicted")
 
 
 def upgrade():
@@ -110,7 +111,7 @@ def upgrade():
                         USING ERRCODE = '23514';
                 END IF;
                 IF live_status IN ({", ".join(repr(x) for x in RETIRED)})
-                   OR live_epistemic_status IN ({", ".join(repr(x) for x in RETIRED)}) THEN
+                   OR live_epistemic_status IN ({", ".join(repr(x) for x in UNUSABLE_EPISTEMIC)}) THEN
                     RAISE EXCEPTION 'Significance review source is no longer current evidence'
                         USING ERRCODE = '23514';
                 END IF;
