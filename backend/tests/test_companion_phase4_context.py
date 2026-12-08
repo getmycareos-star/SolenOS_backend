@@ -1531,6 +1531,12 @@ def test_caregiver_reported_identity_context_is_retrieved_without_becoming_perso
         **item,
         "id": "identity-inferred",
         "epistemic_state": "inferred",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "ai_interpretation",
+            "contributor_label": "SolenOS AI",
+        },
     }
     historical_person_statement = {
         **item,
