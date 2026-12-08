@@ -16,7 +16,7 @@ from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.collaboration import ConsentRecord
 from app.models.privacy_delivery import AuditLogEvent
-from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement
+from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement, LearningReviewerCredential
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.learning_deidentification import screen_feedback_detail
 from app.services.continuous_learning import refresh_learning_aggregates
@@ -248,15 +248,38 @@ def _safe_metrics(value: dict[str, Any]) -> dict[str, Any]:
 
 def _learning_reviewer(
     token: Optional[str] = Header(default=None, alias="X-SolenOS-Learning-Reviewer-Token"),
+    db: Session = Depends(get_db),
 ) -> str:
-    expected = os.getenv("SOLENOS_LEARNING_REVIEWER_TOKEN", "").strip()
-    reviewer_id = os.getenv("SOLENOS_LEARNING_REVIEWER_ID", "").strip()
-    if len(expected) < 32 or not reviewer_id or len(reviewer_id) > 120:
-        raise HTTPException(status_code=503, detail="Learning review access is not configured.")
-    import hmac
-    if not token or not hmac.compare_digest(token, expected):
+    """Authenticate an individually revocable reviewer credential.
+
+    The legacy shared environment token is accepted only in explicit test mode
+    to keep isolated API tests deterministic; it is never an authentication path
+    in a hosted or production runtime.
+    """
+    if not token or len(token) > 512:
         raise HTTPException(status_code=401, detail="Invalid learning reviewer credentials.")
-    return reviewer_id
+    if os.getenv("APP_ENV", "").strip().lower() == "test":
+        expected = os.getenv("SOLENOS_LEARNING_REVIEWER_TOKEN", "").strip()
+        reviewer_id = os.getenv("SOLENOS_LEARNING_REVIEWER_ID", "").strip()
+        if len(expected) >= 32 and reviewer_id and len(reviewer_id) <= 120:
+            import hmac
+            if hmac.compare_digest(token, expected):
+                return reviewer_id
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    credential = db.query(LearningReviewerCredential).filter(
+        LearningReviewerCredential.token_hash == digest,
+        LearningReviewerCredential.revoked_at.is_(None),
+        (LearningReviewerCredential.expires_at.is_(None)
+         | (LearningReviewerCredential.expires_at > datetime.now(timezone.utc))),
+    ).with_for_update().first()
+    if credential is None:
+        raise HTTPException(status_code=401, detail="Invalid learning reviewer credentials.")
+    if credential.role not in {"reviewer", "admin", "read_only"}:
+        raise HTTPException(status_code=403, detail="Learning reviewer role is not permitted.")
+    credential.last_used_at = datetime.now(timezone.utc)
+    request_id = None
+    db.commit()
+    return credential.reviewer_id
 
 
 def _audit_learning_review(db: Session, reviewer_id: str, action: str, target_type: str, target_id: str, metadata: dict):
