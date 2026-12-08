@@ -28,7 +28,10 @@ from app.models.learning_system import (
     ProductFeedback, ProductUsageEvent,
 )
 from app.models.privacy_delivery import AuditLogEvent
-from app.services.continuous_learning import MIN_DISTINCT_PEOPLE, invalidate_improvements, refresh_learning_aggregates
+from app.services.continuous_learning import (
+    MIN_DISTINCT_PEOPLE, invalidate_improvements, refresh_learning_aggregates,
+    subject_population_digest,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -172,24 +175,30 @@ def _fingerprint(workflow: str, event_name: str, window_end: datetime) -> str:
     return hashlib.sha256(f"{workflow}:{event_name}:{window_end.date().isoformat()}".encode()).hexdigest()
 
 
-def _upsert_aggregate(db, workflow, event_name, event_count, distinct_people, window_start, window_end) -> int:
+def _upsert_aggregate(db, workflow, event_name, event_count, distinct_people, window_start, window_end, population_digest) -> int:
     """Returns the number of proposals invalidated because the evidence population changed."""
     if int(distinct_people) < MIN_DISTINCT_PEOPLE:
         return 0  # defence in depth: never write a sub-k aggregate
     fingerprint = _fingerprint(workflow, event_name, window_end)
     invalidated = 0
     existing = db.query(LearningAggregate).filter_by(fingerprint=fingerprint).with_for_update().first()
-    if existing and (existing.event_count != int(event_count) or existing.distinct_people != int(distinct_people)):
+    if existing and (
+        existing.event_count != int(event_count)
+        or existing.distinct_people != int(distinct_people)
+        or existing.subject_population_digest != population_digest
+    ):
         invalidated = invalidate_improvements(db, existing.id, "evidence_population_changed")
         existing.status = "needs_review"
     db.execute(pg_insert(LearningAggregate.__table__).values(
         id=str(uuid.uuid4()), workflow=workflow, event_name=event_name,
         event_count=int(event_count), distinct_people=int(distinct_people),
+        subject_population_digest=population_digest,
         minimum_subject_threshold=MIN_DISTINCT_PEOPLE, fingerprint=fingerprint,
         window_start=window_start, window_end=window_end, status="needs_review",
     ).on_conflict_do_update(
         constraint="uq_learning_aggregate_fingerprint",
         set_={"event_count": int(event_count), "distinct_people": int(distinct_people),
+              "subject_population_digest": population_digest,
               "window_start": window_start, "window_end": window_end},
     ))
     return invalidated
@@ -208,26 +217,31 @@ def recompute_learning_aggregates(db, now: datetime | None = None) -> dict[str, 
     usage = db.query(
         ProductUsageEvent.workflow, ProductUsageEvent.event_name,
         func.count(ProductUsageEvent.id), func.count(func.distinct(ProductUsageEvent.person_id)),
+        func.array_agg(func.distinct(ProductUsageEvent.person_id)),
     ).filter(
         ProductUsageEvent.occurred_at >= window_start, ProductUsageEvent.occurred_at <= window_end,
     ).group_by(ProductUsageEvent.workflow, ProductUsageEvent.event_name).having(
         func.count(func.distinct(ProductUsageEvent.person_id)) >= MIN_DISTINCT_PEOPLE,
     ).order_by(ProductUsageEvent.workflow, ProductUsageEvent.event_name).all()
-    for workflow, event_name, count, people in usage:
-        invalidated += _upsert_aggregate(db, workflow, event_name, count, people, window_start, window_end)
+    for workflow, event_name, count, people, person_ids in usage:
+        digest = subject_population_digest(workflow, event_name, window_end, person_ids)
+        invalidated += _upsert_aggregate(db, workflow, event_name, count, people, window_start, window_end, digest)
         written += 1
     wf = func.coalesce(ProductFeedback.workflow, "settings")
     feedback = db.query(
         wf, ProductFeedback.category,
         func.count(ProductFeedback.id), func.count(func.distinct(ProductFeedback.person_id)),
+        func.array_agg(func.distinct(ProductFeedback.person_id)),
     ).filter(
         ProductFeedback.created_at >= window_start, ProductFeedback.created_at <= window_end,
         ProductFeedback.withdrawn_at.is_(None),
     ).group_by(wf, ProductFeedback.category).having(
         func.count(func.distinct(ProductFeedback.person_id)) >= MIN_DISTINCT_PEOPLE,
     ).order_by(wf, ProductFeedback.category).all()
-    for workflow, category, count, people in feedback:
-        invalidated += _upsert_aggregate(db, workflow, f"feedback_{category}", count, people, window_start, window_end)
+    for workflow, category, count, people, person_ids in feedback:
+        event_name = f"feedback_{category}"
+        digest = subject_population_digest(workflow, event_name, window_end, person_ids)
+        invalidated += _upsert_aggregate(db, workflow, event_name, count, people, window_start, window_end, digest)
         written += 1
     return {
         "aggregates_written": written,
