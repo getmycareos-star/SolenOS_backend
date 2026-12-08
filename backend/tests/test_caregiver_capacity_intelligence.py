@@ -227,3 +227,18 @@ def test_withdrawing_a_correction_restores_the_original_reported_dimension():
     assert result["dimensions"]["emotional_exhaustion"]["latest_value"] == "high"
     assert result["dimensions"]["sleep"]["latest_value"] == "disrupted"
     assert set(result["pressure_dimensions"]) == {"emotional_exhaustion", "sleep"}
+
+
+def test_exact_event_limit_is_not_marked_truncated_without_evidence_of_omitted_rows():
+    rows = [event(sleep="disrupted") for _ in range(250)]
+    result = build_caregiver_capacity_assessment(rows, now=NOW)
+    assert result["evidence"]["sample_truncated"] is False
+    assert result["evidence"]["partial"] is False
+
+
+def test_more_than_event_limit_is_bounded_and_marked_partial():
+    rows = [event(sleep="disrupted") for _ in range(251)]
+    result = build_caregiver_capacity_assessment(rows, now=NOW)
+    assert result["evidence"]["examined_events"] == 250
+    assert result["evidence"]["sample_truncated"] is True
+    assert result["evidence"]["partial"] is True
