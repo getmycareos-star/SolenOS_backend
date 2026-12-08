@@ -490,7 +490,9 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
         def _capacity_report_root(report):
             current = report
             seen_ids = set()
-            while isinstance(getattr(current, "event_data", None), dict):
+            for _ in range(250):
+                if not isinstance(getattr(current, "event_data", None), dict):
+                    break
                 data = current.event_data
                 if data.get("report_action") != "correct":
                     break
@@ -505,6 +507,8 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
                 if parent is None:
                     break
                 current = parent
+            else:
+                raise HTTPException(status_code=409, detail="This report history is too deep to change safely.")
             return current
 
         root_target = _capacity_report_root(target)
