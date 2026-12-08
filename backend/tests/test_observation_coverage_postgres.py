@@ -86,15 +86,33 @@ def test_postgres_subject_coverage_is_scoped_correctable_idempotent_and_append_o
     assert replay.status_code == 201, replay.text
     assert replay.json()["id"] == correction.json()["id"]
 
+    second_correction_payload = {
+        "person_id": person_id,
+        "subject_type": "daily_activity",
+        "subject_id": "dressing",
+        "supersedes_coverage_id": correction.json()["id"],
+        "window_start": start,
+        "window_end": end,
+        "coverage_status": "partial",
+        "source_evidence_ids": [],
+        "rationale": "Further correction: only part of the period was actually observed.",
+    }
+    second_correction = client.post(
+        "/api/v1/change/coverage",
+        headers=headers,
+        json=second_correction_payload,
+    )
+    assert second_correction.status_code == 201, second_correction.text
+
     subject_result = client.get(
         f"/api/v1/change/coverage/{person_id}",
         headers=headers,
         params={"subject_type": "daily_activity", "subject_id": "dressing", "window_start": start, "window_end": end},
     )
     assert subject_result.status_code == 200, subject_result.text
-    assert subject_result.json()["coverage_status"] == "uncovered"
-    assert [row["id"] for row in subject_result.json()["records"]] == [correction.json()["id"]]
-    assert [row["id"] for row in subject_result.json()["history_records"]] == [original.json()["id"]]
+    assert subject_result.json()["coverage_status"] == "partial"
+    assert [row["id"] for row in subject_result.json()["records"]] == [second_correction.json()["id"]]
+    assert [row["id"] for row in subject_result.json()["history_records"]] == [original.json()["id"], correction.json()["id"]]
 
     domain_result = client.get(
         f"/api/v1/change/coverage/{person_id}",
@@ -131,12 +149,14 @@ def test_postgres_subject_coverage_is_scoped_correctable_idempotent_and_append_o
     db = SessionLocal()
     try:
         rows = db.query(ObservationCoverage).filter(ObservationCoverage.person_id == person_id).all()
-        assert len(rows) == 3
+        assert len(rows) == 4
         stored_original = db.query(ObservationCoverage).filter_by(id=original.json()["id"]).one()
         assert stored_original.coverage_status == "covered"
         assert stored_original.supersedes_coverage_id is None
         stored_correction = db.query(ObservationCoverage).filter_by(id=correction.json()["id"]).one()
         assert stored_correction.supersedes_coverage_id == stored_original.id
+        stored_second_correction = db.query(ObservationCoverage).filter_by(id=second_correction.json()["id"]).one()
+        assert stored_second_correction.supersedes_coverage_id == stored_correction.id
         with pytest.raises(DBAPIError):
             db.execute(
                 text("UPDATE observation_coverage SET rationale = :value WHERE id = :id"),
