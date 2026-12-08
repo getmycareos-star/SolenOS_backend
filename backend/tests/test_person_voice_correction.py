@@ -470,6 +470,7 @@ def test_postgres_person_voice_decision_participation_is_structured_and_never_in
             "participation": "shared_preference",
             "person_expression": "I would rather get dressed after breakfast.",
             "communication_method": "supported_communication",
+            "communication_certainty": "clear",
             "support_provided": "Picture choices and extra time.",
             "outcome": "deferred",
             "relationship_to_wishes": "not_assessed",
@@ -489,6 +490,7 @@ def test_postgres_person_voice_decision_participation_is_structured_and_never_in
     assert context["participation"] == "shared_preference"
     assert context["person_expression"] == "I would rather get dressed after breakfast."
     assert context["communication_method"] == "supported_communication"
+    assert context["communication_certainty"] == "clear"
     assert context["support_provided"] == "Picture choices and extra time."
     assert context["outcome"] == "deferred"
     assert context["assent_inferred"] is False
@@ -592,6 +594,36 @@ def test_postgres_ai_person_voice_interpretation_is_inferred_and_review_required
     assert assertion["source_context"]["source_kind"] == "ai_interpretation"
     assert assertion["source_context"]["person_expression"] is None
     assert assertion["source_context"]["assent_inferred"] is False
+
+
+def test_postgres_person_voice_observable_expression_requires_explicit_certainty():
+    client = TestClient(app)
+    _session, headers = _create_session(client, "Person Voice observable communication")
+    payload = {
+        "decision_under_consideration": "Whether to change the morning routine",
+        "source_kind": "direct_expression",
+        "participation": "unable_to_determine",
+        "communication_method": "observable_expression",
+        "outcome": "not_recorded",
+        "relationship_to_wishes": "not_assessed",
+    }
+    missing_certainty = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json=payload,
+    )
+    assert missing_certainty.status_code == 422, missing_certainty.text
+
+    response = client.post(
+        "/api/v1/care-continuity/person-voice/decisions",
+        headers=headers,
+        json={**payload, "communication_certainty": "uncertain"},
+    )
+    assert response.status_code == 201, response.text
+    context = response.json()["assertion"]["source_context"]
+    assert context["communication_method"] == "observable_expression"
+    assert context["communication_certainty"] == "uncertain"
+    assert context["person_expression"] is None
 
 
 def test_postgres_person_voice_decision_rejects_assent_inference_from_no_response():
