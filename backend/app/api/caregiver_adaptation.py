@@ -21,6 +21,7 @@ from app.models.caregiver_intelligence import CaregiverProfile, CaregiverRespons
 from app.models.care import Caregiver
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
+from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
 
 router = APIRouter(tags=["caregiver adaptation"])
 
@@ -252,6 +253,12 @@ def _validate_capacity_state(value: dict[str, Any]) -> None:
         "available_time": {"very_limited", "limited", "some", "available", "unknown"},
         "physical_capacity": {"strained", "manageable", "unknown"},
         "sleep": {"severely_disrupted", "disrupted", "adequate", "unknown"},
+    "emotional_exhaustion": {"none", "mild", "moderate", "high", "severe", "unknown"},
+    "stress_overwhelm": {"manageable", "somewhat_overwhelmed", "overwhelmed", "unable_to_manage", "unknown"},
+    "care_confidence": {"confident", "mostly_confident", "uncertain", "low", "unknown"},
+    "condition_understanding": {"understands", "some_questions", "uncertain", "needs_explanation", "unknown"},
+    "responsibility_difficulty": {"manageable", "difficult", "very_difficult", "unmanageable", "unknown"},
+    "respite_need": {"not_needed", "would_help", "needed", "urgent", "unknown"},
         "support_available": {"none", "limited", "reliable", "unknown"},
         "work_conflict": {"yes", "no", "unknown"},
         "self_reported": {True},
@@ -265,7 +272,7 @@ def _validate_capacity_state(value: dict[str, Any]) -> None:
 
 
 EVENT_DATA_ALLOWED = {
-    "capacity_check_in": {"capacity", "available_time", "sleep", "support_available"},
+    "capacity_check_in": {"capacity", "available_time", "sleep", "support_available", "emotional_exhaustion", "stress_overwhelm", "care_confidence", "condition_understanding", "responsibility_difficulty", "respite_need"},
     "burden_source_reported": {"source", "intensity"},
     "support_changed": {"change", "support_available"},
     "responsibility_changed": {"responsibility", "change"},
@@ -468,6 +475,28 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     db.add(event)
     db.commit()
     return {"id": event.id, "event_type": event.event_type, "recorded_at": event.recorded_at.isoformat()}
+
+
+@router.get("/caregiver/adaptation/capacity-intelligence")
+def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(get_db)):
+    """Assess only this authenticated caregiver's voluntary, recent capacity reports."""
+    person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=45)
+    rows = db.query(CaregiverAdaptationEvent).filter(
+        CaregiverAdaptationEvent.person_id == person_id,
+        CaregiverAdaptationEvent.caregiver_id == caregiver_id,
+        CaregiverAdaptationEvent.event_type == "capacity_check_in",
+        CaregiverAdaptationEvent.recorded_at >= since,
+    ).order_by(
+        CaregiverAdaptationEvent.occurred_at.asc(),
+        CaregiverAdaptationEvent.recorded_at.asc(),
+    ).limit(251).all()
+    truncated = len(rows) > 250
+    assessment = build_caregiver_capacity_assessment(
+        rows[:250], now=now, sample_truncated=truncated,
+    )
+    return assessment
 
 
 @router.get("/caregiver/adaptation/events")
