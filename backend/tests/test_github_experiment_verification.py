@@ -64,7 +64,7 @@ def _api_responses():
         }]},
         {"artifacts": [{
             "id": 777, "name": "solenos-quality-contract-tests-" + "a" * 40,
-            "expired": False,
+            "expired": False, "size_in_bytes": 1024,
         }]},
     ]
 
