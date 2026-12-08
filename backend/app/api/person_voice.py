@@ -38,10 +38,12 @@ VoiceCategory = Literal[
 ]
 VoiceSource = Literal[
     "direct_expression",
+    "historical_person_statement",
     "caregiver_observation",
     "caregiver_interpretation",
     "third_party_report",
     "professional_documented_assessment",
+    "ai_interpretation",
 ]
 VoiceCommunicationMethod = Literal[
     "spoken",
@@ -82,8 +84,19 @@ class PersonVoiceDecisionRecord(BaseModel):
         if self.request_key is not None and not self.request_key.strip():
             raise ValueError("request_key cannot contain only whitespace.")
         expression = (self.person_expression or "").strip()
-        if expression and self.source_kind != "direct_expression":
-            raise ValueError("A person's own expression must be attributed as a direct expression.")
+        if expression and self.source_kind not in {"direct_expression", "historical_person_statement"}:
+            raise ValueError("A person's own words must be attributed as a direct or historical person statement.")
+        if self.source_kind == "historical_person_statement" and not (self.event_time_text or "").strip():
+            raise ValueError("A historical person statement needs its original time context.")
+        if self.source_kind == "ai_interpretation" and (
+            expression
+            or self.communication_method not in (None, "not_recorded")
+            or (self.support_provided or "").strip()
+            or self.participation != "unable_to_determine"
+            or self.outcome != "not_recorded"
+            or self.relationship_to_wishes not in {"not_assessed", "unknown"}
+        ):
+            raise ValueError("AI interpretation cannot be recorded as the person's expression, participation, decision or wishes.")
         if self.participation in {"no_response", "not_involved", "unable_to_determine"} and expression:
             raise ValueError("Do not record quoted or attributed words when no expression was established.")
         if self.source_kind == "direct_expression" and not expression and self.participation in {
@@ -335,7 +348,8 @@ def create_person_voice_decision_record(
                 field="persons_voice.decision_participation",
                 assertion_kind="event",
                 epistemic_state=(
-                    "uncertain"
+                    "inferred" if payload.source_kind == "ai_interpretation"
+                    else "uncertain"
                     if payload.source_kind == "caregiver_interpretation"
                     or payload.participation == "unable_to_determine"
                     else "reported"
@@ -348,7 +362,10 @@ def create_person_voice_decision_record(
             ),
             commit=False,
             source_context=source_context,
-            assertion_status="reported",
+            assertion_status=(
+                "review_required" if payload.source_kind == "ai_interpretation"
+                else "reported"
+            ),
         )
         execution = execute_care_continuity_reconciliation(
             db,
