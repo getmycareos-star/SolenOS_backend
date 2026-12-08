@@ -335,6 +335,7 @@ def test_postgres_cide_source_eligibility_tracks_latest_quality_and_reliability_
         blocked = _load_source_record_lookup(db, owner["person"]["id"], [source_id])
         assert blocked[source_id]["eligible"] is False
         assert blocked[source_id]["review_blocked"] is True
+        assert blocked[source_id]["latest_source_reviews"]["reliability"]["outcome"] == "contested"
 
         later_time = base_time + timedelta(minutes=1)
         db.add(EvidenceReviewRecord(
@@ -355,6 +356,7 @@ def test_postgres_cide_source_eligibility_tracks_latest_quality_and_reliability_
         eligible = _load_source_record_lookup(db, owner["person"]["id"], [source_id])
         assert eligible[source_id]["eligible"] is True
         assert eligible[source_id]["review_blocked"] is False
+        assert eligible[source_id]["latest_source_reviews"]["reliability"]["outcome"] == "supported"
 
         db.add_all([
             EvidenceReviewRecord(
@@ -390,6 +392,7 @@ def test_postgres_cide_source_eligibility_tracks_latest_quality_and_reliability_
         ambiguous = _load_source_record_lookup(db, owner["person"]["id"], [source_id])
         assert ambiguous[source_id]["eligible"] is False
         assert ambiguous[source_id]["review_blocked"] is True
+        assert ambiguous[source_id]["latest_source_reviews"]["reliability"]["status"] == "ambiguous_latest_review"
     finally:
         db.rollback()
         db.close()
