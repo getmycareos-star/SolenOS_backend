@@ -1,7 +1,7 @@
 import io
 import json
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -19,7 +19,7 @@ def _evidence():
         workflow_name="Backend tests — main validation",
         workflow_run_id=123456,
         commit_sha="a" * 40,
-        completed_at=datetime(2026, 12, 8, 12, tzinfo=timezone.utc),
+        completed_at=datetime.now(timezone.utc),
     )
 
 
@@ -44,6 +44,8 @@ def _archive():
 
 
 def _api_responses():
+    completed = datetime.now(timezone.utc)
+    started = completed - timedelta(minutes=1)
     return [
         {
             "repository": {"full_name": "getmycareos-star/SolenOS_backend"},
@@ -54,8 +56,8 @@ def _api_responses():
             "head_sha": "a" * 40,
             "status": "completed",
             "conclusion": "success",
-            "created_at": "2026-12-08T11:00:00Z",
-            "updated_at": "2026-12-08T12:00:00Z",
+            "created_at": started.isoformat(),
+            "updated_at": completed.isoformat(),
         },
         {"sha": "1fbf379958572afd4f1c2c8db4774313578aeb90"},
         {"jobs": [{
