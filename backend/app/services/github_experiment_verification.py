@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 REPOSITORY = "getmycareos-star/SolenOS_backend"
 WORKFLOW_NAME = "Backend tests — main validation"
 WORKFLOW_PATH = ".github/workflows/backend-tests.yml"
+TRUSTED_WORKFLOW_BLOB_SHA = "1fbf379958572afd4f1c2c8db4774313578aeb90"
 API_ROOT = "https://api.github.com"
 
 
@@ -83,10 +84,18 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
         raise GitHubEvidenceError("Only the canonical backend validation workflow is accepted.")
 
     run = _api_json(f"/repos/{REPOSITORY}/actions/runs/{evidence.workflow_run_id}")
-    if run.get("repository", {}).get("full_name", REPOSITORY).lower() != REPOSITORY.lower():
-        raise GitHubEvidenceError("Workflow run belongs to a different repository.")
+    repository = (run.get("repository") or {}).get("full_name")
+    if not repository or repository.lower() != REPOSITORY.lower():
+        raise GitHubEvidenceError("Workflow run repository identity is missing or mismatched.")
+    if int(run.get("id") or 0) != evidence.workflow_run_id:
+        raise GitHubEvidenceError("GitHub returned a different workflow run identifier.")
     if (run.get("path") or "").split("@", 1)[0] != WORKFLOW_PATH or run.get("name") != WORKFLOW_NAME:
         raise GitHubEvidenceError("Workflow run does not match the trusted workflow definition.")
+    workflow_blob = _api_json(
+        f"/repos/{REPOSITORY}/contents/{WORKFLOW_PATH}?ref={evidence.commit_sha}"
+    )
+    if workflow_blob.get("sha") != TRUSTED_WORKFLOW_BLOB_SHA:
+        raise GitHubEvidenceError("The workflow definition at this commit is not the pinned trusted version.")
     if run.get("head_branch") != "main" or run.get("event") not in {"push", "workflow_dispatch"}:
         raise GitHubEvidenceError("Evidence must come from a main-branch backend validation run.")
     if run.get("head_sha") != evidence.commit_sha:
