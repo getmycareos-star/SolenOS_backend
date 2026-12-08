@@ -1532,17 +1532,34 @@ def test_caregiver_reported_identity_context_is_retrieved_without_becoming_perso
         "id": "identity-inferred",
         "epistemic_state": "inferred",
     }
-    context = {"sources": {"assertions": {"items": [item, speculative, withdrawn, inferred]}}}
+    historical_person_statement = {
+        **item,
+        "id": "identity-historical-person-statement",
+        "asserted_value": "I always enjoyed tending the garden.",
+        "event_time_text": "A conversation in 2019",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "historical_person_statement",
+            "contributor_label": "Daughter recalling a prior conversation",
+        },
+    }
+    context = {"sources": {"assertions": {"items": [item, historical_person_statement, speculative, withdrawn, inferred]}}}
     identity_records = extract_person_identity_context_records(context)
     explicit_voice = extract_explicit_person_voice_records(context)
 
-    assert len(identity_records) == 1
+    assert len(identity_records) == 2
     record = identity_records[0]["record"]
     assert record["identity_detail"] == item["asserted_value"]
     assert record["source_kind"] == "third_party_report"
     assert record["contributor_label"] == "Daughter"
     assert record["currentness"] == "not_established"
     assert "not the person's own words" in record["attribution_limit"]
+    historical_record = identity_records[1]["record"]
+    assert historical_record["source_kind"] == "historical_person_statement"
+    assert historical_record["event_time_text"] == "A conversation in 2019"
+    assert historical_record["currentness"] == "not_established"
+    assert "not automatically a current wish" in historical_record["attribution_limit"]
     assert explicit_voice == []
 
 
