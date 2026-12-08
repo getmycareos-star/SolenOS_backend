@@ -124,7 +124,8 @@
       "test_files": [
         "backend/tests/test_unified_care_spine_capture.py",
         "backend/tests/test_unified_lcr_retrieval.py",
-        "backend/tests/test_information_integrity.py"
+        "backend/tests/test_information_integrity.py",
+        "backend/tests/test_messy_care_1000_api_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
