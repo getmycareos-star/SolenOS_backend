@@ -868,7 +868,7 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
         "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
     )
     assert first_assessment.status_code == 200, first_assessment.text
-    assert first_assessment.json()["state"] == "sustainability_concern"
+    assert first_assessment.json()["state"] == "increasing_strain"
     assert "emotional_exhaustion" in first_assessment.json()["pressure_dimensions"]
     assert "care_coordination" in first_assessment.json()
 
