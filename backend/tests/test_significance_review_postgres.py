@@ -13,6 +13,7 @@ from app.core.database import SessionLocal
 from app.main import app
 from app.core.change_enums import EvidenceStatus, SignificanceVerdict
 from app.models.care import Caregiver, Evidence
+from app.models.care_continuity import EvidenceReviewRecord
 from app.models.significance import (
     SignificanceAssessment,
     SignificanceAssessmentEvidence,
@@ -306,6 +307,72 @@ def test_postgres_significance_review_rejects_retired_source_links():
         ).count() == 0
     finally:
         db.close()
+
+
+def test_postgres_significance_review_rechecks_source_withdrawn_after_assessment():
+    client = TestClient(app)
+    owner, headers = _session(client, "Significance review changed source owner")
+    assessment_id, source_id = _assessment(owner["person"]["id"])
+    db = SessionLocal()
+    try:
+        source = db.query(Evidence).filter_by(id=source_id).one()
+        source.evidence_status = "withdrawn"
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+        json={
+            "action": "acknowledge",
+            "reason": "Reviewed the assessment after its source was withdrawn.",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert source_id in response.json()["detail"]["retired_evidence_ids"]
+
+
+def test_postgres_significance_review_rejects_latest_reliability_contested_source():
+    client = TestClient(app)
+    owner, headers = _session(client, "Significance review contested source owner")
+    assessment_id, source_id = _assessment(owner["person"]["id"])
+    db = SessionLocal()
+    try:
+        source = db.query(Evidence).filter_by(id=source_id).one()
+        caregiver = db.query(Caregiver).filter_by(person_id=owner["person"]["id"]).first()
+        db.add(EvidenceReviewRecord(
+            id=f"sig-review-contested-{uuid.uuid4().hex}",
+            person_id=owner["person"]["id"],
+            evidence_id=source_id,
+            review_type="reliability",
+            outcome="contested",
+            rationale="The source attribution was challenged after the assessment.",
+            criteria=["source_attribution"],
+            policy_version="significance-review-test-v1",
+            source_attribution_snapshot="Family caregiver report",
+            reviewed_by_caregiver_id=caregiver.id,
+            request_fingerprint=f"sig-review-contested-{uuid.uuid4().hex}",
+            created_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/change/significance-assessments/{assessment_id}/reviews",
+        headers=headers,
+        json={
+            "action": "acknowledge",
+            "reason": "Reviewed the assessment with the current source reliability state.",
+            "evidence_ids": [source_id],
+            "expected_previous_review_id": None,
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert source_id in response.json()["detail"]["review_blocked_evidence_ids"]
 
 
 def test_postgres_significance_review_history_returns_latest_page_and_true_current_status():
