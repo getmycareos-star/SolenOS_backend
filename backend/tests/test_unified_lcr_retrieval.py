@@ -262,6 +262,12 @@ def test_delta_source_refs_exclude_withdrawn_and_review_blocked_evidence():
                     "uploaded_by_caregiver_id": "delta-source-eligibility-caregiver",
                     "evidence_status": "active", "epistemic_status": "reported",
                 },
+                {
+                    "id": "delta-source-inferred", "person_id": "delta-source-eligibility-person",
+                    "type": "caregiver_report", "source_text": "Synthetic inferred source.",
+                    "uploaded_by_caregiver_id": "delta-source-eligibility-caregiver",
+                    "evidence_status": "active", "epistemic_status": "inferred",
+                },
             ])
             db.execute(metadata.tables["evidence_review_records"].insert(), [
                 {
@@ -293,6 +299,7 @@ def test_delta_source_refs_exclude_withdrawn_and_review_blocked_evidence():
                 [
                     "delta-source-active", "delta-source-withdrawn",
                     "delta-source-contested", "delta-source-quality-blocked",
+                    "delta-source-inferred",
                 ],
             )
         assert [item["record_id"] for item in references] == ["delta-source-active"]
