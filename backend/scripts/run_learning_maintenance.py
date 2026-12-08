@@ -15,9 +15,9 @@ from app.services.learning_maintenance import run_all_maintenance  # noqa: E402
 
 
 def main() -> int:
-    results = run_all_maintenance(trigger="one_shot")
+    results = run_all_maintenance(trigger="one_shot", enforce_activation=True)
     print(json.dumps(results, sort_keys=True, default=str))
-    return 1 if any(r["status"] == "failed" for r in results) else 0
+    return 1 if any(r["status"] != "succeeded" for r in results) else 0
 
 
 if __name__ == "__main__":
