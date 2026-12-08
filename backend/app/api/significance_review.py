@@ -17,7 +17,9 @@ from sqlalchemy.orm import Session
 
 from app.api.care_delta import _scoped_identity
 from app.core.database import get_db
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
+from app.models.care import Evidence
+from app.models.care_continuity import EvidenceReviewRecord
 from app.models.significance import (
     SignificanceAssessment,
     SignificanceAssessmentEvidence,
@@ -148,16 +150,54 @@ def create_significance_assessment_review(
     ).all()
     # A source retained for historical traceability must not automatically
     # remain eligible as support after it was withdrawn, rejected or superseded.
+    # Only canonical Evidence IDs are accepted in a caregiver's review.
+    # The polymorphic dependency table also contains care-event, baseline,
+    # assertion and review-record IDs; treating every source_id as an evidence
+    # ID creates cross-table ID-collision ambiguity.
     allowed_evidence_ids = {
         str(row.source_id)
         for row in dependencies
-        if str(row.source_status or "").strip().casefold() not in RETIRED_EVIDENCE_STATUSES
+        if row.source_type == "evidence"
+        and str(row.source_status or "").strip().casefold() not in RETIRED_EVIDENCE_STATUSES
     }
     unknown_evidence_ids = sorted(set(normalized_evidence_ids) - allowed_evidence_ids)
     if unknown_evidence_ids:
         raise HTTPException(
             status_code=422,
             detail="One or more evidence references do not belong to this assessment.",
+        )
+
+    # Assessment lineage is a historical snapshot. A source may have been
+    # withdrawn, rejected or reliability-contested since the assessment ran.
+    # Re-check its live state at review time so a caregiver cannot accidentally
+    # reaffirm a conclusion using evidence that is no longer eligible.
+    live_evidence = db.query(Evidence).filter(
+        Evidence.person_id == person_id,
+        Evidence.id.in_(normalized_evidence_ids or ["__no_evidence_selected__"]),
+    ).all()
+    live_by_id = {str(row.id): row for row in live_evidence}
+    missing_live_ids = sorted(set(normalized_evidence_ids) - set(live_by_id))
+    retired_live_ids = sorted(
+        evidence_id for evidence_id, row in live_by_id.items()
+        if str(row.evidence_status or row.epistemic_status or "").strip().casefold()
+        in RETIRED_EVIDENCE_STATUSES
+    )
+    review_rows = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == person_id,
+        EvidenceReviewRecord.evidence_id.in_(normalized_evidence_ids or ["__no_evidence_selected__"]),
+    ).all()
+    blocked_live_ids = sorted(
+        blocked_by_latest_source_reviews(review_rows, normalized_evidence_ids)
+    )
+    if missing_live_ids or retired_live_ids or blocked_live_ids:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Selected evidence is no longer eligible to support this review.",
+                "missing_evidence_ids": missing_live_ids,
+                "retired_evidence_ids": retired_live_ids,
+                "review_blocked_evidence_ids": blocked_live_ids,
+            },
         )
 
     latest = db.query(SignificanceAssessmentReviewEvent).filter(
