@@ -124,9 +124,10 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
         cutoff = instant - timedelta(days=21)
         eligible = []
         withdrawn_ids = set()
-        correction_data_by_target = {}
+        correction_markers = []
         for marker in event:
             marker_data = getattr(marker, "event_data", None)
+            marker_id = str(getattr(marker, "id", ""))
             if (
                 _enum_value(getattr(marker, "source", None)) == "caregiver_report"
                 and _enum_value(getattr(marker, "event_type", None)) == "capacity_check_in"
@@ -136,7 +137,12 @@ def _safe_adaptation_capacity(event, *, now: datetime | None = None) -> dict | N
                 if marker_data.get("report_action") == "withdraw":
                     withdrawn_ids.add(marker_data["target_event_id"])
                 elif marker_data.get("report_action") == "correct":
-                    correction_data_by_target[marker_data["target_event_id"]] = marker_data
+                    correction_markers.append((marker_data["target_event_id"], marker_id, marker_data))
+        correction_data_by_target = {
+            target_id: marker_data
+            for target_id, marker_id, marker_data in correction_markers
+            if marker_id not in withdrawn_ids
+        }
         for item in event:
             item_id = str(getattr(item, "id", ""))
             if item_id in withdrawn_ids:
