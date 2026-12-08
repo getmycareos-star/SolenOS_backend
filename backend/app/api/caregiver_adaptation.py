@@ -480,30 +480,69 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     if action is not None or target_event_id is not None:
         if payload.event_type != "capacity_check_in" or payload.source != "caregiver_report" or action not in {"correct", "withdraw"} or not target_event_id:
             raise HTTPException(status_code=422, detail="This report correction is not supported.")
-        if db.get_bind().dialect.name == "postgresql":
-            # Serialize lifecycle writes for this exact report so concurrent
-            # correction/withdrawal requests cannot both pass the duplicate check.
-            lifecycle_lock_key = f"caregiver-capacity-report:{person_id}:{caregiver_id}:{target_event_id}"
-            db.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
-                {"lock_key": lifecycle_lock_key},
-            )
         target = db.query(CaregiverAdaptationEvent).filter_by(
             id=str(target_event_id), person_id=person_id, caregiver_id=caregiver_id,
             event_type="capacity_check_in", source="caregiver_report",
         ).first()
         if target is None or (isinstance(target.event_data, dict) and target.event_data.get("report_action") == "withdraw"):
             raise HTTPException(status_code=404, detail="The report could not be found.")
+
+        def _capacity_report_root(report):
+            current = report
+            seen_ids = set()
+            while isinstance(getattr(current, "event_data", None), dict):
+                data = current.event_data
+                if data.get("report_action") != "correct":
+                    break
+                parent_id = data.get("target_event_id")
+                if not isinstance(parent_id, str) or parent_id in seen_ids:
+                    break
+                seen_ids.add(parent_id)
+                parent = db.query(CaregiverAdaptationEvent).filter_by(
+                    id=parent_id, person_id=person_id, caregiver_id=caregiver_id,
+                    event_type="capacity_check_in", source="caregiver_report",
+                ).first()
+                if parent is None:
+                    break
+                current = parent
+            return current
+
+        root_target = _capacity_report_root(target)
+        lifecycle_lock_key = f"caregiver-capacity-report:{person_id}:{caregiver_id}:{root_target.id}"
+        if db.get_bind().dialect.name == "postgresql":
+            # Serialize lifecycle writes across the entire correction chain.
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+                {"lock_key": lifecycle_lock_key},
+            )
+        # Re-read after taking the root lock so concurrent correction and
+        # withdrawal requests observe the committed chain before proceeding.
+        target = db.query(CaregiverAdaptationEvent).filter_by(
+            id=str(target_event_id), person_id=person_id, caregiver_id=caregiver_id,
+            event_type="capacity_check_in", source="caregiver_report",
+        ).first()
+        if target is None or (isinstance(target.event_data, dict) and target.event_data.get("report_action") == "withdraw"):
+            raise HTTPException(status_code=404, detail="The report could not be found.")
+        root_target = _capacity_report_root(target)
+        root_withdrawal = db.query(CaregiverAdaptationEvent).filter(
+            CaregiverAdaptationEvent.person_id == person_id,
+            CaregiverAdaptationEvent.caregiver_id == caregiver_id,
+            CaregiverAdaptationEvent.event_data["target_event_id"].as_string() == str(root_target.id),
+        ).all()
+        if any(
+            isinstance(item.event_data, dict) and item.event_data.get("report_action") == "withdraw"
+            for item in root_withdrawal
+        ):
+            raise HTTPException(status_code=409, detail="That report has already been withdrawn.")
+
+        lifecycle_target_id = str(root_target.id) if action == "withdraw" else str(target.id)
         existing_marker = db.query(CaregiverAdaptationEvent).filter(
             CaregiverAdaptationEvent.person_id == person_id,
             CaregiverAdaptationEvent.caregiver_id == caregiver_id,
-            CaregiverAdaptationEvent.event_data["target_event_id"].as_string() == str(target_event_id),
+            CaregiverAdaptationEvent.event_data["target_event_id"].as_string() == lifecycle_target_id,
         ).first()
         if existing_marker is not None:
             marker_data = existing_marker.event_data if isinstance(existing_marker.event_data, dict) else {}
-            # A root report may be withdrawn after one or more corrections; this
-            # withdraws the complete chain. Corrections cannot be stacked onto
-            # an already corrected source; correct the latest active version.
             if action == "correct" or marker_data.get("report_action") == "withdraw":
                 raise HTTPException(status_code=409, detail="That report has already been corrected or withdrawn. Review the latest report instead.")
         if action == "withdraw" and set(payload.event_data) != {"capacity", "report_action", "target_event_id"}:
@@ -515,10 +554,13 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
         raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
     if occurred_at > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise HTTPException(status_code=422, detail="An update cannot be dated in the future.")
+    event_data = dict(payload.event_data)
+    if action is not None:
+        event_data["target_event_id"] = lifecycle_target_id
     event = CaregiverAdaptationEvent(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
         event_type=payload.event_type, source=payload.source,
-        event_data=payload.event_data, occurred_at=occurred_at,
+        event_data=event_data, occurred_at=occurred_at,
     )
     db.add(event)
     db.commit()
