@@ -1,9 +1,9 @@
 """Provision and revoke individual learning reviewer credentials.
 
 Run only from a trusted operator shell with the intended DATABASE_URL:
-  python scripts/manage_learning_reviewers.py create --reviewer-id alice --role reviewer --expires-days 90
-  python scripts/manage_learning_reviewers.py revoke --credential-id <id>
-  python scripts/manage_learning_reviewers.py revoke --reviewer-id alice
+  python scripts/manage_learning_reviewers.py create --reviewer-id alice --role reviewer --expires-days 90 --confirm-database solenos --operator-id david
+  python scripts/manage_learning_reviewers.py revoke --credential-id <id> --confirm-database solenos --operator-id david
+  python scripts/manage_learning_reviewers.py revoke --reviewer-id alice --confirm-database solenos --operator-id david
 
 The raw token is printed once and is never stored. Only its SHA-256 hash is persisted.
 """
