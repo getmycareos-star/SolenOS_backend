@@ -510,7 +510,7 @@ def _proposal(aggregate_id, **overrides):
 
 
 def _evidence(**overrides):
-    ev = {"repository": "getmycareos-star/SolenOS_backend", "commit_sha": SHA, "workflow_name": "Postgres migration validation",
+    ev = {"repository": "getmycareos-star/SolenOS_backend", "commit_sha": SHA, "workflow_name": "Backend tests — main validation",
           "workflow_run_id": 123456789, "run_conclusion": "success",
           "completed_at": datetime.now(timezone.utc).isoformat(),
           "tests": [{"test_id": "backend/tests/test_learning_maintenance_postgres.py::test_experiment_lifecycle", "outcome": "passed"}]}
@@ -518,7 +518,17 @@ def _evidence(**overrides):
     return ev
 
 
-def test_experiment_lifecycle_invariants_and_audit(reviewer):
+def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
+    from app.api import learning_system
+    monkeypatch.setattr(
+        learning_system, "verify_github_actions_evidence",
+        lambda evidence, required: {
+            "verified": True, "repository": evidence.repository,
+            "workflow_name": evidence.workflow_name, "workflow_run_id": evidence.workflow_run_id,
+            "commit_sha": evidence.commit_sha, "verified_test_count": len(required),
+            "verified_test_ids": required,
+        },
+    )
     client = TestClient(app)
     _seed_people(client, 5)
     maint.run_maintenance_job("aggregation", trigger="test")
@@ -576,6 +586,7 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer):
     with SessionLocal() as db:
         row = db.query(LearningImprovement).filter_by(id=pid).one()
         assert row.baseline_sha256 == baseline_hash and row.verification_evidence["commit_sha"] == SHA
+        assert row.verification_evidence["github_verification"]["verified"] is True
         assert row.approved_by == "ci-maintenance-reviewer" and row.approved_at is not None
         actions = [a.action for a in db.query(AuditLogEvent).filter_by(target_id=pid).all()]
         assert actions.count("learning.improvement_updated") == 3 and "learning.improvement_proposed" in actions
