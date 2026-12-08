@@ -268,7 +268,7 @@ async def learning_maintenance_loop():
     while True:
         started = datetime.now(timezone.utc)
         try:
-            results = await asyncio.to_thread(run_all_maintenance)
+            results = await asyncio.to_thread(run_all_maintenance, enforce_activation=True)
             failed = [r for r in results if r["status"] == "failed"]
             await asyncio.to_thread(
                 record_worker_heartbeat, "learning_maintenance",
@@ -376,9 +376,9 @@ async def lifespan(app: FastAPI):
         tasks.append(app.state.correction_recovery_task)
         app.state.privacy_export_expiry_task = asyncio.create_task(privacy_export_expiry_loop())
         tasks.append(app.state.privacy_export_expiry_task)
-        from app.services.learning_maintenance import maintenance_enabled
+        from app.services.learning_maintenance import maintenance_runtime_ready
         app.state.learning_maintenance_task = None
-        if maintenance_enabled():
+        if maintenance_runtime_ready():
             app.state.learning_maintenance_task = asyncio.create_task(learning_maintenance_loop())
             tasks.append(app.state.learning_maintenance_task)
         else:
