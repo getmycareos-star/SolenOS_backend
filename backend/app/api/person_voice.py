@@ -337,12 +337,12 @@ def create_person_voice_decision_record(
             "person_expression": (payload.person_expression or "").strip() or None,
             "communication_method": (
                 payload.communication_method
-                if payload.source_kind == "direct_expression" and payload.communication_method != "not_recorded"
+                if payload.source_kind in {"direct_expression", "historical_person_statement"} and payload.communication_method != "not_recorded"
                 else None
             ),
             "support_provided": (
                 (payload.support_provided or "").strip() or None
-                if payload.source_kind == "direct_expression" else None
+                if payload.source_kind in {"direct_expression", "historical_person_statement"} else None
             ),
             "outcome": payload.outcome,
             "relationship_to_wishes": payload.relationship_to_wishes,
