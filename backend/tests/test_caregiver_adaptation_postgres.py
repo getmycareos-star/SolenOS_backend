@@ -939,6 +939,47 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert time_estimate.json()["supervision_hours_per_week"] == 4
     assert time_estimate.json()["allocation_percent"] == 100
     assert time_estimate.json()["allocated_weekly_minutes"] == 140
+
+    joint_responsibility = client.post(
+        "/api/v1/caregiver-responsibilities",
+        headers=first_headers,
+        json={
+            "person_id": first_session["person"]["id"],
+            "caregiver_id": first_session["caregiver"]["id"],
+            "responsibility_type": "Shared evening supervision",
+            "scope": "Shared with another caregiver",
+            "effective_start": datetime.now(timezone.utc).isoformat(),
+            "status": "joint",
+            "acceptance_status": "explicit",
+            "assignment_source": "caregiver_self_reported",
+            "is_joint": True,
+        },
+    )
+    assert joint_responsibility.status_code == 200, joint_responsibility.text
+    joint_id = joint_responsibility.json()["id"]
+    missing_joint_allocation = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{joint_id}/time-estimates",
+        headers=first_headers,
+        json={
+            "estimated_minutes_per_occurrence": 30,
+            "estimated_occurrences_per_week": 7,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert missing_joint_allocation.status_code == 422
+    joint_estimate = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{joint_id}/time-estimates",
+        headers=first_headers,
+        json={
+            "estimated_minutes_per_occurrence": 30,
+            "estimated_occurrences_per_week": 7,
+            "allocation_percent": 40,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert joint_estimate.status_code == 201, joint_estimate.text
+    assert joint_estimate.json()["estimated_weekly_minutes"] == 210
+    assert joint_estimate.json()["allocated_weekly_minutes"] == 84
     itemized = client.get(
         "/api/v1/caregiver/adaptation/responsibility-time-estimates",
         headers=first_headers,
