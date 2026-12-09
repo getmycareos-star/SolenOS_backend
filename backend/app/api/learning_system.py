@@ -149,7 +149,7 @@ def _adaptation_version_at(db, person_id: str, caregiver_id: str, occurred_at: d
         CaregiverAdaptationRevision.version.desc(),
     ).first()
     if revision is not None:
-        return int(revision.version)
+        return int(revision.preference_version)
     profile = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
