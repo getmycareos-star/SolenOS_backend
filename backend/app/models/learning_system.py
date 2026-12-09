@@ -157,3 +157,45 @@ class LearningReviewerCredential(Base):
     expires_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     last_used_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class LearningChangeExecution(Base):
+    """Separately governed implementation and release authorization for a verified improvement."""
+    __tablename__ = "learning_change_executions"
+    __table_args__ = (
+        UniqueConstraint("improvement_id", name="uq_learning_change_execution_improvement"),
+        Index("ix_learning_change_execution_release_status", "release_status", "created_at"),
+        CheckConstraint(
+            "change_class IN ('retrieval','workflow','software','governance','observability')",
+            name="ck_learning_change_execution_class",
+        ),
+        CheckConstraint(
+            "release_status IN ('not_authorized','authorized','rollback_required','rolled_back')",
+            name="ck_learning_change_execution_release_status",
+        ),
+        CheckConstraint(
+            "rollback_status IN ('not_started','required','in_progress','verified')",
+            name="ck_learning_change_execution_rollback_status",
+        ),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    improvement_id = Column(String(36), ForeignKey("learning_improvements.id", ondelete="RESTRICT"), nullable=False)
+    change_class = Column(String(32), nullable=False)
+    root_cause_summary = Column(Text, nullable=False)
+    affected_components = Column(JSON, nullable=False, default=list)
+    implementation_spec = Column(Text, nullable=False)
+    affected_quality_contracts = Column(JSON, nullable=False, default=list)
+    required_test_nodes = Column(JSON, nullable=False, default=list)
+    rollback_plan = Column(Text, nullable=False)
+    implementation_commit_sha = Column(String(40), nullable=True)
+    implementation_recorded_by = Column(String(120), nullable=True)
+    implementation_recorded_at = Column(DateTime(timezone=True), nullable=True)
+    release_status = Column(String(24), nullable=False, default="not_authorized", server_default="not_authorized")
+    release_approved_by = Column(String(120), nullable=True)
+    release_approved_at = Column(DateTime(timezone=True), nullable=True)
+    rollback_status = Column(String(24), nullable=False, default="not_started", server_default="not_started")
+    rollback_note = Column(Text, nullable=True)
+    rollback_recorded_by = Column(String(120), nullable=True)
+    rollback_recorded_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
