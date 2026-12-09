@@ -193,7 +193,7 @@ class CaregiverHandoff(Base):
             name="ck_caregiver_handoff_kind",
         ),
         CheckConstraint(
-            "(handoff_kind = 'respite' AND support_scope IN ('night_supervision','daily_care','personal_care','medication_support','transport','appointment_support','other') AND planned_duration_hours BETWEEN 1 AND 168) OR "
+            "(handoff_kind = 'respite' AND support_scope IS NOT NULL AND support_scope IN ('night_supervision','daily_care','personal_care','medication_support','transport','appointment_support','other') AND planned_duration_hours IS NOT NULL AND planned_duration_hours BETWEEN 1 AND 168) OR "
             "(handoff_kind = 'responsibility' AND support_scope IS NULL AND planned_duration_hours IS NULL)",
             name="ck_caregiver_handoff_respite_fields",
         ),
