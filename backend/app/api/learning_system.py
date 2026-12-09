@@ -127,7 +127,10 @@ def _properties(value):
     result = {}
     for key, item in value.items():
         if key not in PROPERTIES: raise HTTPException(status_code=422, detail="Unsupported usage event property.")
-        if isinstance(item, bool): result[key] = item
+        if isinstance(item, bool):
+            if key == "task_elapsed_ms":
+                raise HTTPException(status_code=422, detail="Task elapsed time must be an integer duration.")
+            result[key] = item
         elif isinstance(item, int) and (
             (-100000 <= item <= 100000 and key != "task_elapsed_ms")
             or (key == "task_elapsed_ms" and 0 <= item <= 1800000)
@@ -474,7 +477,11 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             if has_task_key != has_task_instance:
                 raise HTTPException(status_code=422, detail="Measured task events need both a task type and task reference.")
             if has_task_instance and item.event_name not in {"workflow_started", "workflow_completed", "save_failed"}:
-                raise HTTPException(status_code=422, detail="Task timing references are only valid on workflow start and completion.")
+                raise HTTPException(status_code=422, detail="Task timing references are only valid on workflow start and terminal outcomes.")
+            if "task_elapsed_ms" in properties and (
+                not has_task_instance or item.event_name not in {"workflow_completed", "save_failed"}
+            ):
+                raise HTTPException(status_code=422, detail="Task elapsed time requires a correlated terminal task outcome.")
             if has_task_instance and (
                 not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", str(properties["task_key"]))
                 or not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", str(properties["task_instance_id"]))
