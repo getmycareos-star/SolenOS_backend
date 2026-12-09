@@ -1663,6 +1663,7 @@ def test_person_understanding_dependency_version_vector_is_deterministic_and_con
     first_manifest = first["dependency_manifest"]
     assert first_manifest["snapshot_kind"] == "ephemeral_retrieval_version_vector"
     assert first_manifest["status"] == "complete"
+    assert first_manifest["version_vector"]["personal_monitoring_taxonomy"] == "personal-monitoring-taxonomy.v2-personhood-behaviour"
     assert first_manifest["dependency_snapshot_sha256"] == second["dependency_manifest"]["dependency_snapshot_sha256"]
     other_caregiver = build_person_understanding_projection(
         **{**kwargs, "caregiver_id": "caregiver-2"}
