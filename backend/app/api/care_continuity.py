@@ -249,6 +249,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             "retrieval_complete": quality.get("retrieval_complete", False),
             "baseline_retrieval_complete": quality.get("baseline_retrieval_complete", False),
             "baseline_source_status": quality.get("baseline_source_status"),
+            "personhood_record_count": quality.get("personhood_record_count", 0),
             "history_coverage": quality.get("history_coverage"),
             "missing_information_count": quality.get("missing_information_count", 0),
             "conflict_count": quality.get("conflict_count", 0),
