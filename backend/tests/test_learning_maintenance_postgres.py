@@ -875,7 +875,7 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
             baseline_metrics={"failure_rate_pct": 12, "source_event_count": 8, "source_distinct_people": 5},
             result_metrics={"failure_rate_pct": 4}, reviewer_id="ci-maintenance-reviewer",
             verification_note="Verified in PostgreSQL regression testing.",
-            verification_evidence={"tests": [{"test_id": test_node, "outcome": "passed"}]},
+            verification_evidence={"commit_sha": SHA, "github_verification": {"verified": True}, "tests": [{"test_id": test_node, "outcome": "passed"}]},
             baseline_sha256="b" * 64, verified_at=NOW,
         )
         db.add(improvement)
