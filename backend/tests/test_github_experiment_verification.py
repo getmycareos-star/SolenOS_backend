@@ -128,6 +128,27 @@ def test_github_evidence_rejects_untrusted_workflow_run(mutation):
             )
 
 
+def test_github_evidence_rejects_report_built_from_different_registry():
+    evidence = _evidence()
+    report = _report()
+    report["quality_contract_register_sha256"] = "0" * 64
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("quality-test-results.json", json.dumps(report))
+    with patch(
+        "app.services.github_experiment_verification._api_json",
+        side_effect=_api_responses(),
+    ), patch(
+        "app.services.github_experiment_verification._artifact_zip",
+        return_value=buffer.getvalue(),
+    ):
+        with pytest.raises(GitHubEvidenceError, match="different quality-contract registry"):
+            verify_github_actions_evidence(
+                evidence,
+                ["backend/tests/test_learning_maintenance_postgres.py::test_retention"],
+            )
+
+
 def test_github_evidence_rejects_test_not_present_or_not_passed():
     evidence = _evidence()
     report = _report()
