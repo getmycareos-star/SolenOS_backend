@@ -44,10 +44,11 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
                 'caregiver_adaptation_revisions',
                 'caregiver_availability_reports',
                 'caregiver_workflow_baselines',
-                'caregiver_responsibility_time_estimates'
+                'caregiver_responsibility_time_estimates',
+                'caregiver_appointment_coverage_events'
             )
         """)).all()
-        assert len(secured) == 6
+        assert len(secured) == 7
         assert all(row.relrowsecurity and row.relforcerowsecurity for row in secured)
         policies = connection.execute(text("""
             SELECT tablename FROM pg_policies
@@ -58,7 +59,8 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
                 'caregiver_adaptation_revisions_scope_policy',
                 'caregiver_availability_reports_scope_policy',
                 'caregiver_workflow_baselines_scope_policy',
-                'caregiver_responsibility_time_estimates_scope'
+                'caregiver_responsibility_time_estimates_scope',
+                'caregiver_appointment_coverage_person_scope'
             )
         """)).scalars().all()
         assert set(policies) == {
@@ -68,6 +70,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
             "caregiver_availability_reports",
             "caregiver_workflow_baselines",
             "caregiver_responsibility_time_estimates",
+            "caregiver_appointment_coverage_events",
         }
 
     suffix = uuid.uuid4().hex[:10]
