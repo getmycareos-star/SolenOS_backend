@@ -816,6 +816,53 @@ def respond_to_appointment_coverage(
     return {"id": row.id, "appointment_id": appointment_id, "coverage_role": row.coverage_role, "status": row.event_action}
 
 
+@router.post("/caregiver/adaptation/appointments/{appointment_id}/coverage/{coverage_event_id}/complete", status_code=201)
+def complete_appointment_coverage(
+    appointment_id: str, coverage_event_id: str, request: Request, db: Session = Depends(get_db),
+):
+    person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    source = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.id == coverage_event_id,
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
+    ).first()
+    if source is None:
+        raise HTTPException(status_code=404, detail="The appointment coverage record was not found for this caregiver.")
+    lock_key = f"appointment-coverage:{person_id}:{appointment_id}:{actor_id}:{source.coverage_role}"
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+            {"lock_key": lock_key},
+        )
+    latest = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
+        CaregiverAppointmentCoverageEvent.coverage_role == source.coverage_role,
+    ).order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+        CaregiverAppointmentCoverageEvent.id.desc(),
+    ).first()
+    if latest is None or latest.id != source.id or source.event_action != "accepted":
+        raise HTTPException(status_code=409, detail="Only the current accepted coverage role can be marked complete.")
+    row = CaregiverAppointmentCoverageEvent(
+        id=str(uuid.uuid4()), person_id=person_id, appointment_id=appointment_id,
+        assigned_caregiver_id=actor_id, actor_caregiver_id=actor_id,
+        event_action="completed", coverage_role=source.coverage_role,
+        effective_from=source.effective_from, timezone=source.timezone,
+        provenance="explicit_assigned_caregiver_reported_completion",
+    )
+    db.add(row)
+    db.commit()
+    return {
+        "id": row.id, "appointment_id": appointment_id,
+        "coverage_role": row.coverage_role, "status": row.event_action,
+        "completion_evidence_status": "caregiver_reported_not_independently_verified",
+    }
+
+
 @router.post("/caregiver/adaptation/appointments/{appointment_id}/coverage/{coverage_event_id}/withdraw", status_code=201)
 def withdraw_appointment_coverage(
     appointment_id: str, coverage_event_id: str, request: Request, db: Session = Depends(get_db),
@@ -953,7 +1000,9 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         statuses = {row["status"] for row in records}
         if not records:
             coverage_status = "no_explicit_coverage_record"
-        elif "accepted" in statuses or "completed" in statuses:
+        elif "completed" in statuses:
+            coverage_status = "some_coverage_completed"
+        elif "accepted" in statuses:
             coverage_status = "some_coverage_accepted"
         elif "proposed" in statuses:
             coverage_status = "awaiting_confirmation"
