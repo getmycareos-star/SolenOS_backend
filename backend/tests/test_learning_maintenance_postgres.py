@@ -1200,3 +1200,28 @@ def test_production_direct_proposal_path_requires_accepted_decision_route(review
     )
     assert response.status_code == 409
     assert "accepted Improvement Decision" in response.json()["detail"]
+
+
+
+def test_k_anonymous_recurrence_signals_feed_decision_assessment():
+    client = TestClient(app)
+    people = _seed_people(client, 5, workflow="documents", name="api_write_failed")
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        for created, _ in people:
+            _insert_event(db, created, now + timedelta(seconds=1), workflow="documents", name="api_write_failed")
+            _insert_event(db, created, now + timedelta(seconds=2), workflow="documents", name="api_write_failed")
+        db.commit()
+
+    result = maint.run_maintenance_job("aggregation", trigger="recurrence-decision-test")
+    assert result["status"] == "succeeded", result
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).filter_by(
+            workflow="documents", event_name="recurrence_api_write_failed",
+        ).one()
+        assert aggregate.distinct_people == 5
+        assert aggregate.event_count == 15
+        decision = db.query(LearningDecision).filter_by(aggregate_id=aggregate.id).one()
+        assert decision.weakness_type == "write_reliability"
+        assert decision.evidence_snapshot["source_kind"] == "caregiver_recurrence_aggregate"
+        assert decision.impact_assessment["measured_caregiver_impact"] is False
