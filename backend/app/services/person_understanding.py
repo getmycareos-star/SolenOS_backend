@@ -161,7 +161,7 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "information_visibility": row.get("information_visibility"),
         "is_promoted_to_shared": row.get("is_promoted_to_shared"),
         "promoted_at": row.get("promoted_at"),
-        "promoted_by_caregiver_id": row.get("promoted_by_caregiver_id"),
+        "promotion_attributed": bool(row.get("promoted_by_caregiver_id")),
         # Preserve the fact that a source was attributed without carrying
         # caregiver account identifiers into the derived person projection.
         "reporter_attributed": bool(row.get("reported_by") or row.get("recorded_by")),
