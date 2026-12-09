@@ -691,6 +691,7 @@ def list_learning_improvements(
             "approved_by": row.approved_by, "approved_at": row.approved_at,
             "verification_evidence": row.verification_evidence,
             "evidence_binding_sha256": row.evidence_binding_sha256,
+            "design_gaps": design_gaps(row),
             "created_at": row.created_at, "verified_at": row.verified_at,
         } for row in rows],
     }
