@@ -312,11 +312,21 @@ def build_person_understanding_projection(
         )
 
     history_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
+    baseline_source_coverage = baseline_understanding.get("source_coverage")
+    if not isinstance(baseline_source_coverage, dict):
+        baseline_source_coverage = {}
+    baseline_source_status = baseline_source_coverage.get("baseline_records")
+    baseline_understanding_status = baseline_understanding.get("status", "unknown")
+    baseline_retrieval_complete = (
+        baseline_understanding_status not in {"partial", "unavailable", "failed"}
+        and baseline_source_status not in {"partial", "unavailable", "failed"}
+    )
     retrieval_complete = (
         historical.get("retrieval_status") == "available"
         and history_coverage.get("retrieval_scan_complete") is True
         and history_coverage.get("retrieval_projection_complete") is True
         and history_coverage.get("historical_projection_complete") is True
+        and baseline_retrieval_complete
     )
     any_dimension_data = False
     for name, projection in dimensions.items():
@@ -697,6 +707,8 @@ def build_person_understanding_projection(
         "unclassified_records": unclassified[:40],
         "quality": {
             "retrieval_complete": retrieval_complete,
+            "baseline_retrieval_complete": baseline_retrieval_complete,
+            "baseline_source_status": baseline_source_status,
             "history_coverage": historical.get("coverage", {}).get("history_coverage") if isinstance(historical.get("coverage"), dict) else None,
             "source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
             "missing_information_count": len(_rows(historical.get("missing_information"))),
