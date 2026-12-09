@@ -1577,3 +1577,76 @@ def test_claim_type_and_assertion_kind_contribute_explicit_dimension_classificat
     assert result["dimensions"]["physical_condition"]["evidence"][0]["record_id"] == "sleep-claim"
     assert result["dimensions"]["mobility"]["evidence"][0]["record_id"] == "mobility-assertion"
     assert result["dimensions"]["daily_function_independence"]["evidence"][0]["record_id"] == "mobility-assertion"
+
+
+
+def test_person_understanding_dependency_version_vector_is_deterministic_and_content_free():
+    historical = {
+        "retrieval_status": "available",
+        "coverage": {
+            "retrieval_scan_complete": True,
+            "retrieval_projection_complete": True,
+            "historical_projection_complete": True,
+            "history_coverage": "complete",
+        },
+        "reproducibility": {
+            "algorithm_version": "historical-understanding.test",
+            "source_snapshot_sha256": "a" * 64,
+            "source_manifest": {
+                "assertions": {
+                    "status": "available",
+                    "record_count": 2,
+                    "sha256": "b" * 64,
+                    "records": [{"record_id": "private-id", "sha256": "c" * 64}],
+                },
+            },
+        },
+        "personal_baseline_understanding": {},
+        "evidence": [{
+            "record_id": "evidence-1",
+            "subject_type": "mobility",
+            "content": "PRIVATE CARE DETAIL THAT MUST NOT APPEAR IN THE MANIFEST",
+        }],
+    }
+    functional = {
+        "person_id": "person-1",
+        "version": "functional-independence.test",
+        "retrieval_status": "available",
+        "history_complete": True,
+        "profiles": [],
+    }
+    wellbeing = {
+        "version": "wellbeing.test",
+        "status": "available",
+        "history_complete": True,
+        "observations": [],
+        "patterns": [],
+    }
+    kwargs = {
+        "person_id": "person-1",
+        "historical_understanding": historical,
+        "functional_independence": functional,
+        "wellbeing_intelligence": wellbeing,
+    }
+    first = build_person_understanding_projection(**kwargs)
+    second = build_person_understanding_projection(**kwargs)
+    first_manifest = first["dependency_manifest"]
+    assert first_manifest["snapshot_kind"] == "ephemeral_retrieval_version_vector"
+    assert first_manifest["status"] == "complete"
+    assert first_manifest["dependency_snapshot_sha256"] == second["dependency_manifest"]["dependency_snapshot_sha256"]
+    assert first_manifest["historical_sources"]["assertions"]["sha256"] == "b" * 64
+    assert "PRIVATE CARE DETAIL" not in str(first_manifest)
+    assert "private-id" not in str(first_manifest)
+
+    changed_history = {
+        **historical,
+        "evidence": [{
+            "record_id": "evidence-1",
+            "subject_type": "mobility",
+            "content": "A corrected source detail.",
+        }],
+    }
+    changed = build_person_understanding_projection(
+        **{**kwargs, "historical_understanding": changed_history}
+    )
+    assert changed["dependency_manifest"]["dependency_snapshot_sha256"] != first_manifest["dependency_snapshot_sha256"]
