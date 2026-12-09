@@ -87,14 +87,23 @@ class CaregiverResponsibility(Base):
 class CaregiverResponsibilityTimeEstimate(Base):
     __tablename__ = "caregiver_responsibility_time_estimates"
     __table_args__ = (
+        CheckConstraint("report_action IN ('report', 'withdraw')", name="ck_caregiver_resp_time_action"),
         CheckConstraint(
-            "allocation_percent IS NULL OR allocation_percent BETWEEN 0 AND 100",
-            name="ck_caregiver_resp_time_allocation_percent",
+            "(estimated_minutes_per_occurrence IS NULL AND estimated_occurrences_per_week IS NULL) OR "
+            "(estimated_minutes_per_occurrence BETWEEN 1 AND 1440 AND estimated_occurrences_per_week BETWEEN 0 AND 168)",
+            name="ck_caregiver_resp_time_duration_frequency",
         ),
         CheckConstraint(
-            "report_action = 'report' OR allocation_percent IS NULL",
-            name="ck_caregiver_resp_time_withdrawal_allocation",
+            "supervision_hours_per_week IS NULL OR supervision_hours_per_week BETWEEN 0 AND 168",
+            name="ck_caregiver_resp_time_supervision_hours",
         ),
+        CheckConstraint(
+            "(report_action = 'report' AND (estimated_minutes_per_occurrence IS NOT NULL OR supervision_hours_per_week IS NOT NULL)) OR "
+            "(report_action = 'withdraw' AND estimated_minutes_per_occurrence IS NULL AND estimated_occurrences_per_week IS NULL AND supervision_hours_per_week IS NULL)",
+            name="ck_caregiver_resp_time_action_payload",
+        ),
+        CheckConstraint("allocation_percent IS NULL OR allocation_percent BETWEEN 0 AND 100", name="ck_caregiver_resp_time_allocation_percent"),
+        CheckConstraint("report_action = 'report' OR allocation_percent IS NULL", name="ck_caregiver_resp_time_withdrawal_allocation"),
     )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
