@@ -194,3 +194,14 @@ The reviewer console proxy explicitly allowlists these routes. The console suppo
 ### Verification
 
 The decision engine has unit tests for deterministic scoring, severity/breadth ordering, success-event exclusion, k-anonymity and freshness, human-correction caution, and explicit evidence gaps. PostgreSQL integration tests cover assessment, reviewer dispositions, proposal conversion and blocking proposal creation after a population-digest change with unchanged counts. The frontend Ops Console verification covers the decision proxy allowlist and decision-review actions. These tests are registered in `backend/quality/quality_contracts.json`; exact-commit CI evidence remains the authority for pass/fail status.
+
+
+### Impact assessment and outcome memory
+
+Each decision now stores a separate structured impact assessment from `app/services/learning_impact_assessment.py`. It distinguishes potential consequence class and severity from observed event reach. It separately labels caregiver-reported usability/burden categories, behavior proxies, and evidence that was not observed. It always records that caregiver impact and causal effect have not been established from telemetry alone, together with the missing measurements.
+
+The reviewer endpoint `GET /api/v1/learning/decisions/memory` returns linked prior interventions, their original hypotheses, baselines, measured results, verification notes and outcome classifications. A verified outcome means the declared success criteria and exact-commit CI evidence passed; a rejected or stopped proposal is not automatically classified as a measured product failure. The frontend reviewer console displays this history. No care-recipient or caregiver identifiers are returned.
+
+### Success-criteria enforcement
+
+Before an improvement can become verified, the backend evaluates every declared success criterion against the immutable baseline and submitted result metrics. Supported criteria are relative reduction/improvement percentages and absolute `_at_most` / `_at_least` thresholds. Missing, unsupported, non-numeric, or zero-baseline relative metrics fail closed. Guardrails, stop conditions and exact-commit GitHub Actions verification are still independently required. A passing test run alone cannot satisfy an unmet product outcome.
