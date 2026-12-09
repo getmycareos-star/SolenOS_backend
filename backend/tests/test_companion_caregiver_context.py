@@ -207,10 +207,10 @@ def test_demand_reconciliation_distinguishes_handoff_acceptance_and_open_coverag
         {"state": "increasing_strain", "evidence": {"partial": False}},
         [], [],
         handoff_records=[
-            SimpleNamespace(acceptance_status="accepted", is_completed=False),
-            SimpleNamespace(acceptance_status="unconfirmed", is_completed=False),
-            SimpleNamespace(acceptance_status="failed", is_completed=False),
-            SimpleNamespace(acceptance_status="executed", is_completed=True),
+            SimpleNamespace(acceptance_status="accepted", is_completed=False, from_caregiver_id="caregiver-a", to_caregiver_id="caregiver-b"),
+            SimpleNamespace(acceptance_status="unconfirmed", is_completed=False, from_caregiver_id="caregiver-a", to_caregiver_id="caregiver-c"),
+            SimpleNamespace(acceptance_status="failed", is_completed=False, from_caregiver_id="caregiver-b", to_caregiver_id="caregiver-a"),
+            SimpleNamespace(acceptance_status="executed", is_completed=True, from_caregiver_id="caregiver-c", to_caregiver_id="caregiver-a"),
         ],
         responsibility_gaps=[
             SimpleNamespace(status="open"),
@@ -218,9 +218,14 @@ def test_demand_reconciliation_distinguishes_handoff_acceptance_and_open_coverag
             SimpleNamespace(status="resolved"),
         ],
         handoffs_truncated=True,
+        caregiver_profile_id="caregiver-a",
         now=datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc),
     )
     assert result["accepted_or_executed_handoffs"] == 2
+    assert result["accepted_outgoing_handoffs"] == 1
+    assert result["accepted_incoming_handoffs"] == 1
+    assert result["pending_outgoing_handoffs"] == 1
+    assert result["pending_incoming_handoffs"] == 0
     assert result["pending_handoffs"] == 1
     assert result["rejected_or_failed_handoffs"] == 1
     assert result["completed_handoffs"] == 1
