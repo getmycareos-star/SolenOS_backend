@@ -1545,3 +1545,35 @@ def test_person_understanding_filters_explicit_foreign_person_rows_across_nested
     assert "foreign-" not in str(projection)
     # The composer must not mutate caller-owned retrieval objects.
     assert len(wellbeing["patterns"][0]["records"]) == 2
+
+
+
+def test_claim_type_and_assertion_kind_contribute_explicit_dimension_classification():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "evidence": [
+                {
+                    "record_id": "sleep-claim",
+                    "claim_type": "sleep",
+                    "content": "Sleep was interrupted.",
+                },
+                {
+                    "record_id": "mobility-assertion",
+                    "assertion_kind": "mobility_assistance_required",
+                    "content": "Help was needed during a transfer.",
+                },
+            ],
+            "personal_baseline_understanding": {},
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert result["dimensions"]["physical_condition"]["evidence"][0]["record_id"] == "sleep-claim"
+    assert result["dimensions"]["mobility"]["evidence"][0]["record_id"] == "mobility-assertion"
+    assert result["dimensions"]["daily_function_independence"]["evidence"][0]["record_id"] == "mobility-assertion"
