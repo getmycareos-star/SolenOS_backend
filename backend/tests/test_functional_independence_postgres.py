@@ -243,15 +243,30 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 extraction_version="pue-functional-test-v1",
                 created_by_caregiver_id=foreign_caregiver_id,
             )
-            db.add_all([original, corrected, middle, later, retired, foreign])
+            # Capture the first source state, then apply a correction and
+            # later observations in the same PostgreSQL transaction. The PUE
+            # dependency fingerprint must change when the accepted source
+            # projection changes; superseded evidence must disappear.
+            db.add(original)
             db.flush()
+            context_before_correction = build_lcr_context(
+                db,
+                person_id,
+                caregiver_id=caregiver_id,
+                limit_per_source=1,
+            )
+            before_correction_fingerprint = context_before_correction["person_understanding"]["dependency_manifest"]["dependency_snapshot_sha256"]
 
+            db.add_all([corrected, middle, later, retired, foreign])
+            db.flush()
             context = build_lcr_context(
                 db,
                 person_id,
                 caregiver_id=caregiver_id,
                 limit_per_source=1,
             )
+            after_correction_fingerprint = context["person_understanding"]["dependency_manifest"]["dependency_snapshot_sha256"]
+            assert after_correction_fingerprint != before_correction_fingerprint
             functional = context["functional_independence"]
             pue_functional = context["person_understanding"]["functional_ability_intelligence"]
             profile = next(
@@ -281,6 +296,23 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             assert pue_functional["profiles"][0]["baseline"]["provisional"] is True
             assert pue_functional["overall_interpretation"]["unobserved_activities_are_unknown"] is True
             assert pue_functional["overall_interpretation"]["causation_assessed"] is False
+
+            # A later source withdrawal must invalidate the derived dependency
+            # fingerprint and remove the withdrawn observation from PUE.
+            later_evidence.evidence_status = "withdrawn"
+            db.flush()
+            after_withdrawal = build_lcr_context(
+                db,
+                person_id,
+                caregiver_id=caregiver_id,
+                limit_per_source=1,
+            )
+            assert after_withdrawal["person_understanding"]["dependency_manifest"]["dependency_snapshot_sha256"] != after_correction_fingerprint
+            withdrawn_profile = next(
+                item for item in after_withdrawal["functional_independence"]["profiles"]
+                if item["activity"] == "dressing"
+            )
+            assert later_evidence.id not in withdrawn_profile["evidence_ids"]
             db.rollback()
     finally:
         engine.dispose()
