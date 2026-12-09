@@ -841,6 +841,11 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         "relationship": (row.relationship or "not_recorded")[:60],
         "is_me": str(row.session_caregiver_id) == str(actor_id),
     } for row in profiles]
+    actor_can_manage_responsibilities = any(
+        str(grant.caregiver_id) == str(actor_id)
+        and caregiver_has_permission(grant, "manage_responsibilities")
+        for grant in grants[:100]
+    )
 
     coverage_rows = db.query(CaregiverAppointmentCoverageEvent).filter(
         CaregiverAppointmentCoverageEvent.person_id == person_id,
@@ -910,6 +915,7 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
     return {
         "items": items,
         "caregiver_options": caregiver_options,
+        "can_manage_responsibilities": actor_can_manage_responsibilities,
         "partial": bool(appointments_truncated or grants_truncated or profiles_truncated or coverage_truncated),
         "as_of": now.isoformat(),
         "window_days": 90,
