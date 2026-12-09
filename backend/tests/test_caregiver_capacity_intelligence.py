@@ -130,6 +130,22 @@ def test_withdrawal_marker_removes_target_from_current_assessment_without_mutati
     assert result["dimensions"]["sleep"]["status"] == "not_reported"
 
 
+def test_recent_correction_to_stale_root_is_honoured_without_resurrecting_stale_dimensions():
+    original = event(days_ago=60, sleep="severely_disrupted", available_time="very_limited")
+    original.id = "stale-original"
+    correction = event(days_ago=0, capacity="unknown", sleep="adequate")
+    correction.id = "recent-correction"
+    correction.event_data.update({
+        "report_action": "correct",
+        "target_event_id": "stale-original",
+    })
+    result = build_caregiver_capacity_assessment([original, correction], now=NOW)
+    assert result["dimensions"]["sleep"]["latest_value"] == "adequate"
+    assert result["dimensions"]["available_time"]["status"] == "not_reported"
+    assert result["state"] == "no_current_pressure_reported"
+    assert result["evidence"]["stale_events_excluded"] == 1
+
+
 def test_correction_marker_supersedes_original_and_contributes_corrected_answer():
     original = event(days_ago=2, sleep="severely_disrupted")
     original.id = "original-report"
