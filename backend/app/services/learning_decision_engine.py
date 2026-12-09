@@ -7,16 +7,20 @@ k-anonymous aggregates and never reads care-record content.
 from __future__ import annotations
 
 import math
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
+from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.models.learning_system import LearningAggregate, LearningImprovement
+from app.models.learning_system import LearningAggregate
 from app.models.learning_decision import LearningDecision
 
 ALGORITHM_VERSION = "improvement-decision-v1"
 MIN_DISTINCT_PEOPLE = 5
 WINDOW_DAYS = 30
+_DECISION_ASSESSMENT_LOCK_KEY = 7_201_003
 
 # Severity is a review-priority rubric, not an assertion that the event caused harm.
 _EVENT_PROFILES = {
@@ -111,6 +115,8 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
     is preserved; changes to source evidence invalidate the prior disposition.
     """
     now = now or datetime.now(timezone.utc)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": _DECISION_ASSESSMENT_LOCK_KEY})
     since = now - timedelta(days=WINDOW_DAYS)
     aggregates = db.query(LearningAggregate).filter(
         LearningAggregate.window_end >= since,
@@ -124,27 +130,30 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
             skipped += 1
             continue
         fingerprint = f"{ALGORITHM_VERSION}:{aggregate.fingerprint}"
-        row = db.query(LearningDecision).filter_by(fingerprint=fingerprint).with_for_update().first()
         snapshot = result["evidence_snapshot"]
+        dimensions = {k: result[k] for k in ("severity_rubric", "recurrence_points", "breadth_points")}
+        inserted = db.execute(pg_insert(LearningDecision.__table__).values(
+            id=str(uuid.uuid4()),
+            aggregate_id=aggregate.id,
+            fingerprint=fingerprint,
+            algorithm_version=ALGORITHM_VERSION,
+            priority_score=result["priority_score"],
+            priority_band=result["priority_band"],
+            weakness_type=result["weakness_type"],
+            evidence_quality=result["evidence_quality"],
+            population_digest=aggregate.subject_population_digest,
+            dimensions=dimensions,
+            evidence_snapshot=snapshot,
+            evidence_gaps=result["evidence_gaps"],
+            recommendation=result["recommendation"],
+            status="candidate",
+        ).on_conflict_do_nothing(constraint="uq_learning_decisions_fingerprint"))
+        created += int(inserted.rowcount or 0)
+        row = db.query(LearningDecision).filter_by(fingerprint=fingerprint).with_for_update().first()
         if row is None:
-            row = LearningDecision(
-                aggregate_id=aggregate.id,
-                fingerprint=fingerprint,
-                algorithm_version=ALGORITHM_VERSION,
-                priority_score=result["priority_score"],
-                priority_band=result["priority_band"],
-                weakness_type=result["weakness_type"],
-                evidence_quality=result["evidence_quality"],
-                population_digest=aggregate.subject_population_digest,
-                dimensions={k: result[k] for k in ("severity_rubric", "recurrence_points", "breadth_points")},
-                evidence_snapshot=snapshot,
-                evidence_gaps=result["evidence_gaps"],
-                recommendation=result["recommendation"],
-                status="candidate",
-            )
-            db.add(row)
-            created += 1
-        else:
+            skipped += 1
+            continue
+        if not inserted.rowcount:
             evidence_changed = (row.evidence_snapshot != snapshot or row.population_digest != aggregate.subject_population_digest)
             if evidence_changed and row.improvement_id:
                 # A decision linked to an experiment is immutable history; never
@@ -155,7 +164,8 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
             row.priority_band = result["priority_band"]
             row.weakness_type = result["weakness_type"]
             row.evidence_quality = result["evidence_quality"]
-            row.dimensions = {k: result[k] for k in ("severity_rubric", "recurrence_points", "breadth_points")}
+            row.population_digest = aggregate.subject_population_digest
+            row.dimensions = dimensions
             row.evidence_snapshot = snapshot
             row.evidence_gaps = result["evidence_gaps"]
             row.recommendation = result["recommendation"]
