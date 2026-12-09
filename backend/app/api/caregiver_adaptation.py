@@ -957,8 +957,12 @@ def create_respite_support_request(
         CaregiverAccessGrant.status == "active",
         CaregiverAccessGrant.revoked_at.is_(None),
     ).first()
-    if target_grant is None or not caregiver_has_permission(target_grant, "view_lcr"):
-        raise HTTPException(status_code=404, detail="The selected caregiver is not currently authorised for this care recipient.")
+    if (
+        target_grant is None
+        or not caregiver_has_permission(target_grant, "view_lcr")
+        or not caregiver_has_permission(target_grant, "manage_handoffs")
+    ):
+        raise HTTPException(status_code=404, detail="The selected caregiver is not currently authorised to receive respite requests.")
     if payload.effective_time.tzinfo is None:
         raise HTTPException(status_code=422, detail="Include a time zone for the planned respite start.")
     now = datetime.now(timezone.utc)
@@ -1041,12 +1045,24 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
     profiles_truncated = len(profiles) > 50
     profiles = profiles[:50]
     profile_by_session = {str(row.session_caregiver_id): row for row in profiles}
-    caregiver_options = [{
-        "caregiver_profile_id": row.id,
-        "label": (row.name or "Care team member")[:80],
-        "relationship": (row.relationship or "not_recorded")[:60],
-        "is_me": str(row.session_caregiver_id) == str(actor_id),
-    } for row in profiles]
+    grant_by_session = {str(grant.caregiver_id): grant for grant in grants[:100]}
+    if actor_grant is not None:
+        grant_by_session[str(actor_id)] = actor_grant
+    caregiver_options = []
+    for row in profiles:
+        member_grant = grant_by_session.get(str(row.session_caregiver_id))
+        caregiver_options.append({
+            "caregiver_profile_id": row.id,
+            "label": (row.name or "Care team member")[:80],
+            "relationship": (row.relationship or "not_recorded")[:60],
+            "is_me": str(row.session_caregiver_id) == str(actor_id),
+            "can_manage_responsibilities": bool(
+                member_grant is not None and caregiver_has_permission(member_grant, "manage_responsibilities")
+            ),
+            "can_manage_handoffs": bool(
+                member_grant is not None and caregiver_has_permission(member_grant, "manage_handoffs")
+            ),
+        })
     actor_can_manage_responsibilities = bool(
         actor_grant is not None
         and caregiver_has_permission(actor_grant, "manage_responsibilities")
