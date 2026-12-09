@@ -61,7 +61,8 @@ def test_improvement_projection_keeps_execution_and_experience_unknown_without_e
     assert result["independent_dimensions"]["understanding"]["status"] == "available"
     assert result["independent_dimensions"]["execution"]["status"] == "unknown"
     assert result["independent_dimensions"]["experience"]["status"] == "unknown"
-    assert result["quality_metrics"] == {}
+    assert len(result["quality_metrics"]) == 12
+    assert all(item["status"] == "insufficient_evidence" and item["rate"] is None for item in result["quality_metrics"].values())
     assert result["reproducibility"]["projection_sha256"]
 
 
