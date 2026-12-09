@@ -1008,6 +1008,39 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
             "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
         })
 
+    current_profile = profile_by_session.get(str(actor_id))
+    respite_rows = []
+    if current_profile is not None:
+        respite_rows = db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.handoff_kind == "respite",
+            or_(
+                CaregiverHandoff.from_caregiver_id == current_profile.id,
+                CaregiverHandoff.to_caregiver_id == current_profile.id,
+            ),
+        ).order_by(CaregiverHandoff.timestamp.desc(), CaregiverHandoff.id.desc()).limit(51).all()
+    respite_truncated = len(respite_rows) > 50
+    respite_rows = respite_rows[:50]
+    profile_by_id = {row.id: row for row in profiles}
+    respite_requests = []
+    for handoff in respite_rows:
+        sender = profile_by_id.get(handoff.from_caregiver_id)
+        recipient = profile_by_id.get(handoff.to_caregiver_id)
+        status = getattr(handoff.acceptance_status, "value", handoff.acceptance_status)
+        respite_requests.append({
+            "id": handoff.id,
+            "direction": "incoming" if handoff.to_caregiver_id == current_profile.id else "outgoing",
+            "from_label": (sender.name if sender and sender.name else "Care-team member")[:80],
+            "to_label": (recipient.name if recipient and recipient.name else "Care-team member")[:80],
+            "support_scope": handoff.support_scope,
+            "planned_duration_hours": handoff.planned_duration_hours,
+            "effective_time": handoff.effective_time.isoformat() if handoff.effective_time else None,
+            "timezone": handoff.effective_time.tzinfo.tzname(handoff.effective_time) if handoff.effective_time and handoff.effective_time.tzinfo else None,
+            "status": status,
+            "is_completed": bool(handoff.is_completed),
+            "can_respond": handoff.to_caregiver_id == current_profile.id and status == "unconfirmed",
+            "can_complete": handoff.to_caregiver_id == current_profile.id and status in {"accepted", "executed"} and not handoff.is_completed,
+        })
     items = []
     for appointment in appointments:
         records = by_appointment.get(appointment.id, [])
@@ -1039,8 +1072,12 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
     return {
         "items": items,
         "caregiver_options": caregiver_options,
+        "current_caregiver_profile_id": current_profile.id if current_profile is not None else None,
+        "person_id": person_id,
         "can_manage_responsibilities": actor_can_manage_responsibilities,
-        "partial": bool(appointments_truncated or grants_truncated or profiles_truncated or coverage_truncated),
+        "can_manage_handoffs": bool(actor_grant is not None and caregiver_has_permission(actor_grant, "manage_handoffs")),
+        "respite_requests": respite_requests,
+        "partial": bool(appointments_truncated or grants_truncated or profiles_truncated or coverage_truncated or respite_truncated),
         "as_of": now.isoformat(),
         "window_days": 90,
         "interpretation": (
