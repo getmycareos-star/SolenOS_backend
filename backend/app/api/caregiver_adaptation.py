@@ -17,7 +17,8 @@ from app.core.database import get_db
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent, CaregiverAdaptationRevision
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff, ResponsibilityGap
+from app.core.caregiver_enums import HandoffAcceptanceStatus, CoverageGapStatus
 from app.models.care import Caregiver
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
@@ -597,14 +598,57 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
     # aggregate coordination facts already available through the care-team
     # endpoint; never expose another caregiver's private wellbeing reports.
     family = get_family_capacity_summary(request, db)
+    caregiver_profile = db.query(CaregiverProfile).filter_by(
+        person_id=person_id, session_caregiver_id=caregiver_id,
+    ).first()
+    handoff_counts = {
+        "in_scope": 0, "accepted_outgoing": 0, "accepted_incoming": 0,
+        "pending_outgoing": 0, "pending_incoming": 0,
+        "rejected_or_failed": 0, "history_truncated": False,
+    }
+    open_coverage_gap_count = 0
+    if caregiver_profile is not None:
+        handoff_rows = db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.person_id == person_id,
+            or_(
+                CaregiverHandoff.from_caregiver_id == caregiver_profile.id,
+                CaregiverHandoff.to_caregiver_id == caregiver_profile.id,
+            ),
+            CaregiverHandoff.timestamp >= now - timedelta(days=90),
+        ).order_by(CaregiverHandoff.timestamp.desc(), CaregiverHandoff.id.desc()).limit(51).all()
+        handoff_counts["history_truncated"] = len(handoff_rows) > 50
+        handoff_rows = handoff_rows[:50]
+        handoff_counts["in_scope"] = len(handoff_rows)
+        for handoff in handoff_rows:
+            status = getattr(handoff.acceptance_status, "value", handoff.acceptance_status)
+            outgoing = str(handoff.from_caregiver_id) == str(caregiver_profile.id)
+            incoming = str(handoff.to_caregiver_id) == str(caregiver_profile.id)
+            if status in {"accepted", "executed"} and outgoing:
+                handoff_counts["accepted_outgoing"] += 1
+            if status in {"accepted", "executed"} and incoming:
+                handoff_counts["accepted_incoming"] += 1
+            if status == "unconfirmed" and outgoing:
+                handoff_counts["pending_outgoing"] += 1
+            if status == "unconfirmed" and incoming:
+                handoff_counts["pending_incoming"] += 1
+            if status in {"rejected", "failed"}:
+                handoff_counts["rejected_or_failed"] += 1
+        open_coverage_gap_count = db.query(ResponsibilityGap).filter(
+            ResponsibilityGap.person_id == person_id,
+            ResponsibilityGap.status.in_([CoverageGapStatus.OPEN, CoverageGapStatus.PARTIALLY_COVERED]),
+        ).count()
     assessment["care_coordination"] = {
         "responsibilities": dict(family.get("responsibilities") or {}),
         "availability": dict(family.get("availability") or {}),
         "willingness": dict(family.get("willingness") or {}),
+        "handoffs": handoff_counts,
+        "open_or_partially_covered_responsibility_gaps": open_coverage_gap_count,
         "responsibility_data_truncated": bool(family.get("responsibilities_truncated")),
         "availability_data_truncated": bool(family.get("availability_reports_truncated")),
         "interpretation": (
             "Only explicitly accepted responsibilities count as accepted. "
+            "Only accepted or executed handoffs count as accepted handoff coverage; pending handoffs are not coverage. "
+            "A handoff completion marker is not proof that the underlying care task was performed. "
             "Unassigned, pending, ambiguous, or conflicting responsibilities remain unresolved. "
             "A family member's availability report is not proof that respite or replacement coverage is arranged."
         ),
