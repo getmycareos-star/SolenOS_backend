@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.models.learning_system import LearningAggregate
 from app.models.learning_decision import LearningDecision
 from app.services.learning_impact_assessment import assess_product_impact
+from app.services.learning_strategy_engine import propose_strategy_options
 
 ALGORITHM_VERSION = "improvement-decision-v1"
 MIN_DISTINCT_PEOPLE = 5
@@ -86,6 +87,7 @@ def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) 
         gaps.append("human_correction_may_be_appropriate_oversight_not_a_product_defect")
 
     impact_assessment = assess_product_impact(aggregate.event_name, aggregate.workflow, event_count, people)
+    strategy_options = propose_strategy_options(weakness_type)
     return {
         "algorithm_version": ALGORITHM_VERSION,
         "priority_score": score,
@@ -97,6 +99,7 @@ def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) 
         "recommendation": recommendation,
         "evidence_quality": "limited",
         "impact_assessment": impact_assessment,
+        "strategy_options": strategy_options,
         "evidence_gaps": gaps,
         "evidence_snapshot": {
             "workflow": aggregate.workflow,
@@ -145,6 +148,7 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
             weakness_type=result["weakness_type"],
             evidence_quality=result["evidence_quality"],
             impact_assessment=result["impact_assessment"],
+            strategy_options=result["strategy_options"],
             population_digest=aggregate.subject_population_digest,
             dimensions=dimensions,
             evidence_snapshot=snapshot,
