@@ -685,7 +685,7 @@ def test_companion_inference_and_queue_deadlines_fit_the_production_gateway_budg
     # a four-second reserve for fallback, persistence and response delivery.
     monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 0.0)
     deadlines = collaboration._companion_inference_deadlines(0.0)
-    assert deadlines == (16.0, 2.5)
+    assert deadlines == (15.5, 2.5)
 
     # If retrieval has consumed the synchronous request budget, do not start
     # a model call that will outlive the Netlify request.
