@@ -109,6 +109,17 @@ class ResponsibilityTimeEstimateInput(BaseModel):
         return self
 
 
+class RespiteSupportRequestInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    caregiver_profile_id: str = Field(min_length=1, max_length=128)
+    support_scope: Literal[
+        "night_supervision", "daily_care", "personal_care",
+        "medication_support", "transport", "appointment_support", "other",
+    ]
+    planned_duration_hours: int = Field(ge=1, le=168)
+    effective_time: datetime
+
+
 class AppointmentCoverageProposalInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     caregiver_profile_id: str = Field(min_length=1, max_length=128)
@@ -919,6 +930,70 @@ def withdraw_appointment_coverage(
     return {"id": row.id, "appointment_id": appointment_id, "coverage_role": row.coverage_role, "status": row.event_action}
 
 
+@router.post("/caregiver/adaptation/respite-requests", status_code=201)
+def create_respite_support_request(
+    payload: RespiteSupportRequestInput,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    person_id, actor_id = _adaptation_scope(request, db, required_permission="manage_handoffs")
+    current_profile = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id == actor_id,
+    ).first()
+    if current_profile is None:
+        raise HTTPException(status_code=403, detail="A caregiver profile is required to request respite support.")
+    target = db.query(CaregiverProfile).filter(
+        CaregiverProfile.id == payload.caregiver_profile_id,
+        CaregiverProfile.person_id == person_id,
+    ).first()
+    if target is None or target.session_caregiver_id is None:
+        raise HTTPException(status_code=404, detail="The selected caregiver is not available in this care team.")
+    if target.id == current_profile.id or str(target.session_caregiver_id) == str(actor_id):
+        raise HTTPException(status_code=422, detail="Respite support must be requested from another authorised caregiver.")
+    target_grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == target.session_caregiver_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).first()
+    if target_grant is None or not caregiver_has_permission(target_grant, "view_lcr"):
+        raise HTTPException(status_code=404, detail="The selected caregiver is not currently authorised for this care recipient.")
+    if payload.effective_time.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Include a time zone for the planned respite start.")
+    now = datetime.now(timezone.utc)
+    if payload.effective_time < now - timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="A respite request cannot start in the past.")
+    row = CaregiverHandoff(
+        id=str(uuid.uuid4()),
+        person_id=person_id,
+        from_caregiver_id=current_profile.id,
+        to_caregiver_id=target.id,
+        responsibility_type="respite_support",
+        handoff_kind="respite",
+        support_scope=payload.support_scope,
+        planned_duration_hours=payload.planned_duration_hours,
+        scope=payload.support_scope,
+        effective_time=payload.effective_time.astimezone(timezone.utc),
+        context="Caregiver-requested temporary respite support. Acceptance is required before treating this as planned coverage.",
+        provenance="caregiver_capacity_respite_request",
+        acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+        is_completed=False,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "handoff_kind": row.handoff_kind,
+        "support_scope": row.support_scope,
+        "planned_duration_hours": row.planned_duration_hours,
+        "effective_time": row.effective_time.isoformat() if row.effective_time else None,
+        "acceptance_status": row.acceptance_status.value,
+        "is_completed": row.is_completed,
+    }
+
+
 @router.get("/caregiver/adaptation/appointment-coverage/coordination")
 def get_appointment_coverage_coordination(request: Request, db: Session = Depends(get_db)):
     """Return upcoming appointments, explicit team coverage and authorised caregiver choices.
@@ -1078,8 +1153,6 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
     return {
         "items": items,
         "caregiver_options": caregiver_options,
-        "current_caregiver_profile_id": current_profile.id if current_profile is not None else None,
-        "person_id": person_id,
         "can_manage_responsibilities": actor_can_manage_responsibilities,
         "can_manage_handoffs": bool(actor_grant is not None and caregiver_has_permission(actor_grant, "manage_handoffs")),
         "respite_requests": respite_requests,
