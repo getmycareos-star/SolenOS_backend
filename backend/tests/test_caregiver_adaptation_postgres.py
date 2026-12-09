@@ -1336,6 +1336,18 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     assert appointment_before["coverage_status"] == "no_explicit_coverage_record"
     assert any(option["caregiver_profile_id"] == session["caregiver"]["profile_id"] for option in coordination_before.json()["caregiver_options"])
 
+    future_proposal = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage",
+        headers=headers,
+        json={
+            "caregiver_profile_id": session["caregiver"]["profile_id"],
+            "coverage_role": "attend",
+            "timezone": "America/Chicago",
+            "effective_from": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert future_proposal.status_code == 422
+
     proposed = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage",
         headers=headers,
