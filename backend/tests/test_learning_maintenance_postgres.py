@@ -20,7 +20,7 @@ from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.learning_system import (
     LearningAggregate, LearningImprovement, LearningMaintenanceRun, LearningSignal,
-    ProductFeedback, ProductUsageEvent, LearningReviewerCredential,
+    ProductFeedback, ProductUsageEvent, LearningReviewerCredential, LearningChangeExecution,
 )
 from app.models.improvement_training_example import ImprovementTrainingExample
 from app.models.privacy_delivery import AuditLogEvent
@@ -61,7 +61,7 @@ def test_learning_maintenance_suite_refuses_unsafe_database_targets():
 def clean_learning_tables():
     _assert_safe_postgres_test_target(os.environ["DATABASE_URL"], os.getenv("APP_ENV", ""))
     with SessionLocal() as db:
-        for table in ("learning_improvements", "learning_aggregates", "learning_signals", "product_feedback",
+        for table in ("learning_change_executions", "learning_improvements", "learning_aggregates", "learning_signals", "product_feedback",
                       "product_usage_events", "improvement_training_examples", "learning_maintenance_runs", "learning_reviewer_credentials"):
             db.execute(text(f"DELETE FROM {table}"))
         db.commit()
@@ -848,3 +848,111 @@ def test_product_learning_maintenance_does_not_mutate_care_record_tables():
     maint.run_maintenance_job("retention", trigger="test")
     maint.run_maintenance_job("aggregation", trigger="test")
     assert _care_table_counts() == before
+
+
+def test_verified_improvement_requires_separate_execution_and_release_governance(monkeypatch, reviewer):
+    from app.api import learning_system
+
+    client = TestClient(app)
+    test_node = "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+    with SessionLocal() as db:
+        aggregate = LearningAggregate(
+            workflow="documents", event_name="api_write_failed", event_count=8,
+            distinct_people=5, minimum_subject_threshold=5, fingerprint=uuid.uuid4().hex,
+            window_start=NOW - timedelta(days=7), window_end=NOW,
+            status="needs_review",
+        )
+        db.add(aggregate)
+        db.flush()
+        improvement = LearningImprovement(
+            aggregate_id=aggregate.id, title="Improve document workflow reliability",
+            hypothesis="A bounded retry correction will reduce repeated save failures.",
+            status="verified", success_criteria={"failure_rate_reduction_pct": 20},
+            baseline_metrics={"failure_rate_pct": 12, "source_event_count": 8, "source_distinct_people": 5},
+            result_metrics={"failure_rate_pct": 4}, reviewer_id="ci-maintenance-reviewer",
+            verification_note="Verified in PostgreSQL regression testing.",
+            verification_evidence={"tests": [{"test_id": test_node, "outcome": "passed"}]},
+            baseline_sha256="b" * 64, verified_at=NOW,
+        )
+        db.add(improvement)
+        db.commit()
+        improvement_id = improvement.id
+
+    base = f"/api/v1/learning/reviewer/improvements/{improvement_id}"
+    plan = {
+        "change_class": "software",
+        "root_cause_summary": "The save retry boundary loses the original idempotency context.",
+        "affected_components": ["backend/app/services/document_lifecycle.py"],
+        "implementation_spec": "Preserve the idempotency context across bounded retry attempts and surface terminal failures.",
+        "affected_quality_contracts": ["QG-DOCUMENT-LIFECYCLE-001"],
+        "required_test_nodes": [test_node],
+        "rollback_plan": "Revert the exact implementation commit and verify document save and retry regression tests.",
+    }
+    created = client.post(f"{base}/execution-plan", headers=reviewer, json=plan)
+    assert created.status_code == 201, created.text
+    execution_id = created.json()["id"]
+
+    # A second execution plan is forbidden; no hidden parallel release path exists.
+    duplicate = client.post(f"{base}/execution-plan", headers=reviewer, json=plan)
+    assert duplicate.status_code == 409
+
+    # Release cannot be authorized before implementation evidence is bound to an exact commit.
+    denied = client.post(f"{base}/release-approval", headers=reviewer)
+    assert denied.status_code == 409
+
+    evidence = {
+        "repository": "getmycareos-star/SolenOS_backend",
+        "commit_sha": SHA,
+        "workflow_name": "Backend tests — main validation",
+        "workflow_run_id": 123456789,
+        "run_conclusion": "success",
+        "completed_at": NOW.isoformat(),
+        "tests": [{"test_id": test_node, "outcome": "passed"}],
+    }
+    monkeypatch.setattr(
+        learning_system, "verify_github_actions_evidence",
+        lambda evidence, test_ids: {"verified": True, "commit_sha": evidence.commit_sha},
+    )
+    implementation = client.post(f"{base}/implementation", headers=reviewer, json={"evidence": evidence})
+    assert implementation.status_code == 200, implementation.text
+    assert implementation.json()["implementation_commit_sha"] == SHA
+    assert implementation.json()["deployment_performed"] if "deployment_performed" in implementation.json() else True
+
+    # The proposer/implementer cannot authorize release.
+    self_approval = client.post(f"{base}/release-approval", headers=reviewer)
+    assert self_approval.status_code == 409
+
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "independent-release-approver")
+    authorized = client.post(f"{base}/release-approval", headers=reviewer)
+    assert authorized.status_code == 200, authorized.text
+    assert authorized.json()["release_status"] == "authorized"
+    assert authorized.json()["deployment_performed"] is False
+
+    required = client.patch(f"{base}/rollback", headers=reviewer, json={
+        "status": "required", "note": "Post-release regression requires the approved rollback procedure."
+    })
+    assert required.status_code == 200, required.text
+    assert required.json()["release_status"] == "rollback_required"
+    in_progress = client.patch(f"{base}/rollback", headers=reviewer, json={
+        "status": "in_progress", "note": "Rollback is being carried out against the recorded implementation commit."
+    })
+    assert in_progress.status_code == 200, in_progress.text
+    verified = client.patch(f"{base}/rollback", headers=reviewer, json={
+        "status": "verified", "note": "Rollback verification evidence confirms the prior behavior is restored."
+    })
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["release_status"] == "rolled_back"
+
+    detail = client.get(f"{base}/execution-plan", headers=reviewer)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["implementation_commit_sha"] == SHA
+    assert detail.json()["release_status"] == "rolled_back"
+    assert detail.json()["rollback_status"] == "verified"
+    with SessionLocal() as db:
+        row = db.query(LearningChangeExecution).filter_by(id=execution_id).one()
+        assert row.release_approved_by == "independent-release-approver"
+        actions = [event.action for event in db.query(AuditLogEvent).filter_by(target_id=execution_id).all()]
+        assert "learning.execution_plan_created" in actions
+        assert "learning.implementation_evidence_recorded" in actions
+        assert "learning.release_authorized" in actions
+        assert "learning.rollback_state_changed" in actions
