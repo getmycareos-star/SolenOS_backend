@@ -536,7 +536,8 @@
         "companion_loses_person_voice_currentness_and_wording_status",
         "source_withdrawal_does_not_invalidate_pue_dependency",
         "late_arriving_evidence_does_not_refresh_pue_dependency",
-        "retrieval_clock_noise_invalidates_dependency_fingerprint"
+        "retrieval_clock_noise_invalidates_dependency_fingerprint",
+        "foreign_top_level_projection_leak"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -586,7 +587,8 @@
         "backend/tests/test_person_understanding.py::test_caregiver_api_preserves_reporter_attribution_without_exposing_caregiver_ids",
         "backend/tests/test_personal_baseline_taxonomy.py::test_structured_event_types_can_map_to_multiple_dimensions",
         "backend/tests/test_person_understanding.py::test_person_understanding_reports_source_attribution_without_caregiver_identifier",
-        "backend/tests/test_person_understanding.py::test_person_understanding_dependency_fingerprint_ignores_retrieval_clock_noise"
+        "backend/tests/test_person_understanding.py::test_person_understanding_dependency_fingerprint_ignores_retrieval_clock_noise",
+        "backend/tests/test_person_understanding.py::test_person_understanding_rejects_foreign_top_level_source_projections"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
@@ -692,6 +694,9 @@
         ],
         "retrieval_clock_noise_invalidates_dependency_fingerprint": [
           "backend/tests/test_person_understanding.py::test_person_understanding_dependency_fingerprint_ignores_retrieval_clock_noise"
+        ],
+        "foreign_top_level_projection_leak": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_rejects_foreign_top_level_source_projections"
         ]
       },
       "uncovered_failure_modes": []
