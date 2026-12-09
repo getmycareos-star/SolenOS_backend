@@ -48,6 +48,7 @@ from app.schemas.care_continuity import CareAssertionCreate
 from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.claim_dependency_impact import build_claim_dependency_impact
 from app.services.individual_care_understanding import reviewed_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
 from app.models.care_continuity import EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
@@ -1571,6 +1572,161 @@ def list_claim_dependencies(
         "created_at": row.created_at,
         "direction": "outgoing" if row.claim_id == claim_id else "incoming",
     } for row in rows]
+
+
+@router.get("/claims/{claim_id}/downstream-impact")
+def get_claim_downstream_impact(
+    claim_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Return a bounded, person-scoped downstream review queue after a claim changes.
+
+    This is a read-only impact projection. It never rewrites claims, assessments,
+    appointments, handoffs, decisions, or summaries. Every downstream claim is
+    surfaced as a review candidate; a dependency edge is not treated as proof
+    that the dependent claim is false.
+    """
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    root = db.query(CareAssertion).filter(
+        CareAssertion.id == claim_id,
+        CareAssertion.person_id == person_id,
+    ).first()
+    if root is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+
+    edge_limit = 2000
+    edge_rows = (
+        db.query(EvidenceClaimDependency)
+        .filter(EvidenceClaimDependency.person_id == person_id)
+        .order_by(EvidenceClaimDependency.created_at.asc(), EvidenceClaimDependency.id.asc())
+        .limit(edge_limit + 1)
+        .all()
+    )
+    edge_truncated = len(edge_rows) > edge_limit
+    edge_rows = edge_rows[:edge_limit]
+    impact = build_claim_dependency_impact(
+        edge_rows,
+        claim_id,
+        edge_limit_reached=edge_truncated,
+        max_nodes=1000,
+        max_depth=64,
+    )
+    impacted_ids = [item["claim_id"] for item in impact["impacted_claims"]]
+    claim_rows = []
+    latest_assessments = {}
+    latest_revisions = {}
+    source_revised_at = None
+
+    if impacted_ids:
+        claim_rows = db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(impacted_ids),
+        ).all()
+        assessments = (
+            db.query(EvidenceClaimAssessment)
+            .filter(
+                EvidenceClaimAssessment.person_id == person_id,
+                EvidenceClaimAssessment.claim_id.in_(impacted_ids),
+            )
+            .order_by(
+                EvidenceClaimAssessment.claim_version.desc(),
+                EvidenceClaimAssessment.created_at.desc(),
+                EvidenceClaimAssessment.id.desc(),
+            )
+            .all()
+        )
+        for assessment in assessments:
+            latest_assessments.setdefault(str(assessment.claim_id), assessment)
+        revisions = (
+            db.query(CareStateRevision)
+            .filter(
+                CareStateRevision.person_id == person_id,
+                CareStateRevision.target_type.in_({"care_assertions", "care_assertion"}),
+                CareStateRevision.target_id.in_([claim_id, *impacted_ids]),
+            )
+            .order_by(CareStateRevision.changed_at.desc(), CareStateRevision.id.desc())
+            .all()
+        )
+        for revision in revisions:
+            latest_revisions.setdefault(str(revision.target_id), revision)
+        root_revision = latest_revisions.get(str(claim_id))
+        source_revised_at = (
+            root_revision.changed_at if root_revision else root.recorded_at
+        )
+    else:
+        root_revision = (
+            db.query(CareStateRevision)
+            .filter(
+                CareStateRevision.person_id == person_id,
+                CareStateRevision.target_type.in_({"care_assertions", "care_assertion"}),
+                CareStateRevision.target_id == claim_id,
+            )
+            .order_by(CareStateRevision.changed_at.desc(), CareStateRevision.id.desc())
+            .first()
+        )
+        source_revised_at = root_revision.changed_at if root_revision else root.recorded_at
+
+    def _utc(value):
+        if value is None:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+    root_time = _utc(source_revised_at)
+    claim_by_id = {str(row.id): row for row in claim_rows}
+    review_queue = []
+    for impact_item in impact["impacted_claims"]:
+        dependent_id = impact_item["claim_id"]
+        dependent = claim_by_id.get(dependent_id)
+        assessment = latest_assessments.get(dependent_id)
+        assessment_time = _utc(assessment.created_at) if assessment else None
+        assessment_after_change = bool(
+            root_time and assessment_time and assessment_time >= root_time
+        )
+        review_queue.append({
+            **impact_item,
+            "claim_exists": dependent is not None,
+            "claim_status": str(dependent.assertion_status) if dependent else "missing",
+            "latest_assessment_id": assessment.id if assessment else None,
+            "latest_assessment_version": assessment.claim_version if assessment else None,
+            "latest_assessment_status": assessment.status if assessment else "not_assessed",
+            "assessment_after_source_change": assessment_after_change,
+            "review_required": (
+                not impact["impact_complete"]
+                or dependent is None
+                or assessment is None
+                or not assessment_after_change
+            ),
+            "review_reason": (
+                "impact_projection_incomplete" if not impact["impact_complete"] else
+                "dependent_claim_missing" if dependent is None else
+                "no_persisted_assessment" if assessment is None else
+                "assessment_predates_source_change" if not assessment_after_change else
+                "assessment_postdates_source_change"
+            ),
+        })
+
+    return {
+        "source_claim_id": claim_id,
+        "person_id": person_id,
+        "source_changed_at": source_revised_at.isoformat() if source_revised_at else None,
+        "impact_status": impact["status"],
+        "impact_complete": impact["impact_complete"],
+        "edge_count_examined": len(edge_rows),
+        "edge_limit": edge_limit,
+        "edge_limit_reached": edge_truncated,
+        "impacted_claim_count": impact["impacted_claim_count"],
+        "review_required_count": sum(1 for item in review_queue if item["review_required"]),
+        "review_queue": review_queue,
+        "interpretation_limit": (
+            "This projection covers declared claim-dependency edges only. It does not "
+            "establish semantic entailment or prove that every dependent is invalid. "
+            "Appointments, handoffs, decisions and summaries without explicit claim "
+            "dependency links are not silently assumed to be covered. No record is "
+            "automatically changed; a caregiver/reviewer must perform and persist each review."
+        ),
+    }
 
 
 RESOURCES = {
