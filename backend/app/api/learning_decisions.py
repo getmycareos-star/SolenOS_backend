@@ -162,7 +162,7 @@ def create_proposal_from_decision(
     if (
         int(snapshot.get("event_count", -1)) != aggregate.event_count
         or int(snapshot.get("distinct_people", -1)) != aggregate.distinct_people
-        or snapshot.get("population_digest_present") != bool(aggregate.subject_population_digest)
+        or decision.population_digest != aggregate.subject_population_digest
     ):
         raise HTTPException(status_code=409, detail="The evidence population changed; reassess before proposing an intervention.")
     if not payload.success_criteria or not payload.baseline_metrics:
