@@ -1775,3 +1775,44 @@ def test_person_voice_preserves_historical_words_but_never_treats_them_as_curren
     unknown_voice = by_id["unknown-voice"]["person_voice_attribution"]
     assert unknown_voice["source_kind"] == "unknown"
     assert unknown_voice["person_expression"] is None
+
+
+
+def test_caregiver_api_preserves_person_voice_currentness_and_wording_status():
+    from app.api.care_continuity import _caregiver_person_understanding_projection
+
+    projection = _caregiver_person_understanding_projection({
+        "engine_version": "person-understanding.test",
+        "person_id": "person-1",
+        "status": "partial",
+        "dimensions": {},
+        "personhood": {
+            "voice_and_choice": [
+                {
+                    "record_id": "historical-voice",
+                    "person_voice_attribution": {
+                        "source_kind": "historical_person_statement",
+                        "person_expression": "I want to remain at home.",
+                        "currentness": "historical_not_current",
+                        "wording_status": "historical_person_words_not_independently_verified",
+                        "communication_certainty": "reported_by_family",
+                    },
+                },
+                {
+                    "record_id": "ai-voice",
+                    "person_voice_attribution": {
+                        "source_kind": "ai_interpretation",
+                        "person_expression": None,
+                        "currentness": "not_established",
+                        "wording_status": "ai_generated_inference_not_person_expression",
+                    },
+                },
+            ],
+        },
+    })
+    historical, ai = projection["personhood"]["voice_and_choice"]
+    assert historical["person_voice_attribution"]["currentness"] == "historical_not_current"
+    assert historical["person_voice_attribution"]["wording_status"] == "historical_person_words_not_independently_verified"
+    assert historical["person_voice_attribution"]["communication_certainty"] == "reported_by_family"
+    assert ai["person_voice_attribution"]["person_expression"] is None
+    assert ai["person_voice_attribution"]["wording_status"] == "ai_generated_inference_not_person_expression"
