@@ -22,6 +22,7 @@ from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDeci
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
 from app.services.lcr_context import _document_extraction_metadata, _apply_text_search_filter, _expanded_search_terms, _information_status, _load_source_schema, _query_search_terms, _retrieval_score, build_lcr_context, format_lcr_context_for_prompt, _temporal_window_predicate
 from app.api.collaboration import _lcr_retrieval_incomplete_notice
+from app.services.retrieval_quality_evaluation import evaluate_retrieval_case
 from app.services.unified_lcr_retrieval import (
     _conversation_context,
     _temporal_window,
@@ -1034,6 +1035,28 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
         assert context["retrieval_contract"]["retrieval_strategy"] == "person_scoped_lexical_temporal"
         assert temporal_context["retrieval_contract"]["temporal_window"]["basis"] == "explicit_user_temporal_expression"
         assert "daily-care-event" in {row["id"] for row in temporal_context["sources"]["events"]["items"]}
+        retrieval_benchmark = evaluate_retrieval_case(
+            {
+                "case_id": "synthetic-full-history-events",
+                "expected_relevant": [
+                    {"source": "events", "id": record_id, "relevance": 2}
+                    for record_id in (
+                        "daily-care-event", "sleep-history-86d",
+                        "sleep-history-43d", "sleep-history-6d",
+                    )
+                ],
+                "required_sources": ["events"],
+                "minimums": {
+                    "precision_at_k": 1.0,
+                    "recall_at_k": 1.0,
+                    "reciprocal_rank": 1.0,
+                    "ndcg_at_k": 1.0,
+                },
+            },
+            journey_context,
+            k=4,
+        )
+        assert retrieval_benchmark["passed"] is True, retrieval_benchmark
         journey_events = journey_context["sources"]["events"]
         # This isolated fixture deliberately creates only the source tables
         # needed by this scenario, not the entire production LCR schema.
