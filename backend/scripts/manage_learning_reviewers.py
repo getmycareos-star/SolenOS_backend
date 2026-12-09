@@ -16,7 +16,7 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from sqlalchemy import text
+from sqlalchemy import text, or_
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -48,9 +48,9 @@ def main() -> int:
     if engine.dialect.name != "postgresql":
         raise SystemExit("Reviewer credential administration requires PostgreSQL.")
     if args.command == "create":
-        reviewer_id = args.reviewer_id.strip()
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,79}", reviewer_id):
-            raise SystemExit("reviewer-id must be a non-PII slug (2-80 letters, digits, dots, underscores or hyphens).")
+        reviewer_id = args.reviewer_id.strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{1,79}", reviewer_id):
+            raise SystemExit("reviewer-id must be a lowercase non-PII slug (2-80 letters, digits, dots, underscores or hyphens).")
         if args.expires_days < 1 or args.expires_days > 365:
             raise SystemExit("expires-days must be between 1 and 365.")
         token = secrets.token_urlsafe(48)
@@ -65,6 +65,20 @@ def main() -> int:
             actual_database = db.execute(text("SELECT current_database()")).scalar_one()
             if actual_database != args.confirm_database:
                 raise SystemExit(f"Database confirmation mismatch: connected to {actual_database!r}. No credential was created.")
+            # Serialize provisioning for this identity and reject a second live
+            # credential. One stable reviewer ID must represent one operator.
+            lock_key = int.from_bytes(hashlib.sha256(reviewer_id.encode("utf-8")).digest()[:8], "big", signed=True)
+            db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
+            active_identity = db.query(LearningReviewerCredential.id).filter(
+                LearningReviewerCredential.reviewer_id == reviewer_id,
+                LearningReviewerCredential.revoked_at.is_(None),
+                or_(
+                    LearningReviewerCredential.expires_at.is_(None),
+                    LearningReviewerCredential.expires_at > datetime.now(timezone.utc),
+                ),
+            ).first()
+            if active_identity is not None:
+                raise SystemExit("This reviewer ID already has an active credential. Revoke the existing credential before reissuing.")
             db.add(row)
             db.add(AuditLogEvent(
                 actor_id=operator_id,
