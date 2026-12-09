@@ -1167,6 +1167,11 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     assert appointment.status_code == 200, appointment.text
     appointment_id = appointment.json()["id"]
     assert appointment.json()["status"] == "date_unknown"
+    before_assignment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=headers,
+    )
+    assert before_assignment.status_code == 200, before_assignment.text
+    assert before_assignment.json()["care_coordination"]["appointment_coverage"]["in_scope"] == 0
 
     proposed = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage",
@@ -1187,6 +1192,12 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     item = next(row for row in before_acceptance.json()["items"] if row["appointment_id"] == appointment_id)
     assert item["status"] == "proposed"
     assert item["scheduled_at"] is None
+    pending_capacity = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=headers,
+    )
+    assert pending_capacity.status_code == 200
+    assert pending_capacity.json()["care_coordination"]["appointment_coverage"]["pending"] == 1
+    assert pending_capacity.json()["care_coordination"]["appointment_coverage"]["accepted"] == 0
 
     accepted = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{proposed.json()['id']}/respond",
