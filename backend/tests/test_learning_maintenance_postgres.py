@@ -120,7 +120,7 @@ def test_run_all_maintenance_blocks_before_touching_database_when_runtime_gate_f
 def test_run_all_maintenance_blocks_aggregation_until_retention_succeeds(monkeypatch, retention_status):
     calls = []
 
-    def fake_run(job, *, trigger="scheduler", policy=None):
+    def fake_run(job, *, trigger="scheduler", policy=None, enforce_activation=False):
         calls.append(job)
         return {"job": job, "status": retention_status, "counts": {}}
 
