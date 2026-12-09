@@ -101,6 +101,22 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "subject_id": row.get("subject_id"),
         "field": row.get("field") or row.get("attribute") or row.get("claim_type") or row.get("category"),
         "claim_type": row.get("claim_type"),
+        # Preserve the actual baseline qualification result. Without these
+        # fields the projection cannot distinguish an established baseline
+        # from provisional or inactive history.
+        "baseline_state": row.get("baseline_state"),
+        "state_value": row.get("state_value"),
+        "confidence": row.get("confidence"),
+        "coverage_status": row.get("coverage_status"),
+        "history_completeness": row.get("history_completeness"),
+        "observation_density": row.get("observation_density"),
+        "analysis_version": row.get("analysis_version"),
+        "is_active": row.get("is_active"),
+        "window_start": row.get("window_start"),
+        "window_end": row.get("window_end"),
+        "event_count": row.get("event_count"),
+        "frequency_per_period": row.get("frequency_per_period"),
+        "superseded_by_baseline_id": row.get("superseded_by_baseline_id"),
         "title": row.get("title"),
         "caregiver_action": row.get("caregiver_action"),
         "lifecycle_status": row.get("lifecycle_status"),
