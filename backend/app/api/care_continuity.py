@@ -116,7 +116,8 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
                     for nested_key, nested_value in attribution.items()
                     if nested_key in {
                         "category", "source_kind", "contributor_label",
-                        "communication_method", "support_used", "record_kind",
+                        "communication_method", "communication_certainty",
+                        "support_used", "record_kind", "currentness", "wording_status",
                         "decision_under_consideration", "decision_context",
                         "participation", "person_expression", "outcome",
                         "relationship_to_wishes", "rationale",
