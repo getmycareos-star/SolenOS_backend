@@ -809,6 +809,11 @@ def create_handoff(handoff: CaregiverHandoffCreate, request: Request, db: Sessio
     require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
     _assert_person_scope(request, db, handoff.person_id)
     _assert_actor_id(handoff.from_caregiver_id, current_profile.id, session_caregiver_id)
+    if handoff.handoff_kind == "respite":
+        raise HTTPException(
+            status_code=422,
+            detail="Use the caregiver adaptation respite request workflow for structured, time-limited respite support.",
+        )
     recipient = _resolve_profile_target(db, handoff.to_caregiver_id, person_id)
     handoff_values = {
         **handoff.model_dump(),
@@ -816,21 +821,6 @@ def create_handoff(handoff: CaregiverHandoffCreate, request: Request, db: Sessio
         "from_caregiver_id": current_profile.id,
         "to_caregiver_id": recipient.id,
     }
-    if handoff.handoff_kind == "respite":
-        if recipient.id == current_profile.id:
-            raise HTTPException(status_code=422, detail="Respite support must be requested from another authorised caregiver.")
-        if handoff.effective_time is None or handoff.effective_time.tzinfo is None:
-            raise HTTPException(status_code=422, detail="A respite request needs a time with an explicit time zone.")
-        if handoff.effective_time < datetime.now(timezone.utc) - timedelta(minutes=5):
-            raise HTTPException(status_code=422, detail="A respite request cannot start in the past.")
-        # Respite requests use controlled metadata only. Do not persist free-text
-        # health or family narratives in a coordination request.
-        handoff_values.update({
-            "responsibility_type": "respite_support",
-            "scope": handoff.support_scope,
-            "context": "Caregiver-requested temporary respite support. Acceptance is required before treating this as planned coverage.",
-            "provenance": "caregiver_capacity_respite_request",
-        })
     handoff = CaregiverHandoffCreate(**handoff_values)
     service = CaregiverIntelligenceService(db)
     db_handoff = service.record_handoff(handoff)
