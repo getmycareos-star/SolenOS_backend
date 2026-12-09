@@ -29,7 +29,7 @@ from app.models.open_loop import OpenLoopRecord
 from app.api.open_loops import OPEN_STATES
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
-from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
+from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment, RESPONSIBILITY_TIME_ESTIMATE_MAX_AGE_DAYS
 from app.services.caregiver_permissions import require_caregiver_permission, caregiver_has_permission
 from app.services.companion_caregiver_context import _caregiver_demand_reconciliation
 
@@ -1122,6 +1122,11 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
     for responsibility in responsibilities:
         estimate = latest.get(responsibility.id)
         acceptance = getattr(responsibility.acceptance_status, "value", responsibility.acceptance_status)
+        estimate_is_stale = bool(
+            estimate is not None
+            and estimate.report_action != "withdraw"
+            and estimate.effective_from < now - timedelta(days=RESPONSIBILITY_TIME_ESTIMATE_MAX_AGE_DAYS)
+        )
         allocation_percent = (
             float(estimate.allocation_percent)
             if estimate is not None and estimate.report_action != "withdraw" and estimate.allocation_percent is not None
@@ -1133,7 +1138,7 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
             "scope": responsibility.scope,
             "acceptance_status": acceptance,
             "is_joint": bool(responsibility.is_joint),
-            "joint_allocation": "not_applicable" if not responsibility.is_joint else "reported" if allocation_percent is not None and estimate is not None and estimate.report_action != "withdraw" else "not_reported",
+            "joint_allocation": "not_applicable" if not responsibility.is_joint else "stale" if estimate_is_stale else "reported" if allocation_percent is not None and estimate is not None and estimate.report_action != "withdraw" else "not_reported",
             "schedule_pattern": responsibility.schedule_pattern,
             "estimate": None if estimate is None or estimate.report_action == "withdraw" else {
                 "id": estimate.id,
@@ -1154,7 +1159,7 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
                 "recorded_at": estimate.recorded_at.isoformat() if estimate.recorded_at else None,
                 "provenance": estimate.provenance,
             },
-            "estimate_status": "withdrawn" if estimate is not None and estimate.report_action == "withdraw" else "reported" if estimate is not None else "not_reported",
+            "estimate_status": "withdrawn" if estimate is not None and estimate.report_action == "withdraw" else "stale" if estimate_is_stale else "reported" if estimate is not None else "not_reported",
         })
     return {
         "items": items,
@@ -1163,7 +1168,8 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
         "interpretation": (
             "All durations are voluntary caregiver estimates. Task minutes and supervision hours are separate "
             "because overlap is unknown. Joint responsibility time is not divided unless an explicit allocation "
-            "is reported. Unconfirmed and inferred assignments are shown but are not represented as accepted."
+            "is reported. Estimates older than the 45-day freshness window are marked stale and excluded from current totals. "
+            "Unconfirmed and inferred assignments are shown but are not represented as accepted."
         ),
     }
 
@@ -1444,9 +1450,15 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         supervision_estimated = 0
         task_time_unquantified = 0
         supervision_unquantified = 0
+        stale_time_estimates = 0
         for responsibility_id in active_responsibility_ids:
             estimate = latest_estimates.get(responsibility_id)
             if estimate is None or estimate.report_action == "withdraw":
+                task_time_unquantified += 1
+                supervision_unquantified += 1
+                continue
+            if estimate.effective_from < now - timedelta(days=RESPONSIBILITY_TIME_ESTIMATE_MAX_AGE_DAYS):
+                stale_time_estimates += 1
                 task_time_unquantified += 1
                 supervision_unquantified += 1
                 continue
@@ -1477,6 +1489,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             "unquantified_responsibilities": task_time_unquantified,
             "task_time_unquantified_responsibilities": task_time_unquantified,
             "supervision_unquantified_responsibilities": supervision_unquantified,
+            "stale_time_estimates": stale_time_estimates,
             "known_task_weekly_minutes": round(known_task_minutes, 2) if task_time_estimated else None,
             "known_supervision_hours_weekly": round(known_supervision_hours, 2) if supervision_estimated else None,
             "estimate_history_truncated": responsibility_load["estimate_history_truncated"],
@@ -1484,7 +1497,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             "time_demand_reason": (
                 "These are caregiver-entered estimates, not observed durations. "
                 "Supervision hours are reported separately and are not added to task minutes. "
-                "Overlapping tasks and joint-care allocation are not inferred."
+                "Overlapping tasks and joint-care allocation are not inferred. Estimates older than the 45-day freshness window are excluded."
             ),
         })
         handoff_rows = db.query(CaregiverHandoff).filter(
