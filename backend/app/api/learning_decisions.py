@@ -277,6 +277,8 @@ def list_improvement_memory(
                 "baseline_metrics": improvement.baseline_metrics,
                 "result_metrics": improvement.result_metrics,
                 "verification_note": improvement.verification_note,
+                "verification_commit_sha": (improvement.verification_evidence or {}).get("commit_sha"),
+                "verification_workflow_run_id": (improvement.verification_evidence or {}).get("workflow_run_id"),
                 "verified_at": improvement.verified_at,
             },
             "outcome_classification": outcome,
