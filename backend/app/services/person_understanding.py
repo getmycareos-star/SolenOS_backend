@@ -12,6 +12,7 @@ from typing import Any
 
 from app.core.personal_baseline_taxonomy import (
     MONITORING_DIMENSIONS,
+    TAXONOMY_VERSION,
     monitoring_dimensions_for_subject,
 )
 
@@ -517,6 +518,7 @@ def build_person_understanding_projection(
     }
     dependency_version_vector = {
         "person_understanding_engine": ENGINE_VERSION,
+        "personal_monitoring_taxonomy": TAXONOMY_VERSION,
         "person_scope_sha256": _component_sha256({"person_id": str(person_id)}),
         "caregiver_scope_sha256": _component_sha256({"caregiver_id": str(caregiver_id or "unbound")}),
         "historical_algorithm": source_snapshot.get("algorithm_version"),
