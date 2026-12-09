@@ -15,7 +15,7 @@ from app.core.personal_baseline_taxonomy import (
     monitoring_dimensions_for_subject,
 )
 
-ENGINE_VERSION = "person-understanding.v4-person-voice-corrections"
+ENGINE_VERSION = "person-understanding.v5-domain-coverage-provenance"
 
 
 def _rows(value: Any) -> list[dict[str, Any]]:
