@@ -570,6 +570,10 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
         "engine_version": "person-understanding.v1",
         "person_id": "person-1",
         "status": "partial",
+        "quality": {
+            "baseline_retrieval_complete": False,
+            "baseline_source_status": "partial",
+        },
         "dimensions": {
             "mobility": {
                 "status": "unknown",
@@ -586,7 +590,18 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
                     for index in range(8)
                 ],
                 "personal_baselines": [
-                    {"record_id": f"baseline-{index}", "content": "b" * 1000}
+                    {
+                        "record_id": f"baseline-{index}",
+                        "content": "b" * 1000,
+                        "baseline_state": "established",
+                        "state_value": "independent",
+                        "coverage_status": "covered",
+                        "history_completeness": "complete",
+                        "confidence": "high",
+                        "window_start": "2026-01-01T00:00:00+00:00",
+                        "window_end": "2026-02-01T00:00:00+00:00",
+                        "source_record_ids": ["source-a", "source-b"],
+                    }
                     for index in range(8)
                 ],
                 "caregiver_designated_baselines": [],
@@ -684,6 +699,11 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert len(projection["dimensions"]["mobility"]["evidence"]) == 1
     assert len(projection["dimensions"]["mobility"]["personal_baselines"]) == 1
     assert len(projection["dimensions"]["mobility"]["personal_baselines"][0]["content"]) == 240
+    assert projection["dimensions"]["mobility"]["personal_baselines"][0]["baseline_state"] == "established"
+    assert projection["dimensions"]["mobility"]["personal_baselines"][0]["coverage_status"] == "covered"
+    assert projection["dimensions"]["mobility"]["personal_baselines"][0]["source_record_ids"] == ["source-a", "source-b"]
+    assert projection["quality"]["baseline_retrieval_complete"] is False
+    assert projection["quality"]["baseline_source_status"] == "partial"
     assert projection["dimensions"]["mobility"]["changes"] == []
     assert len(projection["dimensions"]["mobility"]["conflicts"]) == 2
     assert len(projection["dimensions"]["mobility"]["missing_information"]) == 2
