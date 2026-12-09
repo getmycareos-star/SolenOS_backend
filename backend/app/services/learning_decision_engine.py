@@ -136,7 +136,20 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
         LearningAggregate.minimum_subject_threshold >= MIN_DISTINCT_PEOPLE,
     ).order_by(LearningAggregate.window_end.desc()).limit(500).all()
     created = refreshed = skipped = 0
+    base_aggregate_keys = {
+        (item.workflow, item.event_name)
+        for item in aggregates
+        if not item.event_name.startswith("recurrence_")
+    }
     for aggregate in aggregates:
+        if aggregate.event_name.startswith("recurrence_"):
+            base_event_name = aggregate.event_name[len("recurrence_"):]
+            # Recurrence signals are derived from the same usage events. When
+            # the raw event aggregate exists, use it as the canonical decision
+            # source and avoid double-ranking the same failures.
+            if (aggregate.workflow, base_event_name) in base_aggregate_keys:
+                skipped += 1
+                continue
         result = assess_aggregate(aggregate, now)
         if result is None:
             skipped += 1
