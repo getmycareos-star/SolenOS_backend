@@ -177,6 +177,19 @@ def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
     })
     assert proposal.status_code == 201, proposal.text
     improvement_id = proposal.json()["id"]
+    # The proposal author must not be able to approve their own experiment.
+    self_approval = client.patch(
+        f"/api/v1/learning/reviewer/improvements/{improvement_id}",
+        headers=reviewer_headers,
+        json={"status": "approved"},
+    )
+    assert self_approval.status_code == 409, self_approval.text
+
+    # A separately authenticated reviewer can approve it.
+    approver_token = "independent-learning-approver-" + uuid.uuid4().hex
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", approver_token)
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "ci-independent-approver")
+    reviewer_headers = {"X-SolenOS-Learning-Reviewer-Token": approver_token}
     evidence = {
         "repository": "getmycareos-star/SolenOS_backend", "commit_sha": "b" * 40,
         "workflow_name": "Postgres migration validation", "workflow_run_id": 42, "run_conclusion": "success",
