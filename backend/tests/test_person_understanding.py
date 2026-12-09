@@ -848,7 +848,7 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
     assert compacted["dimensions"]["mobility"]["baseline_status"] == "established"
     assert compacted["relationships"]["causation_established"] is False
     assert all(
-        len(row.get("content", "")) <= 80
+        len(row.get("content") or "") <= 80
         for rows in compacted["personhood"].values()
         for row in rows
     )
