@@ -109,3 +109,5 @@ This is still not proof of complete real-world propagation: existing workflow re
 ### Workflow dependency link capture
 
 Appointment workspace creation and revision now append explicit `depends_on` edges to the selected appointment and `uses_as_evidence` edges to validated attached evidence. Generated handoff drafts append `summarizes` edges to the exact persisted source records referenced by generated sections, after verifying each target belongs to the same care recipient. These links are lineage records only; they do not approve a handoff, validate clinical truth, or promote workspace notes into accepted LCR assertions. Existing historical records are not backfilled.
+
+The generated-handoff source-link capture is exercised by the handoff-draft idempotency/review/share integration test using a persisted canonical care-fact source. The appointment-workspace PostgreSQL regression test verifies its appointment dependency edge. These tests are mapped to `QG-TYPED-DEPENDENCY-IMPACT-001`; their execution status remains pending CI.
