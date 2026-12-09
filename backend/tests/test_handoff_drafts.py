@@ -1347,6 +1347,15 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     try:
         stored = db.query(HandoffDraft).filter(HandoffDraft.id == draft_id).one()
         revisions = db.query(HandoffDraftRevision).filter(HandoffDraftRevision.draft_id == draft_id).all()
+        source_dependency = db.query(CareRecordRelationship).filter_by(
+            person_id=session["person"]["id"],
+            source_type="handoff_draft",
+            source_id=draft_id,
+            relationship_type="summarizes",
+            target_type="care_fact",
+            target_id="persisted-handoff-fact",
+        ).one_or_none()
+        assert source_dependency is not None, "generated handoff must retain explicit source lineage"
         audit = db.query(__import__("app.models.privacy_delivery", fromlist=["AuditLogEvent"]).AuditLogEvent).filter(
             __import__("app.models.privacy_delivery", fromlist=["AuditLogEvent"]).AuditLogEvent.target_id == draft_id,
             __import__("app.models.privacy_delivery", fromlist=["AuditLogEvent"]).AuditLogEvent.action == "handoff_draft.prepare",
