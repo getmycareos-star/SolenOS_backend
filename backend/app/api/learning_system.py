@@ -920,6 +920,7 @@ class ImprovementRollbackInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str
     note: str = Field(min_length=20, max_length=1000)
+    evidence: Optional[VerificationEvidence] = None
 
     @field_validator("status")
     @classmethod
@@ -1078,6 +1079,29 @@ def update_improvement_rollback(
     transitions = {"not_started": {"required"}, "required": {"in_progress"}, "in_progress": {"verified"}}
     if payload.status not in transitions.get(execution.rollback_status, set()):
         raise HTTPException(status_code=409, detail="Invalid rollback state transition.")
+    if payload.status == "required" and execution.release_status != "authorized":
+        raise HTTPException(status_code=409, detail="Rollback can only be required after a release was authorized.")
+    if payload.status == "verified":
+        if execution.release_status != "rollback_required":
+            raise HTTPException(status_code=409, detail="Rollback must have been required before verification.")
+        if payload.evidence is None:
+            raise HTTPException(status_code=422, detail="Rollback verification requires exact-commit GitHub Actions evidence.")
+        if not set(execution.required_test_nodes).issubset({test.test_id for test in payload.evidence.tests}):
+            raise HTTPException(status_code=422, detail="Rollback evidence omits one or more required regression tests.")
+        try:
+            rollback_verification = verify_github_actions_evidence(
+                payload.evidence, [test.test_id for test in payload.evidence.tests],
+            )
+        except GitHubEvidenceUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except GitHubEvidenceError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        rollback_json = payload.evidence.model_dump(mode="json")
+        rollback_json["github_verification"] = rollback_verification
+        execution.rollback_evidence = rollback_json
+        execution.rollback_commit_sha = payload.evidence.commit_sha
+    elif payload.evidence is not None:
+        raise HTTPException(status_code=422, detail="Rollback evidence is accepted only when rollback verification is submitted.")
     note = _safe_learning_text(payload.note, "Rollback note")
     execution.rollback_status = payload.status
     execution.rollback_note = note
@@ -1086,8 +1110,6 @@ def update_improvement_rollback(
     if payload.status == "required":
         execution.release_status = "rollback_required"
     elif payload.status == "verified":
-        if execution.release_status != "rollback_required":
-            raise HTTPException(status_code=409, detail="Rollback must have been required before verification.")
         execution.release_status = "rolled_back"
     _audit_learning_review(db, reviewer_id, "learning.rollback_state_changed", "learning_change_execution", execution.id, {
         "rollback_status": payload.status, "release_status": execution.release_status,
