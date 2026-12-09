@@ -119,7 +119,8 @@ nested decision, outcome, relationship, functional, wellbeing, and behavioural
 collections. Opaque subject IDs are not used to assign a monitoring dimension.
 Person's Voice distinguishes direct expression, historical person statements,
 and AI-generated interpretation; historical words are retained as historical,
-while AI interpretation is never emitted as the person's own expression.
+while AI interpretation is never emitted as the person's own expression, counted
+as accepted personhood evidence, or used to make a monitoring dimension available.
 
 Each projection also carries a deterministic, content-free dependency version
 vector that includes independent engine, interpretation-policy, and taxonomy
