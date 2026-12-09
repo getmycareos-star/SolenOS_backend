@@ -184,6 +184,51 @@ def test_retention_boundaries_are_exact_and_rerun_is_idempotent():
         assert db.query(ProductUsageEvent).count() == 2
 
 
+def test_signal_evidence_events_outlive_live_signals_and_expire_after_them():
+    client = TestClient(app)
+    policy = _fast_policy()
+    assert policy.usage_events_days >= policy.signals_days + maint.RECURRENCE_WINDOW_DAYS
+    pairs = []
+    for suffix in ("live", "expired"):
+        created, _ = _participant(client)
+        signal_age = policy.signals_days if suffix == "live" else policy.signals_days + 1
+        signal_at = NOW - timedelta(days=signal_age)
+        evidence_at = signal_at - timedelta(days=maint.RECURRENCE_WINDOW_DAYS)
+        with SessionLocal() as db:
+            _insert_event(db, created, evidence_at, occurred_at=evidence_at)
+            db.flush()
+            event = db.query(ProductUsageEvent).filter_by(
+                person_id=created["person"]["id"],
+                caregiver_id=created["caregiver"]["id"],
+            ).one()
+            signal = LearningSignal(
+                person_id=created["person"]["id"],
+                caregiver_id=created["caregiver"]["id"],
+                signal_type="validation_failed",
+                workflow="daily_care",
+                fingerprint=uuid.uuid4().hex * 2,
+                evidence_count=1,
+                confidence=0.0,
+                evidence_event_ids=[event.id],
+                status="needs_review",
+                created_at=signal_at,
+            )
+            db.add(signal)
+            db.commit()
+            pairs.append((created["person"]["id"], event.id, signal.id))
+
+    counts = maint.purge_expired_learning_data(policy, NOW)
+    assert counts["signals"] == 1
+    assert counts["usage_events"] == 1
+    with SessionLocal() as db:
+        live_person, live_event, live_signal = pairs[0]
+        expired_person, expired_event, expired_signal = pairs[1]
+        assert db.query(LearningSignal).filter_by(id=live_signal).count() == 1
+        assert db.query(ProductUsageEvent).filter_by(id=live_event).count() == 1
+        assert db.query(LearningSignal).filter_by(id=expired_signal).count() == 0
+        assert db.query(ProductUsageEvent).filter_by(id=expired_event).count() == 0
+
+
 def test_feedback_detail_is_scrubbed_before_rows_expire_and_training_examples_expire():
     client = TestClient(app)
     created, _ = _participant(client)
@@ -215,6 +260,11 @@ def test_feedback_detail_is_scrubbed_before_rows_expire_and_training_examples_ex
 def test_retention_policy_rejects_unsafe_windows(monkeypatch):
     with pytest.raises(ValueError):
         maint.RetentionPolicy(usage_events_days=30).validate()  # must exceed aggregation window
+    with pytest.raises(ValueError):
+        maint.RetentionPolicy(usage_events_days=89).validate()  # signals retain 60d plus 30d source evidence
+    assert maint.RetentionPolicy().usage_events_days >= (
+        maint.RetentionPolicy().signals_days + maint.RECURRENCE_WINDOW_DAYS
+    )
     with pytest.raises(ValueError):
         maint.RetentionPolicy(feedback_detail_days=100, feedback_rows_days=50).validate()
     monkeypatch.setenv("SOLENOS_LEARNING_RETAIN_USAGE_DAYS", "abc")
