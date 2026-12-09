@@ -226,7 +226,28 @@ def build_improvement_intelligence(
         if capability_states[capability]["status"] == "unknown":
             add_gap("capability_specific_evidence_not_supplied", capability)
 
-    metrics: dict[str, dict[str, Any]] = {}
+    metric_names = (
+        "information_completeness", "provenance_coverage",
+        "contradiction_resolution", "baseline_stability",
+        "change_detection_precision", "missed_change_rate",
+        "retrieval_accuracy", "handoff_completeness",
+        "correction_propagation", "caregiver_effort",
+        "persistence_reliability", "unsupported_inference_rate",
+    )
+    metrics: dict[str, dict[str, Any]] = {
+        name: {
+            "metric": name,
+            "status": "insufficient_evidence",
+            "numerator": None,
+            "denominator": None,
+            "rate": None,
+            "observation_window_days": None,
+            "minimum_denominator": None,
+            "evidence_reasons": ["no_validated_measurement_supplied"],
+            "interpretation_limit": "No rate is calculated without a validated numerator, denominator, observation window and minimum evidence threshold.",
+        }
+        for name in metric_names
+    }
     for raw in quality_measurements or []:
         if not isinstance(raw, dict) or not raw.get("metric"):
             continue
