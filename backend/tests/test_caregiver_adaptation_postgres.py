@@ -1391,6 +1391,42 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     assert accepted_item["coverage_status"] == "some_coverage_accepted"
     assert accepted_item["coverage_records"][0]["status"] == "accepted"
 
+    transport_proposed = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage",
+        headers=headers,
+        json={
+            "caregiver_profile_id": session["caregiver"]["profile_id"],
+            "coverage_role": "transport",
+            "timezone": "America/Chicago",
+        },
+    )
+    assert transport_proposed.status_code == 201, transport_proposed.text
+    transport_accepted = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{transport_proposed.json()['id']}/respond",
+        headers=headers,
+        json={"decision": "accepted", "timezone": "America/Chicago"},
+    )
+    assert transport_accepted.status_code == 201, transport_accepted.text
+    transport_completed = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{transport_accepted.json()['id']}/complete",
+        headers=headers,
+        json={},
+    )
+    assert transport_completed.status_code == 201, transport_completed.text
+    assert transport_completed.json()["completion_evidence_status"] == "caregiver_reported_not_independently_verified"
+    duplicate_completion = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{transport_accepted.json()['id']}/complete",
+        headers=headers,
+        json={},
+    )
+    assert duplicate_completion.status_code == 409
+    completed_coordination = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
+        headers=headers,
+    )
+    completed_item = next(row for row in completed_coordination.json()["items"] if row["appointment_id"] == appointment_id)
+    assert any(row["status"] == "completed" for row in completed_item["coverage_records"])
+
     withdrawn = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{accepted.json()['id']}/withdraw",
         headers=headers,
