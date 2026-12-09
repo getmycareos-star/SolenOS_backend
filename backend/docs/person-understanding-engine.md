@@ -122,7 +122,8 @@ and AI-generated interpretation; historical words are retained as historical,
 while AI interpretation is never emitted as the person's own expression.
 
 Each projection also carries a deterministic, content-free dependency version
-vector over the person/caregiver visibility scope and the historical, functional,
+vector that includes independent engine, interpretation-policy, and taxonomy
+versions, the person/caregiver visibility scope, and the historical, functional,
 wellbeing, and behavioural inputs. It contains hashed scope identifiers, hashes,
 and source status/count metadata, not care text, raw caregiver IDs, or source
 record IDs. The digests are integrity/freshness fingerprints only—not encryption,
