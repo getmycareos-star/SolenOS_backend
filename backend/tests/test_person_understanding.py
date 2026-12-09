@@ -1855,5 +1855,6 @@ def test_behavioral_source_truncation_makes_mood_dimension_and_projection_partia
     assert projection["status"] == "partial"
     assert projection["dimensions"]["mood_behaviour"]["status"] == "partial"
     assert projection["quality"]["behavioural_history_truncated"] is True
+    assert projection["dependency_manifest"]["status"] == "partial"
     assert projection["quality"]["behavioural_observation_count"] == 2000
     assert "analysis limit" in projection["dimensions"]["mood_behaviour"]["interpretation_limit"]
