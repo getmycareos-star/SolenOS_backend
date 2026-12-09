@@ -19,6 +19,7 @@ def assess_product_impact(event_name: str, workflow: str, event_count: int, dist
         "document_extraction_failed": ("document_access_and_review_burden", "moderate", "potentially_relevant"),
         "workflow_abandoned": ("workflow_completion_and_interaction_burden", "moderate", "not_established"),
         "validation_failed": ("input_friction_and_rework", "moderate", "not_established"),
+        "navigation_repeated": ("navigation_and_backtracking_friction", "low", "not_established"),
         "ai_suggestion_rejected": ("human_ai_review_effort", "low", "not_established"),
         "ai_suggestion_corrected": ("human_ai_review_effort", "low", "not_established"),
         "document_review_corrected": ("document_review_effort", "low", "potentially_relevant"),
