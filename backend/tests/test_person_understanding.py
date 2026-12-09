@@ -564,7 +564,9 @@ def test_personhood_preserves_private_vs_shared_caregiver_perspective_visibility
     assert private["is_promoted_to_shared"] is False
     assert shared["information_visibility"] == "shared"
     assert shared["is_promoted_to_shared"] is True
-    assert shared["promoted_by_caregiver_id"] == "caregiver-1"
+    assert shared["promotion_attributed"] is True
+    assert "promoted_by_caregiver_id" not in shared
+    assert "caregiver-1" not in str(result["personhood"])
 
 
 
