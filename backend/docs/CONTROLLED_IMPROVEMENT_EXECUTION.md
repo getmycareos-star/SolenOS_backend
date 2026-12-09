@@ -119,3 +119,5 @@ Every newly persisted `EvidenceClaimAssessment` now stores a `dependency_snapsho
 The downstream correction review queue no longer relies on assessment timestamps. A dependent claim clears only when its latest assessment contains a complete snapshot that includes the changed source claim and matches that source's current revision number and assertion status. Missing, stale, malformed, cyclic, truncated, or cross-person dependency evidence keeps the dependent claim queued.
 
 Historical assessments receive the migration default empty object and cannot clear a new correction review. They must be reassessed to create a trustworthy version vector. This proves the recorded dependency versions, not clinical truth or semantic correctness.
+
+Decision outcome creation now appends a `depends_on` edge to its parent care decision in the same database transaction. Decision and outcome evidence references also create `uses_as_evidence` lineage edges when present. This preserves downstream decision provenance for later correction review; it does not assert that evidence proves the decision or outcome.
