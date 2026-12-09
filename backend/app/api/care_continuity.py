@@ -1805,6 +1805,7 @@ def get_claim_downstream_impact(
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
     root_time = _utc(source_revised_at)
+    root_revision_number = int(root_revision.revision_number) if root_revision else 0
     claim_by_id = {str(row.id): row for row in claim_rows}
     review_queue = []
     for impact_item in impact["impacted_claims"]:
@@ -1815,6 +1816,33 @@ def get_claim_downstream_impact(
         assessment_after_change = bool(
             root_time and assessment_time and assessment_time > root_time
         )
+        snapshot = (
+            assessment.dependency_snapshot
+            if assessment and isinstance(assessment.dependency_snapshot, dict)
+            else {}
+        )
+        snapshot_dependencies = snapshot.get("dependencies")
+        snapshot_dependencies = snapshot_dependencies if isinstance(snapshot_dependencies, list) else []
+        source_snapshot = next(
+            (
+                item for item in snapshot_dependencies
+                if isinstance(item, dict) and str(item.get("claim_id")) == str(claim_id)
+            ),
+            None,
+        )
+        dependency_snapshot_matches = bool(
+            snapshot.get("schema_version") == "claim-dependency-snapshot.v1"
+            and snapshot.get("complete") is True
+            and source_snapshot is not None
+            and int(source_snapshot.get("revision_number", -1)) == root_revision_number
+            and str(source_snapshot.get("assertion_status") or "") == str(root.assertion_status or "")
+        )
+        review_required = not (
+            impact["impact_complete"]
+            and dependent is not None
+            and assessment is not None
+            and dependency_snapshot_matches
+        )
         review_queue.append({
             **impact_item,
             "claim_exists": dependent is not None,
@@ -1823,16 +1851,17 @@ def get_claim_downstream_impact(
             "latest_assessment_version": assessment.claim_version if assessment else None,
             "latest_assessment_status": assessment.status if assessment else "not_assessed",
             "assessment_after_source_change": assessment_after_change,
-            # A later timestamp is not proof that the reviewer considered the
-            # changed prerequisite. Until assessments persist a dependency
-            # snapshot/version vector, every impacted dependent remains queued.
-            "review_required": True,
+            "dependency_snapshot_complete": snapshot.get("complete") is True,
+            "dependency_snapshot_matches_source": dependency_snapshot_matches,
+            "review_required": review_required,
             "review_reason": (
                 "impact_projection_incomplete" if not impact["impact_complete"] else
                 "dependent_claim_missing" if dependent is None else
                 "no_persisted_assessment" if assessment is None else
-                "assessment_predates_source_change" if not assessment_after_change else
-                "dependency_review_not_proven_by_timestamp"
+                "dependency_snapshot_incomplete" if snapshot.get("complete") is not True else
+                "source_claim_missing_from_dependency_snapshot" if source_snapshot is None else
+                "dependency_snapshot_source_version_mismatch" if not dependency_snapshot_matches else
+                "dependency_snapshot_matches_current_source"
             ),
         })
 
@@ -1840,6 +1869,8 @@ def get_claim_downstream_impact(
         "source_claim_id": claim_id,
         "person_id": person_id,
         "source_changed_at": source_revised_at.isoformat() if source_revised_at else None,
+        "source_revision_number": root_revision_number,
+        "source_assertion_status": str(root.assertion_status or ""),
         "impact_status": impact["status"],
         "impact_complete": impact["impact_complete"],
         "edge_count_examined": len(edge_rows),
