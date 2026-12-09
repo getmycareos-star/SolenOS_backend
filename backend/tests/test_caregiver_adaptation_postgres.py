@@ -1598,6 +1598,7 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert requested.json()["id"] in conflict["conflicting_request_ids"]
 
     expired_handoff_id = str(uuid.uuid4())
+    failed_handoff_id = str(uuid.uuid4())
     with Session() as db:
         db.execute(text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
@@ -1635,6 +1636,25 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
             timestamp=datetime.now(timezone.utc),
             acceptance_status=HandoffAcceptanceStatus.REJECTED,
         ))
+        db.add(CaregiverHandoff(
+            id=failed_handoff_id,
+            person_id=session["person"]["id"],
+            from_caregiver_id=session["caregiver"]["profile_id"],
+            to_caregiver_id=target_profile_id,
+            responsibility_type="respite_support",
+            handoff_kind="respite",
+            support_scope="personal_care",
+            planned_duration_hours=3,
+            scope="personal_care",
+            effective_time=datetime.now(timezone.utc) - timedelta(hours=5),
+            context="Caregiver-requested temporary respite support.",
+            provenance="caregiver_capacity_respite_request",
+            timestamp=datetime.now(timezone.utc),
+            acceptance_status=HandoffAcceptanceStatus.FAILED,
+            failure_reason="Recipient reports the replacement caregiver did not arrive.",
+            failed_by_caregiver_id=target_profile_id,
+            failed_at=datetime.now(timezone.utc),
+        ))
         db.commit()
 
     coordination = client.get(
@@ -1656,6 +1676,15 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
         if row["status"] == "rejected"
     )
     assert declined_respite["is_expired"] is False
+    failed_respite = next(
+        row for row in coordination.json()["respite_requests"]
+        if row["id"] == failed_handoff_id
+    )
+    assert failed_respite["status"] == "failed"
+    assert failed_respite["outcome"] == "recipient_reported_not_delivered"
+    assert failed_respite["failure_reason"] == "Recipient reports the replacement caregiver did not arrive."
+    assert failed_respite["is_completed"] is False
+    assert failed_respite["failed_by_current_caregiver"] is False
     capacity = client.get(
         "/api/v1/caregiver/adaptation/capacity-intelligence",
         headers=headers,
