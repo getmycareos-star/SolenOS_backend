@@ -139,7 +139,10 @@ def monitoring_dimensions_for_subject(subject_type: object) -> list[str]:
     tokens = set(key.split("_"))
     result = []
     for dimension, aliases in _ALIASES.items():
-        if any(alias in tokens for alias in aliases):
+        # Match either a complete token or an exact namespaced suffix. This
+        # supports fields such as care_plan.medication_refusal without
+        # substring guesses (e.g. "activity" must not match "inactivity").
+        if any(alias in tokens or key.endswith("_" + alias) for alias in aliases):
             result.append(dimension)
     return result
 
