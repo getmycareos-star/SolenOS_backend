@@ -895,6 +895,9 @@
         "deployment_commit_differs_from_authorized_commit": [
           "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
         ],
+        "rollback_reuses_original_implementation_commit": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
         "stale_proposal_survives_withdrawal": [
           "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k"
         ],
