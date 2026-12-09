@@ -124,15 +124,9 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
     for root_id, root in roots:
         if root_id in withdrawn_ids:
             continue
-        root_occurred = _utc(getattr(root, "occurred_at", None))
-        root_recorded = _utc(getattr(root, "recorded_at", None))
-        if root_occurred is None or root_recorded is None or root_occurred > instant + timedelta(minutes=5):
-            invalid += 1
-            continue
-        if root_occurred < instant - timedelta(days=MAX_AGE_DAYS):
-            stale += 1
-            continue
-
+        # Resolve the complete correction chain before applying freshness. A
+        # caregiver must be able to correct an old report today; rejecting the
+        # stale root first would silently discard that current correction.
         merged: dict[str, tuple[str, datetime, datetime]] = {}
         current_id = root_id
         current = root
@@ -142,13 +136,16 @@ def _assessment_sources(rows: list[Any], instant: datetime) -> tuple[list[tuple[
             data = getattr(current, "event_data", None)
             occurred = _utc(getattr(current, "occurred_at", None))
             recorded = _utc(getattr(current, "recorded_at", None))
-            if occurred is None or recorded is None or occurred > instant + timedelta(minutes=5):
+            timestamp_valid = (
+                occurred is not None
+                and recorded is not None
+                and occurred <= instant + timedelta(minutes=5)
+            )
+            if not timestamp_valid:
                 invalid += 1
-                break
-            if occurred < instant - timedelta(days=MAX_AGE_DAYS):
+            elif occurred < instant - timedelta(days=MAX_AGE_DAYS):
                 stale += 1
-                break
-            if isinstance(data, dict):
+            elif isinstance(data, dict):
                 for dimension in DIMENSIONS:
                     value = _valid_report_value(data, dimension)
                     if value is not None:
@@ -268,7 +265,7 @@ def build_caregiver_capacity_assessment(
             "Care-demand coverage is not fully assessed by this report-based evaluator.",
             "Only the authenticated caregiver's own voluntarily shared reports should be supplied.",
             "Operational thresholds have not been clinically or prospectively validated.",
-            "A correction whose original report is outside the retrieved history is assessed only from its explicit replacement fields.",
+            "A recent correction to a stale report is retained; unchanged dimensions remain stale and are not carried forward.",
         ],
         "suggested_next_step": (
             "Ask whether practical support would help, without assuming the caregiver wants to discuss more."
