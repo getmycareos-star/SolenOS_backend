@@ -1250,6 +1250,7 @@ def load_current_cide_decision_context(
                     scope = id_to_scope.get(str(outcome["decision_id"]))
                     if scope:
                         grouped_outcomes.setdefault(scope, []).append({
+                            "decision_id": str(outcome["decision_id"]),
                             "cide_event_type": outcome["cide_event_type"],
                             "outcome_status": outcome["outcome_status"],
                             "description": str(outcome["description"] or "")[:400],
@@ -1289,7 +1290,8 @@ def load_current_cide_decision_context(
                     for item in grouped_outcomes.get(scope, [])[:2]
                 ],
                 "lifecycle": project_cide_decision_lifecycle(
-                    grouped_outcomes.get(scope, [])
+                    grouped_outcomes.get(scope, []),
+                    current_decision_id=str(row["id"]),
                 ),
             })
         return {
@@ -1318,7 +1320,9 @@ CIDE_LIFECYCLE_EVENT_STATES = {
 }
 
 
-def project_cide_decision_lifecycle(outcomes: list[dict[str, Any]]) -> dict[str, Any]:
+def project_cide_decision_lifecycle(
+    outcomes: list[dict[str, Any]], *, current_decision_id: str | None = None,
+) -> dict[str, Any]:
     """Project append-only caregiver updates into a visible decision lifecycle.
 
     The original decision and every outcome remain immutable. This projection
@@ -1327,7 +1331,12 @@ def project_cide_decision_lifecycle(outcomes: list[dict[str, Any]]) -> dict[str,
     """
     lifecycle_events = [
         item for item in outcomes
-        if isinstance(item, dict) and item.get("cide_event_type") in CIDE_LIFECYCLE_EVENT_STATES
+        if isinstance(item, dict)
+        and item.get("cide_event_type") in CIDE_LIFECYCLE_EVENT_STATES
+        and (
+            current_decision_id is None
+            or str(item.get("decision_id") or "") == str(current_decision_id)
+        )
     ]
     lifecycle_events.sort(key=lambda item: (
         item.get("created_at") or datetime.min.replace(tzinfo=timezone.utc),
