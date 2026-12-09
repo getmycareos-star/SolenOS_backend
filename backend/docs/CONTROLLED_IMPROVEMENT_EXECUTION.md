@@ -38,7 +38,9 @@ The implementation endpoint requires structured evidence for the exact canonical
 
 Release approval is a separate reviewer action. The approver must differ from both the original proposal author and the implementation evidence recorder. Authorization is recorded and audited; it does not deploy, migrate a production database, change a model, or mutate a care record.
 
-Rollback has its own state machine: `not_started -> required -> in_progress -> verified`. Requiring rollback is only permitted after release authorization. Marking rollback verified requires exact-commit GitHub Actions evidence containing all mandatory regression tests. The API records evidence; it does not execute a Git revert or claim that a deployment was rolled back.
+A separate production release-record endpoint accepts an operator attestation only after authorization. The reported commit must match the authorized implementation commit, and the reporter must differ from both the approver and implementer. This is an operator-reported deployment reference, not independent proof that Railway or another production environment is serving that commit.
+
+Rollback has its own state machine: `not_started -> required -> in_progress -> verified`. Requiring rollback is only permitted after a production deployment has been reported. Marking rollback verified requires exact-commit GitHub Actions evidence containing all mandatory regression tests. The API records evidence; it does not execute a Git revert or independently prove that a hosting platform reverted the deployment.
 
 ## Care correction and retrieval safety
 
