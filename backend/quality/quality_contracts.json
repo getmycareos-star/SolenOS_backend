@@ -1107,8 +1107,8 @@
         "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_checks_dependency_currentness_not_only_display_status"
       ],
       "known_gaps": [
-        "A maintained synthetic golden-query corpus has not yet been built from adversarial retrieval scenarios.",
-        "The evaluator is not yet wired to an automated exact-main benchmark job that executes build_lcr_context against PostgreSQL.",
+        "The maintained synthetic golden-query corpus remains small and needs adversarial coverage for paraphrases, temporal boundaries, missing sources, conflicting reports, and document-page gaps.",
+        "Exact-main backend validation now executes the evaluator unit tests and two PostgreSQL-backed build_lcr_context scenarios; a standalone benchmark artifact with per-case metric reporting is not yet emitted.",
         "No measured before/after retrieval-quality baseline exists; the evaluator itself is not evidence of improved retrieval."
       ],
       "failure_mode_coverage": {
