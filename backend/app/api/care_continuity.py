@@ -49,6 +49,7 @@ from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.claim_dependency_impact import build_claim_dependency_impact
+from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact, DEPENDENCY_RELATIONSHIP_TYPES
 from app.services.individual_care_understanding import reviewed_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
@@ -1110,6 +1111,9 @@ def create_claim_assessment(
                     ),
                 )
 
+    dependency_snapshot = build_claim_dependency_snapshot(
+        db, person_id, claim_id,
+    )
     latest = (
         db.query(EvidenceClaimAssessment)
         .filter(
@@ -1127,6 +1131,7 @@ def create_claim_assessment(
         rationale=payload.rationale.strip(),
         policy_version=payload.policy_version,
         evidence_links=links,
+        dependency_snapshot=dependency_snapshot,
         reviewed_by_caregiver_id=caregiver_id,
         supersedes_assessment_id=latest.id if latest else None,
         superseded_by_claim_id=payload.superseded_by_claim_id,
