@@ -49,7 +49,7 @@ from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.claim_dependency_impact import build_claim_dependency_impact
-from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot
+from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot, dependency_snapshot_covers_source
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact, DEPENDENCY_RELATIONSHIP_TYPES
 from app.services.individual_care_understanding import reviewed_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
@@ -1830,12 +1830,11 @@ def get_claim_downstream_impact(
             ),
             None,
         )
-        dependency_snapshot_matches = bool(
-            snapshot.get("schema_version") == "claim-dependency-snapshot.v1"
-            and snapshot.get("complete") is True
-            and source_snapshot is not None
-            and int(source_snapshot.get("revision_number", -1)) == root_revision_number
-            and str(source_snapshot.get("assertion_status") or "") == str(root.assertion_status or "")
+        dependency_snapshot_matches = dependency_snapshot_covers_source(
+            snapshot,
+            claim_id,
+            root_revision_number,
+            str(root.assertion_status or ""),
         )
         review_required = not (
             impact["impact_complete"]
