@@ -593,7 +593,7 @@ def build_person_understanding_projection(
         not behavioural_input_provided
         or (
             behavioural_scope_valid
-            and behavioural.get("status") not in {"unavailable", "partial", "failed"}
+            and behavioural.get("status") in {"evidence_bounded_assessment", "available", "empty"}
             and not behavioural_history_truncated
         )
     )
