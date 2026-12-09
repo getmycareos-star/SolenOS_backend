@@ -127,3 +127,13 @@ def test_sparse_high_severity_signal_is_not_automatically_critical():
     broad = assess_aggregate(_aggregate("api_write_failed", event_count=40, people=20))
     assert sparse["priority_band"] == "high"
     assert broad["priority_band"] == "critical"
+
+
+
+def test_recurrence_aggregate_is_assessed_with_source_provenance():
+    result = assess_aggregate(_aggregate("recurrence_api_write_failed", event_count=15, people=5))
+    assert result is not None
+    assert result["weakness_type"] == "write_reliability"
+    assert result["evidence_snapshot"]["source_kind"] == "caregiver_recurrence_aggregate"
+    assert "derived_from_caregiver_scoped_recurrence_signals_and_may_overlap_usage_event_aggregate" in result["evidence_gaps"]
+    assert result["impact_assessment"]["potential_severity"] == "high"
