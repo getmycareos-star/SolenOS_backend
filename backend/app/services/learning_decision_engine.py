@@ -101,14 +101,25 @@ def matched_attempt_metrics(rows, task_key: str) -> dict:
     }
 
 
+TASK_DENOMINATOR_KEYS = {
+    "daily_care": "record_daily_update",
+    "documents": "document_upload",
+    "appointments": "appointment_action",
+    "handoffs": "handoff_action",
+    "companion": "companion_action",
+}
+
+
+def task_denominator_key_for_workflow(workflow: str) -> str | None:
+    """Return a single semantically bounded task family per workflow."""
+    return TASK_DENOMINATOR_KEYS.get(workflow)
+
+
 def _matched_attempt_metrics(db: Session, aggregate: LearningAggregate) -> dict | None:
     """Load coarse task-event tuples only for explicitly instrumented workflows."""
     if aggregate.event_name != "save_failed":
         return None
-    task_key = {
-        "daily_care": "record_daily_update",
-        "documents": "document_upload",
-    }.get(aggregate.workflow)
+    task_key = task_denominator_key_for_workflow(aggregate.workflow)
     if task_key is None:
         return None
     task_instance = ProductUsageEvent.properties["task_instance_id"].as_string()
@@ -148,8 +159,8 @@ def assess_aggregate(
     people = int(aggregate.distinct_people)
 
     # A transparent ordinal score: severity + observed recurrence + breadth.
-    # Matched task failure rates are exposed as evidence, not yet used in ranking:
-    # coverage exists for one task only and is not comparable across workflows.
+    # Matched task failure rates are evidence context only, never a score input.
+    # Each workflow has one explicit task family; this prevents cross-workflow mixing.
     recurrence_points = min(20.0, math.log2(event_count + 1) * 4.0)
     breadth_points = min(20.0, math.log2(people + 1) * 4.0)
     severity_points = float(severity * 12)
