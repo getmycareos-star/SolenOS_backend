@@ -1552,7 +1552,7 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
         ))
         db.commit()
 
-    effective_time = datetime.now(timezone.utc) + timedelta(days=2)
+    effective_time = datetime.now(timezone.utc) - timedelta(minutes=1)
     request_payload = {
         "caregiver_profile_id": target_profile_id,
         "support_scope": "night_supervision",
