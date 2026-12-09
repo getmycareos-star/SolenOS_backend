@@ -1418,7 +1418,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         "in_scope": 0, "outgoing_pending": 0, "outgoing_accepted": 0,
         "outgoing_completed_reported": 0, "incoming_pending": 0,
         "incoming_accepted": 0, "incoming_completed_reported": 0,
-        "declined": 0, "history_truncated": False,
+        "declined": 0, "expired_uncompleted": 0, "history_truncated": False,
         "interpretation": "Respite requests are separate from responsibility transfers. Acceptance is planned support, not delivered care; completion is caregiver-reported and not independently verified. These counts do not automatically reduce workload totals.",
     }
     # Count this caregiver's current responsibility assignments separately
@@ -1603,13 +1603,21 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             status = getattr(respite.acceptance_status, "value", respite.acceptance_status)
             outgoing = str(respite.from_caregiver_id) == str(caregiver_profile.id)
             incoming = str(respite.to_caregiver_id) == str(caregiver_profile.id)
-            if status == "unconfirmed" and outgoing:
+            expired = bool(
+                not respite.is_completed
+                and respite.effective_time is not None
+                and respite.planned_duration_hours is not None
+                and respite.effective_time + timedelta(hours=respite.planned_duration_hours) < now
+            )
+            if expired:
+                respite_support["expired_uncompleted"] += 1
+            elif status == "unconfirmed" and outgoing:
                 respite_support["outgoing_pending"] += 1
-            if status == "unconfirmed" and incoming:
+            elif status == "unconfirmed" and incoming:
                 respite_support["incoming_pending"] += 1
-            if status in {"accepted", "executed"} and outgoing:
+            elif status == "accepted" and outgoing:
                 respite_support["outgoing_accepted"] += 1
-            if status in {"accepted", "executed"} and incoming:
+            elif status == "accepted" and incoming:
                 respite_support["incoming_accepted"] += 1
             if status in {"rejected", "failed"}:
                 respite_support["declined"] += 1
