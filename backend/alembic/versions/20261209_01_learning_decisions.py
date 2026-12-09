@@ -40,7 +40,7 @@ def upgrade():
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("fingerprint", name="uq_learning_decisions_fingerprint"),
         sa.CheckConstraint("priority_score BETWEEN 0 AND 100", name="ck_learning_decision_score"),
-        sa.CheckConstraint("status IN ('candidate','accepted','deferred','rejected','proposal_created')", name="ck_learning_decision_status"),
+        sa.CheckConstraint("status IN ('candidate','accepted','deferred','rejected','proposal_created','stale')", name="ck_learning_decision_status"),
     )
     op.create_index("ix_learning_decisions_priority", "learning_decisions", ["status", "priority_score"])
     op.create_index("ix_learning_decisions_aggregate", "learning_decisions", ["aggregate_id"])
