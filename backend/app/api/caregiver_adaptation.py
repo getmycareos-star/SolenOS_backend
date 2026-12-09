@@ -991,10 +991,28 @@ def withdraw_responsibility_time_estimate(
     ).first()
     if responsibility is None:
         raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
+    now = datetime.now(timezone.utc)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+            {"lock_key": f"caregiver-time-estimate:{person_id}:{session_caregiver_id}:{responsibility.id}"},
+        )
+    latest = db.query(CaregiverResponsibilityTimeEstimate).filter(
+        CaregiverResponsibilityTimeEstimate.person_id == person_id,
+        CaregiverResponsibilityTimeEstimate.caregiver_id == session_caregiver_id,
+        CaregiverResponsibilityTimeEstimate.responsibility_id == responsibility.id,
+        CaregiverResponsibilityTimeEstimate.effective_from <= now,
+    ).order_by(
+        CaregiverResponsibilityTimeEstimate.effective_from.desc(),
+        CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
+        CaregiverResponsibilityTimeEstimate.id.desc(),
+    ).first()
+    if latest is None or latest.report_action == "withdraw":
+        raise HTTPException(status_code=409, detail="There is no active time estimate to withdraw.")
     row = CaregiverResponsibilityTimeEstimate(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=session_caregiver_id,
         responsibility_id=responsibility.id, report_action="withdraw",
-        timezone=profile.timezone or "UTC", effective_from=datetime.now(timezone.utc),
+        timezone=profile.timezone or "UTC", effective_from=now,
         provenance="explicit_caregiver_withdrawal",
     )
     db.add(row)
