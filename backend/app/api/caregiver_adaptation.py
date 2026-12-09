@@ -1120,6 +1120,7 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         status = getattr(handoff.acceptance_status, "value", handoff.acceptance_status)
         is_expired = bool(
             not handoff.is_completed
+            and status in {"unconfirmed", "accepted"}
             and handoff.effective_time is not None
             and handoff.planned_duration_hours is not None
             and handoff.effective_time + timedelta(hours=handoff.planned_duration_hours) < now
@@ -1699,6 +1700,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             incoming = str(respite.to_caregiver_id) == str(caregiver_profile.id)
             expired = bool(
                 not respite.is_completed
+                and status in {"unconfirmed", "accepted"}
                 and respite.effective_time is not None
                 and respite.planned_duration_hours is not None
                 and respite.effective_time + timedelta(hours=respite.planned_duration_hours) < now
