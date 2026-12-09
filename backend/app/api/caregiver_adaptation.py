@@ -987,6 +987,9 @@ def create_respite_support_request(
             CaregiverHandoff.to_caregiver_id == target.id,
         ),
         CaregiverHandoff.effective_time.is_not(None),
+        # Respite duration is capped at 168 hours, so older starts cannot
+        # overlap this request and need not consume the bounded query window.
+        CaregiverHandoff.effective_time > requested_start - timedelta(hours=168),
         CaregiverHandoff.effective_time < requested_end,
         CaregiverHandoff.acceptance_status.in_([
             HandoffAcceptanceStatus.UNCONFIRMED,
