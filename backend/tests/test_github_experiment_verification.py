@@ -74,7 +74,7 @@ def _api_responses():
         {"sha": "1fbf379958572afd4f1c2c8db4774313578aeb90"},
         {"sha": "a1488844402bca74d94a5709589fc0326b9a00a3"},
         {
-            "sha": "d6dc2deddc5b994da8165e9c6210e4ab0dacfa5b",
+            "sha": "577396a4bc9adb1134c05a01e7d8f68035f96c44",
             "content": base64.b64encode(_registry_content()).decode("ascii"),
             "encoding": "base64",
         },
