@@ -16,7 +16,7 @@ from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.collaboration import ConsentRecord
 from app.models.privacy_delivery import AuditLogEvent
-from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement, LearningReviewerCredential
+from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement, LearningReviewerCredential, LearningChangeExecution
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.learning_deidentification import screen_feedback_detail
 from app.services.continuous_learning import refresh_learning_aggregates
@@ -870,3 +870,228 @@ def update_learning_improvement(
     db.commit()
     return {"id": row.id, "status": row.status, "verified_at": row.verified_at,
             "evidence_binding_sha256": row.evidence_binding_sha256}
+
+
+# --- separately governed implementation and release authorization -----------
+
+class ImprovementExecutionPlanInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    change_class: str
+    root_cause_summary: str = Field(min_length=20, max_length=1200)
+    affected_components: list[str] = Field(min_length=1, max_length=20)
+    implementation_spec: str = Field(min_length=30, max_length=5000)
+    affected_quality_contracts: list[str] = Field(min_length=1, max_length=30)
+    required_test_nodes: list[str] = Field(min_length=1, max_length=50)
+    rollback_plan: str = Field(min_length=30, max_length=3000)
+
+    @field_validator("change_class")
+    @classmethod
+    def valid_change_class(cls, value):
+        if value not in {"retrieval", "workflow", "software", "governance", "observability"}:
+            raise ValueError("Unsupported change class")
+        return value
+
+    @field_validator("affected_components", "affected_quality_contracts")
+    @classmethod
+    def valid_identifiers(cls, values):
+        if len(values) != len(set(values)) or any(
+            not isinstance(value, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:/-]{2,180}", value)
+            for value in values
+        ):
+            raise ValueError("Identifiers must be unique bounded repository or contract identifiers")
+        return values
+
+    @field_validator("required_test_nodes")
+    @classmethod
+    def valid_test_nodes(cls, values):
+        pattern = re.compile(r"^backend/tests/[A-Za-z0-9_./-]+\\.py::[A-Za-z0-9_\\[\\]-]+$")
+        if len(values) != len(set(values)) or any(not pattern.fullmatch(value) for value in values):
+            raise ValueError("Required test nodes must be unique backend pytest node IDs")
+        return values
+
+
+class ImprovementImplementationEvidenceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    evidence: VerificationEvidence
+
+
+class ImprovementRollbackInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    note: str = Field(min_length=20, max_length=1000)
+
+    @field_validator("status")
+    @classmethod
+    def valid_rollback_status(cls, value):
+        if value not in {"required", "in_progress", "verified"}:
+            raise ValueError("Unsupported rollback status")
+        return value
+
+
+@router.post("/reviewer/improvements/{improvement_id}/execution-plan", status_code=201)
+def create_improvement_execution_plan(
+    improvement_id: str,
+    payload: ImprovementExecutionPlanInput,
+    reviewer_id: str = Depends(_learning_reviewer_writer),
+    db: Session = Depends(get_db),
+):
+    """Create a software-change plan only after the underlying product experiment is verified."""
+    improvement = db.query(LearningImprovement).filter(
+        LearningImprovement.id == improvement_id,
+    ).with_for_update().first()
+    if improvement is None:
+        raise HTTPException(status_code=404, detail="Improvement proposal was not found.")
+    if improvement.status != "verified":
+        raise HTTPException(status_code=409, detail="An execution plan requires a verified improvement experiment.")
+    if db.query(LearningChangeExecution.id).filter_by(improvement_id=improvement_id).first():
+        raise HTTPException(status_code=409, detail="An execution plan already exists for this improvement.")
+    verified_tests = {
+        item.get("test_id")
+        for item in (improvement.verification_evidence or {}).get("tests", [])
+        if isinstance(item, dict) and item.get("outcome") == "passed"
+    }
+    if not set(payload.required_test_nodes).issubset(verified_tests):
+        raise HTTPException(status_code=422, detail="Every required test node must be included in the verified experiment evidence.")
+    values = payload.model_dump()
+    values["root_cause_summary"] = _safe_learning_text(values["root_cause_summary"], "Root-cause summary")
+    values["implementation_spec"] = _safe_learning_text(values["implementation_spec"], "Implementation specification")
+    values["rollback_plan"] = _safe_learning_text(values["rollback_plan"], "Rollback plan")
+    row = LearningChangeExecution(improvement_id=improvement_id, **values)
+    db.add(row)
+    db.flush()
+    _audit_learning_review(db, reviewer_id, "learning.execution_plan_created", "learning_change_execution", row.id, {
+        "improvement_id": improvement_id, "change_class": row.change_class,
+        "affected_component_count": len(row.affected_components),
+        "quality_contract_count": len(row.affected_quality_contracts),
+        "required_test_count": len(row.required_test_nodes),
+        "release_status": row.release_status,
+    })
+    db.commit()
+    return {"id": row.id, "improvement_id": improvement_id, "release_status": row.release_status,
+            "implementation_commit_sha": row.implementation_commit_sha}
+
+
+@router.get("/reviewer/improvements/{improvement_id}/execution-plan")
+def get_improvement_execution_plan(
+    improvement_id: str,
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    row = db.query(LearningChangeExecution).filter_by(improvement_id=improvement_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="No execution plan exists for this improvement.")
+    _audit_learning_review(db, reviewer_id, "learning.execution_plan_accessed", "learning_change_execution", row.id, {})
+    db.commit()
+    return {
+        "id": row.id, "improvement_id": row.improvement_id, "change_class": row.change_class,
+        "root_cause_summary": row.root_cause_summary, "affected_components": row.affected_components,
+        "implementation_spec": row.implementation_spec,
+        "affected_quality_contracts": row.affected_quality_contracts,
+        "required_test_nodes": row.required_test_nodes, "rollback_plan": row.rollback_plan,
+        "implementation_commit_sha": row.implementation_commit_sha,
+        "implementation_recorded_by": row.implementation_recorded_by,
+        "implementation_recorded_at": row.implementation_recorded_at,
+        "release_status": row.release_status, "release_approved_by": row.release_approved_by,
+        "release_approved_at": row.release_approved_at, "rollback_status": row.rollback_status,
+        "rollback_note": row.rollback_note, "rollback_recorded_by": row.rollback_recorded_by,
+        "rollback_recorded_at": row.rollback_recorded_at,
+    }
+
+
+@router.post("/reviewer/improvements/{improvement_id}/implementation")
+def record_improvement_implementation(
+    improvement_id: str,
+    payload: ImprovementImplementationEvidenceInput,
+    reviewer_id: str = Depends(_learning_reviewer_writer),
+    db: Session = Depends(get_db),
+):
+    """Bind implementation to exact-main CI evidence; this records no deployment."""
+    improvement = db.query(LearningImprovement).filter_by(id=improvement_id).with_for_update().first()
+    execution = db.query(LearningChangeExecution).filter_by(improvement_id=improvement_id).with_for_update().first()
+    if improvement is None or execution is None:
+        raise HTTPException(status_code=404, detail="Verified improvement and execution plan are required.")
+    if improvement.status != "verified" or execution.release_status != "not_authorized":
+        raise HTTPException(status_code=409, detail="Implementation evidence can only be recorded before release authorization.")
+    evidence = payload.evidence
+    if not set(execution.required_test_nodes).issubset({test.test_id for test in evidence.tests}):
+        raise HTTPException(status_code=422, detail="Implementation evidence omits one or more required regression tests.")
+    try:
+        verified = verify_github_actions_evidence(evidence, [test.test_id for test in evidence.tests])
+    except GitHubEvidenceUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except GitHubEvidenceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    execution.implementation_commit_sha = evidence.commit_sha
+    execution.implementation_recorded_by = reviewer_id
+    execution.implementation_recorded_at = datetime.now(timezone.utc)
+    _audit_learning_review(db, reviewer_id, "learning.implementation_evidence_recorded", "learning_change_execution", execution.id, {
+        "commit_sha": evidence.commit_sha, "workflow_run_id": evidence.workflow_run_id,
+        "verified": bool(verified.get("verified")),
+        "required_test_count": len(execution.required_test_nodes),
+    })
+    db.commit()
+    return {"id": execution.id, "implementation_commit_sha": execution.implementation_commit_sha,
+            "release_status": execution.release_status, "github_verified": bool(verified.get("verified"))}
+
+
+@router.post("/reviewer/improvements/{improvement_id}/release-approval")
+def authorize_improvement_release(
+    improvement_id: str,
+    reviewer_id: str = Depends(_learning_reviewer_writer),
+    db: Session = Depends(get_db),
+):
+    """Record independent release authorization. It never deploys or mutates production."""
+    improvement = db.query(LearningImprovement).filter_by(id=improvement_id).with_for_update().first()
+    execution = db.query(LearningChangeExecution).filter_by(improvement_id=improvement_id).with_for_update().first()
+    if improvement is None or execution is None:
+        raise HTTPException(status_code=404, detail="Verified improvement and execution plan are required.")
+    if improvement.status != "verified" or not execution.implementation_commit_sha or not execution.implementation_recorded_at:
+        raise HTTPException(status_code=409, detail="Release authorization requires verified implementation evidence.")
+    if execution.release_status != "not_authorized":
+        raise HTTPException(status_code=409, detail="Release authorization is not available in the current state.")
+    if reviewer_id in {improvement.reviewer_id, execution.implementation_recorded_by}:
+        raise HTTPException(status_code=409, detail="Release approval must be independent of proposal and implementation authors.")
+    execution.release_status = "authorized"
+    execution.release_approved_by = reviewer_id
+    execution.release_approved_at = datetime.now(timezone.utc)
+    _audit_learning_review(db, reviewer_id, "learning.release_authorized", "learning_change_execution", execution.id, {
+        "improvement_id": improvement_id, "implementation_commit_sha": execution.implementation_commit_sha,
+        "deployment_performed": False,
+    })
+    db.commit()
+    return {"id": execution.id, "release_status": execution.release_status,
+            "implementation_commit_sha": execution.implementation_commit_sha, "deployment_performed": False}
+
+
+@router.patch("/reviewer/improvements/{improvement_id}/rollback")
+def update_improvement_rollback(
+    improvement_id: str,
+    payload: ImprovementRollbackInput,
+    reviewer_id: str = Depends(_learning_reviewer_writer),
+    db: Session = Depends(get_db),
+):
+    """Record rollback governance; verified means evidence was reviewed, not that code was changed here."""
+    execution = db.query(LearningChangeExecution).filter_by(improvement_id=improvement_id).with_for_update().first()
+    if execution is None:
+        raise HTTPException(status_code=404, detail="No execution plan exists for this improvement.")
+    transitions = {"not_started": {"required"}, "required": {"in_progress"}, "in_progress": {"verified"}}
+    if payload.status not in transitions.get(execution.rollback_status, set()):
+        raise HTTPException(status_code=409, detail="Invalid rollback state transition.")
+    note = _safe_learning_text(payload.note, "Rollback note")
+    execution.rollback_status = payload.status
+    execution.rollback_note = note
+    execution.rollback_recorded_by = reviewer_id
+    execution.rollback_recorded_at = datetime.now(timezone.utc)
+    if payload.status == "required":
+        execution.release_status = "rollback_required"
+    elif payload.status == "verified":
+        if execution.release_status != "rollback_required":
+            raise HTTPException(status_code=409, detail="Rollback must have been required before verification.")
+        execution.release_status = "rolled_back"
+    _audit_learning_review(db, reviewer_id, "learning.rollback_state_changed", "learning_change_execution", execution.id, {
+        "rollback_status": payload.status, "release_status": execution.release_status,
+    })
+    db.commit()
+    return {"id": execution.id, "rollback_status": execution.rollback_status,
+            "release_status": execution.release_status}
