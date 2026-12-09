@@ -37,6 +37,55 @@ def test_qwen_inference_queue_uses_bounded_wait_by_default(monkeypatch):
     assert qwen_gateway._configured_inference_queue_timeout() == 30.0
 
 
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        (None, 30.0),
+        (2.5, 2.5),
+        (0, 0.0),
+        (-1, 0.0),
+        (90, 30.0),
+        (float("inf"), 30.0),
+        ("not-a-number", 30.0),
+    ],
+)
+def test_per_workflow_inference_queue_deadline_is_finite_and_capped(requested, expected):
+    assert qwen_gateway._resolve_inference_queue_timeout(requested) == expected
+
+
+def test_qwen_chat_uses_per_workflow_queue_deadline(monkeypatch):
+    configure_gateway(monkeypatch)
+    seen = {}
+
+    class CapturingSemaphore:
+        def acquire(self, timeout):
+            seen["queue_timeout"] = timeout
+            return True
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(qwen_gateway, "_INFERENCE_SEMAPHORE", CapturingSemaphore())
+    monkeypatch.setattr(
+        qwen_gateway.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: FakeResponse(json.dumps({
+            "message": {"role": "assistant", "content": "Grounded test response."},
+            "done": True,
+            "done_reason": "stop",
+        }).encode("utf-8")),
+    )
+
+    result = qwen_gateway.qwen_chat(
+        [{"role": "user", "content": "Use synthetic evidence."}],
+        timeout=1.0,
+        queue_timeout=2.5,
+    )
+
+    assert result == "Grounded test response."
+    assert seen["queue_timeout"] == 2.5
+
+
 def test_qwen_gateway_fails_closed_before_model_request_when_audit_start_cannot_persist(monkeypatch):
     configure_gateway(monkeypatch)
     monkeypatch.setattr(qwen_gateway, "_persist_inference_metric", lambda _metric: False)
