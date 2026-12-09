@@ -1195,8 +1195,12 @@ def test_matched_task_denominators_cover_each_instrumented_workflow_family(revie
                     workflow=workflow,
                     outcome="neutral",
                 ))
-                db.add(ProductUsageEvent(
+                terminal_common = {
                     **common,
+                    "properties": {**shared, "task_elapsed_ms": (index + 1) * 1000},
+                }
+                db.add(ProductUsageEvent(
+                    **terminal_common,
                     idempotency_key=uuid.uuid4().hex,
                     event_name="save_failed" if index < 5 else "workflow_completed",
                     workflow=workflow,
@@ -1224,6 +1228,9 @@ def test_matched_task_denominators_cover_each_instrumented_workflow_family(revie
         assert snapshot["tasks_with_failure"] == 5
         assert snapshot["task_failure_rate_pct"] == 83.33
         assert snapshot["attempt_distinct_people"] == 6
+        assert snapshot["median_task_elapsed_seconds"] == 3.5
+        assert snapshot["elapsed_task_count"] == 6
+        assert snapshot["elapsed_measurement"] == "client_wall_clock_elapsed_not_active_effort"
 
 
 def test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewer_disposition(reviewer):
