@@ -182,7 +182,29 @@ def test_matched_attempt_metrics_suppresses_sub_k_denominators():
     assert result["terminal_task_count"] is None
     assert result["tasks_with_failure"] is None
     assert result["task_failure_rate_pct"] is None
+    assert result["median_task_elapsed_seconds"] is None
+    assert result["elapsed_task_count"] is None
     assert result["unavailable_reason"] == "matched_attempt_population_below_k"
+
+
+
+def test_matched_attempt_metrics_reports_median_elapsed_time_only_for_k_anonymous_people():
+    rows = []
+    for index in range(6):
+        task = f"timed-task-{index}"
+        rows.append((f"person-{index}", f"caregiver-{index}", task, "workflow_started", None))
+        rows.append((
+            f"person-{index}",
+            f"caregiver-{index}",
+            task,
+            "save_failed" if index == 0 else "workflow_completed",
+            (index + 1) * 1000,
+        ))
+    result = matched_attempt_metrics(rows, "appointment_action")
+    assert result["median_task_elapsed_seconds"] == 3.5
+    assert result["elapsed_task_count"] == 6
+    assert result["elapsed_distinct_people"] == 6
+    assert result["elapsed_measurement"] == "client_wall_clock_elapsed_not_active_effort"
 
 
 def test_save_failure_decision_uses_matched_denominator_without_claiming_causality():
