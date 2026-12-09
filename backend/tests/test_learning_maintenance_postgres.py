@@ -561,6 +561,66 @@ def test_reviewer_endpoints_require_credentials_and_are_audited(reviewer, monkey
     assert client.get("/api/v1/learning/reviewer/aggregates", headers={"X-SolenOS-Learning-Reviewer-Token": "short"}).status_code == 401
 
 
+def test_reviewer_resolution_notes_reject_clinical_or_identifying_content(reviewer):
+    client = TestClient(app)
+    created, caregiver_headers = _participant(client)
+    feedback_response = client.post(
+        "/api/v1/learning/feedback",
+        headers=caregiver_headers,
+        json={"category": "confusing", "detail": "The navigation labels are confusing."},
+    )
+    assert feedback_response.status_code == 201, feedback_response.text
+    feedback_id = feedback_response.json()["id"]
+
+    rejected = client.patch(
+        f"/api/v1/learning/reviewer/feedback/{feedback_id}",
+        headers=reviewer,
+        json={"status": "resolved", "resolution_note": "The person was diagnosed with dementia."},
+    )
+    assert rejected.status_code == 422
+    with SessionLocal() as db:
+        feedback = db.query(ProductFeedback).filter_by(id=feedback_id).one()
+        assert feedback.status == "received"
+        assert feedback.resolution_note is None
+
+    accepted = client.patch(
+        f"/api/v1/learning/reviewer/feedback/{feedback_id}",
+        headers=reviewer,
+        json={"status": "resolved", "resolution_note": "Navigation labels were clarified in the review."},
+    )
+    assert accepted.status_code == 200, accepted.text
+    with SessionLocal() as db:
+        feedback = db.query(ProductFeedback).filter_by(id=feedback_id).one()
+        assert feedback.status == "resolved"
+        assert feedback.resolution_note == "Navigation labels were clarified in the review."
+
+    signal = LearningSignal(
+        person_id=created["person"]["id"],
+        caregiver_id=created["caregiver"]["id"],
+        signal_type="validation_failed",
+        workflow="daily_care",
+        fingerprint=uuid.uuid4().hex,
+        evidence_count=3,
+        confidence=0.0,
+        evidence_event_ids=[],
+        status="needs_review",
+    )
+    with SessionLocal() as db:
+        db.add(signal)
+        db.commit()
+        signal_id = signal.id
+    signal_rejected = client.patch(
+        f"/api/v1/learning/reviewer/signals/{signal_id}",
+        headers=reviewer,
+        json={"status": "resolved", "resolution_note": "The patient takes 10mg of medication."},
+    )
+    assert signal_rejected.status_code == 422
+    with SessionLocal() as db:
+        saved_signal = db.query(LearningSignal).filter_by(id=signal_id).one()
+        assert saved_signal.status == "needs_review"
+        assert saved_signal.resolution_note is None
+
+
 # ---------------- experiment lifecycle ----------------
 
 def _proposal(aggregate_id, **overrides):
