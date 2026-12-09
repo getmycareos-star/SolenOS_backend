@@ -531,14 +531,16 @@
         "truncated_behavioural_history_misrepresented_as_complete",
         "raw_caregiver_identifiers_exposed_to_companion",
         "canonical_dimension_mapping_regression",
-        "personhood_only_evidence_misreported_as_no_understanding"
+        "personhood_only_evidence_misreported_as_no_understanding",
+        "namespaced_semantic_fields_left_unclassified_or_substring_false_positive"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
         "backend/tests/test_companion_conversation_postgres.py",
         "backend/tests/test_appointment_workspace.py",
         "backend/tests/test_functional_independence_postgres.py",
-        "backend/tests/test_functional_independence.py"
+        "backend/tests/test_functional_independence.py",
+        "backend/tests/test_personal_baseline_taxonomy.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -573,7 +575,8 @@
         "backend/tests/test_person_understanding.py::test_companion_person_understanding_does_not_expose_raw_caregiver_identifiers",
         "backend/tests/test_person_understanding.py::test_labelled_person_understanding_domain_assignment_benchmark",
         "backend/tests/test_person_understanding.py::test_behavioural_findings_are_assigned_to_their_actual_personal_domains",
-        "backend/tests/test_person_understanding.py::test_personhood_only_evidence_is_not_reported_as_no_understanding"
+        "backend/tests/test_person_understanding.py::test_personhood_only_evidence_is_not_reported_as_no_understanding",
+        "backend/tests/test_personal_baseline_taxonomy.py::test_namespaced_multiword_fields_match_exact_semantic_suffixes"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
@@ -634,6 +637,9 @@
         ],
         "personhood_only_evidence_misreported_as_no_understanding": [
           "backend/tests/test_person_understanding.py::test_personhood_only_evidence_is_not_reported_as_no_understanding"
+        ],
+        "namespaced_semantic_fields_left_unclassified_or_substring_false_positive": [
+          "backend/tests/test_personal_baseline_taxonomy.py::test_namespaced_multiword_fields_match_exact_semantic_suffixes"
         ]
       },
       "uncovered_failure_modes": []
