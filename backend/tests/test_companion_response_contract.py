@@ -664,23 +664,28 @@ def test_medication_dose_recall_never_overrides_higher_priority_safety_guards():
     ) is False
 
 
-def test_companion_inference_timeout_allows_cold_start_and_is_bounded_by_ui_budget(monkeypatch):
+def test_companion_inference_and_queue_deadlines_fit_the_production_gateway_budget(monkeypatch):
     monkeypatch.delenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", raising=False)
-    assert collaboration._companion_inference_timeout_seconds() == 120.0
+    assert collaboration._companion_inference_timeout_seconds() == 16.0
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "240")
-    assert collaboration._companion_inference_timeout_seconds() == 180.0
+    assert collaboration._companion_inference_timeout_seconds() == 16.0
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "1")
     assert collaboration._companion_inference_timeout_seconds() == 5.0
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "not-a-number")
-    assert collaboration._companion_inference_timeout_seconds() == 120.0
+    assert collaboration._companion_inference_timeout_seconds() == 16.0
 
     captured = {}
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "77")
     monkeypatch.setattr(
         collaboration,
         "qwen_chat",
-        lambda messages, timeout=None, options=None, audit_context=None: (
-            captured.update({"timeout": timeout, "options": options, "audit_context": audit_context}) or "bounded reply"
+        lambda messages, timeout=None, queue_timeout=None, options=None, audit_context=None: (
+            captured.update({
+                "timeout": timeout,
+                "queue_timeout": queue_timeout,
+                "options": options,
+                "audit_context": audit_context,
+            }) or "bounded reply"
         ),
     )
     reply = collaboration._ollama_chat(
@@ -689,7 +694,8 @@ def test_companion_inference_timeout_allows_cold_start_and_is_bounded_by_ui_budg
         [{"role": "user", "content": "What changed?"}],
     )
     assert reply == "bounded reply"
-    assert captured["timeout"] == 77.0
+    assert captured["timeout"] == 16.0
+    assert captured["queue_timeout"] == 2.5
 
 
 def test_medication_dose_recall_directly_retrieves_person_scoped_report_and_evidence(monkeypatch):
