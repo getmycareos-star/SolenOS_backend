@@ -187,7 +187,21 @@ class CaregiverPerspective(Base):
 
 class CaregiverHandoff(Base):
     __tablename__ = "caregiver_handoffs"
+    __table_args__ = (
+        CheckConstraint(
+            "handoff_kind IN ('responsibility','respite')",
+            name="ck_caregiver_handoff_kind",
+        ),
+        CheckConstraint(
+            "(handoff_kind = 'respite' AND support_scope IN ('night_supervision','daily_care','personal_care','medication_support','transport','appointment_support','other') AND planned_duration_hours BETWEEN 1 AND 168) OR "
+            "(handoff_kind = 'responsibility' AND support_scope IS NULL AND planned_duration_hours IS NULL)",
+            name="ck_caregiver_handoff_respite_fields",
+        ),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    handoff_kind = Column(String(24), nullable=False, default="responsibility", server_default="responsibility")
+    support_scope = Column(String(40), nullable=True)
+    planned_duration_hours = Column(Integer, nullable=True)
     from_caregiver_id = Column(String, ForeignKey("caregiver_profiles.id"), nullable=False, index=True)
     to_caregiver_id = Column(String, ForeignKey("caregiver_profiles.id"), nullable=False, index=True)
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
