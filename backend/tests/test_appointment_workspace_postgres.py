@@ -66,8 +66,23 @@ def test_postgres_appointment_workspace_create_update_retry_and_isolation(monkey
             other_headers = {"Authorization": "Bearer " + other.json()["access_token"]}
 
             for index in range(sample_count):
+                appointment_id = None
+                if index == 0:
+                    appointment_id = str(uuid.uuid4())
+                    setup_db = test_session_local()
+                    try:
+                        setup_db.add(Appointment(
+                            id=appointment_id,
+                            person_id=owner.json()["person"]["id"],
+                            title="Synthetic dependency-linked appointment",
+                            created_by_caregiver_id=owner.json()["caregiver"]["id"],
+                        ))
+                        setup_db.commit()
+                    finally:
+                        setup_db.close()
                 payload = {
                     "status": "preparation",
+                    **({"appointment_id": appointment_id} if appointment_id else {}),
                     "payload": {
                         "visitPurpose": "Synthetic follow-up visit",
                         "caregiverReport": f"Synthetic caregiver report {index}",
@@ -83,6 +98,20 @@ def test_postgres_appointment_workspace_create_update_retry_and_isolation(monkey
                 record_id = created.json()["id"]
                 record_ids.append(record_id)
                 assert created.json()["version_number"] == 1
+                if appointment_id:
+                    verify_links_db = test_session_local()
+                    try:
+                        linked = verify_links_db.query(CareRecordRelationship).filter_by(
+                            person_id=owner.json()["person"]["id"],
+                            source_type="appointment_workspace_record",
+                            source_id=record_id,
+                            relationship_type="depends_on",
+                            target_type="appointment",
+                            target_id=appointment_id,
+                        ).count()
+                        assert linked == 1, "appointment workspace must persist its appointment dependency edge"
+                    finally:
+                        verify_links_db.close()
 
                 revision_payload = {
                     "expected_version": 1,
