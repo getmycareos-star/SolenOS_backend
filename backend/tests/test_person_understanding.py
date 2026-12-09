@@ -1807,6 +1807,7 @@ def test_person_voice_preserves_historical_words_but_never_treats_them_as_curren
                 {
                     "record_id": "ai-voice",
                     "field": "persons_voice.expressed_wishes",
+                    "content": "AI-INFERRED WISH MUST NOT LEAK THROUGH GENERIC EVIDENCE CONTENT.",
                     "person_voice_attribution": {
                         "source_kind": "ai_interpretation",
                         "person_expression": "The person probably wants to remain at home.",
@@ -1836,6 +1837,8 @@ def test_person_voice_preserves_historical_words_but_never_treats_them_as_curren
     ai_voice = by_id["ai-voice"]["person_voice_attribution"]
     assert ai_voice["person_expression"] is None
     assert ai_voice["wording_status"] == "ai_generated_inference_not_person_expression"
+    assert ai_voice["content"] == ""
+    assert "AI-INFERRED WISH MUST NOT LEAK" not in str(result)
     unknown_voice = by_id["unknown-voice"]["person_voice_attribution"]
     assert unknown_voice["source_kind"] == "unknown"
     assert unknown_voice["person_expression"] is None
