@@ -40,6 +40,7 @@ def _decision_payload(row: LearningDecision):
         "priority_band": row.priority_band,
         "weakness_type": row.weakness_type,
         "evidence_quality": row.evidence_quality,
+        "impact_assessment": row.impact_assessment,
         "dimensions": row.dimensions,
         "evidence_snapshot": row.evidence_snapshot,
         "evidence_gaps": row.evidence_gaps,
