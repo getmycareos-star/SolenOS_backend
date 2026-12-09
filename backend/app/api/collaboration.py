@@ -51,7 +51,7 @@ from app.models.care_continuity import (
     CareRecordRelationship,
 )
 from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile, CaregiverResponsibility, CaregiverRole, ResponsibilityGap
-from app.core.caregiver_enums import ResponsibilityStatus
+from app.core.caregiver_enums import ResponsibilityStatus, CoverageGapStatus
 from app.api.open_loops import OPEN_STATES
 from app.services.companion_caregiver_context import (
     build_companion_caregiver_context,
@@ -10140,7 +10140,7 @@ async def companion_message(
         handoff_rows = handoff_rows[:50]
         responsibility_gap_rows = db.query(ResponsibilityGap).filter(
             ResponsibilityGap.person_id == person_id,
-            ResponsibilityGap.status.in_(["open", "partially_covered"]),
+            ResponsibilityGap.status.in_([CoverageGapStatus.OPEN, CoverageGapStatus.PARTIALLY_COVERED]),
         ).order_by(ResponsibilityGap.detected_at.desc(), ResponsibilityGap.id.desc()).limit(51).all()
         gaps_truncated = len(responsibility_gap_rows) > 50
         responsibility_gap_rows = responsibility_gap_rows[:50]
@@ -10193,6 +10193,7 @@ async def companion_message(
         responsibility_gaps=responsibility_gap_rows,
         handoffs_truncated=handoffs_truncated,
         gaps_truncated=gaps_truncated,
+        caregiver_profile_id=str(caregiver_profile.id) if caregiver_profile is not None else None,
         has_prior_conversation=has_prior_conversation,
     )
 
