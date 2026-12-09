@@ -778,6 +778,9 @@ def test_companion_reconciles_reported_capacity_with_explicit_assigned_care_dema
             "status": "reported_partial_estimate",
             "known_task_weekly_minutes": 420,
             "known_supervision_hours_weekly": 28,
+            "reported_intensity_responsibilities": 1,
+            "reported_intensity_by_level": {"low": 0, "moderate": 0, "high": 1, "very_high": 0},
+            "reported_intensity_weekly_task_minutes_by_level": {"low": 0, "moderate": 0, "high": 420, "very_high": 0},
             "task_time_estimated_responsibilities": 1,
             "supervision_estimated_responsibilities": 1,
             "task_time_unquantified_responsibilities": 0,
@@ -799,5 +802,7 @@ def test_companion_reconciles_reported_capacity_with_explicit_assigned_care_dema
     assert identity["caregiver_demand_reconciliation"]["potential_mismatch"] is True
     assert identity["caregiver_responsibility_time_summary"]["known_task_weekly_minutes"] == 420
     assert identity["caregiver_responsibility_time_summary"]["known_supervision_hours_weekly"] == 28
+    assert identity["caregiver_responsibility_time_summary"]["reported_intensity_by_level"]["high"] == 1
+    assert identity["caregiver_responsibility_time_summary"]["reported_intensity_weekly_task_minutes_by_level"]["high"] == 420
     greeting = build_companion_prompt_identity_context(context, "Mum", greeting_only=True)
     assert "caregiver_demand_reconciliation" not in greeting
