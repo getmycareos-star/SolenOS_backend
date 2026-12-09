@@ -7,9 +7,10 @@ evidence of stability.
 from __future__ import annotations
 
 import hashlib
-from app.services.improvement_intelligence import build_improvement_intelligence
 import json
 from typing import Any
+
+from app.services.improvement_intelligence import build_improvement_intelligence
 
 from app.core.personal_baseline_taxonomy import (
     MONITORING_DIMENSIONS,
