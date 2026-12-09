@@ -28,7 +28,7 @@ def test_decision_assessment_is_deterministic_and_explainable():
     assert 0 <= first["priority_score"] <= 100
     assert first["priority_band"] in {"low", "medium", "high", "critical"}
     assert first["weakness_type"] == "write_reliability"
-    assert first["dimensions"]["severity_rubric"] == 5 if "dimensions" in first else first["severity_rubric"] == 5
+    assert first["severity_rubric"] == 5
 
 
 def test_more_severe_and_broader_signals_rank_above_low_severity_feedback():
