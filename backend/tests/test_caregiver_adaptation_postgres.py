@@ -1585,6 +1585,22 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
             timestamp=datetime.now(timezone.utc),
             acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
         ))
+        db.add(CaregiverHandoff(
+            id=str(uuid.uuid4()),
+            person_id=session["person"]["id"],
+            from_caregiver_id=session["caregiver"]["profile_id"],
+            to_caregiver_id=target_profile_id,
+            responsibility_type="respite_support",
+            handoff_kind="respite",
+            support_scope="daily_care",
+            planned_duration_hours=2,
+            scope="daily_care",
+            effective_time=datetime.now(timezone.utc) - timedelta(hours=4),
+            context="Caregiver-requested temporary respite support. Acceptance is required before treating this as planned coverage.",
+            provenance="caregiver_capacity_respite_request",
+            timestamp=datetime.now(timezone.utc),
+            acceptance_status=HandoffAcceptanceStatus.REJECTED,
+        ))
         db.commit()
 
     coordination = client.get(
@@ -1601,6 +1617,11 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     expired_respite = next(row for row in coordination.json()["respite_requests"] if row["id"] == expired_handoff_id)
     assert expired_respite["is_expired"] is True
     assert expired_respite["can_respond"] is False
+    declined_respite = next(
+        row for row in coordination.json()["respite_requests"]
+        if row["status"] == "rejected"
+    )
+    assert declined_respite["is_expired"] is False
     capacity = client.get(
         "/api/v1/caregiver/adaptation/capacity-intelligence",
         headers=headers,
@@ -1609,6 +1630,7 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     care_coordination = capacity.json()["care_coordination"]
     assert care_coordination["respite_support"]["outgoing_pending"] == 1
     assert care_coordination["respite_support"]["expired_uncompleted"] == 1
+    assert care_coordination["respite_support"]["declined"] == 1
     assert care_coordination["handoffs"]["pending_outgoing"] == 0
     assert capacity.json()["care_demand_reconciliation"]["respite_support"]["outgoing_pending"] == 1
 
