@@ -921,7 +921,7 @@ def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Sessi
         candidate is not None
         and candidate.handoff_kind == "respite"
         and candidate.effective_time is not None
-        and candidate.effective_time > datetime.now(timezone.utc) + timedelta(minutes=15)
+        and candidate.effective_time > datetime.now(timezone.utc) + timedelta(minutes=5)
     ):
         raise HTTPException(status_code=409, detail="Respite support cannot be marked complete before its planned start time.")
     completion_evidence = payload.get("completion_evidence")
