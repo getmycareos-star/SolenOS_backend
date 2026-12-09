@@ -36,6 +36,7 @@ from app.services.continuous_learning import (
 logger = logging.getLogger(__name__)
 
 AGGREGATION_WINDOW_DAYS = 30  # rolling analysis window; distinct from retention below
+RECURRENCE_WINDOW_DAYS = 30  # evidence IDs retained by each recurrence signal
 POLICY_VERSION = "continuous-learning-maintenance-v1"
 _LOCK_KEYS = {"retention": 7_201_001, "aggregation": 7_201_002}
 _STALE_RUN_AFTER = timedelta(hours=1)
@@ -44,7 +45,7 @@ _STALE_RUN_AFTER = timedelta(hours=1)
 @dataclass(frozen=True)
 class RetentionPolicy:
     """Retention windows in days. Retention is independent of the aggregation window."""
-    usage_events_days: int = 45
+    usage_events_days: int = 90
     signals_days: int = 60
     feedback_detail_days: int = 90
     feedback_rows_days: int = 180
@@ -56,10 +57,17 @@ class RetentionPolicy:
     def validate(self) -> "RetentionPolicy":
         # Usage events must outlive the aggregation window, or recomputation would
         # silently undercount; rows must outlive their scrubbed detail.
-        if self.usage_events_days <= AGGREGATION_WINDOW_DAYS or self.usage_events_days > 365:
-            raise ValueError("usage event retention must exceed the aggregation window and be at most 365 days")
         if not 1 <= self.signals_days <= 365:
             raise ValueError("signal retention must be 1-365 days")
+        minimum_event_retention = max(
+            AGGREGATION_WINDOW_DAYS + 1,
+            self.signals_days + RECURRENCE_WINDOW_DAYS,
+        )
+        if self.usage_events_days < minimum_event_retention or self.usage_events_days > 365:
+            raise ValueError(
+                "usage event retention must outlive signal retention plus its recurrence evidence window "
+                f"({minimum_event_retention}-365 days)"
+            )
         if not 1 <= self.feedback_detail_days <= 365:
             raise ValueError("feedback detail retention must be 1-365 days")
         if self.feedback_rows_days < self.feedback_detail_days or self.feedback_rows_days > 730:
@@ -227,8 +235,10 @@ def purge_expired_learning_data(policy: RetentionPolicy | None = None, now: date
     return {
         "feedback_detail_scrubbed": _run_batches("feedback_detail_scrubbed", cut(policy.feedback_detail_days), policy),
         "feedback_rows": _run_batches("feedback_rows", cut(policy.feedback_rows_days), policy),
-        "usage_events": _run_batches("usage_events", cut(policy.usage_events_days), policy),
+        # Remove derived signals before their source events so a partial failure
+        # cannot leave a live signal whose evidence_event_ids have been purged.
         "signals": _run_batches("signals", cut(policy.signals_days), policy),
+        "usage_events": _run_batches("usage_events", cut(policy.usage_events_days), policy),
         "training_examples": _run_batches("training_examples", cut(policy.training_examples_days), policy),
         "aggregates": _run_batches("aggregates", cut(policy.aggregates_days), policy),
     }
