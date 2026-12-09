@@ -1650,3 +1650,29 @@ def test_person_understanding_dependency_version_vector_is_deterministic_and_con
         **{**kwargs, "historical_understanding": changed_history}
     )
     assert changed["dependency_manifest"]["dependency_snapshot_sha256"] != first_manifest["dependency_snapshot_sha256"]
+
+
+
+def test_partial_baseline_source_prevents_available_person_understanding_status():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "history_coverage": "complete",
+            },
+            "personal_baseline_understanding": {
+                "status": "partial",
+                "source_coverage": {"baseline_records": "partial"},
+                "historical_baselines": [],
+            },
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert projection["status"] == "partial"
+    assert projection["quality"]["retrieval_complete"] is False
+    assert projection["quality"]["baseline_retrieval_complete"] is False
+    assert projection["quality"]["baseline_source_status"] == "partial"
