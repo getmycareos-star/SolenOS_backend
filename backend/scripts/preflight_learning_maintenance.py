@@ -68,13 +68,17 @@ def main() -> int:
     report["checks"]["aggregation_activation"] = "passed" if aggregation_opt_in else "failed"
     report["aggregation_activation"] = aggregation_opt_in
 
-    base_ready = (
+    schema_ready = (
         report["checks"].get("postgresql") == "passed"
         and report["checks"].get("migration_head") == "passed"
-        and report["checks"].get("retention_policy_values") == "passed"
     )
-    report["retention_ready"] = base_ready and retention_enabled and approved
-    report["aggregation_ready"] = base_ready and aggregation_opt_in
+    retention_ready = (
+        schema_ready
+        and report["checks"].get("retention_policy_values") == "passed"
+        and retention_enabled and approved
+    )
+    report["retention_ready"] = retention_ready
+    report["aggregation_ready"] = schema_ready and aggregation_opt_in
     report["ready"] = report["retention_ready"] or report["aggregation_ready"]
     report["ready_mode"] = (
         "retention_and_aggregation" if report["retention_ready"]
