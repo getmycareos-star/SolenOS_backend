@@ -1758,6 +1758,8 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         task_time_unquantified = 0
         supervision_unquantified = 0
         stale_time_estimates = 0
+        intensity_responsibility_counts = {level: 0 for level in ("low", "moderate", "high", "very_high")}
+        intensity_weekly_minutes = {level: 0.0 for level in ("low", "moderate", "high", "very_high")}
         for responsibility_id in active_responsibility_ids:
             estimate = latest_estimates.get(responsibility_id)
             if estimate is None or estimate.report_action == "withdraw":
@@ -1789,6 +1791,20 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
                 supervision_estimated += 1
             else:
                 supervision_unquantified += 1
+            if estimate.intensity_level in intensity_responsibility_counts:
+                level = estimate.intensity_level
+                intensity_responsibility_counts[level] += 1
+                if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None:
+                    responsibility = next((row for row in responsibility_rows[:100] if row.id == responsibility_id), None)
+                    if responsibility is not None and responsibility.is_joint and estimate.allocation_percent is None:
+                        pass
+                    else:
+                        allocation = float(estimate.allocation_percent) if estimate.allocation_percent is not None else 100.0
+                        intensity_weekly_minutes[level] += (
+                            estimate.estimated_minutes_per_occurrence
+                            * float(estimate.estimated_occurrences_per_week)
+                            * allocation / 100
+                        )
         responsibility_load.update({
             "estimated_responsibilities": estimated_count,
             "task_time_estimated_responsibilities": task_time_estimated,
@@ -1799,6 +1815,12 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             "stale_time_estimates": stale_time_estimates,
             "known_task_weekly_minutes": round(known_task_minutes, 2) if task_time_estimated else None,
             "known_supervision_hours_weekly": round(known_supervision_hours, 2) if supervision_estimated else None,
+            "reported_intensity_responsibilities": sum(intensity_responsibility_counts.values()),
+            "reported_intensity_by_level": intensity_responsibility_counts,
+            "reported_intensity_weekly_task_minutes_by_level": {
+                level: round(minutes, 2) for level, minutes in intensity_weekly_minutes.items()
+            },
+            "intensity_interpretation": "Qualitative caregiver self-report only. Levels are not clinical ratings or numeric weights; task minutes remain unweighted and are grouped by reported level.",
             "estimate_history_truncated": responsibility_load["estimate_history_truncated"],
             "time_demand": "caregiver_reported_partial_estimate" if estimated_count else "not_quantified",
             "time_demand_reason": (
