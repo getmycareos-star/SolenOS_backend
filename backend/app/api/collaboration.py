@@ -10131,7 +10131,7 @@ async def companion_message(
         "outgoing_accepted": 0, "outgoing_completed_reported": 0,
         "incoming_pending": 0, "incoming_accepted": 0,
         "incoming_completed_reported": 0, "declined": 0,
-        "history_truncated": False,
+        "expired_uncompleted": 0, "history_truncated": False,
     }
     responsibility_time_summary = {
         "status": "not_available",
@@ -10257,13 +10257,21 @@ async def companion_message(
             status = getattr(respite.acceptance_status, "value", respite.acceptance_status)
             outgoing = str(respite.from_caregiver_id) == str(caregiver_profile.id)
             incoming = str(respite.to_caregiver_id) == str(caregiver_profile.id)
-            if status == "unconfirmed" and outgoing:
+            expired = bool(
+                not respite.is_completed
+                and respite.effective_time is not None
+                and respite.planned_duration_hours is not None
+                and respite.effective_time + timedelta(hours=respite.planned_duration_hours) < context_now
+            )
+            if expired:
+                respite_support_summary["expired_uncompleted"] += 1
+            elif status == "unconfirmed" and outgoing:
                 respite_support_summary["outgoing_pending"] += 1
-            if status == "unconfirmed" and incoming:
+            elif status == "unconfirmed" and incoming:
                 respite_support_summary["incoming_pending"] += 1
-            if status in {"accepted", "executed"} and outgoing:
+            elif status == "accepted" and outgoing:
                 respite_support_summary["outgoing_accepted"] += 1
-            if status in {"accepted", "executed"} and incoming:
+            elif status == "accepted" and incoming:
                 respite_support_summary["incoming_accepted"] += 1
             if status in {"rejected", "failed"}:
                 respite_support_summary["declined"] += 1
