@@ -731,6 +731,18 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
     )
     assert unsafe_metric.status_code == 422
 
+    invalid_thresholds = client.post(
+        base, headers=reviewer,
+        json=_proposal(aggregate_id, guardrails={"save_failure_rate_pct": "low"},
+                       stop_conditions={"error_rate_pct": "high"}),
+    )
+    assert invalid_thresholds.status_code == 201
+    assert set(invalid_thresholds.json()["design_gaps"]) == {"guardrails_numeric", "stop_conditions_numeric"}
+    assert client.patch(
+        f"{base}/{invalid_thresholds.json()['id']}", headers=reviewer,
+        json={"status": "approved"},
+    ).status_code == 422
+
     # An incomplete design cannot be approved.
     incomplete = client.post(base, headers=reviewer, json=_proposal(aggregate_id, owner=None, guardrails={}))
     assert incomplete.status_code == 201
@@ -781,6 +793,12 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
     assert stop.status_code == 409
     missing_guardrail = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": {"failure_rate_pct": 6}, "verification_note": note, "verification_evidence": _evidence()})
     assert missing_guardrail.status_code == 409
+    missing_stop_metric = client.patch(
+        f"{base}/{pid}", headers=reviewer,
+        json={"status": "verified", "result_metrics": {"save_failure_rate_pct": 3, "failure_rate_pct": 6},
+              "verification_note": note, "verification_evidence": _evidence()},
+    )
+    assert missing_stop_metric.status_code == 409
 
     verified = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": metrics, "verification_note": note, "verification_evidence": _evidence()})
     assert verified.status_code == 200, verified.text
