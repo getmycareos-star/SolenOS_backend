@@ -838,6 +838,40 @@ def test_duration_baseline_is_opt_in_and_persisted():
     assert listed.json()["items"][0]["baseline_seconds"] == 180
 
 
+def test_capacity_check_in_dismissal_uses_server_owned_escalating_cooldown():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Dismissal recipient", "caregiver_name": "Dismissal caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    cooldowns = []
+    for _ in range(3):
+        response = client.post(
+            "/api/v1/caregiver/adaptation/events",
+            headers=headers,
+            json={
+                "event_type": "capacity_check_in_dismissed",
+                "source": "caregiver_report",
+                "event_data": {"cooldown_days": 7},
+            },
+        )
+        assert response.status_code == 201, response.text
+        history = client.get(
+            "/api/v1/caregiver/adaptation/events?event_type=capacity_check_in_dismissed",
+            headers=headers,
+        )
+        assert history.status_code == 200, history.text
+        item = next(row for row in history.json()["items"] if row["id"] == response.json()["id"])
+        cooldowns.append(item["event_data"]["cooldown_until"])
+    from datetime import datetime, timedelta, timezone
+    parsed = [datetime.fromisoformat(value) for value in cooldowns]
+    assert timedelta(days=6, hours=23) < parsed[0] - datetime.now(timezone.utc) < timedelta(days=7, minutes=1)
+    assert timedelta(days=6, hours=23) < parsed[1] - datetime.now(timezone.utc) < timedelta(days=7, minutes=1)
+    assert timedelta(days=29, hours=23) < parsed[2] - datetime.now(timezone.utc) < timedelta(days=30, minutes=1)
+
+
 def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     client = TestClient(app)
     first_created = client.post(
