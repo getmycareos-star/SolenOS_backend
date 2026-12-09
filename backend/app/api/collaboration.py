@@ -10259,6 +10259,7 @@ async def companion_message(
             incoming = str(respite.to_caregiver_id) == str(caregiver_profile.id)
             expired = bool(
                 not respite.is_completed
+                and status in {"unconfirmed", "accepted"}
                 and respite.effective_time is not None
                 and respite.planned_duration_hours is not None
                 and respite.effective_time + timedelta(hours=respite.planned_duration_hours) < context_now
