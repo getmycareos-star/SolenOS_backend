@@ -25,7 +25,16 @@ def upgrade():
         op.add_column("caregiver_handoffs", sa.Column("support_scope", sa.String(length=40), nullable=True))
     if "planned_duration_hours" not in columns:
         op.add_column("caregiver_handoffs", sa.Column("planned_duration_hours", sa.Integer(), nullable=True))
-    checks = {item["name"] for item in sa.inspect(bind).get_check_constraints("caregiver_handoffs")}
+    check_definitions = {
+        item["name"]: item.get("sqltext", "")
+        for item in sa.inspect(bind).get_check_constraints("caregiver_handoffs")
+    }
+    checks = set(check_definitions)
+    existing_respite_check = check_definitions.get("ck_caregiver_handoff_respite_fields", "")
+    if "support_scope IS NOT NULL" not in existing_respite_check or "planned_duration_hours IS NOT NULL" not in existing_respite_check:
+        if "ck_caregiver_handoff_respite_fields" in checks:
+            op.drop_constraint("ck_caregiver_handoff_respite_fields", "caregiver_handoffs", type_="check")
+        checks.discard("ck_caregiver_handoff_respite_fields")
     if "ck_caregiver_handoff_kind" not in checks:
         op.create_check_constraint(
             "ck_caregiver_handoff_kind",
@@ -36,7 +45,7 @@ def upgrade():
         op.create_check_constraint(
             "ck_caregiver_handoff_respite_fields",
             "caregiver_handoffs",
-            "(handoff_kind = 'respite' AND support_scope IN ('night_supervision','daily_care','personal_care','medication_support','transport','appointment_support','other') AND planned_duration_hours BETWEEN 1 AND 168) OR (handoff_kind = 'responsibility' AND support_scope IS NULL AND planned_duration_hours IS NULL)",
+            "(handoff_kind = 'respite' AND support_scope IS NOT NULL AND support_scope IN ('night_supervision','daily_care','personal_care','medication_support','transport','appointment_support','other') AND planned_duration_hours IS NOT NULL AND planned_duration_hours BETWEEN 1 AND 168) OR (handoff_kind = 'responsibility' AND support_scope IS NULL AND planned_duration_hours IS NULL)",
         )
 
 
