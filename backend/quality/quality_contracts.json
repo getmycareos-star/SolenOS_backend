@@ -759,6 +759,7 @@
         "raw_text_clinical_or_identifying_content",
         "unauthorised_reviewer_access",
         "unverified_improvement_evidence",
+        "experiment_self_approval",
         "stale_proposal_survives_withdrawal",
         "concurrent_maintenance_double_run"
       ],
@@ -840,6 +841,9 @@
           "backend/tests/test_learning_maintenance_postgres.py::test_experiment_lifecycle_invariants_and_audit",
           "backend/tests/test_learning_maintenance_postgres.py::test_testing_requires_open_window_and_stale_aggregate_blocks_approval"
         ],
+        "experiment_self_approval": [
+          "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement"
+        ],
         "stale_proposal_survives_withdrawal": [
           "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k"
         ],
@@ -855,7 +859,7 @@
         "Browser telemetry failure must remain best-effort, but the full set of UI care-operation non-blocking paths is not certified by backend PostgreSQL tests.",
         "The maintenance worker is opt-in (SOLENOS_LEARNING_MAINTENANCE_ENABLED) and is not claimed to be enabled in any deployed environment.",
         "Feedback free-text screening is heuristic risk reduction, not anonymisation; it can miss indirect identifiers and rare narratives.",
-        "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced; the approving reviewer may also verify the experiment."
+        "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced, but reviewer IDs are operator-assigned rather than independently identity-proofed; separation of duties depends on correct one-person/one-ID provisioning. Admin and reviewer credentials are both write-capable; admin has no distinct elevated policy surface."
       ],
       "verification_state": "partially_mapped"
     },
