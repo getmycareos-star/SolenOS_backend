@@ -371,8 +371,16 @@ def test_companion_output_validation_audit_records_pass_and_rejection_without_ra
 
 def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezone_identity(monkeypatch):
     from app.models.caregiver_adaptation import CaregiverAdaptationEvent
-    from app.models.caregiver_intelligence import CaregiverProfile, CaregiverHandoff, ResponsibilityGap
-    from app.core.caregiver_enums import HandoffAcceptanceStatus, CoverageGapStatus
+    from app.models.caregiver_intelligence import (
+        CaregiverProfile, CaregiverHandoff, ResponsibilityGap,
+        CaregiverResponsibility, CaregiverResponsibilityTimeEstimate,
+        CaregiverAppointmentCoverageEvent,
+    )
+    from app.models.time_location import Appointment
+    from app.core.caregiver_enums import (
+        HandoffAcceptanceStatus, CoverageGapStatus,
+        ResponsibilityStatus, ResponsibilityAcceptanceStatus,
+    )
 
     suffix = uuid.uuid4().hex[:10]
     client = TestClient(app)
@@ -406,7 +414,68 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
         )
         db.add_all([current_profile, other_profile])
         db.flush()
+        responsibility_id = f"responsibility-time-{suffix}"
+        appointment_id = f"appointment-coverage-{suffix}"
         db.add_all([
+            CaregiverResponsibility(
+                id=responsibility_id,
+                person_id=person_id,
+                caregiver_id=current_profile.id,
+                responsibility_type="night_supervision",
+                scope="Night supervision",
+                effective_start=reported_at - timedelta(days=30),
+                status=ResponsibilityStatus.ACTIVE,
+                acceptance_status=ResponsibilityAcceptanceStatus.EXPLICIT,
+                assignment_source="caregiver_self_reported",
+                is_joint=False,
+            ),
+            CaregiverResponsibilityTimeEstimate(
+                id=f"time-estimate-{suffix}",
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                responsibility_id=responsibility_id,
+                report_action="report",
+                estimated_minutes_per_occurrence=30,
+                estimated_occurrences_per_week=7,
+                allocation_percent=100,
+                supervision_hours_per_week=2,
+                timezone="America/New_York",
+                effective_from=reported_at - timedelta(days=2),
+                provenance="explicit_caregiver_report",
+            ),
+            Appointment(
+                id=appointment_id,
+                person_id=person_id,
+                title="Upcoming specialist appointment",
+                scheduled_at=reported_at + timedelta(days=2),
+                scheduled_at_timezone="America/New_York",
+                status="scheduled",
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CaregiverAppointmentCoverageEvent(
+                id=f"appointment-coverage-accepted-{suffix}",
+                person_id=person_id,
+                appointment_id=appointment_id,
+                assigned_caregiver_id=caregiver_id,
+                actor_caregiver_id=caregiver_id,
+                event_action="accepted",
+                coverage_role="attend",
+                effective_from=reported_at - timedelta(hours=1),
+                timezone="America/New_York",
+                provenance="explicit_assigned_caregiver_acceptance",
+            ),
+            CaregiverAppointmentCoverageEvent(
+                id=f"appointment-coverage-pending-{suffix}",
+                person_id=person_id,
+                appointment_id=appointment_id,
+                assigned_caregiver_id=caregiver_id,
+                actor_caregiver_id=caregiver_id,
+                event_action="proposed",
+                coverage_role="transport",
+                effective_from=reported_at - timedelta(minutes=30),
+                timezone="America/New_York",
+                provenance="explicit_care_team_proposal",
+            ),
             CaregiverHandoff(
                 id=f"handoff-out-accepted-{suffix}",
                 person_id=person_id,
@@ -495,6 +564,14 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
     assert context["caregiver_demand_reconciliation"]["accepted_incoming_handoffs"] == 1
     assert context["caregiver_demand_reconciliation"]["pending_outgoing_handoffs"] == 1
     assert context["caregiver_demand_reconciliation"]["open_or_partially_covered_responsibility_gaps"] == 1
+    assert context["caregiver_responsibility_time_summary"]["known_task_weekly_minutes"] == 210
+    assert context["caregiver_responsibility_time_summary"]["known_supervision_hours_weekly"] == 2
+    assert context["caregiver_responsibility_time_summary"]["task_time_estimated_responsibilities"] == 1
+    assert context["caregiver_appointment_coverage_summary"]["accepted"] == 1
+    assert context["caregiver_appointment_coverage_summary"]["pending"] == 1
+    assert context["caregiver_appointment_coverage_summary"]["appointments_in_window"] == 1
+    assert context["caregiver_demand_reconciliation"]["accepted_appointment_coverage_count_as_demand"] == 1
+    assert context["caregiver_demand_reconciliation"]["pending_appointment_coverage"] == 1
     assert "voluntary self-reports" in prompt
     assert "Never diagnose burnout" in prompt
     assert "Do not copy private caregiver wellbeing disclosures" in prompt
