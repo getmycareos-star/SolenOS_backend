@@ -1971,6 +1971,11 @@ def test_behavioural_findings_are_assigned_to_their_actual_personal_domains():
         {"record_id": "withdrawal", "category": "social_withdrawal_or_change"},
         {"record_id": "personal-care", "category": "personal_care_resistance"},
         {"record_id": "confusion", "category": "confusion_disorientation"},
+        {"record_id": "repeated-questions", "category": "repetitive_questions"},
+        {"record_id": "anxiety", "category": "anxiety_fear"},
+        {"record_id": "distress", "category": "distress"},
+        {"record_id": "restlessness", "category": "restlessness"},
+        {"record_id": "unusual", "category": "unusual_behaviour"},
         {"record_id": "unknown", "category": "future_unmapped_behaviour"},
     ]
     projection = build_person_understanding_projection(
@@ -1997,11 +2002,14 @@ def test_behavioural_findings_are_assigned_to_their_actual_personal_domains():
             for row in projection["dimensions"][dimension]["behavioural_findings"]
         }
     assert ids("physical_condition") == {"sleep"}
-    assert ids("mood_behaviour") == {"wandering", "withdrawal", "personal-care"}
+    assert ids("mood_behaviour") == {
+        "wandering", "withdrawal", "personal-care", "anxiety",
+        "distress", "restlessness", "unusual",
+    }
     assert ids("mobility") == {"wandering"}
     assert ids("lived_experience") == {"withdrawal"}
     assert ids("daily_function_independence") == {"personal-care"}
-    assert ids("cognitive_memory") == {"confusion"}
+    assert ids("cognitive_memory") == {"confusion", "repeated-questions"}
     assert "unknown" in {
         row["record_id"] for row in projection["unclassified_records"]
     }
