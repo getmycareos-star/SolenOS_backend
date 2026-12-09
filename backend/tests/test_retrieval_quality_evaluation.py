@@ -86,6 +86,8 @@ def test_retrieval_benchmark_rejects_malformed_cases_and_invalid_metrics():
         evaluate_retrieval_case({"expected_relevant": [{"source": "x", "id": "y", "relevance": 9}]}, {"sources": {}})
     with pytest.raises(ValueError):
         evaluate_retrieval_case({}, {"sources": {}}, k=0)
+    with pytest.raises(ValueError, match="at least one judgment"):
+        evaluate_retrieval_case({"expected_relevant": []}, {"sources": {}})
     with pytest.raises(ValueError):
         summarize_retrieval_benchmark([])
     with pytest.raises(ValueError):
