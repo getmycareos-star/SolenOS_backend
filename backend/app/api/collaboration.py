@@ -10212,8 +10212,9 @@ async def companion_message(
                 "supervision_estimated_responsibilities": supervision_count,
                 "task_time_unquantified_responsibilities": task_unknown,
                 "supervision_unquantified_responsibilities": supervision_unknown,
+                "stale_time_estimates": stale_estimates,
                 "history_truncated": estimate_total > 500,
-                "partial": bool(estimate_total > 500 or responsibilities_truncated),
+                "partial": bool(estimate_total > 500 or responsibilities_truncated or task_unknown or supervision_unknown),
                 "interpretation": (
                     "These are caregiver-entered estimates, not measured durations. "
                     "Supervision hours are separate because they may overlap with task time. "
