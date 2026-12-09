@@ -151,8 +151,27 @@ def _adaptation_version_at(db, person_id: str, caregiver_id: str, occurred_at: d
         CaregiverAdaptationRevision.created_at.desc(),
         CaregiverAdaptationRevision.version.desc(),
     ).first()
-    if revision is not None:
+    if revision is not None and int(revision.preference_version or 0) > 0:
         return int(revision.preference_version)
+    # Legacy immutable revisions predate the independent version columns.
+    # Reconstruct the preference counter without rewriting those append-only
+    # rows: the first revision establishes version 1; later explicit preference
+    # or restore revisions increment it; care-profile-only revisions do not.
+    history = db.query(CaregiverAdaptationRevision).filter(
+        CaregiverAdaptationRevision.person_id == person_id,
+        CaregiverAdaptationRevision.caregiver_id == caregiver_id,
+        CaregiverAdaptationRevision.created_at <= occurred_at,
+    ).order_by(
+        CaregiverAdaptationRevision.version.asc(),
+        CaregiverAdaptationRevision.created_at.asc(),
+        CaregiverAdaptationRevision.id.asc(),
+    ).all()
+    if history:
+        preference_version = 1
+        for historical_revision in history[1:]:
+            if historical_revision.change_source in {"explicit_preference", "restore"}:
+                preference_version += 1
+        return preference_version
     profile = db.query(CaregiverAdaptationProfile).filter_by(
         person_id=person_id, caregiver_id=caregiver_id,
     ).first()
