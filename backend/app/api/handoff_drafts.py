@@ -4076,6 +4076,72 @@ def prepare_handoff_draft(
     )
     db.add_all([persisted_draft, initial_revision])
 
+    # Persist explicit dependency edges from the handoff draft to the exact
+    # source records used in generated sections. These are lineage edges, not
+    # evidence verification and not permission to rewrite the source records.
+    source_table_types = {
+        "care_assertions": "care_assertion",
+        "care_events": "care_event",
+        "evidence": "evidence",
+        "appointments": "appointment",
+        "appointment_workspace_records": "appointment_workspace_record",
+        "caregiver_handoffs": "caregiver_handoff",
+        "care_decisions": "care_decision",
+        "decision_outcomes": "decision_outcome",
+        "significance_assessments": "significance_assessment",
+        "open_loop_records": "open_loop_record",
+        "insights": "insight",
+        "changes": "change",
+        "situations": "situation",
+        "patterns": "pattern",
+        "care_action_outcomes": "care_action_outcome",
+    }
+    generated_refs = set(
+        source_snapshot.get("generation_evidence_scope", {}).get(
+            "final_generated_source_refs", []
+        )
+    )
+    linked_source_keys = set()
+    for source in source_snapshot.get("source_records", []):
+        if not isinstance(source, dict):
+            continue
+        source_ref = str(source.get("source_ref") or "")
+        if source_ref not in generated_refs:
+            continue
+        table_name = str(source.get("source_table") or "")
+        target_type = source_table_types.get(table_name)
+        source_id = str(source.get("source_id") or "")
+        if not target_type or not source_id or table_name not in set(inspect(db.get_bind()).get_table_names()):
+            continue
+        source_table = Table(table_name, MetaData(), autoload_with=db.get_bind())
+        if "id" not in source_table.c or "person_id" not in source_table.c:
+            continue
+        source_exists = db.execute(
+            select(source_table.c.id).where(
+                source_table.c.id == source_id,
+                source_table.c.person_id == person_id,
+            )
+        ).first()
+        if source_exists is None:
+            continue
+        source_key = (target_type, source_id)
+        if source_key in linked_source_keys:
+            continue
+        linked_source_keys.add(source_key)
+        db.add(CareRecordRelationship(
+            person_id=person_id,
+            source_type="handoff_draft",
+            source_id=draft_id,
+            relationship_type="summarizes",
+            target_type=target_type,
+            target_id=source_id,
+            provenance=(
+                "Generated handoff section referenced this exact persisted source record. "
+                "The edge records lineage only; it does not verify the source or approve the draft."
+            ),
+            created_by_caregiver_id=caregiver_id,
+        ))
+
     # Durable, content-free audit event. Fail closed if audit persistence fails.
     try:
         db.add(AuditLogEvent(
