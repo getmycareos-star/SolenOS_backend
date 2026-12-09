@@ -22,6 +22,7 @@ from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDeci
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
 from app.services.lcr_context import _document_extraction_metadata, _apply_text_search_filter, _expanded_search_terms, _information_status, _load_source_schema, _query_search_terms, _retrieval_score, build_lcr_context, format_lcr_context_for_prompt, _temporal_window_predicate
 from app.api.collaboration import _lcr_retrieval_incomplete_notice
+from app.schemas.care_continuity import EvidenceClaimAssessmentCreate
 import app.api.care_continuity as care_continuity_api
 from app.services.retrieval_quality_evaluation import evaluate_retrieval_case
 from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot, dependency_snapshot_covers_source
@@ -4239,7 +4240,7 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
         _close_postgres_conversation_db(engine, connection, schema)
 
 
-def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions():
+def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(monkeypatch):
     engine, connection, schema = _postgres_conversation_db()
     try:
         with Session(bind=connection) as db:
@@ -4284,7 +4285,26 @@ def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(
                 created_by_caregiver_id=caregiver.id,
             ))
             db.flush()
-            first = build_claim_dependency_snapshot(db, person.id, dependent.id)
+            monkeypatch.setattr(
+                care_continuity_api, "_scoped_identity",
+                lambda request, session: (person.id, caregiver.id),
+            )
+            monkeypatch.setattr(
+                care_continuity_api, "require_caregiver_permission",
+                lambda *args, **kwargs: None,
+            )
+            first_assessment = care_continuity_api.create_claim_assessment(
+                dependent.id,
+                EvidenceClaimAssessmentCreate(
+                    status="unverified",
+                    rationale="Reviewed against the currently declared prerequisites.",
+                    policy_version="claim-assessment-v1",
+                    evidence_links=[],
+                ),
+                None,
+                db,
+            )
+            first = first_assessment.dependency_snapshot
             assert first["complete"] is True
             assert first["dependency_count"] == 1
             assert first["dependencies"][0]["claim_id"] == root.id
@@ -4306,11 +4326,31 @@ def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(
             assert dependency_snapshot_covers_source(
                 first, root.id, root_revision + 1, root.assertion_status,
             ) is False
-            second = build_claim_dependency_snapshot(db, person.id, dependent.id)
+            stale_impact = care_continuity_api.get_claim_downstream_impact(
+                root.id, None, db,
+            )
+            assert stale_impact["review_queue"][0]["review_required"] is True
+            second_assessment = care_continuity_api.create_claim_assessment(
+                dependent.id,
+                EvidenceClaimAssessmentCreate(
+                    status="unverified",
+                    rationale="Reassessed after the prerequisite revision changed.",
+                    policy_version="claim-assessment-v1",
+                    evidence_links=[],
+                ),
+                None,
+                db,
+            )
+            second = second_assessment.dependency_snapshot
             assert second["complete"] is True
             assert dependency_snapshot_covers_source(
                 second, root.id, root_revision + 1, root.assertion_status,
             ) is True
+            current_impact = care_continuity_api.get_claim_downstream_impact(
+                root.id, None, db,
+            )
+            assert current_impact["review_queue"][0]["review_required"] is False
+            assert current_impact["review_queue"][0]["review_reason"] == "dependency_snapshot_matches_current_source"
 
             db.add(EvidenceClaimDependency(
                 id="snapshot-cross-person-edge", person_id=person.id,
