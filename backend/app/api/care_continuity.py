@@ -1711,18 +1711,16 @@ def get_claim_downstream_impact(
             "latest_assessment_version": assessment.claim_version if assessment else None,
             "latest_assessment_status": assessment.status if assessment else "not_assessed",
             "assessment_after_source_change": assessment_after_change,
-            "review_required": (
-                not impact["impact_complete"]
-                or dependent is None
-                or assessment is None
-                or not assessment_after_change
-            ),
+            # A later timestamp is not proof that the reviewer considered the
+            # changed prerequisite. Until assessments persist a dependency
+            # snapshot/version vector, every impacted dependent remains queued.
+            "review_required": True,
             "review_reason": (
                 "impact_projection_incomplete" if not impact["impact_complete"] else
                 "dependent_claim_missing" if dependent is None else
                 "no_persisted_assessment" if assessment is None else
                 "assessment_predates_source_change" if not assessment_after_change else
-                "assessment_postdates_source_change"
+                "dependency_review_not_proven_by_timestamp"
             ),
         })
 
