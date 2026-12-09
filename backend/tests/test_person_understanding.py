@@ -1696,3 +1696,62 @@ def test_companion_person_understanding_quality_keeps_baseline_source_incomplete
     assert safe["quality"]["retrieval_complete"] is False
     assert safe["quality"]["baseline_retrieval_complete"] is False
     assert safe["quality"]["baseline_source_status"] == "partial"
+
+
+
+def test_person_voice_preserves_historical_words_but_never_treats_them_as_current_wishes():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [
+                {
+                    "record_id": "historical-voice",
+                    "field": "persons_voice.expressed_wishes",
+                    "person_voice_attribution": {
+                        "source_kind": "historical_person_statement",
+                        "person_expression": "I want to remain in my own home.",
+                        "communication_certainty": "reported_by_daughter",
+                    },
+                },
+                {
+                    "record_id": "ai-voice",
+                    "field": "persons_voice.expressed_wishes",
+                    "person_voice_attribution": {
+                        "source_kind": "ai_interpretation",
+                        "person_expression": "The person probably wants to remain at home.",
+                    },
+                },
+                {
+                    "record_id": "unknown-voice",
+                    "field": "persons_voice.expressed_wishes",
+                    "person_voice_attribution": {
+                        "source_kind": "invented_source_kind",
+                        "person_expression": "Unverified words.",
+                    },
+                },
+            ],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    by_id = {
+        row["record_id"]: row
+        for row in result["personhood"]["voice_and_choice"]
+    }
+    historical_voice = by_id["historical-voice"]["person_voice_attribution"]
+    assert historical_voice["person_expression"] == "I want to remain in my own home."
+    assert historical_voice["currentness"] == "historical_not_current"
+    assert historical_voice["wording_status"] == "historical_person_words_not_independently_verified"
+    assert historical_voice["communication_certainty"] == "reported_by_daughter"
+    ai_voice = by_id["ai-voice"]["person_voice_attribution"]
+    assert ai_voice["person_expression"] is None
+    assert ai_voice["wording_status"] == "ai_generated_inference_not_person_expression"
+    unknown_voice = by_id["unknown-voice"]["person_voice_attribution"]
+    assert unknown_voice["source_kind"] == "unknown"
+    assert unknown_voice["person_expression"] is None
