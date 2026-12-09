@@ -128,7 +128,9 @@ wellbeing, and behavioural inputs. It contains hashed scope identifiers, hashes,
 and source status/count metadata, not care text, raw caregiver IDs, or source
 record IDs. The digests are integrity/freshness fingerprints only—not encryption,
 an authorization boundary, or a guarantee against guessing low-entropy source
-data. The vector is ephemeral for the retrieval run: it is not a persisted
+data. Retrieval timestamps are normalized to a reference date so repeated reads
+on the same date do not invalidate the source fingerprint merely because the
+clock advanced; a date boundary remains part of the projection version vector. The vector is ephemeral for the retrieval run: it is not a persisted
 immutable snapshot and cannot reconstruct source history.
 
 Relevant implementation and tests:
