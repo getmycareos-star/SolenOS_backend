@@ -244,7 +244,19 @@ def build_person_understanding_projection(
     substring guesses or by an LLM.
     """
     historical = historical_understanding if isinstance(historical_understanding, dict) else {}
+    historical_scope_valid = not (
+        historical.get("person_id") is not None
+        and str(historical.get("person_id")) != str(person_id)
+    )
+    if not historical_scope_valid:
+        historical = {}
     behavioural = behavioral_intelligence if isinstance(behavioral_intelligence, dict) else {}
+    behavioural_scope_valid = not (
+        behavioural.get("person_id") is not None
+        and str(behavioural.get("person_id")) != str(person_id)
+    )
+    if not behavioural_scope_valid:
+        behavioural = {}
     functional_input_provided = isinstance(functional_independence, dict)
     functional = functional_independence if functional_input_provided else {}
     behavioural_input_provided = isinstance(behavioral_intelligence, dict)
@@ -580,7 +592,8 @@ def build_person_understanding_projection(
     behavioural_retrieval_complete = (
         not behavioural_input_provided
         or (
-            behavioural.get("status") not in {"unavailable", "partial", "failed"}
+            behavioural_scope_valid
+            and behavioural.get("status") not in {"unavailable", "partial", "failed"}
             and not behavioural_history_truncated
         )
     )
