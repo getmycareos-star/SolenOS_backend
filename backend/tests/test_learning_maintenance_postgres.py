@@ -1031,3 +1031,31 @@ def test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewe
     assert refreshed.status_code == 200
     current = client.get("/api/v1/learning/decisions", headers=reviewer).json()["decisions"][0]
     assert current["status"] == "deferred"
+
+
+
+def test_decision_proposal_is_blocked_when_population_digest_changes_without_count_change(reviewer):
+    client = TestClient(app)
+    _seed_people(client, 5, workflow="documents", name="api_write_failed")
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+    assert client.post("/api/v1/learning/decisions/assess", headers=reviewer).status_code == 200
+    decision = client.get("/api/v1/learning/decisions", headers=reviewer).json()["decisions"][0]
+    decision_id = decision["id"]
+    assert client.patch(
+        f"/api/v1/learning/decisions/{decision_id}", headers=reviewer,
+        json={"status": "accepted", "decision_note": "Accept for controlled evaluation."},
+    ).status_code == 200
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).one()
+        original_count = aggregate.event_count
+        original_people = aggregate.distinct_people
+        aggregate.subject_population_digest = "0" * 64
+        db.commit()
+        assert aggregate.event_count == original_count
+        assert aggregate.distinct_people == original_people
+    response = client.post(
+        f"/api/v1/learning/decisions/{decision_id}/proposal",
+        headers=reviewer,
+        json=_proposal(decision["aggregate_id"]),
+    )
+    assert response.status_code == 409, response.text
