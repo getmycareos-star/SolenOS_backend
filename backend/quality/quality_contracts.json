@@ -785,7 +785,10 @@
         "strategy_option_authorizes_automatic_production_change",
         "sparse_high_severity_signal_overprioritized_as_critical",
         "recurrence_signals_not_included_in_decision_evidence",
-        "recurrence_source_provenance_lost_or_overclaimed"
+        "recurrence_source_provenance_lost_or_overclaimed",
+        "task_denominator_requires_same_person_caregiver_and_task_instance",
+        "sub_k_attempt_denominator_is_suppressed",
+        "matched_task_failure_rate_requires_real_terminal_outcomes"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -838,7 +841,11 @@
         "backend/tests/test_learning_decision_engine.py::test_strategy_engine_returns_multiple_reversible_hypotheses_without_authorizing_changes",
         "backend/tests/test_learning_decision_engine.py::test_sparse_high_severity_signal_is_not_automatically_critical",
         "backend/tests/test_learning_maintenance_postgres.py::test_k_anonymous_recurrence_signals_feed_decision_assessment",
-        "backend/tests/test_learning_decision_engine.py::test_recurrence_aggregate_is_assessed_with_source_provenance"
+        "backend/tests/test_learning_decision_engine.py::test_recurrence_aggregate_is_assessed_with_source_provenance",
+        "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_require_same_person_caregiver_task_and_terminal_event",
+        "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_suppresses_sub_k_denominators",
+        "backend/tests/test_learning_decision_engine.py::test_save_failure_decision_uses_matched_denominator_without_claiming_causality",
+        "backend/tests/test_learning_maintenance_postgres.py::test_save_failure_decision_uses_k_anonymous_matched_daily_update_denominator"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -975,6 +982,16 @@
         ],
         "recurrence_source_provenance_lost_or_overclaimed": [
           "backend/tests/test_learning_decision_engine.py::test_recurrence_aggregate_is_assessed_with_source_provenance"
+        ],
+        "task_denominator_requires_same_person_caregiver_and_task_instance": [
+          "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_require_same_person_caregiver_task_and_terminal_event"
+        ],
+        "sub_k_attempt_denominator_is_suppressed": [
+          "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_suppresses_sub_k_denominators"
+        ],
+        "matched_task_failure_rate_requires_real_terminal_outcomes": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_save_failure_decision_uses_k_anonymous_matched_daily_update_denominator",
+          "backend/tests/test_learning_decision_engine.py::test_save_failure_decision_uses_matched_denominator_without_claiming_causality"
         ]
       },
       "uncovered_failure_modes": [
@@ -985,7 +1002,7 @@
         "The maintenance worker is opt-in (SOLENOS_LEARNING_MAINTENANCE_ENABLED) and is not claimed to be enabled in any deployed environment.",
         "Feedback free-text screening is heuristic risk reduction, not anonymisation; it can miss indirect identifiers and rare narratives.",
         "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced, but reviewer IDs are operator-assigned rather than independently identity-proofed; separation of duties depends on correct one-person/one-ID provisioning. Admin and reviewer credentials are both write-capable; admin has no distinct elevated policy surface.",
-        "Attempt denominators are not yet consistently instrumented across every workflow; decision scores are explicitly ordinal prioritization aids, not failure rates or statistical risk.",
+        "Matched task-level denominators now exist only for Daily Care natural-language updates and document uploads, and only when at least five distinct people have matched terminal task outcomes; other workflows and event families remain denominator-incomplete. Scores remain ordinal prioritization aids, not statistical risk estimates.",
         "Caregiver burden and downstream continuity outcomes are not yet directly measured in a matched cohort, so causal improvement claims remain unavailable.",
         "Decision assessments currently consume k-anonymous aggregate patterns; they do not expose single-caregiver signals to cross-caregiver prioritization."
       ],
