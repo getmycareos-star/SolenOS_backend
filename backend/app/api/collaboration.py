@@ -50,7 +50,7 @@ from app.models.care_continuity import (
     EvidenceObservation,
     CareRecordRelationship,
 )
-from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile, CaregiverResponsibility, CaregiverRole, ResponsibilityGap
+from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile, CaregiverResponsibility, CaregiverRole, ResponsibilityGap, CaregiverResponsibilityTimeEstimate
 from app.core.caregiver_enums import ResponsibilityStatus, CoverageGapStatus
 from app.api.open_loops import OPEN_STATES
 from app.services.companion_caregiver_context import (
@@ -10125,9 +10125,90 @@ async def companion_message(
     # unconfirmed handoff must never be represented as replacement care.
     handoff_rows = []
     handoffs_truncated = False
+    responsibility_time_summary = {
+        "status": "not_available",
+        "known_task_weekly_minutes": None,
+        "known_supervision_hours_weekly": None,
+        "task_time_estimated_responsibilities": 0,
+        "supervision_estimated_responsibilities": 0,
+        "task_time_unquantified_responsibilities": 0,
+        "supervision_unquantified_responsibilities": 0,
+        "history_truncated": False,
+        "partial": True,
+        "interpretation": "No caregiver time estimate was available. Missing estimates are not zero workload.",
+    }
     responsibility_gap_rows = []
     gaps_truncated = False
     if caregiver_profile is not None:
+        active_responsibility_ids = [str(row.id) for row in active_responsibilities]
+        if active_responsibility_ids:
+            estimate_filters = (
+                CaregiverResponsibilityTimeEstimate.person_id == person_id,
+                CaregiverResponsibilityTimeEstimate.caregiver_id == caregiver_id,
+                CaregiverResponsibilityTimeEstimate.responsibility_id.in_(active_responsibility_ids),
+                CaregiverResponsibilityTimeEstimate.effective_from <= context_now,
+            )
+            estimate_total = db.query(func.count(CaregiverResponsibilityTimeEstimate.id)).filter(*estimate_filters).scalar() or 0
+            ranked_estimates = db.query(
+                CaregiverResponsibilityTimeEstimate.id.label("estimate_id"),
+                func.row_number().over(
+                    partition_by=CaregiverResponsibilityTimeEstimate.responsibility_id,
+                    order_by=(
+                        CaregiverResponsibilityTimeEstimate.effective_from.desc(),
+                        CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
+                        CaregiverResponsibilityTimeEstimate.id.desc(),
+                    ),
+                ).label("position"),
+            ).filter(*estimate_filters).subquery()
+            latest_estimates = db.query(CaregiverResponsibilityTimeEstimate).join(
+                ranked_estimates,
+                CaregiverResponsibilityTimeEstimate.id == ranked_estimates.c.estimate_id,
+            ).filter(ranked_estimates.c.position == 1).limit(101).all()
+            estimate_by_responsibility = {row.responsibility_id: row for row in latest_estimates}
+            task_minutes = 0.0
+            supervision_hours = 0.0
+            task_count = 0
+            supervision_count = 0
+            task_unknown = 0
+            supervision_unknown = 0
+            for responsibility in active_responsibilities:
+                estimate = estimate_by_responsibility.get(responsibility.id)
+                if estimate is None or estimate.report_action == "withdraw":
+                    task_unknown += 1
+                    supervision_unknown += 1
+                    continue
+                if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None:
+                    if responsibility.is_joint and estimate.allocation_percent is None:
+                        task_unknown += 1
+                    else:
+                        allocation = float(estimate.allocation_percent) if estimate.allocation_percent is not None else 100.0
+                        task_minutes += estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week) * allocation / 100
+                        task_count += 1
+                else:
+                    task_unknown += 1
+                if estimate.supervision_hours_per_week is not None:
+                    supervision_hours += float(estimate.supervision_hours_per_week)
+                    supervision_count += 1
+                else:
+                    supervision_unknown += 1
+            responsibility_time_summary = {
+                "status": "reported_partial_estimate" if task_count or supervision_count else "not_quantified",
+                "known_task_weekly_minutes": round(task_minutes, 2) if task_count else None,
+                "known_supervision_hours_weekly": round(supervision_hours, 2) if supervision_count else None,
+                "task_time_estimated_responsibilities": task_count,
+                "supervision_estimated_responsibilities": supervision_count,
+                "task_time_unquantified_responsibilities": task_unknown,
+                "supervision_unquantified_responsibilities": supervision_unknown,
+                "history_truncated": estimate_total > 500,
+                "partial": bool(estimate_total > 500 or len(active_responsibilities) > 10),
+                "interpretation": (
+                    "These are caregiver-entered estimates, not measured durations. "
+                    "Supervision hours are separate because they may overlap with task time. "
+                    "Joint task time is attributed only using this caregiver's explicit allocation. "
+                    "Missing estimates are not zero workload."
+                ),
+            }
+
         handoff_rows = db.query(CaregiverHandoff).filter(
             CaregiverHandoff.person_id == person_id,
             or_(
@@ -10194,6 +10275,7 @@ async def companion_message(
         handoffs_truncated=handoffs_truncated,
         gaps_truncated=gaps_truncated,
         caregiver_profile_id=str(caregiver_profile.id) if caregiver_profile is not None else None,
+        responsibility_time_summary=responsibility_time_summary,
         has_prior_conversation=has_prior_conversation,
     )
 
