@@ -1655,6 +1655,30 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     )
     assert self_request.status_code == 422
 
+    past_request = client.post(
+        "/api/v1/caregiver/adaptation/respite-requests",
+        headers=headers,
+        json={
+            **request_payload,
+            "effective_time": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert past_request.status_code == 422
+
+    with Session() as db:
+        target_grant = db.query(CaregiverAccessGrant).filter(
+            CaregiverAccessGrant.person_id == session["person"]["id"],
+            CaregiverAccessGrant.caregiver_id == target_caregiver_id,
+        ).first()
+        target_grant.permissions = ["view_lcr"]
+        db.commit()
+    target_without_handoff_permission = client.post(
+        "/api/v1/caregiver/adaptation/respite-requests",
+        headers=headers,
+        json=request_payload,
+    )
+    assert target_without_handoff_permission.status_code == 404
+
 
 def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptance():
     client = TestClient(app)
