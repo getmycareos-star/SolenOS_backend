@@ -824,6 +824,17 @@ def complete_appointment_coverage(
     appointment_id: str, coverage_event_id: str, request: Request, db: Session = Depends(get_db),
 ):
     person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    appointment = db.query(Appointment).filter(
+        Appointment.id == appointment_id,
+        Appointment.person_id == person_id,
+    ).first()
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="The appointment was not found for this care recipient.")
+    if str(appointment.status).lower() in {"cancelled", "canceled", "deleted"}:
+        raise HTTPException(status_code=409, detail="Cancelled appointments cannot be marked as covered.")
+    now = datetime.now(timezone.utc)
+    if appointment.scheduled_at is not None and appointment.scheduled_at > now + timedelta(minutes=15):
+        raise HTTPException(status_code=409, detail="This appointment has not reached its scheduled time. You cannot mark coverage complete early.")
     source = db.query(CaregiverAppointmentCoverageEvent).filter(
         CaregiverAppointmentCoverageEvent.id == coverage_event_id,
         CaregiverAppointmentCoverageEvent.person_id == person_id,
