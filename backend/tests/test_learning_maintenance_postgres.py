@@ -965,6 +965,12 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
         "note": "Rollback verification evidence confirms the prior behavior is restored.",
     })
     assert missing_rollback_evidence.status_code == 422
+    same_commit_rollback = client.patch(f"{base}/rollback", headers=reviewer, json={
+        "status": "verified",
+        "note": "Rollback verification evidence confirms the prior behavior is restored.",
+        "evidence": evidence,
+    })
+    assert same_commit_rollback.status_code == 409
 
     rollback_evidence = {
         **evidence,
