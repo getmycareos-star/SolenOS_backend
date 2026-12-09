@@ -1178,6 +1178,28 @@ def test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserve
             row["id"]: row
             for row in context["sources"]["assertions"]["items"]
         }
+        correction_benchmark = evaluate_retrieval_case(
+            {
+                "case_id": "synthetic-transitive-correction-lineage",
+                "expected_relevant": [
+                    {"source": "assertions", "id": record_id, "relevance": 2}
+                    for record_id in (
+                        "source-root", "middle-derived", "downstream-derived",
+                        "supported-dependent", "all-supports-dependent",
+                    )
+                ],
+                "required_sources": ["assertions"],
+                "must_not_be_current": [
+                    {"source": "assertions", "id": "middle-derived"},
+                    {"source": "assertions", "id": "downstream-derived"},
+                    {"source": "assertions", "id": "all-supports-dependent"},
+                ],
+                "minimums": {"recall_at_k": 1.0},
+            },
+            context,
+            k=5,
+        )
+        assert correction_benchmark["passed"] is True, correction_benchmark
         assert items["middle-derived"]["dependency_currentness"] == "blocked"
         assert items["middle-derived"]["dependency_temporally_stale"] is True
         assert items["middle-derived"]["dependency_currentness_reason"] == "upstream_revision_newer"
