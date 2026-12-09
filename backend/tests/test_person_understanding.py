@@ -1844,6 +1844,7 @@ def test_caregiver_api_preserves_person_voice_currentness_and_wording_status():
 
     projection = _caregiver_person_understanding_projection({
         "engine_version": "person-understanding.test",
+        "policy_version": "person-understanding-policy.v1",
         "person_id": "person-1",
         "status": "partial",
         "dimensions": {},
@@ -1871,6 +1872,7 @@ def test_caregiver_api_preserves_person_voice_currentness_and_wording_status():
             ],
         },
     })
+    assert projection["policy_version"] == "person-understanding-policy.v1"
     historical, ai = projection["personhood"]["voice_and_choice"]
     assert historical["person_voice_attribution"]["currentness"] == "historical_not_current"
     assert historical["person_voice_attribution"]["wording_status"] == "historical_person_words_not_independently_verified"
