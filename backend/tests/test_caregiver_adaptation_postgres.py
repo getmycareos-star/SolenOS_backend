@@ -29,6 +29,14 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert inspector.has_table("caregiver_availability_reports")
     assert inspector.has_table("caregiver_workflow_baselines")
     assert inspector.has_table("caregiver_responsibility_time_estimates")
+    assert "allocation_percent" in {
+        item["name"] for item in inspector.get_columns("caregiver_responsibility_time_estimates")
+    }
+    adaptation_event_checks = {
+        item["name"]: item.get("sqltext", "")
+        for item in inspector.get_check_constraints("caregiver_adaptation_events")
+    }
+    assert "capacity_check_in_dismissed" in adaptation_event_checks["ck_caregiver_adaptation_event_type"]
     assert {"person_id", "caregiver_id", "version", "preferences", "capacity_state", "adaptation_state", "care_profile_state"} <= {
         item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")
     }
