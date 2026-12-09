@@ -1223,12 +1223,14 @@
         "unmatched_start_completion_pair",
         "cross_caregiver_or_cross_workflow_comparison",
         "insufficient_post_change_sample",
-        "baseline_version_missing_or_negative"
+        "baseline_version_missing_or_negative",
+        "client_forged_adaptation_version"
       ],
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py"
       ],
       "test_nodeids": [
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted",
         "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
       ],
       "failure_mode_coverage": {
@@ -1245,6 +1247,9 @@
           "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
         ],
         "baseline_version_missing_or_negative": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
+        ],
+        "client_forged_adaptation_version": [
           "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
         ]
       },
