@@ -7,6 +7,7 @@ evidence of stability.
 from __future__ import annotations
 
 import hashlib
+from app.services.improvement_intelligence import build_improvement_intelligence
 import json
 from typing import Any
 
@@ -640,6 +641,15 @@ def build_person_understanding_projection(
     )
     return {
         "engine_version": ENGINE_VERSION,
+        "improvement_intelligence": build_improvement_intelligence(person_understanding={
+            "status": global_status,
+            "dependency_manifest": {
+                "status": "complete" if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete and behavioural_retrieval_complete else "partial",
+                "dependency_snapshot_sha256": dependency_snapshot_sha256,
+                "historical_sources": dependency_sources,
+            },
+            "dimensions": dimensions,
+        }),
         "policy_version": POLICY_VERSION,
         "person_id": str(person_id),
         "status": global_status,
