@@ -1,11 +1,12 @@
 """Controlled-experiment rules for product-improvement proposals.
 
 A proposal is a product-quality experiment, never a clinical change. Nothing here
-modifies a model, prompt, policy or care record. Verification evidence must be a
-structured record bound to an exact commit, workflow run and named passing tests;
-the backend validates its shape and binds it by hash to the proposal's immutable
-baseline. It does not call GitHub, so the reviewer remains responsible for the
-run being genuine (see CONTINUOUS_LEARNING_GOVERNANCE.md).
+modifies a model, prompt, policy or care record. Verification evidence is a
+structured record bound to an exact commit, workflow run and named passing tests.
+The API independently verifies the canonical GitHub Actions run, trusted workflow
+and reporter revisions, test job, exact-commit artifact, report schema, registry
+digest and requested test outcomes before it can mark a proposal verified.
+
 """
 import hashlib
 import json
