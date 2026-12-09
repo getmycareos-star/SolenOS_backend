@@ -1102,6 +1102,65 @@ def test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposa
         assert db.query(LearningImprovement).filter_by(id=stored.improvement_id).one().status == "proposed"
 
 
+
+def test_save_failure_decision_uses_k_anonymous_matched_daily_update_denominator(reviewer):
+    client = TestClient(app)
+    now = datetime.now(timezone.utc)
+    participants = [_participant(client)[0] for _ in range(6)]
+
+    with SessionLocal() as db:
+        for index, created in enumerate(participants):
+            person_id = created["person"]["id"]
+            caregiver_id = created["caregiver"]["id"]
+            task_id = f"daily-update-task-{index}"
+            shared = {
+                "task_key": "record_daily_update",
+                "task_instance_id": task_id,
+            }
+            db.add(ProductUsageEvent(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                idempotency_key=uuid.uuid4().hex,
+                event_name="workflow_started",
+                workflow="daily_care",
+                outcome="neutral",
+                properties=shared,
+                occurred_at=now,
+                received_at=now,
+            ))
+            db.add(ProductUsageEvent(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                idempotency_key=uuid.uuid4().hex,
+                event_name="save_failed" if index < 5 else "workflow_completed",
+                workflow="daily_care",
+                outcome="failure" if index < 5 else "success",
+                properties=shared,
+                occurred_at=now,
+                received_at=now,
+            ))
+        db.commit()
+
+    with SessionLocal() as db:
+        recompute_learning_aggregates(db, now=now)
+        assessed = assess_learning_decisions(db, now=now)
+        db.commit()
+    assert assessed["created"] == 1
+
+    listed = client.get("/api/v1/learning/decisions", headers=reviewer)
+    assert listed.status_code == 200, listed.text
+    decision = listed.json()["decisions"][0]
+    snapshot = decision["evidence_snapshot"]
+    assert snapshot["event_name"] == "save_failed"
+    assert snapshot["attempt_denominator_available"] is True
+    assert snapshot["terminal_task_count"] == 6
+    assert snapshot["tasks_with_failure"] == 5
+    assert snapshot["task_failure_rate_pct"] == 83.33
+    assert "attempt_denominator_missing" not in decision["evidence_gaps"]
+    assert decision["impact_assessment"]["measured_caregiver_impact"] is False
+    assert decision["impact_assessment"]["causal_effect_established"] is False
+
+
 def test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewer_disposition(reviewer):
     client = TestClient(app)
     _seed_people(client, 5, workflow="documents", name="api_write_succeeded")
