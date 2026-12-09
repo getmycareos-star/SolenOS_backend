@@ -15,13 +15,13 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated Post
 
 from app.main import app
 from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile, CaregiverAdaptationRevision
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff
 from app.models.care import Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.anonymous_session import AnonymousSession
-from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
+from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus, HandoffAcceptanceStatus
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 
@@ -1569,6 +1569,25 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert requested.json()["planned_duration_hours"] == 8
     assert requested.json()["acceptance_status"] == "unconfirmed"
     assert requested.json()["context"].startswith("Caregiver-requested temporary respite support.")
+    expired_handoff_id = str(uuid.uuid4())
+    with Session() as db:
+        db.add(CaregiverHandoff(
+            id=expired_handoff_id,
+            person_id=session["person"]["id"],
+            from_caregiver_id=session["caregiver"]["profile_id"],
+            to_caregiver_id=target_profile_id,
+            responsibility_type="respite_support",
+            handoff_kind="respite",
+            support_scope="night_supervision",
+            planned_duration_hours=2,
+            scope="night_supervision",
+            effective_time=datetime.now(timezone.utc) - timedelta(hours=3),
+            context="Caregiver-requested temporary respite support. Acceptance is required before treating this as planned coverage.",
+            provenance="caregiver_capacity_respite_request",
+            timestamp=datetime.now(timezone.utc),
+            acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+        ))
+        db.commit()
 
     coordination = client.get(
         "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
@@ -1581,6 +1600,9 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert respite["planned_duration_hours"] == 8
     assert respite["can_respond"] is False
     assert respite["is_completed"] is False
+    expired_respite = next(row for row in coordination.json()["respite_requests"] if row["id"] == expired_handoff_id)
+    assert expired_respite["is_expired"] is True
+    assert expired_respite["can_respond"] is False
     capacity = client.get(
         "/api/v1/caregiver/adaptation/capacity-intelligence",
         headers=headers,
@@ -1588,6 +1610,7 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert capacity.status_code == 200, capacity.text
     care_coordination = capacity.json()["care_coordination"]
     assert care_coordination["respite_support"]["outgoing_pending"] == 1
+    assert care_coordination["respite_support"]["expired_uncompleted"] == 1
     assert care_coordination["handoffs"]["pending_outgoing"] == 0
     assert capacity.json()["care_demand_reconciliation"]["respite_support"]["outgoing_pending"] == 1
 
