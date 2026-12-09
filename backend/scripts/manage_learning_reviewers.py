@@ -10,6 +10,7 @@ The raw token is printed once and is never stored. Only its SHA-256 hash is pers
 import argparse
 import hashlib
 import json
+import re
 import secrets
 import sys
 import uuid
@@ -41,15 +42,15 @@ def main() -> int:
     revoke.add_argument("--operator-id", required=True, help="Audited human operator identity")
     args = parser.parse_args()
     operator_id = args.operator_id.strip()
-    if not operator_id or len(operator_id) > 120:
-        raise SystemExit("operator-id must contain 1-120 non-whitespace characters.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,79}", operator_id):
+        raise SystemExit("operator-id must be a non-PII audit slug (2-80 letters, digits, dots, underscores or hyphens).")
 
     if engine.dialect.name != "postgresql":
         raise SystemExit("Reviewer credential administration requires PostgreSQL.")
     if args.command == "create":
         reviewer_id = args.reviewer_id.strip()
-        if not reviewer_id or len(reviewer_id) > 120:
-            raise SystemExit("reviewer-id must be 1-120 non-whitespace characters.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,79}", reviewer_id):
+            raise SystemExit("reviewer-id must be a non-PII slug (2-80 letters, digits, dots, underscores or hyphens).")
         if args.expires_days < 1 or args.expires_days > 365:
             raise SystemExit("expires-days must be between 1 and 365.")
         token = secrets.token_urlsafe(48)
