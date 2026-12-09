@@ -94,6 +94,7 @@ class ResponsibilityTimeEstimateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     estimated_minutes_per_occurrence: int | None = Field(default=None, ge=1, le=1440)
     estimated_occurrences_per_week: float | None = Field(default=None, ge=0, le=168)
+    allocation_percent: float | None = Field(default=None, ge=0, le=100)
     supervision_hours_per_week: float | None = Field(default=None, ge=0, le=168)
     timezone: str = Field(min_length=1, max_length=64)
     effective_from: datetime | None = None
@@ -895,6 +896,11 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
                     estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week)
                     if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None else None
                 ),
+                "allocation_percent": float(estimate.allocation_percent) if estimate.allocation_percent is not None else None,
+                "allocated_weekly_minutes": (
+                    estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week) * float(estimate.allocation_percent) / 100
+                    if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None and estimate.allocation_percent is not None else None
+                ),
                 "supervision_hours_per_week": float(estimate.supervision_hours_per_week) if estimate.supervision_hours_per_week is not None else None,
                 "timezone": estimate.timezone,
                 "effective_from": estimate.effective_from.isoformat(),
@@ -939,6 +945,10 @@ def report_responsibility_time_estimate(
         raise HTTPException(status_code=422, detail="Include a time zone for the effective date.")
     if payload.estimated_minutes_per_occurrence is None and payload.supervision_hours_per_week is None:
         raise HTTPException(status_code=422, detail="Provide a duration and frequency estimate, or supervision hours.")
+    if responsibility.is_joint and payload.estimated_minutes_per_occurrence is not None and payload.allocation_percent is None:
+        raise HTTPException(status_code=422, detail="For a shared responsibility, enter the percentage of task time you personally handle.")
+    if not responsibility.is_joint and payload.allocation_percent is not None:
+        raise HTTPException(status_code=422, detail="A time split is only needed for a shared responsibility.")
     try:
         from zoneinfo import ZoneInfo
         ZoneInfo(payload.timezone)
@@ -949,6 +959,8 @@ def report_responsibility_time_estimate(
         responsibility_id=responsibility.id, report_action="report",
         estimated_minutes_per_occurrence=payload.estimated_minutes_per_occurrence,
         estimated_occurrences_per_week=payload.estimated_occurrences_per_week,
+        allocation_percent=(payload.allocation_percent if responsibility.is_joint else 100.0)
+            if payload.estimated_minutes_per_occurrence is not None else None,
         supervision_hours_per_week=payload.supervision_hours_per_week,
         timezone=payload.timezone,
         effective_from=(payload.effective_from.astimezone(timezone.utc) if payload.effective_from else datetime.now(timezone.utc)),
@@ -963,6 +975,11 @@ def report_responsibility_time_estimate(
         "estimated_weekly_minutes": (
             row.estimated_minutes_per_occurrence * float(row.estimated_occurrences_per_week)
             if row.estimated_minutes_per_occurrence is not None and row.estimated_occurrences_per_week is not None else None
+        ),
+        "allocation_percent": float(row.allocation_percent) if row.allocation_percent is not None else None,
+        "allocated_weekly_minutes": (
+            row.estimated_minutes_per_occurrence * float(row.estimated_occurrences_per_week) * float(row.allocation_percent) / 100
+            if row.estimated_minutes_per_occurrence is not None and row.estimated_occurrences_per_week is not None and row.allocation_percent is not None else None
         ),
         "supervision_hours_per_week": float(row.supervision_hours_per_week) if row.supervision_hours_per_week is not None else None,
         "timezone": row.timezone, "effective_from": row.effective_from.isoformat(),
