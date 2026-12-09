@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from app.services.learning_decision_engine import assess_aggregate, ALGORITHM_VERSION
+from app.services.learning_decision_engine import assess_aggregate, matched_attempt_metrics, ALGORITHM_VERSION
 from app.services.learning_experiments import success_criteria_failures
 from app.services.learning_impact_assessment import assess_product_impact
 
@@ -137,3 +137,71 @@ def test_recurrence_aggregate_is_assessed_with_source_provenance():
     assert result["evidence_snapshot"]["source_kind"] == "caregiver_recurrence_aggregate"
     assert "derived_from_caregiver_scoped_recurrence_signals_and_may_overlap_usage_event_aggregate" in result["evidence_gaps"]
     assert result["impact_assessment"]["potential_severity"] == "high"
+
+
+def test_matched_attempt_metrics_require_same_person_caregiver_task_and_terminal_event():
+    rows = []
+    for index in range(6):
+        person = f"person-{index}"
+        caregiver = f"caregiver-{index}"
+        task = f"task-{index}"
+        rows.append((person, caregiver, task, "workflow_started"))
+        if index < 4:
+            rows.append((person, caregiver, task, "workflow_completed"))
+        else:
+            rows.append((person, caregiver, task, "save_failed"))
+            rows.append((person, caregiver, task, "save_failed"))  # retries remain one failed task
+    rows.extend([
+        ("orphan-person", "orphan-caregiver", "orphan-task", "save_failed"),
+        ("open-person", "open-caregiver", "open-task", "workflow_started"),
+        ("wrong-caregiver", "other-caregiver", "task-0", "save_failed"),
+    ])
+
+    result = matched_attempt_metrics(rows, "record_daily_update")
+
+    assert result["available"] is True
+    assert result["attempt_count"] == 6
+    assert result["failed_attempt_task_count"] == 2
+    assert result["distinct_people"] == 6
+    assert result["failure_rate_pct"] == 33.33
+    assert result["measurement"] == "matched_started_and_terminal_task_instances"
+
+
+def test_matched_attempt_metrics_suppresses_sub_k_denominators():
+    rows = []
+    for index in range(4):
+        task = f"task-{index}"
+        rows.extend([
+            (f"person-{index}", f"caregiver-{index}", task, "workflow_started"),
+            (f"person-{index}", f"caregiver-{index}", task, "save_failed"),
+        ])
+
+    result = matched_attempt_metrics(rows, "record_daily_update")
+
+    assert result["available"] is False
+    assert result["attempt_count"] is None
+    assert result["failed_attempt_task_count"] is None
+    assert result["failure_rate_pct"] is None
+    assert result["unavailable_reason"] == "matched_attempt_population_below_k"
+
+
+def test_save_failure_decision_uses_matched_denominator_without_claiming_causality():
+    metrics = {
+        "available": True,
+        "task_key": "record_daily_update",
+        "attempt_count": 20,
+        "failed_attempt_task_count": 4,
+        "distinct_people": 8,
+        "failure_rate_pct": 20.0,
+        "measurement": "matched_started_and_terminal_task_instances",
+    }
+    result = assess_aggregate(_aggregate("save_failed"), attempt_metrics=metrics)
+
+    assert "attempt_denominator_missing" not in result["evidence_gaps"]
+    assert result["evidence_snapshot"]["attempt_denominator_available"] is True
+    assert result["evidence_snapshot"]["attempt_count"] == 20
+    assert result["evidence_snapshot"]["failed_attempt_task_count"] == 4
+    assert result["evidence_snapshot"]["failure_rate_pct"] == 20.0
+    assert result["impact_assessment"]["matched_attempt_measurement"]["failure_rate_pct"] == 20.0
+    assert result["impact_assessment"]["measured_caregiver_impact"] is False
+    assert result["impact_assessment"]["causal_effect_established"] is False
