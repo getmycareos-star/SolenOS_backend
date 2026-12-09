@@ -982,6 +982,8 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
     detail = client.get(f"{base}/execution-plan", headers=reviewer)
     assert detail.status_code == 200, detail.text
     assert detail.json()["implementation_commit_sha"] == SHA
+    assert detail.json()["implementation_evidence"]["github_verification"]["verified"] is True
+    assert detail.json()["rollback_verified"] is True
     assert detail.json()["release_status"] == "rolled_back"
     assert detail.json()["rollback_status"] == "verified"
     with SessionLocal() as db:
