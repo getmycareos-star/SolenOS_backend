@@ -1697,8 +1697,11 @@ def test_person_understanding_dependency_version_vector_is_deterministic_and_con
     first = build_person_understanding_projection(**kwargs)
     second = build_person_understanding_projection(**kwargs)
     first_manifest = first["dependency_manifest"]
+    assert first["engine_version"] == "person-understanding.v6-personhood-provenance-fingerprints"
     assert first["policy_version"] == "person-understanding-policy.v1"
+    assert first_manifest["version_vector"]["person_understanding_engine"] == "person-understanding.v6-personhood-provenance-fingerprints"
     assert first_manifest["version_vector"]["person_understanding_policy"] == "person-understanding-policy.v1"
+    assert first_manifest["version_vector"]["personal_monitoring_taxonomy"] == "personal-monitoring-taxonomy.v4-personhood-namespaced-fields"
     assert first_manifest["snapshot_kind"] == "ephemeral_retrieval_version_vector"
     assert first_manifest["status"] == "complete"
     assert first_manifest["version_vector"]["personal_monitoring_taxonomy"] == "personal-monitoring-taxonomy.v3-functional-subjects"
