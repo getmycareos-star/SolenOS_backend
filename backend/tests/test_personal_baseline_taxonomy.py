@@ -21,6 +21,8 @@ def test_all_canonical_dimensions_have_exact_aliases():
 
 
 def test_structured_event_types_can_map_to_multiple_dimensions():
+    assert monitoring_dimension_for_subject("daily_activity") == "daily_function_independence"
+    assert monitoring_dimension_for_subject("functional") == "daily_function_independence"
     assert monitoring_dimensions_for_subject("mobility_assistance_required") == [
         "mobility", "daily_function_independence"
     ]
