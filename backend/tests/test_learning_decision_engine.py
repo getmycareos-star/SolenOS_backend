@@ -69,21 +69,21 @@ def test_assessment_explicitly_discloses_missing_denominators_and_causality():
 
 def test_success_criteria_require_measured_change_and_fail_closed():
     criteria = {"failure_rate_reduction_pct": 20}
-    baseline = {"failure_rate_pct": 12}
-    assert success_criteria_failures(criteria, baseline, {"failure_rate_pct": 6}) == []
-    assert success_criteria_failures(criteria, baseline, {"failure_rate_pct": 11}) == ["failure_rate_reduction_pct"]
+    baseline = {"task_failure_rate_pct": 12}
+    assert success_criteria_failures(criteria, baseline, {"task_failure_rate_pct": 6}) == []
+    assert success_criteria_failures(criteria, baseline, {"task_failure_rate_pct": 11}) == ["failure_rate_reduction_pct"]
     assert success_criteria_failures(criteria, baseline, {}) == ["failure_rate_reduction_pct"]
-    assert success_criteria_failures(criteria, {"failure_rate_pct": 0}, {"failure_rate_pct": 0}) == ["failure_rate_reduction_pct"]
+    assert success_criteria_failures(criteria, {"task_failure_rate_pct": 0}, {"task_failure_rate_pct": 0}) == ["failure_rate_reduction_pct"]
 
 
 def test_absolute_success_criteria_require_present_numeric_metrics():
-    criteria = {"save_failure_rate_pct_at_most": 5, "completion_count_at_least": 10}
+    criteria = {"save_task_failure_rate_pct_at_most": 5, "completion_count_at_least": 10}
     assert success_criteria_failures(criteria, {}, {
-        "save_failure_rate_pct": 3, "completion_count": 12,
+        "save_task_failure_rate_pct": 3, "completion_count": 12,
     }) == []
     assert success_criteria_failures(criteria, {}, {
-        "save_failure_rate_pct": 7, "completion_count": 8,
-    }) == ["completion_count_at_least", "save_failure_rate_pct_at_most"]
+        "save_task_failure_rate_pct": 7, "completion_count": 8,
+    }) == ["completion_count_at_least", "save_task_failure_rate_pct_at_most"]
 
 
 
@@ -160,10 +160,10 @@ def test_matched_attempt_metrics_require_same_person_caregiver_task_and_terminal
     result = matched_attempt_metrics(rows, "record_daily_update")
 
     assert result["available"] is True
-    assert result["attempt_count"] == 6
-    assert result["failed_attempt_task_count"] == 2
+    assert result["terminal_task_count"] == 6
+    assert result["tasks_with_failure"] == 2
     assert result["distinct_people"] == 6
-    assert result["failure_rate_pct"] == 33.33
+    assert result["task_failure_rate_pct"] == 33.33
     assert result["measurement"] == "matched_started_and_terminal_task_instances"
 
 
@@ -179,9 +179,9 @@ def test_matched_attempt_metrics_suppresses_sub_k_denominators():
     result = matched_attempt_metrics(rows, "record_daily_update")
 
     assert result["available"] is False
-    assert result["attempt_count"] is None
-    assert result["failed_attempt_task_count"] is None
-    assert result["failure_rate_pct"] is None
+    assert result["terminal_task_count"] is None
+    assert result["tasks_with_failure"] is None
+    assert result["task_failure_rate_pct"] is None
     assert result["unavailable_reason"] == "matched_attempt_population_below_k"
 
 
@@ -189,19 +189,19 @@ def test_save_failure_decision_uses_matched_denominator_without_claiming_causali
     metrics = {
         "available": True,
         "task_key": "record_daily_update",
-        "attempt_count": 20,
-        "failed_attempt_task_count": 4,
+        "terminal_task_count": 20,
+        "tasks_with_failure": 4,
         "distinct_people": 8,
-        "failure_rate_pct": 20.0,
+        "task_failure_rate_pct": 20.0,
         "measurement": "matched_started_and_terminal_task_instances",
     }
     result = assess_aggregate(_aggregate("save_failed"), attempt_metrics=metrics)
 
     assert "attempt_denominator_missing" not in result["evidence_gaps"]
     assert result["evidence_snapshot"]["attempt_denominator_available"] is True
-    assert result["evidence_snapshot"]["attempt_count"] == 20
-    assert result["evidence_snapshot"]["failed_attempt_task_count"] == 4
-    assert result["evidence_snapshot"]["failure_rate_pct"] == 20.0
-    assert result["impact_assessment"]["matched_attempt_measurement"]["failure_rate_pct"] == 20.0
+    assert result["evidence_snapshot"]["terminal_task_count"] == 20
+    assert result["evidence_snapshot"]["tasks_with_failure"] == 4
+    assert result["evidence_snapshot"]["task_failure_rate_pct"] == 20.0
+    assert result["impact_assessment"]["matched_task_measurement"]["task_failure_rate_pct"] == 20.0
     assert result["impact_assessment"]["measured_caregiver_impact"] is False
     assert result["impact_assessment"]["causal_effect_established"] is False
