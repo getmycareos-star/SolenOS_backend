@@ -65,19 +65,25 @@ def matched_attempt_metrics(rows, task_key: str) -> dict:
     failures are excluded. Only aggregate counts leave this function.
     """
     instances = {}
-    for person_id, caregiver_id, task_instance_id, event_name in rows:
+    for row in rows:
+        person_id, caregiver_id, task_instance_id, event_name = row[:4]
+        elapsed_ms = row[4] if len(row) > 4 else None
         if not person_id or not caregiver_id or not task_instance_id:
             continue
         if event_name not in {"workflow_started", "workflow_completed", "save_failed"}:
             continue
         key = (str(person_id), str(caregiver_id), str(task_instance_id))
-        state = instances.setdefault(key, {"started": False, "completed": False, "failed": False})
+        state = instances.setdefault(key, {"started": False, "completed": False, "failed": False, "elapsed_ms": None})
         if event_name == "workflow_started":
             state["started"] = True
         elif event_name == "workflow_completed":
             state["completed"] = True
+            if isinstance(elapsed_ms, (int, float)) and 0 <= elapsed_ms <= 30 * 60 * 1000:
+                state["elapsed_ms"] = int(elapsed_ms)
         elif event_name == "save_failed":
             state["failed"] = True
+            if isinstance(elapsed_ms, (int, float)) and 0 <= elapsed_ms <= 30 * 60 * 1000:
+                state["elapsed_ms"] = int(elapsed_ms)
 
     terminal = {
         key: state for key, state in instances.items()
@@ -86,6 +92,14 @@ def matched_attempt_metrics(rows, task_key: str) -> dict:
     people = {key[0] for key in terminal}
     denominator = len(terminal)
     failures = sum(1 for state in terminal.values() if state["failed"])
+    timed = [(key, state["elapsed_ms"]) for key, state in terminal.items() if state["elapsed_ms"] is not None]
+    timed_people = {key[0] for key, _ in timed}
+    timed_values = sorted(value for _, value in timed)
+    median_elapsed_ms = (
+        float(timed_values[len(timed_values) // 2])
+        if len(timed_values) % 2
+        else (timed_values[len(timed_values) // 2 - 1] + timed_values[len(timed_values) // 2]) / 2.0
+    ) if len(timed_people) >= MIN_DISTINCT_PEOPLE and timed_values else None
     available = len(people) >= MIN_DISTINCT_PEOPLE and denominator > 0
     return {
         "available": available,
@@ -94,6 +108,10 @@ def matched_attempt_metrics(rows, task_key: str) -> dict:
         "tasks_with_failure": failures if available else None,
         "distinct_people": len(people),
         "task_failure_rate_pct": round((failures / denominator) * 100.0, 2) if available else None,
+        "elapsed_task_count": len(timed_values) if median_elapsed_ms is not None else None,
+        "elapsed_distinct_people": len(timed_people),
+        "median_task_elapsed_seconds": round(median_elapsed_ms / 1000.0, 2) if median_elapsed_ms is not None else None,
+        "elapsed_measurement": "client_wall_clock_elapsed_not_active_effort" if median_elapsed_ms is not None else None,
         "measurement": "matched_started_and_terminal_task_instances",
         "unavailable_reason": None if available else (
             "matched_attempt_population_below_k" if denominator else "no_matched_terminal_attempts"
@@ -124,11 +142,13 @@ def _matched_attempt_metrics(db: Session, aggregate: LearningAggregate) -> dict 
         return None
     task_instance = ProductUsageEvent.properties["task_instance_id"].as_string()
     task_name = ProductUsageEvent.properties["task_key"].as_string()
+    elapsed_ms = ProductUsageEvent.properties["task_elapsed_ms"].as_integer()
     rows = db.query(
         ProductUsageEvent.person_id,
         ProductUsageEvent.caregiver_id,
         task_instance,
         ProductUsageEvent.event_name,
+        elapsed_ms,
     ).filter(
         ProductUsageEvent.workflow == aggregate.workflow,
         ProductUsageEvent.event_name.in_(("workflow_started", "workflow_completed", "save_failed")),
@@ -231,6 +251,10 @@ def assess_aggregate(
             "terminal_task_count": attempt_metrics.get("terminal_task_count"),
             "tasks_with_failure": attempt_metrics.get("tasks_with_failure"),
             "task_failure_rate_pct": attempt_metrics.get("task_failure_rate_pct"),
+            "median_task_elapsed_seconds": attempt_metrics.get("median_task_elapsed_seconds"),
+            "elapsed_task_count": attempt_metrics.get("elapsed_task_count"),
+            "elapsed_distinct_people": attempt_metrics.get("elapsed_distinct_people", 0),
+            "elapsed_measurement": attempt_metrics.get("elapsed_measurement"),
             "attempt_distinct_people": attempt_metrics.get("distinct_people", 0),
             "attempt_measurement": attempt_metrics.get("measurement"),
             "attempt_task_key": attempt_metrics.get("task_key"),
