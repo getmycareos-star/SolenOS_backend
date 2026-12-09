@@ -89,6 +89,19 @@ def test_persistence_requires_multiple_report_days_and_minimum_span():
     assert result["persistent_pressure_dimensions"] == ["sleep"]
 
 
+def test_explicit_recovery_clears_current_and_persistent_pressure_state():
+    result = build_caregiver_capacity_assessment([
+        event(days_ago=12, sleep="disrupted"),
+        event(days_ago=5, sleep="severely_disrupted"),
+        event(days_ago=0, sleep="adequate"),
+    ], now=NOW)
+    assert result["dimensions"]["sleep"]["latest_value"] == "adequate"
+    assert result["dimensions"]["sleep"]["persistent_pressure_reported"] is False
+    assert "sleep" not in result["persistent_pressure_dimensions"]
+    assert "sleep" not in result["pressure_dimensions"]
+    assert result["state"] == "no_current_pressure_reported"
+
+
 def test_one_day_repeated_reports_do_not_claim_persistent_pressure():
     result = build_caregiver_capacity_assessment([
         event(days_ago=1, sleep="disrupted"),
