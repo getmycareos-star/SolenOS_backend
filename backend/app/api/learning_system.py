@@ -1145,6 +1145,8 @@ def update_improvement_rollback(
             raise HTTPException(status_code=409, detail="Rollback must have been required before verification.")
         if payload.evidence is None:
             raise HTTPException(status_code=422, detail="Rollback verification requires exact-commit GitHub Actions evidence.")
+        if payload.evidence.commit_sha == execution.implementation_commit_sha:
+            raise HTTPException(status_code=409, detail="Rollback verification must reference a distinct rollback commit, not the released implementation.")
         if not set(execution.required_test_nodes).issubset({test.test_id for test in payload.evidence.tests}):
             raise HTTPException(status_code=422, detail="Rollback evidence omits one or more required regression tests.")
         try:
