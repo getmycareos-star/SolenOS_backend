@@ -532,7 +532,8 @@
         "raw_caregiver_identifiers_exposed_to_companion",
         "canonical_dimension_mapping_regression",
         "personhood_only_evidence_misreported_as_no_understanding",
-        "namespaced_semantic_fields_left_unclassified_or_substring_false_positive"
+        "namespaced_semantic_fields_left_unclassified_or_substring_false_positive",
+        "companion_loses_person_voice_currentness_and_wording_status"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -577,7 +578,8 @@
         "backend/tests/test_person_understanding.py::test_behavioural_findings_are_assigned_to_their_actual_personal_domains",
         "backend/tests/test_person_understanding.py::test_personhood_only_evidence_is_not_reported_as_no_understanding",
         "backend/tests/test_personal_baseline_taxonomy.py::test_namespaced_multiword_fields_match_exact_semantic_suffixes",
-        "backend/tests/test_person_understanding.py::test_unavailable_behavioural_source_prevents_available_person_understanding"
+        "backend/tests/test_person_understanding.py::test_unavailable_behavioural_source_prevents_available_person_understanding",
+        "backend/tests/test_person_understanding.py::test_companion_safe_person_voice_keeps_historical_and_ai_interpretation_labels"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
@@ -668,6 +670,9 @@
         ],
         "fluctuating_assistance_misreported_as_monotonic_change": [
           "backend/tests/test_functional_independence.py::test_variable_assistance_history_is_not_reduced_to_endpoint_direction"
+        ],
+        "companion_loses_person_voice_currentness_and_wording_status": [
+          "backend/tests/test_person_understanding.py::test_companion_safe_person_voice_keeps_historical_and_ai_interpretation_labels"
         ]
       },
       "uncovered_failure_modes": []
