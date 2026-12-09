@@ -976,6 +976,12 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
         json={},
     )
     assert withdrawn_estimate.status_code == 201, withdrawn_estimate.text
+    duplicate_estimate_withdrawal = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates/withdraw",
+        headers=first_headers,
+        json={},
+    )
+    assert duplicate_estimate_withdrawal.status_code == 409
     withdrawn_assessment = client.get(
         "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
     )
