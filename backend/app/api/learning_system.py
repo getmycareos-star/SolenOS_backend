@@ -170,7 +170,7 @@ def _update_signal(db, person_id, caregiver_id, workflow, event_name):
 class LearningSignalReviewInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str
-    resolution_note: Optional[str] = Field(default=None, max_length=2000)
+    resolution_note: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("status")
     @classmethod
@@ -227,6 +227,17 @@ class ImprovementUpdateInput(BaseModel):
         if value not in {"approved", "testing", "verified", "rejected"}:
             raise ValueError("Unsupported improvement status")
         return value
+
+
+def _safe_reviewer_note(value: Optional[str]) -> Optional[str]:
+    """Keep reviewer-entered learning notes from becoming a second clinical-text store."""
+    result = screen_feedback_detail(value)
+    if not result.accepted:
+        raise HTTPException(
+            status_code=422,
+            detail="Review note was not saved. Use a short product-process note without personal, identifying or clinical details.",
+        )
+    return result.text
 
 
 def _safe_metrics(value: dict[str, Any]) -> dict[str, Any]:
@@ -525,7 +536,7 @@ def review_product_feedback(
     if payload.status in {"resolved", "rejected"} and not (payload.resolution_note or "").strip():
         raise HTTPException(status_code=422, detail="A resolution note is required.")
     row.status = payload.status
-    row.resolution_note = (payload.resolution_note or "").strip() or None
+    row.resolution_note = _safe_reviewer_note(payload.resolution_note)
     row.reviewer_id = reviewer_id
     row.reviewed_at = datetime.now(timezone.utc)
     _audit_learning_review(db, reviewer_id, "learning.feedback_reviewed", "product_feedback", row.id,
