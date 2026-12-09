@@ -16,13 +16,15 @@ from app.api.collaboration import _scope
 from app.core.database import get_db
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent, CaregiverAdaptationRevision
 from app.models.collaboration import ConsentRecord
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.learning_system import ProductUsageEvent
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff, ResponsibilityGap, CaregiverResponsibilityTimeEstimate
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff, ResponsibilityGap, CaregiverResponsibilityTimeEstimate, CaregiverAppointmentCoverageEvent
 from app.core.caregiver_enums import (
     HandoffAcceptanceStatus, CoverageGapStatus, ResponsibilityStatus,
     ResponsibilityAcceptanceStatus,
 )
 from app.models.care import Caregiver
+from app.models.time_location import Appointment
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
@@ -101,6 +103,20 @@ class ResponsibilityTimeEstimateInput(BaseModel):
         if (self.estimated_minutes_per_occurrence is None) != (self.estimated_occurrences_per_week is None):
             raise ValueError("Duration and weekly frequency must be supplied together.")
         return self
+
+
+class AppointmentCoverageProposalInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    caregiver_profile_id: str = Field(min_length=1, max_length=128)
+    coverage_role: Literal["attend", "transport", "preparation", "follow_up", "supervision"]
+    timezone: str = Field(min_length=1, max_length=64)
+    effective_from: datetime | None = None
+
+
+class AppointmentCoverageResponseInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["accepted", "declined"]
+    timezone: str = Field(min_length=1, max_length=64)
 
 
 class FamilyAvailabilityReportInput(BaseModel):
@@ -606,6 +622,194 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     db.add(event)
     db.commit()
     return {"id": event.id, "event_type": event.event_type, "recorded_at": event.recorded_at.isoformat()}
+
+
+@router.post("/caregiver/adaptation/appointments/{appointment_id}/coverage", status_code=201)
+def propose_appointment_coverage(
+    appointment_id: str, payload: AppointmentCoverageProposalInput,
+    request: Request, db: Session = Depends(get_db),
+):
+    person_id, actor_id = _adaptation_scope(request, db, required_permission="manage_responsibilities")
+    appointment = db.query(Appointment).filter(
+        Appointment.id == appointment_id, Appointment.person_id == person_id,
+    ).first()
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Appointment not found.")
+    target = db.query(CaregiverProfile).filter(
+        CaregiverProfile.id == payload.caregiver_profile_id,
+        CaregiverProfile.person_id == person_id,
+    ).first()
+    if target is None or not target.session_caregiver_id:
+        raise HTTPException(status_code=404, detail="The assigned caregiver identity was not found.")
+    grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == target.session_caregiver_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).first()
+    if grant is None:
+        raise HTTPException(status_code=403, detail="The assigned caregiver is not authorised for this care record.")
+    require_caregiver_permission(db, person_id, target.session_caregiver_id, "view_lcr")
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(payload.timezone)
+    except Exception:
+        raise HTTPException(status_code=422, detail="The time zone is not recognised.")
+    if payload.effective_from is not None and payload.effective_from.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Include a time zone for the effective date.")
+    effective = payload.effective_from.astimezone(timezone.utc) if payload.effective_from else datetime.now(timezone.utc)
+    latest = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == target.session_caregiver_id,
+        CaregiverAppointmentCoverageEvent.coverage_role == payload.coverage_role,
+    ).order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+        CaregiverAppointmentCoverageEvent.id.desc(),
+    ).first()
+    if latest is not None and latest.event_action in {"proposed", "accepted"}:
+        raise HTTPException(status_code=409, detail="This caregiver already has an active appointment coverage record for this role.")
+    row = CaregiverAppointmentCoverageEvent(
+        id=str(uuid.uuid4()), person_id=person_id, appointment_id=appointment_id,
+        assigned_caregiver_id=target.session_caregiver_id, actor_caregiver_id=actor_id,
+        event_action="proposed", coverage_role=payload.coverage_role,
+        effective_from=effective, timezone=payload.timezone,
+        provenance="explicit_care_team_assignment",
+    )
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "appointment_id": appointment_id, "assigned_caregiver_id": target.session_caregiver_id, "coverage_role": row.coverage_role, "status": row.event_action}
+
+
+@router.post("/caregiver/adaptation/appointments/{appointment_id}/coverage/{coverage_event_id}/respond", status_code=201)
+def respond_to_appointment_coverage(
+    appointment_id: str, coverage_event_id: str, payload: AppointmentCoverageResponseInput,
+    request: Request, db: Session = Depends(get_db),
+):
+    person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    source = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.id == coverage_event_id,
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
+    ).first()
+    if source is None:
+        raise HTTPException(status_code=404, detail="The appointment coverage request was not found for this caregiver.")
+    latest = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
+        CaregiverAppointmentCoverageEvent.coverage_role == source.coverage_role,
+    ).order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+        CaregiverAppointmentCoverageEvent.id.desc(),
+    ).first()
+    if latest is None or latest.id != source.id or source.event_action != "proposed":
+        raise HTTPException(status_code=409, detail="This appointment coverage request is no longer awaiting your response.")
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(payload.timezone)
+    except Exception:
+        raise HTTPException(status_code=422, detail="The time zone is not recognised.")
+    row = CaregiverAppointmentCoverageEvent(
+        id=str(uuid.uuid4()), person_id=person_id, appointment_id=appointment_id,
+        assigned_caregiver_id=actor_id, actor_caregiver_id=actor_id,
+        event_action=payload.decision, coverage_role=source.coverage_role,
+        effective_from=source.effective_from, timezone=payload.timezone,
+        provenance="explicit_assigned_caregiver_response",
+    )
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "appointment_id": appointment_id, "coverage_role": row.coverage_role, "status": row.event_action}
+
+
+@router.post("/caregiver/adaptation/appointments/{appointment_id}/coverage/{coverage_event_id}/withdraw", status_code=201)
+def withdraw_appointment_coverage(
+    appointment_id: str, coverage_event_id: str, request: Request, db: Session = Depends(get_db),
+):
+    person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    source = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.id == coverage_event_id,
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
+    ).first()
+    if source is None:
+        raise HTTPException(status_code=404, detail="The appointment coverage record was not found for this caregiver.")
+    latest = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
+        CaregiverAppointmentCoverageEvent.coverage_role == source.coverage_role,
+    ).order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+        CaregiverAppointmentCoverageEvent.id.desc(),
+    ).first()
+    if latest is None or latest.id != source.id or source.event_action not in {"proposed", "accepted"}:
+        raise HTTPException(status_code=409, detail="This appointment coverage record is no longer active.")
+    row = CaregiverAppointmentCoverageEvent(
+        id=str(uuid.uuid4()), person_id=person_id, appointment_id=appointment_id,
+        assigned_caregiver_id=actor_id, actor_caregiver_id=actor_id,
+        event_action="withdrawn", coverage_role=source.coverage_role,
+        effective_from=source.effective_from, timezone=source.timezone,
+        provenance="explicit_assigned_caregiver_withdrawal",
+    )
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "appointment_id": appointment_id, "coverage_role": row.coverage_role, "status": row.event_action}
+
+
+@router.get("/caregiver/adaptation/appointment-coverage")
+def list_appointment_coverage(request: Request, db: Session = Depends(get_db)):
+    person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    now = datetime.now(timezone.utc)
+    appointments = db.query(Appointment).filter(
+        Appointment.person_id == person_id,
+        Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled", "date_unknown"]),
+        or_(
+            Appointment.scheduled_at.is_(None),
+            Appointment.scheduled_at.between(now, now + timedelta(days=90)),
+        ),
+    ).order_by(Appointment.scheduled_at.asc().nullslast(), Appointment.id.asc()).limit(101).all()
+    partial = len(appointments) > 100
+    appointments = appointments[:100]
+    appointment_ids = [item.id for item in appointments]
+    rows = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
+        CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids or ["__none__"]),
+        CaregiverAppointmentCoverageEvent.effective_from <= now,
+    ).order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+        CaregiverAppointmentCoverageEvent.id.desc(),
+    ).limit(501).all()
+    partial = partial or len(rows) > 500
+    latest = {}
+    for row in rows[:500]:
+        latest.setdefault((row.appointment_id, row.coverage_role), row)
+    appointment_map = {item.id: item for item in appointments}
+    items = []
+    for row in latest.values():
+        appointment = appointment_map.get(row.appointment_id)
+        if appointment is None:
+            continue
+        items.append({
+            "id": row.id, "appointment_id": row.appointment_id,
+            "appointment_title": appointment.title,
+            "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+            "coverage_role": row.coverage_role, "status": row.event_action,
+            "effective_from": row.effective_from.isoformat(),
+            "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
+            "timezone": row.timezone,
+        })
+    return {
+        "items": items, "partial": partial, "as_of": now.isoformat(),
+        "interpretation": "Only explicit appointment coverage assignments and caregiver responses are shown. Appointment creators are not treated as attendees or owners. A pending or declined request is not confirmed coverage.",
+    }
 
 
 @router.get("/caregiver/adaptation/responsibility-time-estimates")
