@@ -74,7 +74,10 @@ _ALIASES = {
         "social_withdrawal", "reduced_social_engagement", "relationship",
         "relationships", "environment", "participation", "interest",
         "hobby", "hobbies", "preference", "activity", "activities",
-        "daily_life", "community",
+        "daily_life", "community", "identity_individuality", "daily_routines",
+        "personal_priorities", "decision_participation", "choice_and_expression",
+        "expressed_wishes", "person_voice", "personal_values", "meaningful_activities",
+        "communication_preferences", "life_story",
     },
 }
 
