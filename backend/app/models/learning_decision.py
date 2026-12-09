@@ -16,6 +16,8 @@ class LearningDecision(Base):
         UniqueConstraint("fingerprint", name="uq_learning_decisions_fingerprint"),
         Index("ix_learning_decisions_priority", "status", "priority_score"),
         Index("ix_learning_decisions_aggregate", "aggregate_id"),
+        Index("ix_learning_decisions_improvement", "improvement_id"),
+        Index("ix_learning_decisions_weakness", "weakness_type"),
         CheckConstraint("priority_score BETWEEN 0 AND 100", name="ck_learning_decision_score"),
         CheckConstraint("priority_band IN ('low','medium','high','critical')", name="ck_learning_decision_priority_band"),
         CheckConstraint(
