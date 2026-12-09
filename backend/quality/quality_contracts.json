@@ -782,7 +782,8 @@
         "rollback_verifier_is_not_independent",
         "execution_plan_created_without_persisted_exact_commit_evidence",
         "production_proposal_bypasses_decision_acceptance",
-        "strategy_option_authorizes_automatic_production_change"
+        "strategy_option_authorizes_automatic_production_change",
+        "sparse_high_severity_signal_overprioritized_as_critical"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -832,7 +833,8 @@
         "backend/tests/test_learning_decision_engine.py::test_impact_assessment_labels_caregiver_reported_burden_without_claiming_causality",
         "backend/tests/test_learning_decision_engine.py::test_ai_correction_is_not_misreported_as_measured_caregiver_harm",
         "backend/tests/test_learning_maintenance_postgres.py::test_production_direct_proposal_path_requires_accepted_decision_route",
-        "backend/tests/test_learning_decision_engine.py::test_strategy_engine_returns_multiple_reversible_hypotheses_without_authorizing_changes"
+        "backend/tests/test_learning_decision_engine.py::test_strategy_engine_returns_multiple_reversible_hypotheses_without_authorizing_changes",
+        "backend/tests/test_learning_decision_engine.py::test_sparse_high_severity_signal_is_not_automatically_critical"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -960,6 +962,9 @@
         ],
         "strategy_option_authorizes_automatic_production_change": [
           "backend/tests/test_learning_decision_engine.py::test_strategy_engine_returns_multiple_reversible_hypotheses_without_authorizing_changes"
+        ],
+        "sparse_high_severity_signal_overprioritized_as_critical": [
+          "backend/tests/test_learning_decision_engine.py::test_sparse_high_severity_signal_is_not_automatically_critical"
         ]
       },
       "uncovered_failure_modes": [
