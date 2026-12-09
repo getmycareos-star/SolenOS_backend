@@ -1006,6 +1006,13 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     with pytest.raises(DBAPIError):
         with engine.begin() as connection:
             connection.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": first_session["person"]["id"], "caregiver_id": first_session["caregiver"]["id"]},
+            )
+            connection.execute(
                 text("UPDATE caregiver_responsibility_time_estimates SET provenance = 'tampered' WHERE id = :id"),
                 {"id": time_estimate.json()["id"]},
             )
@@ -1399,6 +1406,13 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
 
     with pytest.raises(DBAPIError):
         with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": session["person"]["id"], "caregiver_id": session["caregiver"]["id"]},
+            )
             connection.execute(
                 text("UPDATE caregiver_appointment_coverage_events SET provenance = 'tampered' WHERE id = :id"),
                 {"id": proposed.json()["id"]},
