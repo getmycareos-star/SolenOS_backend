@@ -12,7 +12,7 @@ from app.core.database import get_db
 from app.main import app
 import app.main as main_module
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareStateRevision
+from app.models.care_continuity import CareStateRevision, CareRecordRelationship
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.lcr_context import build_lcr_context
 
@@ -174,6 +174,16 @@ def test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation(
             assert outcome.status_code == 201, outcome.text
             assert outcome.json()["decision_id"] == decision_id
             assert outcome.json()["source_event_ids"] == [source_event_id]
+            with Session(bind=engine) as lineage_db:
+                decision_dependency = lineage_db.query(CareRecordRelationship).filter_by(
+                    person_id=owner.json()["person"]["id"],
+                    source_type="decision_outcome",
+                    source_id=outcome.json()["id"],
+                    relationship_type="depends_on",
+                    target_type="care_decision",
+                    target_id=decision_id,
+                ).one_or_none()
+                assert decision_dependency is not None, "decision outcome must persist its parent decision dependency"
             foreign_source_event = client.post(
                 "/api/v1/care-continuity/decision-outcomes",
                 headers=headers,
