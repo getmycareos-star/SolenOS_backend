@@ -18,10 +18,11 @@ from sqlalchemy.orm import Session
 from app.models.care import CareEvent, Correction, Evidence, Person
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
+from app.services.care_record_dependency_impact import build_typed_record_dependency_impact
 from app.services.change_intelligence_reconciliation import (
     reconcile_person_change_intelligence,
 )
@@ -527,6 +528,29 @@ def execute_care_continuity_reconciliation(
                     "The correction target assertion is missing or belongs to another care record"
                 )
 
+    # Corrections must enumerate every explicitly linked downstream consumer
+    # before the execution receipt can describe the reconciliation as complete.
+    # This is a bounded, person-scoped graph read; it never guesses links.
+    correction_dependency_impact = None
+    if correction is not None:
+        correction_root_type = str(correction.target_type or "").strip()
+        correction_root_id = str(correction.target_id or "").strip()
+        if correction_root_type not in {"care_event", "care_assertion"} or not correction_root_id:
+            raise CareContinuityExecutionError("The correction target cannot be used for dependency reassessment")
+        dependency_rows = db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == person_id,
+        ).order_by(
+            CareRecordRelationship.created_at.asc(),
+            CareRecordRelationship.id.asc(),
+        ).limit(10001).all()
+        relationship_limit_exceeded = len(dependency_rows) > 10000
+        correction_dependency_impact = build_typed_record_dependency_impact(
+            dependency_rows[:10000],
+            correction_root_type,
+            correction_root_id,
+            incomplete=relationship_limit_exceeded,
+        )
+
     conversation = None
     message = None
     if source_message_id:
@@ -564,6 +588,10 @@ def execute_care_continuity_reconciliation(
             "not_started" if reconcile_lcr else "not_applicable_read_only_output"
         ),
         "longitudinal_retrieval": "not_verified",
+        "typed_dependency_impact": (
+            "complete" if correction_dependency_impact and correction_dependency_impact.get("impact_complete")
+            else "incomplete" if correction_dependency_impact else "not_applicable"
+        ),
     }
     if stage_statuses:
         allowed = {
@@ -629,6 +657,7 @@ def execute_care_continuity_reconciliation(
         "source_appointment_workspace_revision_id": source_appointment_workspace_revision_id,
         "source_handoff_draft_id": source_handoff_draft_id,
         "source_handoff_draft_revision_number": source_handoff_draft_revision_number,
+        "correction_dependency_impact": correction_dependency_impact,
     }
     source_state = {
         "events": sorted([
@@ -765,6 +794,12 @@ def execute_care_continuity_reconciliation(
         else:
             stages["reconciliation"] = "completed_in_caller_transaction"
             lifecycle_status = "completed_in_caller_transaction"
+
+    if correction_dependency_impact and not correction_dependency_impact.get("impact_complete"):
+        # A partial graph cannot certify that appointments, handoffs, decisions,
+        # or summaries have all been identified for review.
+        stages["typed_dependency_impact"] = "incomplete_fail_closed"
+        lifecycle_status = "degraded_in_caller_transaction"
 
     completion_time = (
         datetime.now(timezone.utc)
