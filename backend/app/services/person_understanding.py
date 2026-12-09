@@ -41,6 +41,14 @@ def _rows_for_person(value: Any, person_id: str) -> list[dict[str, Any]]:
     ]
 
 
+def _is_ai_person_voice_interpretation(row: dict[str, Any]) -> bool:
+    attribution = row.get("person_voice_attribution")
+    return (
+        isinstance(attribution, dict)
+        and str(attribution.get("source_kind") or "").strip().casefold() == "ai_interpretation"
+    )
+
+
 def _dimensions_for(row: dict[str, Any]) -> list[str]:
     """Classify from semantic subject/type fields, never opaque record IDs."""
     dimensions: list[str] = []
@@ -334,6 +342,10 @@ def build_person_understanding_projection(
         for row in rows:
             if not _belongs_to_person(row, person_id):
                 continue
+            # An AI interpretation may be shown as an explicitly labelled
+            # review item, but it is not accepted evidence about the person.
+            if _is_ai_person_voice_interpretation(row):
+                continue
             mapped = _dimensions_for(row)
             if not mapped:
                 unclassified.append(_record_ref(row, source_type))
@@ -362,6 +374,7 @@ def build_person_understanding_projection(
     preferences = [
         row for row in _rows(historical.get("preferences"))
         if _belongs_to_person(row, person_id)
+        and not _is_ai_person_voice_interpretation(row)
     ]
     for preference in preferences:
         mapped = _dimensions_for(preference) or ["lived_experience"]
@@ -533,8 +546,13 @@ def build_person_understanding_projection(
         for row in _rows_for_person(historical.get("evidence"), person_id)
         if (
             _personhood_category(row) in personhood_categories
-            or isinstance(row.get("person_voice_attribution"), dict)
+            or (
+                isinstance(row.get("person_voice_attribution"), dict)
+                and not _is_ai_person_voice_interpretation(row)
+            )
             or row.get("source_type") in personhood_source_types
+        )
+        and not _is_ai_person_voice_interpretation(row)
         )
         and (row.get("record_id") or row.get("id"))
     }
