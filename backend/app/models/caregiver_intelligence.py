@@ -88,7 +88,7 @@ class CaregiverResponsibilityTimeEstimate(Base):
     __tablename__ = "caregiver_responsibility_time_estimates"
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
-    caregiver_id = Column(String, ForeignKey("caregiver_profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False, index=True)
     responsibility_id = Column(String, ForeignKey("caregiver_responsibilities.id", ondelete="CASCADE"), nullable=False, index=True)
     report_action = Column(String, nullable=False)
     estimated_minutes_per_occurrence = Column(Integer, nullable=True)
