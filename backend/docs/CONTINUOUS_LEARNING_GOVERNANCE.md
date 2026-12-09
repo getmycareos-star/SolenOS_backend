@@ -161,7 +161,7 @@ The decision layer is a separate product-quality prioritization system over the 
 
 ### Decision score interpretation
 
-The current `improvement-decision-v1` score is an ordinal review-priority aid:
+The current `improvement-decision-v2` score is an ordinal review-priority aid:
 
 - Severity rubric: event/category-specific value multiplied by 12.
 - Recurrence: `min(20, log2(event_count + 1) × 4)`.
@@ -169,7 +169,7 @@ The current `improvement-decision-v1` score is an ordinal review-priority aid:
 - Total is bounded to 0–100 and mapped to low, medium, high or critical review bands.
 - Bands are conservative: low <45, medium 45–69, high 70–89, critical ≥90. A sparse high-severity signal is not automatically called critical.
 
-This is not a failure rate, statistical probability, calibrated risk score, estimate of caregiver harm or proof of product causation. The event denominator is not consistently captured across every workflow. Every assessment therefore records `evidence_quality=limited` and explicitly reports missing attempt denominators, unmeasured caregiver outcomes and unavailable causal attribution. Human corrections/rejections are explicitly flagged as potentially appropriate oversight rather than automatically treated as AI defects.
+This is not a statistical probability, calibrated risk score, estimate of caregiver harm or proof of product causation. The score remains count/severity/breadth based; matched task failure rates are evidence context only and do not change ranking. Matched task-level denominators are currently available only for Daily Care natural-language updates (`record_daily_update`) and document uploads (`document_upload`): a task is counted only when `workflow_started` and a terminal `workflow_completed` or `save_failed` event share the same person, caregiver and task-instance key. A rate is disclosed only when at least five distinct people contribute terminal task instances. It measures the share of terminal task instances with at least one failed save, not the number of individual save retries, caregiver harm or causality. Open tasks, orphan failures and still-pending offline writes are excluded. Other event families and workflows continue to report missing denominators. Every assessment records `evidence_quality=limited`, unmeasured caregiver outcomes and unavailable causal attribution. Human corrections/rejections are explicitly flagged as potentially appropriate oversight rather than automatically treated as AI defects.
 
 Only allowlisted weakness event types and structured feedback categories become candidates. Successful workflow/API events and unclassified event types are not scored as weaknesses. Cross-caregiver decisions use only qualifying k-anonymous aggregates; raw person/caregiver IDs and the HMAC population digest are not returned by the reviewer API.
 
@@ -186,7 +186,7 @@ The reviewer console proxy explicitly allowlists these routes. The console suppo
 
 ### Remaining evidence limitations
 
-- Task-attempt denominators and matched start/completion cohorts are not yet available consistently across all workflows.
+- Matched terminal task denominators currently cover only Daily Care natural-language updates and document uploads; other workflows, background queue terminal failures and most event families remain denominator-incomplete.
 - Caregiver effort, continuity outcomes and downstream consequences are not yet measured in a matched, sufficiently powered cohort.
 - Priority scores are deterministic heuristics and have not been calibrated against caregiver research or observed outcomes.
 - Automated code changes, commits, releases and rollback execution remain outside this decision layer; a proposal is not production authorization.
@@ -194,7 +194,7 @@ The reviewer console proxy explicitly allowlists these routes. The console suppo
 
 ### Verification
 
-The decision engine has unit tests for deterministic scoring, severity/breadth ordering, success-event exclusion, k-anonymity and freshness, human-correction caution, and explicit evidence gaps. PostgreSQL integration tests cover assessment, reviewer dispositions, proposal conversion and blocking proposal creation after a population-digest change with unchanged counts. The frontend Ops Console verification covers the decision proxy allowlist and decision-review actions. These tests are registered in `backend/quality/quality_contracts.json`; exact-commit CI evidence remains the authority for pass/fail status.
+The decision engine has unit tests for deterministic scoring, severity/breadth ordering, success-event exclusion, k-anonymity and freshness, human-correction caution, matched task-instance correlation, sub-k denominator suppression and explicit evidence gaps. PostgreSQL integration tests cover assessment, reviewer dispositions, proposal conversion, population-digest invalidation and a k-anonymous matched Daily Care task-failure denominator. Frontend static verification covers correlated Daily Care/document outcomes, offline-pending exclusion, best-effort telemetry and explicit reviewer-console denominator disclosure. These tests are registered in `backend/quality/quality_contracts.json`; exact-commit CI evidence remains the authority for pass/fail status.
 
 
 ### Impact assessment and outcome memory
