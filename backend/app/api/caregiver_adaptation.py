@@ -104,6 +104,7 @@ class ResponsibilityTimeEstimateInput(BaseModel):
     estimated_occurrences_per_week: float | None = Field(default=None, ge=0, le=168)
     allocation_percent: float | None = Field(default=None, ge=0, le=100)
     supervision_hours_per_week: float | None = Field(default=None, ge=0, le=168)
+    intensity_level: Literal["low", "moderate", "high", "very_high"] | None = None
     timezone: str = Field(min_length=1, max_length=64)
     effective_from: datetime | None = None
 
@@ -1443,6 +1444,7 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
                     if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None and allocation_percent is not None else None
                 ),
                 "supervision_hours_per_week": float(estimate.supervision_hours_per_week) if estimate.supervision_hours_per_week is not None else None,
+                "intensity_level": estimate.intensity_level,
                 "timezone": estimate.timezone,
                 "effective_from": estimate.effective_from.isoformat(),
                 "recorded_at": estimate.recorded_at.isoformat() if estimate.recorded_at else None,
@@ -1507,8 +1509,15 @@ def report_responsibility_time_estimate(
         raise HTTPException(status_code=422, detail="The estimate cannot start before this responsibility began.")
     if payload.effective_from is not None and payload.effective_from > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise HTTPException(status_code=422, detail="A workload estimate cannot be dated in the future.")
-    if payload.estimated_minutes_per_occurrence is None and payload.supervision_hours_per_week is None:
-        raise HTTPException(status_code=422, detail="Provide a duration and frequency estimate, or supervision hours.")
+    if (
+        payload.estimated_minutes_per_occurrence is None
+        and payload.supervision_hours_per_week is None
+        and payload.intensity_level is None
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Provide task duration and frequency, supervision hours, or a reported intensity level.",
+        )
     if responsibility.is_joint and payload.estimated_minutes_per_occurrence is not None and payload.allocation_percent is None:
         raise HTTPException(
             status_code=422,
@@ -1534,6 +1543,7 @@ def report_responsibility_time_estimate(
         allocation_percent=(payload.allocation_percent if responsibility.is_joint else 100.0)
             if payload.estimated_minutes_per_occurrence is not None else None,
         supervision_hours_per_week=payload.supervision_hours_per_week,
+        intensity_level=payload.intensity_level,
         timezone=payload.timezone,
         effective_from=(payload.effective_from.astimezone(timezone.utc) if payload.effective_from else datetime.now(timezone.utc)),
         provenance="explicit_caregiver_report",
@@ -1554,10 +1564,11 @@ def report_responsibility_time_estimate(
             if row.estimated_minutes_per_occurrence is not None and row.estimated_occurrences_per_week is not None and row.allocation_percent is not None else None
         ),
         "supervision_hours_per_week": float(row.supervision_hours_per_week) if row.supervision_hours_per_week is not None else None,
+        "intensity_level": row.intensity_level,
         "timezone": row.timezone, "effective_from": row.effective_from.isoformat(),
         "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
         "provenance": row.provenance,
-        "interpretation": "Caregiver estimate, not observed duration. Supervision hours are reported separately and are not added to task minutes because overlap is unknown.",
+        "interpretation": "Caregiver-reported estimates, not observed duration. Intensity is a qualitative self-report, not a clinical severity rating or numeric multiplier. Supervision hours are reported separately and are not added to task minutes because overlap is unknown.",
     }
 
 
