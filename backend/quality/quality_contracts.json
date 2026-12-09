@@ -1077,6 +1077,55 @@
         "runtime_database_role_bypass_verification",
         "objective_burden_reduction_measurement"
       ]
+    },
+    {
+      "id": "QG-RETRIEVAL-EVAL-001",
+      "domain": "retrieval_quality_and_coverage",
+      "severity": "high",
+      "invariant": "Retrieval changes are compared against explicit source-scoped relevance judgments, and incomplete source scans or superseded-as-current leakage fail the benchmark.",
+      "authoritative_boundary": "Deterministic evaluator over actual LCR retrieval projections; it does not alter ranking or care records.",
+      "required_failure_modes": [
+        "missed_relevant_record",
+        "misranked_relevant_record",
+        "required_source_incomplete",
+        "superseded_as_current",
+        "malformed_benchmark_case"
+      ],
+      "test_files": [
+        "backend/tests/test_retrieval_quality_evaluation.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "verification_state": "partially_mapped",
+      "test_nodeids": [
+        "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_score_actual_ranked_projection_and_complete_sources",
+        "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_fails_closed_on_missing_source_scan_and_currentness_leak",
+        "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_use_graded_relevance_and_penalize_bad_ranking",
+        "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_rejects_malformed_cases_and_invalid_metrics",
+        "backend/tests/test_retrieval_quality_evaluation.py::test_benchmark_summary_reports_macro_metrics_and_case_failure_rate"
+      ],
+      "known_gaps": [
+        "A maintained synthetic golden-query corpus has not yet been built from adversarial retrieval scenarios.",
+        "The evaluator is not yet wired to an automated exact-main benchmark job that executes build_lcr_context against PostgreSQL.",
+        "No measured before/after retrieval-quality baseline exists; the evaluator itself is not evidence of improved retrieval."
+      ],
+      "failure_mode_coverage": {
+        "missed_relevant_record": [
+          "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_score_actual_ranked_projection_and_complete_sources"
+        ],
+        "misranked_relevant_record": [
+          "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_use_graded_relevance_and_penalize_bad_ranking"
+        ],
+        "required_source_incomplete": [
+          "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_fails_closed_on_missing_source_scan_and_currentness_leak"
+        ],
+        "superseded_as_current": [
+          "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_fails_closed_on_missing_source_scan_and_currentness_leak"
+        ],
+        "malformed_benchmark_case": [
+          "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_rejects_malformed_cases_and_invalid_metrics"
+        ]
+      },
+      "uncovered_failure_modes": []
     }
   ]
 }
