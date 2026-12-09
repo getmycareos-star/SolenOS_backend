@@ -2220,3 +2220,76 @@ def test_person_understanding_reports_source_attribution_without_caregiver_ident
     assert "reported_by" not in record
     assert "caregiver_id" not in record
     assert "private-caregiver-id" not in str(record)
+
+
+
+def test_person_understanding_dependency_fingerprint_ignores_retrieval_clock_noise():
+    historical = {
+        "as_of": "2026-12-09T01:00:00+00:00",
+        "retrieval_status": "available",
+        "coverage": {
+            "retrieval_scan_complete": True,
+            "retrieval_projection_complete": True,
+            "historical_projection_complete": True,
+            "history_coverage": "complete",
+        },
+        "personal_baseline_understanding": {
+            "status": "unknown",
+            "source_coverage": {"baseline_records": "available"},
+        },
+        "evidence": [{"record_id": "one", "subject_type": "mobility", "content": "Uses a cane."}],
+        "reproducibility": {
+            "generated_at": "2026-12-09T01:00:00+00:00",
+            "source_snapshot_sha256": "d" * 64,
+            "source_manifest": {},
+        },
+    }
+    functional = {
+        "person_id": "person-1",
+        "version": "functional.test",
+        "as_of": "2026-12-09T01:00:00+00:00",
+        "retrieval_status": "available",
+        "history_complete": True,
+        "profiles": [],
+    }
+    wellbeing = {
+        "version": "wellbeing.test",
+        "as_of": "2026-12-09T01:00:00+00:00",
+        "status": "available",
+        "history_complete": True,
+        "observations": [],
+        "patterns": [],
+    }
+    behavioural = {
+        "version": "behaviour.test",
+        "as_of": "2026-12-09T01:00:00+00:00",
+        "status": "evidence_bounded_assessment",
+        "coverage_and_uncertainty": {"source_scan_truncated": False},
+        "behavioural_findings": [],
+    }
+    def fingerprint(h, f, w, b):
+        return build_person_understanding_projection(
+            person_id="person-1",
+            historical_understanding=h,
+            functional_independence=f,
+            wellbeing_intelligence=w,
+            behavioral_intelligence=b,
+            caregiver_id="caregiver-1",
+        )["dependency_manifest"]["dependency_snapshot_sha256"]
+
+    first = fingerprint(historical, functional, wellbeing, behavioural)
+    same_day = fingerprint(
+        {**historical, "as_of": "2026-12-09T23:59:00+00:00",
+         "reproducibility": {**historical["reproducibility"], "generated_at": "2026-12-09T23:59:00+00:00"}},
+        {**functional, "as_of": "2026-12-09T23:58:00+00:00"},
+        {**wellbeing, "as_of": "2026-12-09T23:57:00+00:00"},
+        {**behavioural, "as_of": "2026-12-09T23:56:00+00:00"},
+    )
+    next_day = fingerprint(
+        {**historical, "as_of": "2026-12-10T00:01:00+00:00"},
+        {**functional, "as_of": "2026-12-10T00:01:00+00:00"},
+        {**wellbeing, "as_of": "2026-12-10T00:01:00+00:00"},
+        {**behavioural, "as_of": "2026-12-10T00:01:00+00:00"},
+    )
+    assert same_day == first
+    assert next_day != first
