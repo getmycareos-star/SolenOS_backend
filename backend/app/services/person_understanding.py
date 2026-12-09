@@ -522,7 +522,9 @@ def build_person_understanding_projection(
         "dependency_manifest": {
             "snapshot_kind": "ephemeral_retrieval_version_vector",
             "status": (
-                "complete" if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+                "complete"
+                if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+                and not behavioural_history_truncated
                 else "partial"
             ),
             "dependency_snapshot_sha256": dependency_snapshot_sha256,
