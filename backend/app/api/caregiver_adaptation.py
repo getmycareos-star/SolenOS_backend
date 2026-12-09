@@ -1097,13 +1097,7 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
     responsibilities = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
         or_(
-            or_(
             CaregiverResponsibility.caregiver_id == profile.id,
-            and_(
-                CaregiverResponsibility.is_joint.is_(True),
-                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
-            ),
-        ),
             and_(
                 CaregiverResponsibility.is_joint.is_(True),
                 CaregiverResponsibility.joint_with_caregiver_id == profile.id,
@@ -1191,13 +1185,7 @@ def report_responsibility_time_estimate(
         CaregiverResponsibility.id == responsibility_id,
         CaregiverResponsibility.person_id == person_id,
         or_(
-            or_(
             CaregiverResponsibility.caregiver_id == profile.id,
-            and_(
-                CaregiverResponsibility.is_joint.is_(True),
-                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
-            ),
-        ),
             and_(
                 CaregiverResponsibility.is_joint.is_(True),
                 CaregiverResponsibility.joint_with_caregiver_id == profile.id,
@@ -1294,13 +1282,7 @@ def withdraw_responsibility_time_estimate(
         CaregiverResponsibility.id == responsibility_id,
         CaregiverResponsibility.person_id == person_id,
         or_(
-            or_(
             CaregiverResponsibility.caregiver_id == profile.id,
-            and_(
-                CaregiverResponsibility.is_joint.is_(True),
-                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
-            ),
-        ),
             and_(
                 CaregiverResponsibility.is_joint.is_(True),
                 CaregiverResponsibility.joint_with_caregiver_id == profile.id,
