@@ -161,9 +161,8 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "is_promoted_to_shared": row.get("is_promoted_to_shared"),
         "promoted_at": row.get("promoted_at"),
         "promoted_by_caregiver_id": row.get("promoted_by_caregiver_id"),
-        # Keep reporter identity internal for distinct-source counting. The
-        # caregiver API exposes attribution presence, never raw caregiver IDs.
-        "reported_by": row.get("reported_by") or row.get("recorded_by"),
+        # Preserve the fact that a source was attributed without carrying
+        # caregiver account identifiers into the derived person projection.
         "reporter_attributed": bool(row.get("reported_by") or row.get("recorded_by")),
         "event_time": (
             row.get("event_time") or row.get("first_observed_at")
@@ -271,6 +270,9 @@ def build_person_understanding_projection(
         for name in MONITORING_DIMENSIONS
     }
     unclassified: list[dict[str, Any]] = []
+    reporter_keys_by_dimension: dict[str, set[str]] = {
+        name: set() for name in MONITORING_DIMENSIONS
+    }
 
     def add_rows(rows: list[dict[str, Any]], target_key: str, source_type: str) -> None:
         for row in rows:
@@ -282,6 +284,10 @@ def build_person_understanding_projection(
                 continue
             for dimension in mapped:
                 dimensions[dimension][target_key].append(_record_ref(row, source_type))
+                if target_key == "evidence":
+                    reporter = row.get("reported_by") or row.get("recorded_by")
+                    if reporter:
+                        reporter_keys_by_dimension[dimension].add(str(reporter))
 
     historical_baselines = _rows(baseline_understanding.get("historical_baselines"))
     caregiver_designated = baseline_understanding.get("caregiver_designated")
@@ -404,10 +410,7 @@ def build_person_understanding_projection(
             str(item.get("event_time"))[:10]
             for item in evidence_rows if item.get("event_time")
         }
-        reporters = {
-            str(item.get("reported_by"))
-            for item in evidence_rows if item.get("reported_by")
-        }
+        reporters = reporter_keys_by_dimension[name]
         source_types = sorted({
             str(item.get("source_type"))
             for item in evidence_rows if item.get("source_type")
