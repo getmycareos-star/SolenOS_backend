@@ -1250,11 +1250,13 @@ def load_current_cide_decision_context(
                     scope = id_to_scope.get(str(outcome["decision_id"]))
                     if scope:
                         grouped_outcomes.setdefault(scope, []).append({
-                            "event_type": outcome["cide_event_type"],
-                            "status": outcome["outcome_status"],
+                            "cide_event_type": outcome["cide_event_type"],
+                            "outcome_status": outcome["outcome_status"],
                             "description": str(outcome["description"] or "")[:400],
-                            "observed_at": _iso(outcome["observed_at"]),
-                            "recorded_at": _iso(outcome["created_at"]),
+                            "observed_at": outcome["observed_at"],
+                            "created_at": outcome["created_at"],
+                            "evidence_ids": [],
+                            "source_event_ids": [],
                         })
 
         summaries = []
@@ -1276,7 +1278,19 @@ def load_current_cide_decision_context(
                 "supporting_source_count": len(row["evidence_ids"] or []),
                 "source_scan_truncated": snapshot.get("source_scan_truncated") is True,
                 "created_at": _iso(row["created_at"]),
-                "outcomes": grouped_outcomes.get(scope, [])[:2],
+                "outcomes": [
+                    {
+                        "event_type": item["cide_event_type"],
+                        "status": item["outcome_status"],
+                        "description": item["description"],
+                        "observed_at": _iso(item["observed_at"]),
+                        "recorded_at": _iso(item["created_at"]),
+                    }
+                    for item in grouped_outcomes.get(scope, [])[:2]
+                ],
+                "lifecycle": project_cide_decision_lifecycle(
+                    grouped_outcomes.get(scope, [])
+                ),
             })
         return {
             "status": "available" if summaries else "no_current_decisions",
