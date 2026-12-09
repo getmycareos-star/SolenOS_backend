@@ -1106,6 +1106,8 @@ def report_responsibility_time_estimate(
         raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
     if payload.effective_from is not None and payload.effective_from.tzinfo is None:
         raise HTTPException(status_code=422, detail="Include a time zone for the effective date.")
+    if payload.effective_from is not None and payload.effective_from > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="A workload estimate cannot be dated in the future.")
     if payload.estimated_minutes_per_occurrence is None and payload.supervision_hours_per_week is None:
         raise HTTPException(status_code=422, detail="Provide a duration and frequency estimate, or supervision hours.")
     if responsibility.is_joint and payload.estimated_minutes_per_occurrence is not None and payload.allocation_percent is None:
