@@ -2281,11 +2281,16 @@ def record_workflow_duration_baseline(
     ):
         raise HTTPException(status_code=403, detail="Duration measurement requires optional improvement consent.")
     recorded_at = datetime.now(timezone.utc)
+    profile = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).first()
+    baseline_adaptation_version = profile.version if profile is not None else 0
     row = CaregiverWorkflowBaseline(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
         workflow=payload.workflow, task_key=payload.task_key,
         baseline_seconds=payload.baseline_seconds,
         baseline_method=payload.baseline_method, sample_count=payload.sample_count,
+        adaptation_version=baseline_adaptation_version,
         recorded_at=recorded_at,
     )
     db.add(row)
@@ -2293,7 +2298,8 @@ def record_workflow_duration_baseline(
     return {
         "id": row.id, "workflow": row.workflow, "task_key": row.task_key,
         "baseline_seconds": row.baseline_seconds, "baseline_method": row.baseline_method,
-        "sample_count": row.sample_count, "recorded_at": row.recorded_at.isoformat(),
+        "sample_count": row.sample_count, "adaptation_version": row.adaptation_version,
+        "recorded_at": row.recorded_at.isoformat(),
     }
 
 
@@ -2306,7 +2312,8 @@ def list_workflow_duration_baselines(request: Request, db: Session = Depends(get
     return {"items": [{
         "workflow": row.workflow, "task_key": row.task_key,
         "baseline_seconds": row.baseline_seconds, "baseline_method": row.baseline_method,
-        "sample_count": row.sample_count, "recorded_at": row.recorded_at.isoformat(),
+        "sample_count": row.sample_count, "adaptation_version": row.adaptation_version,
+        "recorded_at": row.recorded_at.isoformat(),
     } for row in rows]}
 
 
@@ -2429,6 +2436,11 @@ def get_caregiver_adaptation_outcomes(
                 if (workflow, task_key) == key
             ]
             for adaptation_version, samples in versioned_samples:
+                # A baseline only measures later adaptation versions. Comparing
+                # events from the same/older version would be a pre/post claim
+                # without an actual post-change observation window.
+                if adaptation_version <= baseline.adaptation_version:
+                    continue
                 if len(samples) < 3 or (baseline.baseline_method == "timed_observation" and baseline.sample_count < 3):
                     continue
                 median = samples[len(samples) // 2] if len(samples) % 2 else int((samples[len(samples) // 2 - 1] + samples[len(samples) // 2]) / 2)
@@ -2439,6 +2451,7 @@ def get_caregiver_adaptation_outcomes(
                     "baseline_seconds": baseline.baseline_seconds,
                     "baseline_method": baseline.baseline_method,
                     "baseline_sample_count": baseline.sample_count,
+                    "baseline_adaptation_version": baseline.adaptation_version,
                     "observed_median_seconds": median,
                     "observed_sample_count": len(samples),
                     "difference_seconds": baseline.baseline_seconds - median,
