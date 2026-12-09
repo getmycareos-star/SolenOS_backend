@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Boolean, Text, ForeignKey, Enum, Integer, Numeric
+from sqlalchemy import Column, String, DateTime, Boolean, Text, ForeignKey, Enum, Integer, Numeric, CheckConstraint
 from sqlalchemy.sql import func
 import uuid
 from app.core.database import Base
@@ -86,6 +86,16 @@ class CaregiverResponsibility(Base):
 
 class CaregiverResponsibilityTimeEstimate(Base):
     __tablename__ = "caregiver_responsibility_time_estimates"
+    __table_args__ = (
+        CheckConstraint(
+            "allocation_percent IS NULL OR allocation_percent BETWEEN 0 AND 100",
+            name="ck_caregiver_resp_time_allocation_percent",
+        ),
+        CheckConstraint(
+            "report_action = 'report' OR allocation_percent IS NULL",
+            name="ck_caregiver_resp_time_withdrawal_allocation",
+        ),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
     caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False, index=True)
