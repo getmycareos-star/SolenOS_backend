@@ -1150,6 +1150,79 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
 
 
 
+def test_joint_responsibility_time_is_allocated_only_from_explicit_personal_share():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Joint workload recipient", "caregiver_name": "Joint workload caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    responsibility = client.post(
+        "/api/v1/caregiver-responsibilities",
+        headers=headers,
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "responsibility_type": "Joint daily supervision",
+            "scope": "Shared daily supervision",
+            "effective_start": datetime.now(timezone.utc).isoformat(),
+            "status": "joint",
+            "acceptance_status": "explicit",
+            "assignment_source": "caregiver_self_reported",
+            "is_joint": True,
+        },
+    )
+    assert responsibility.status_code == 200, responsibility.text
+    responsibility_id = responsibility.json()["id"]
+    endpoint = f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates"
+    missing_share = client.post(
+        endpoint,
+        headers=headers,
+        json={
+            "estimated_minutes_per_occurrence": 40,
+            "estimated_occurrences_per_week": 7,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert missing_share.status_code == 422
+
+    saved = client.post(
+        endpoint,
+        headers=headers,
+        json={
+            "estimated_minutes_per_occurrence": 40,
+            "estimated_occurrences_per_week": 7,
+            "allocation_percent": 50,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["estimated_weekly_minutes"] == 280
+    assert saved.json()["allocation_percent"] == 50
+    assert saved.json()["allocated_weekly_minutes"] == 140
+
+    itemized = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=headers,
+    )
+    assert itemized.status_code == 200, itemized.text
+    item = next(row for row in itemized.json()["items"] if row["responsibility_id"] == responsibility_id)
+    assert item["joint_allocation"] == "reported"
+    assert item["estimate"]["allocation_percent"] == 50
+    assert item["estimate"]["allocated_weekly_minutes"] == 140
+
+    assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence",
+        headers=headers,
+    )
+    assert assessment.status_code == 200, assessment.text
+    workload = assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
+    assert workload["known_task_weekly_minutes"] == 140
+    assert workload["task_time_estimated_responsibilities"] == 1
+
+
 def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptance():
     client = TestClient(app)
     created = client.post(
