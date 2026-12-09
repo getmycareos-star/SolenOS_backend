@@ -2131,3 +2131,27 @@ def test_companion_safe_person_voice_keeps_historical_and_ai_interpretation_labe
     assert by_id["historical-voice"]["communication_certainty"] == "reported_by_family"
     assert by_id["ai-voice"]["person_expression"] is None
     assert by_id["ai-voice"]["wording_status"] == "ai_generated_inference_not_person_expression"
+
+
+
+def test_caregiver_api_preserves_reporter_attribution_without_exposing_caregiver_ids():
+    from app.api.care_continuity import _caregiver_person_understanding_projection
+
+    projection = _caregiver_person_understanding_projection({
+        "engine_version": "person-understanding.test",
+        "person_id": "person-1",
+        "status": "available",
+        "dimensions": {},
+        "personhood": {
+            "reported_context": [{
+                "record_id": "context-1",
+                "content": "Prefers a quiet morning.",
+                "reported_by": "caregiver-private-account-id",
+                "reporter_attributed": True,
+            }],
+        },
+    })
+    record = projection["personhood"]["reported_context"][0]
+    assert record["reporter_attributed"] is True
+    assert "reported_by" not in record
+    assert "caregiver-private-account-id" not in str(projection)
