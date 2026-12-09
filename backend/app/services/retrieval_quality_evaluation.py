@@ -161,12 +161,6 @@ def evaluate_retrieval_case(
     minimums = case.get("minimums") or {}
     if not isinstance(minimums, dict):
         raise ValueError("minimums must be an object")
-    metrics = {
-        "precision_at_k": precision,
-        "recall_at_k": recall,
-        "reciprocal_rank": reciprocal_rank,
-        "ndcg_at_k": ndcg,
-    }
     failures = []
     for metric, threshold in minimums.items():
         if metric not in metrics or isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
@@ -184,7 +178,8 @@ def evaluate_retrieval_case(
         "case_id": str(case.get("case_id") or "unnamed"),
         "k": k,
         "metrics": metrics,
-        "expected_relevant_count": relevant_total,
+        "per_source_metrics": per_source,
+        "expected_relevant_count": len(expected),
         "retrieved_count": len(ranked),
         "required_source_gaps": sorted(set(source_gaps)),
         "currentness_leaks": current_leaks,
