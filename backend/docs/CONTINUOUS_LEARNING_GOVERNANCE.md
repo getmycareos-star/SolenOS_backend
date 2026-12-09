@@ -144,3 +144,53 @@ Experiment approval now enforces dual control: the reviewer who created a propos
 - Run `tests/test_learning_maintenance_postgres.py`, `tests/test_github_experiment_verification.py` and `tests/test_learning_maintenance_policy_gate.py` against the intended CI test environment, in addition to the continuous-learning tests. Before activation, configure the required env values and run `python scripts/preflight_learning_maintenance.py`; it is read-only and fails unless PostgreSQL is at the repository migration head, retention settings validate, attributable sign-off is present and maintenance is explicitly enabled. The worker and one-shot runner independently enforce the migration-head and sign-off gates, so bypassing the preflight script does not bypass runtime protection.
 - A successful Git commit is not evidence of a successful PostgreSQL migration, passing CI, or production deployment.
 
+
+
+## Improvement Decision Layer (implemented on main)
+
+The decision layer is a separate product-quality prioritization system over the existing continuous-learning evidence. It does not infer clinical needs, change the Living Care Record, mutate prompts/models/policies, or deploy code.
+
+### Data flow and authority
+
+1. The existing consent-gated event and feedback APIs persist bounded product telemetry.
+2. The existing aggregation service computes rolling 30-day patterns and writes only when at least five distinct care recipients contribute.
+3. `app/services/learning_decision_engine.py` evaluates eligible aggregates against a versioned, deterministic event/feedback taxonomy.
+4. `learning_decisions` persists the evidence snapshot, ordinal priority score, severity rubric, recurrence and breadth dimensions, evidence limitations, recommendation, reviewer disposition and linked proposal.
+5. A reviewer accepts, defers or rejects a candidate. Only an accepted decision can be converted into a normal controlled improvement proposal.
+6. The proposal then uses the existing independent approval, immutable baseline, controlled test window, guardrails, stop conditions and exact-commit GitHub Actions verification lifecycle.
+
+### Decision score interpretation
+
+The current `improvement-decision-v1` score is an ordinal review-priority aid:
+
+- Severity rubric: event/category-specific value multiplied by 12.
+- Recurrence: `min(20, log2(event_count + 1) × 4)`.
+- Breadth: `min(20, log2(distinct_people + 1) × 4)`.
+- Total is bounded to 0–100 and mapped to low, medium, high or critical review bands.
+
+This is not a failure rate, statistical probability, calibrated risk score, estimate of caregiver harm or proof of product causation. The event denominator is not consistently captured across every workflow. Every assessment therefore records `evidence_quality=limited` and explicitly reports missing attempt denominators, unmeasured caregiver outcomes and unavailable causal attribution. Human corrections/rejections are explicitly flagged as potentially appropriate oversight rather than automatically treated as AI defects.
+
+Only allowlisted weakness event types and structured feedback categories become candidates. Successful workflow/API events and unclassified event types are not scored as weaknesses. Cross-caregiver decisions use only qualifying k-anonymous aggregates; raw person/caregiver IDs and the HMAC population digest are not returned by the reviewer API.
+
+### Decision lifecycle and API
+
+- `POST /api/v1/learning/decisions/assess`: recompute candidates from current eligible aggregates.
+- `GET /api/v1/learning/decisions`: list decisions, ordered by priority score.
+- `PATCH /api/v1/learning/decisions/{id}`: accept, defer or reject a current candidate with a screened reviewer rationale.
+- `POST /api/v1/learning/decisions/{id}/proposal`: convert an accepted decision into a governed proposal, only if its aggregate counts, population digest and 30-day freshness still match.
+
+Decision states are `candidate`, `accepted`, `deferred`, `rejected`, `proposal_created` and `stale`. Reviewer dispositions are preserved when evidence is unchanged. Changed evidence resets an unconverted decision for reassessment; expired evidence becomes stale. The exact contributing population digest is stored internally and compared before reviewer disposition and proposal conversion. It is never exposed in API responses.
+
+The reviewer console proxy explicitly allowlists these routes. The console supports decision assessment, reviewer disposition and proposal conversion; it remains subject to the existing production enablement gate and individual reviewer credentials.
+
+### Remaining evidence limitations
+
+- Task-attempt denominators and matched start/completion cohorts are not yet available consistently across all workflows.
+- Caregiver effort, continuity outcomes and downstream consequences are not yet measured in a matched, sufficiently powered cohort.
+- Priority scores are deterministic heuristics and have not been calibrated against caregiver research or observed outcomes.
+- Automated code changes, commits, releases and rollback execution remain outside this decision layer; a proposal is not production authorization.
+- No current source-level claim means the migration has been applied to Railway, the reviewer console is enabled in production, or CI has passed for every subsequent main commit.
+
+### Verification
+
+The decision engine has unit tests for deterministic scoring, severity/breadth ordering, success-event exclusion, k-anonymity and freshness, human-correction caution, and explicit evidence gaps. PostgreSQL integration tests cover assessment, reviewer dispositions, proposal conversion and blocking proposal creation after a population-digest change with unchanged counts. The frontend Ops Console verification covers the decision proxy allowlist and decision-review actions. These tests are registered in `backend/quality/quality_contracts.json`; exact-commit CI evidence remains the authority for pass/fail status.
