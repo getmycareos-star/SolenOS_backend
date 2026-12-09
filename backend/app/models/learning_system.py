@@ -188,6 +188,7 @@ class LearningChangeExecution(Base):
     required_test_nodes = Column(JSON, nullable=False, default=list)
     rollback_plan = Column(Text, nullable=False)
     implementation_commit_sha = Column(String(40), nullable=True)
+    implementation_evidence = Column(JSON, nullable=True)
     implementation_recorded_by = Column(String(120), nullable=True)
     implementation_recorded_at = Column(DateTime(timezone=True), nullable=True)
     release_status = Column(String(24), nullable=False, default="not_authorized", server_default="not_authorized")
