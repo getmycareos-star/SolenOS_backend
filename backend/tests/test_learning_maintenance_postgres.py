@@ -1062,6 +1062,10 @@ def test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposa
     assert decision["priority_band"] in {"low", "medium", "high", "critical"}
     assert decision["weakness_type"] == "write_reliability"
     assert decision["evidence_quality"] == "limited"
+    assert decision["impact_assessment"]["measured_caregiver_impact"] is False
+    assert decision["impact_assessment"]["causal_effect_established"] is False
+    assert len(decision["strategy_options"]) >= 2
+    assert all(option["requires_human_approval"] is True for option in decision["strategy_options"])
     assert "attempt_denominator_missing" in decision["evidence_gaps"]
     assert "population_digest" not in str(decision)
 
