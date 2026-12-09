@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from app.services.learning_decision_engine import assess_aggregate, matched_attempt_metrics, ALGORITHM_VERSION
+from app.services.learning_decision_engine import assess_aggregate, matched_attempt_metrics, task_denominator_key_for_workflow, ALGORITHM_VERSION
 from app.services.learning_experiments import success_criteria_failures
 from app.services.learning_impact_assessment import assess_product_impact
 
@@ -205,3 +205,14 @@ def test_save_failure_decision_uses_matched_denominator_without_claiming_causali
     assert result["impact_assessment"]["matched_task_measurement"]["task_failure_rate_pct"] == 20.0
     assert result["impact_assessment"]["measured_caregiver_impact"] is False
     assert result["impact_assessment"]["causal_effect_established"] is False
+
+
+
+def test_task_denominator_registry_is_explicit_and_workflow_scoped():
+    assert task_denominator_key_for_workflow("daily_care") == "record_daily_update"
+    assert task_denominator_key_for_workflow("documents") == "document_upload"
+    assert task_denominator_key_for_workflow("appointments") == "appointment_action"
+    assert task_denominator_key_for_workflow("handoffs") == "handoff_action"
+    assert task_denominator_key_for_workflow("companion") == "companion_action"
+    assert task_denominator_key_for_workflow("onboarding") is None
+    assert task_denominator_key_for_workflow("settings") is None
