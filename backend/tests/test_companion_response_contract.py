@@ -5568,3 +5568,63 @@ def test_necessary_saved_question_suppresses_ephemeral_functional_question():
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
+
+
+def test_client_runtime_error_reports_are_authenticated_allowlisted_and_content_free(monkeypatch, caplog):
+    import logging
+
+    client = setup_client(monkeypatch)
+    collaboration._CLIENT_ERROR_REPORT_TIMES.clear()
+    try:
+        token, _person_id, _caregiver_id = create_session(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        payload = {
+            "client_event_id": "00000000-0000-4000-8000-000000000001",
+            "error_kind": "react_boundary",
+            "error_name": "TypeError",
+            "component": "workspace",
+            "route": "workspace",
+            "digest": "next-digest-123",
+        }
+        with caplog.at_level(logging.WARNING, logger="app.api.collaboration"):
+            response = client.post("/api/v1/client-errors", headers=headers, json=payload)
+        assert response.status_code == 202, response.text
+        assert response.json() == {"accepted": True}
+        record = next(
+            item for item in caplog.records
+            if item.getMessage().startswith("solenos_client_runtime_error ")
+        )
+        rendered = record.getMessage()
+        assert "TypeError" in rendered
+        assert "workspace" in rendered
+        assert "next-digest-123" in rendered
+        for forbidden in ("private care text", "stack trace", "Authorization", "person_id", "caregiver_id"):
+            assert forbidden not in rendered
+
+        rejected = client.post(
+            "/api/v1/client-errors",
+            headers=headers,
+            json={**payload, "message": "private care text", "stack": "stack trace"},
+        )
+        assert rejected.status_code == 422
+        assert "private care text" not in rejected.text
+
+        unauthenticated = client.post("/api/v1/client-errors", json=payload)
+        assert unauthenticated.status_code in {401, 403}
+    finally:
+        collaboration._CLIENT_ERROR_REPORT_TIMES.clear()
+        teardown()
+
+
+def test_client_runtime_error_report_rate_limit_is_bounded_and_expires():
+    collaboration._CLIENT_ERROR_REPORT_TIMES.clear()
+    try:
+        for _ in range(collaboration._CLIENT_ERROR_REPORT_LIMIT):
+            assert collaboration._allow_client_error_report("caregiver-rate-limit-test", now=100.0)
+        assert not collaboration._allow_client_error_report("caregiver-rate-limit-test", now=101.0)
+        assert collaboration._allow_client_error_report(
+            "caregiver-rate-limit-test",
+            now=100.0 + collaboration._CLIENT_ERROR_REPORT_WINDOW_SECONDS + 1,
+        )
+    finally:
+        collaboration._CLIENT_ERROR_REPORT_TIMES.clear()
