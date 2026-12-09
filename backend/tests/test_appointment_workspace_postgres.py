@@ -14,6 +14,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
 from app.main import app
+from app.models.time_location import Appointment
+from app.models.care_continuity import CareRecordRelationship
 import app.main as main_module
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
