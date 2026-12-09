@@ -793,6 +793,10 @@ def update_learning_improvement(
     if payload.status not in allowed.get(row.status, set()):
         raise HTTPException(status_code=409, detail="This improvement cannot move to that status.")
     now = datetime.now(timezone.utc)
+    safe_verification_note = (
+        _safe_learning_text(payload.verification_note, "Verification note")
+        if payload.verification_note is not None else None
+    )
     if payload.status in {"approved", "testing", "verified"}:
         aggregate = _qualifying_aggregate(db, row.aggregate_id)
         if aggregate is None or (
@@ -845,7 +849,7 @@ def update_learning_improvement(
     if payload.status != "approved" and payload.status != "testing":
         row.result_metrics = _safe_metrics(payload.result_metrics)
     if payload.verification_note is not None:
-        row.verification_note = _safe_learning_text(payload.verification_note, "Verification note") or row.verification_note
+        row.verification_note = safe_verification_note or row.verification_note
     row.verification_artifact_ref = (payload.verification_artifact_ref or "").strip() or row.verification_artifact_ref
     _audit_learning_review(db, reviewer_id, "learning.improvement_updated", "learning_improvement", row.id,
         {"status": row.status, "verified": row.status == "verified",
