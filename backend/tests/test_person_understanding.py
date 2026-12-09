@@ -2296,3 +2296,42 @@ def test_person_understanding_dependency_fingerprint_ignores_retrieval_clock_noi
     )
     assert same_day == first
     assert next_day != first
+
+
+
+def test_person_understanding_rejects_foreign_top_level_source_projections():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "person_id": "person-2",
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "available"},
+            "evidence": [{
+                "record_id": "foreign-history-row-without-person-id",
+                "subject_type": "mobility",
+                "content": "Foreign person's private mobility detail.",
+            }],
+        },
+        behavioral_intelligence={
+            "person_id": "person-2",
+            "status": "evidence_bounded_assessment",
+            "behavioural_findings": [{
+                "record_id": "foreign-behaviour",
+                "category": "agitation",
+                "content": "Foreign person's private behaviour detail.",
+            }],
+            "coverage_and_uncertainty": {"source_scan_truncated": False},
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert projection["status"] == "partial"
+    assert projection["quality"]["retrieval_complete"] is False
+    assert projection["quality"]["behavioural_retrieval_complete"] is False
+    assert "foreign-history-row-without-person-id" not in str(projection)
+    assert "foreign-behaviour" not in str(projection)
+    assert "Foreign person's private" not in str(projection)
