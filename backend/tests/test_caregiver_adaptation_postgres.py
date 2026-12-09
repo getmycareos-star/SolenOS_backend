@@ -1014,8 +1014,8 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     )
     assert estimate_assessment.status_code == 200, estimate_assessment.text
     estimate_load = estimate_assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
-    assert estimate_load["estimated_responsibilities"] == 1
-    assert estimate_load["known_task_weekly_minutes"] == 140
+    assert estimate_load["estimated_responsibilities"] == 2
+    assert estimate_load["known_task_weekly_minutes"] == 224
     assert estimate_load["known_supervision_hours_weekly"] == 4
     demand_reconciliation = estimate_assessment.json()["care_demand_reconciliation"]
     assert demand_reconciliation["scope"] == "authenticated_caregiver_only"
