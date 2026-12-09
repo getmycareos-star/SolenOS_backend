@@ -1816,3 +1816,44 @@ def test_caregiver_api_preserves_person_voice_currentness_and_wording_status():
     assert historical["person_voice_attribution"]["communication_certainty"] == "reported_by_family"
     assert ai["person_voice_attribution"]["person_expression"] is None
     assert ai["person_voice_attribution"]["wording_status"] == "ai_generated_inference_not_person_expression"
+
+
+
+def test_behavioral_source_truncation_makes_mood_dimension_and_projection_partial():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "history_coverage": "complete",
+            },
+            "personal_baseline_understanding": {
+                "status": "unknown",
+                "source_coverage": {"baseline_records": "available"},
+            },
+            "evidence": [{
+                "record_id": "mood-report",
+                "subject_type": "mood_behaviour",
+                "content": "A caregiver recorded a change in mood.",
+            }],
+        },
+        behavioral_intelligence={
+            "status": "evidence_bounded_assessment",
+            "behavioural_findings": [],
+            "coverage_and_uncertainty": {
+                "source_observation_count": 2000,
+                "eligible_behaviour_observation_count": 1400,
+                "source_scan_truncated": True,
+                "observation_coverage": "unknown",
+            },
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert projection["status"] == "partial"
+    assert projection["dimensions"]["mood_behaviour"]["status"] == "partial"
+    assert projection["quality"]["behavioural_history_truncated"] is True
+    assert projection["quality"]["behavioural_observation_count"] == 2000
+    assert "analysis limit" in projection["dimensions"]["mood_behaviour"]["interpretation_limit"]
