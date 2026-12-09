@@ -1228,6 +1228,18 @@ def test_joint_responsibility_time_is_allocated_only_from_explicit_personal_shar
         },
     )
     assert missing_share.status_code == 422
+    future_estimate = client.post(
+        endpoint,
+        headers=headers,
+        json={
+            "estimated_minutes_per_occurrence": 40,
+            "estimated_occurrences_per_week": 7,
+            "allocation_percent": 50,
+            "timezone": "America/Chicago",
+            "effective_from": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert future_estimate.status_code == 422
 
     saved = client.post(
         endpoint,
