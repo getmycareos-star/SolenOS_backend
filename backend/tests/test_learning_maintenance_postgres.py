@@ -1161,6 +1161,71 @@ def test_save_failure_decision_uses_k_anonymous_matched_daily_update_denominator
     assert decision["impact_assessment"]["causal_effect_established"] is False
 
 
+
+def test_matched_task_denominators_cover_each_instrumented_workflow_family(reviewer):
+    client = TestClient(app)
+    now = datetime.now(timezone.utc)
+    participants = [_participant(client)[0] for _ in range(6)]
+    families = {
+        "daily_care": "record_daily_update",
+        "documents": "document_upload",
+        "appointments": "appointment_action",
+        "handoffs": "handoff_action",
+        "companion": "companion_action",
+    }
+
+    with SessionLocal() as db:
+        for workflow, task_key in families.items():
+            for index, created in enumerate(participants):
+                shared = {
+                    "task_key": task_key,
+                    "task_instance_id": f"{workflow}-task-{index}",
+                }
+                common = {
+                    "person_id": created["person"]["id"],
+                    "caregiver_id": created["caregiver"]["id"],
+                    "properties": shared,
+                    "occurred_at": now,
+                    "received_at": now,
+                }
+                db.add(ProductUsageEvent(
+                    **common,
+                    idempotency_key=uuid.uuid4().hex,
+                    event_name="workflow_started",
+                    workflow=workflow,
+                    outcome="neutral",
+                ))
+                db.add(ProductUsageEvent(
+                    **common,
+                    idempotency_key=uuid.uuid4().hex,
+                    event_name="save_failed" if index < 5 else "workflow_completed",
+                    workflow=workflow,
+                    outcome="failure" if index < 5 else "success",
+                ))
+        db.commit()
+
+    with SessionLocal() as db:
+        recompute_learning_aggregates(db, now=now)
+        assessed = assess_learning_decisions(db, now=now)
+        db.commit()
+    assert assessed["created"] == len(families)
+
+    listed = client.get("/api/v1/learning/decisions", headers=reviewer)
+    assert listed.status_code == 200, listed.text
+    decisions = [item for item in listed.json()["decisions"] if item["evidence_snapshot"]["event_name"] == "save_failed"]
+    assert len(decisions) == len(families)
+    by_workflow = {item["evidence_snapshot"]["workflow"]: item for item in decisions}
+    assert set(by_workflow) == set(families)
+    for workflow, task_key in families.items():
+        snapshot = by_workflow[workflow]["evidence_snapshot"]
+        assert snapshot["attempt_denominator_available"] is True
+        assert snapshot["task_key"] == task_key
+        assert snapshot["terminal_task_count"] == 6
+        assert snapshot["tasks_with_failure"] == 5
+        assert snapshot["task_failure_rate_pct"] == 83.33
+        assert snapshot["attempt_distinct_people"] == 6
+
+
 def test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewer_disposition(reviewer):
     client = TestClient(app)
     _seed_people(client, 5, workflow="documents", name="api_write_succeeded")
