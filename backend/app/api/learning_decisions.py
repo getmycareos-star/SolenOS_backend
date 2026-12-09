@@ -167,9 +167,10 @@ def create_proposal_from_decision(
         LearningAggregate.id == decision.aggregate_id,
         LearningAggregate.distinct_people >= 5,
         LearningAggregate.minimum_subject_threshold >= 5,
+        LearningAggregate.window_end >= datetime.now(timezone.utc) - timedelta(days=30),
     ).with_for_update().first()
     if aggregate is None:
-        raise HTTPException(status_code=409, detail="The source aggregate is no longer eligible.")
+        raise HTTPException(status_code=409, detail="The source aggregate is no longer eligible or has expired.")
     snapshot = decision.evidence_snapshot or {}
     if (
         int(snapshot.get("event_count", -1)) != aggregate.event_count
