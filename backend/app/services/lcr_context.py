@@ -3763,7 +3763,8 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             for key in (
                 "record_id", "source_type", "subject_type", "subject_id", "field",
                 "content", "claim_type", "person_voice_category",
-                "person_voice_attribution", "epistemic_status", "reporter_attributed",
+                "person_voice_attribution", "epistemic_status",
+                "promotion_attributed", "reporter_attributed",
                 "event_time", "recorded_at", "evidence_ids", "source_record_ids",
                 "baseline_state", "state_value", "coverage_status",
                 "history_completeness", "interpretation_limit",
