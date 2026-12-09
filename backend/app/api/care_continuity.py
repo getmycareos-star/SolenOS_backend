@@ -1625,19 +1625,33 @@ def get_claim_downstream_impact(
             CareAssertion.id.in_(list(referenced_claim_ids or {"__none__"})),
         ).all()
     }
-    valid_edge_rows = [
+    invalid_claim_edges = [
         edge for edge in edge_rows
-        if str(edge.claim_id) in valid_claim_ids
-        and str(edge.depends_on_claim_id) in valid_claim_ids
+        if str(edge.claim_id) not in valid_claim_ids
+        or str(edge.depends_on_claim_id) not in valid_claim_ids
     ]
-    invalid_edge_count = len(edge_rows) - len(valid_edge_rows)
+    valid_edge_rows = [edge for edge in edge_rows if edge not in invalid_claim_edges]
     impact = build_claim_dependency_impact(
         valid_edge_rows,
         claim_id,
-        edge_limit_reached=edge_truncated or invalid_edge_count > 0,
+        edge_limit_reached=edge_truncated,
         max_nodes=1000,
         max_depth=64,
     )
+    reachable_claim_ids = {
+        str(claim_id),
+        *(str(item["claim_id"]) for item in impact["impacted_claims"]),
+    }
+    relevant_invalid_claim_edges = [
+        edge for edge in invalid_claim_edges
+        if str(edge.claim_id) in reachable_claim_ids
+        or str(edge.depends_on_claim_id) in reachable_claim_ids
+    ]
+    invalid_edge_count = len(relevant_invalid_claim_edges)
+    if invalid_edge_count:
+        impact["impact_complete"] = False
+        impact["status"] = "indeterminate_integrity"
+        impact["invalid_or_cross_person_edge_count"] = invalid_edge_count
 
     # Typed relationships extend the claim-only graph to appointments, handoffs,
     # decisions, assessments and summaries when explicit dependency edges exist.
@@ -1712,7 +1726,9 @@ def get_claim_downstream_impact(
             str(row.target_id),
         ) in valid_typed_nodes
     ]
-    invalid_typed_relationship_count = len(typed_rows) - len(valid_typed_relationships)
+    invalid_typed_relationships = [
+        row for row in typed_rows if row not in valid_typed_relationships
+    ]
     root_has_declared_typed_dependency = any(
         str(row.target_type or "").casefold() == "care_assertion"
         and str(row.target_id) == str(claim_id)
@@ -1724,14 +1740,28 @@ def get_claim_downstream_impact(
         claim_id,
         # Absence of a root edge cannot establish absence of workflow
         # dependencies because legacy records have not been backfilled.
-        incomplete=(
-            typed_truncated
-            or invalid_typed_relationship_count > 0
-            or not root_has_declared_typed_dependency
-        ),
+        incomplete=typed_truncated or not root_has_declared_typed_dependency,
         max_nodes=500,
         max_depth=32,
     )
+    reachable_typed_nodes = {
+        ("care_assertion", str(claim_id)),
+        *(
+            (str(item["record_type"]), str(item["record_id"]))
+            for item in typed_impact["impacted_records"]
+        ),
+    }
+    relevant_invalid_typed_relationships = [
+        row for row in invalid_typed_relationships
+        if (
+            str(row.target_type or "").casefold(),
+            str(row.target_id),
+        ) in reachable_typed_nodes
+    ]
+    invalid_typed_relationship_count = len(relevant_invalid_typed_relationships)
+    if invalid_typed_relationship_count:
+        typed_impact["impact_complete"] = False
+        typed_impact["status"] = "incomplete_integrity"
     typed_review_queue = [
         {
             **item,
