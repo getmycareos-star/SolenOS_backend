@@ -17,7 +17,7 @@ from app.core.database import get_db
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent, CaregiverAdaptationRevision
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff, ResponsibilityGap
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff, ResponsibilityGap, CaregiverResponsibilityTimeEstimate
 from app.core.caregiver_enums import (
     HandoffAcceptanceStatus, CoverageGapStatus, ResponsibilityStatus,
     ResponsibilityAcceptanceStatus,
@@ -26,6 +26,7 @@ from app.models.care import Caregiver
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
+from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(tags=["caregiver adaptation"])
 
@@ -85,6 +86,23 @@ class WorkflowDurationBaselineInput(BaseModel):
     baseline_seconds: int = Field(ge=5, le=14400)
     baseline_method: Literal["caregiver_estimate", "timed_observation"]
     sample_count: int = Field(default=1, ge=1, le=10)
+
+
+class ResponsibilityTimeEstimateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    estimated_minutes_per_occurrence: int | None = Field(default=None, ge=1, le=1440)
+    estimated_occurrences_per_week: float | None = Field(default=None, ge=0, le=168)
+    supervision_hours_per_week: float | None = Field(default=None, ge=0, le=168)
+    timezone: str = Field(min_length=1, max_length=64)
+    effective_from: datetime | None = None
+
+    @classmethod
+    def validate_pair(cls, values):
+        minutes = values.get("estimated_minutes_per_occurrence")
+        frequency = values.get("estimated_occurrences_per_week")
+        if (minutes is None) != (frequency is None):
+            raise ValueError("Duration and weekly frequency must be supplied together.")
+        return values
 
 
 class FamilyAvailabilityReportInput(BaseModel):
@@ -573,6 +591,93 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     db.add(event)
     db.commit()
     return {"id": event.id, "event_type": event.event_type, "recorded_at": event.recorded_at.isoformat()}
+
+
+@router.post("/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates", status_code=201)
+def report_responsibility_time_estimate(
+    responsibility_id: str, payload: ResponsibilityTimeEstimateInput,
+    request: Request, db: Session = Depends(get_db),
+):
+    person_id, session_caregiver_id = _adaptation_scope(
+        request, db, required_permission="manage_responsibilities",
+    )
+    profile = db.query(CaregiverProfile).filter_by(
+        person_id=person_id, session_caregiver_id=session_caregiver_id,
+    ).first()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Caregiver profile not found.")
+    responsibility = db.query(CaregiverResponsibility).filter(
+        CaregiverResponsibility.id == responsibility_id,
+        CaregiverResponsibility.person_id == person_id,
+        CaregiverResponsibility.caregiver_id == profile.id,
+    ).first()
+    if responsibility is None:
+        raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
+    if payload.effective_from is not None and payload.effective_from.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Include a time zone for the effective date.")
+    if payload.estimated_minutes_per_occurrence is None and payload.supervision_hours_per_week is None:
+        raise HTTPException(status_code=422, detail="Provide a duration and frequency estimate, or supervision hours.")
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(payload.timezone)
+    except Exception:
+        raise HTTPException(status_code=422, detail="The time zone is not recognised.")
+    row = CaregiverResponsibilityTimeEstimate(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=profile.id,
+        responsibility_id=responsibility.id, report_action="report",
+        estimated_minutes_per_occurrence=payload.estimated_minutes_per_occurrence,
+        estimated_occurrences_per_week=payload.estimated_occurrences_per_week,
+        supervision_hours_per_week=payload.supervision_hours_per_week,
+        timezone=payload.timezone,
+        effective_from=(payload.effective_from.astimezone(timezone.utc) if payload.effective_from else datetime.now(timezone.utc)),
+        provenance="explicit_caregiver_report",
+    )
+    db.add(row)
+    db.commit()
+    return {
+        "id": row.id, "responsibility_id": row.responsibility_id,
+        "estimated_minutes_per_occurrence": row.estimated_minutes_per_occurrence,
+        "estimated_occurrences_per_week": float(row.estimated_occurrences_per_week) if row.estimated_occurrences_per_week is not None else None,
+        "estimated_weekly_minutes": (
+            row.estimated_minutes_per_occurrence * float(row.estimated_occurrences_per_week)
+            if row.estimated_minutes_per_occurrence is not None and row.estimated_occurrences_per_week is not None else None
+        ),
+        "supervision_hours_per_week": float(row.supervision_hours_per_week) if row.supervision_hours_per_week is not None else None,
+        "timezone": row.timezone, "effective_from": row.effective_from.isoformat(),
+        "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
+        "provenance": row.provenance,
+        "interpretation": "Caregiver estimate, not observed duration. Supervision hours are reported separately and are not added to task minutes because overlap is unknown.",
+    }
+
+
+@router.post("/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates/withdraw", status_code=201)
+def withdraw_responsibility_time_estimate(
+    responsibility_id: str, request: Request, db: Session = Depends(get_db),
+):
+    person_id, session_caregiver_id = _adaptation_scope(
+        request, db, required_permission="manage_responsibilities",
+    )
+    profile = db.query(CaregiverProfile).filter_by(
+        person_id=person_id, session_caregiver_id=session_caregiver_id,
+    ).first()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Caregiver profile not found.")
+    responsibility = db.query(CaregiverResponsibility).filter(
+        CaregiverResponsibility.id == responsibility_id,
+        CaregiverResponsibility.person_id == person_id,
+        CaregiverResponsibility.caregiver_id == profile.id,
+    ).first()
+    if responsibility is None:
+        raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
+    row = CaregiverResponsibilityTimeEstimate(
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=profile.id,
+        responsibility_id=responsibility.id, report_action="withdraw",
+        timezone=profile.timezone or "UTC", effective_from=datetime.now(timezone.utc),
+        provenance="explicit_caregiver_withdrawal",
+    )
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "responsibility_id": responsibility.id, "report_action": "withdraw"}
 
 
 @router.get("/caregiver/adaptation/capacity-intelligence")
