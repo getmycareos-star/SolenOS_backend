@@ -29,6 +29,11 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert inspector.has_table("caregiver_availability_reports")
     assert inspector.has_table("caregiver_workflow_baselines")
     assert inspector.has_table("caregiver_responsibility_time_estimates")
+    assert inspector.has_table("caregiver_appointment_coverage_events")
+    appointment_coverage_checks = {
+        item["name"] for item in inspector.get_check_constraints("caregiver_appointment_coverage_events")
+    }
+    assert {"ck_caregiver_appt_coverage_action", "ck_caregiver_appt_coverage_role"} <= appointment_coverage_checks
     assert "allocation_percent" in {
         item["name"] for item in inspector.get_columns("caregiver_responsibility_time_estimates")
     }
