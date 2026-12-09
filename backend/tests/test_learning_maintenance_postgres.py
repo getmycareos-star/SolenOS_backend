@@ -956,3 +956,78 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
         assert "learning.implementation_evidence_recorded" in actions
         assert "learning.release_authorized" in actions
         assert "learning.rollback_state_changed" in actions
+
+
+
+# ---------------- improvement decision layer ----------------
+
+def test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposal(reviewer):
+    client = TestClient(app)
+    _seed_people(client, 7, workflow="documents", name="api_write_failed")
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+
+    assessed = client.post("/api/v1/learning/decisions/assess", headers=reviewer)
+    assert assessed.status_code == 200, assessed.text
+    assert assessed.json()["created"] == 1
+    listed = client.get("/api/v1/learning/decisions", headers=reviewer)
+    assert listed.status_code == 200, listed.text
+    decision = listed.json()["decisions"][0]
+    assert decision["priority_score"] > 0
+    assert decision["priority_band"] in {"low", "medium", "high", "critical"}
+    assert decision["weakness_type"] == "write_reliability"
+    assert decision["evidence_quality"] == "limited"
+    assert "attempt_denominator_missing" in decision["evidence_gaps"]
+    assert "population_digest" not in str(decision)
+
+    decision_id = decision["id"]
+    disposition = client.patch(
+        f"/api/v1/learning/decisions/{decision_id}",
+        headers=reviewer,
+        json={"status": "accepted", "decision_note": "Prioritize repeated document write failures."},
+    )
+    assert disposition.status_code == 200, disposition.text
+    assert disposition.json()["status"] == "accepted"
+
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).one()
+        aggregate_id = aggregate.id
+    proposal = client.post(
+        f"/api/v1/learning/decisions/{decision_id}/proposal",
+        headers=reviewer,
+        json=_proposal(aggregate_id),
+    )
+    assert proposal.status_code == 201, proposal.text
+    assert proposal.json()["source_decision_id"] == decision_id
+    assert proposal.json()["status"] == "proposed"
+
+    with SessionLocal() as db:
+        stored = db.query(LearningDecision).filter_by(id=decision_id).one()
+        assert stored.status == "proposal_created"
+        assert stored.improvement_id == proposal.json()["id"]
+        assert db.query(LearningImprovement).filter_by(id=stored.improvement_id).one().status == "proposed"
+
+
+def test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewer_disposition(reviewer):
+    client = TestClient(app)
+    _seed_people(client, 5, workflow="documents", name="api_write_succeeded")
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+    assessed = client.post("/api/v1/learning/decisions/assess", headers=reviewer)
+    assert assessed.status_code == 200, assessed.text
+    assert assessed.json()["created"] == 0
+    assert client.get("/api/v1/learning/decisions", headers=reviewer).json()["decisions"] == []
+
+    _seed_people(client, 5, workflow="documents", name="api_write_failed")
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+    assessed = client.post("/api/v1/learning/decisions/assess", headers=reviewer)
+    assert assessed.status_code == 200, assessed.text
+    decision_id = client.get("/api/v1/learning/decisions", headers=reviewer).json()["decisions"][0]["id"]
+    deferred = client.patch(
+        f"/api/v1/learning/decisions/{decision_id}",
+        headers=reviewer,
+        json={"status": "deferred", "decision_note": "Need denominator instrumentation first."},
+    )
+    assert deferred.status_code == 200
+    refreshed = client.post("/api/v1/learning/decisions/assess", headers=reviewer)
+    assert refreshed.status_code == 200
+    current = client.get("/api/v1/learning/decisions", headers=reviewer).json()["decisions"][0]
+    assert current["status"] == "deferred"
