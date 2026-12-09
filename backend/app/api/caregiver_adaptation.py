@@ -1096,7 +1096,13 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
     now = datetime.now(timezone.utc)
     responsibilities = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
-        CaregiverResponsibility.caregiver_id == profile.id,
+        or_(
+            CaregiverResponsibility.caregiver_id == profile.id,
+            and_(
+                CaregiverResponsibility.is_joint.is_(True),
+                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
+            ),
+        ),
         CaregiverResponsibility.status.in_([
             ResponsibilityStatus.ACTIVE, ResponsibilityStatus.JOINT,
             ResponsibilityStatus.TEMPORARY,
@@ -1178,7 +1184,13 @@ def report_responsibility_time_estimate(
     responsibility = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.id == responsibility_id,
         CaregiverResponsibility.person_id == person_id,
-        CaregiverResponsibility.caregiver_id == profile.id,
+        or_(
+            CaregiverResponsibility.caregiver_id == profile.id,
+            and_(
+                CaregiverResponsibility.is_joint.is_(True),
+                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
+            ),
+        ),
     ).first()
     if responsibility is None:
         raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
@@ -1269,7 +1281,13 @@ def withdraw_responsibility_time_estimate(
     responsibility = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.id == responsibility_id,
         CaregiverResponsibility.person_id == person_id,
-        CaregiverResponsibility.caregiver_id == profile.id,
+        or_(
+            CaregiverResponsibility.caregiver_id == profile.id,
+            and_(
+                CaregiverResponsibility.is_joint.is_(True),
+                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
+            ),
+        ),
     ).first()
     if responsibility is None:
         raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
