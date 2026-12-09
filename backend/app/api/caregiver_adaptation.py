@@ -1107,6 +1107,8 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         known_task_minutes = 0.0
         known_supervision_hours = 0.0
         estimated_count = 0
+        task_time_estimated = 0
+        supervision_estimated = 0
         task_time_unquantified = 0
         supervision_unquantified = 0
         for responsibility_id in active_responsibility_ids:
@@ -1118,19 +1120,23 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             estimated_count += 1
             if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None:
                 known_task_minutes += estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week)
+                task_time_estimated += 1
             else:
                 task_time_unquantified += 1
             if estimate.supervision_hours_per_week is not None:
                 known_supervision_hours += float(estimate.supervision_hours_per_week)
+                supervision_estimated += 1
             else:
                 supervision_unquantified += 1
         responsibility_load.update({
             "estimated_responsibilities": estimated_count,
+            "task_time_estimated_responsibilities": task_time_estimated,
+            "supervision_estimated_responsibilities": supervision_estimated,
             "unquantified_responsibilities": task_time_unquantified,
             "task_time_unquantified_responsibilities": task_time_unquantified,
             "supervision_unquantified_responsibilities": supervision_unquantified,
-            "known_task_weekly_minutes": round(known_task_minutes, 2),
-            "known_supervision_hours_weekly": round(known_supervision_hours, 2),
+            "known_task_weekly_minutes": round(known_task_minutes, 2) if task_time_estimated else None,
+            "known_supervision_hours_weekly": round(known_supervision_hours, 2) if supervision_estimated else None,
             "estimate_history_truncated": responsibility_load["estimate_history_truncated"],
             "time_demand": "caregiver_reported_partial_estimate" if estimated_count else "not_quantified",
             "time_demand_reason": (
