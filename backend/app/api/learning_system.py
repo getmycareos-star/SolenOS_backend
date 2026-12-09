@@ -809,6 +809,14 @@ def update_learning_improvement(
         ):
             raise HTTPException(status_code=409, detail="The evidence population changed since this proposal was created; propose again.")
     if payload.status == "approved":
+        # Dual control: the person who proposed an experiment cannot approve
+        # their own proposal. This is enforced server-side against the persisted
+        # proposer identity, not a client-supplied reviewer field.
+        if row.reviewer_id == reviewer_id:
+            raise HTTPException(
+                status_code=409,
+                detail="A different reviewer must approve the proposal; self-approval is not permitted.",
+            )
         gaps = design_gaps(row)
         if gaps:
             raise HTTPException(status_code=422, detail="Experiment design is incomplete: " + ", ".join(gaps) + ".")
