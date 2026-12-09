@@ -522,7 +522,12 @@
         "decision_outcome_causation_inferred_from_timing",
         "retired_evidence_supports_functional_profile",
         "functional_cap_discards_earliest_or_latest_observation",
-        "fluctuating_assistance_misreported_as_monotonic_change"
+        "fluctuating_assistance_misreported_as_monotonic_change",
+        "opaque_subject_id_misclassified",
+        "nested_cross_person_record_leak",
+        "historical_person_words_presented_as_current_wishes",
+        "ai_interpretation_presented_as_person_expression",
+        "dependency_fingerprint_ignores_source_correction"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -551,11 +556,14 @@
         "backend/tests/test_functional_independence.py::test_detects_increased_assistance_against_first_observed_reference",
         "backend/tests/test_person_understanding.py::test_caregiver_decision_support_response_preserves_lifecycle_and_outcome_linkage",
         "backend/tests/test_person_understanding.py::test_person_understanding_preserves_explicit_person_voice_and_choice_attribution",
-        "backend/tests/test_functional_independence.py::test_variable_assistance_history_is_not_reduced_to_endpoint_direction"
+        "backend/tests/test_functional_independence.py::test_variable_assistance_history_is_not_reduced_to_endpoint_direction",
+        "backend/tests/test_person_understanding.py::test_opaque_subject_id_never_assigns_a_person_understanding_dimension",
+        "backend/tests/test_person_understanding.py::test_person_understanding_filters_explicit_foreign_person_rows_across_nested_projections",
+        "backend/tests/test_person_understanding.py::test_person_understanding_dependency_version_vector_is_deterministic_and_content_free",
+        "backend/tests/test_person_understanding.py::test_person_voice_preserves_historical_words_but_never_treats_them_as_current_wishes"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
-        "No labelled messy-care benchmark currently establishes domain-classification recall, false assignment rates, or coverage calibration.",
         "Historical PUE snapshots are not persisted; immutable source revision reconstruction remains incomplete.",
         "Caregiver usability and accessibility of the new progressive-disclosure summary require observed testing.",
         "Concurrent corrections, withdrawals, and late-arriving evidence need end-to-end regression coverage."
@@ -582,6 +590,21 @@
         ],
         "unbounded_projection_payload": [
           "backend/tests/test_person_understanding.py::test_caregiver_person_understanding_response_is_bounded_and_preserves_unknowns"
+        ],
+        "opaque_subject_id_misclassified": [
+          "backend/tests/test_person_understanding.py::test_opaque_subject_id_never_assigns_a_person_understanding_dimension"
+        ],
+        "nested_cross_person_record_leak": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_filters_explicit_foreign_person_rows_across_nested_projections"
+        ],
+        "historical_person_words_presented_as_current_wishes": [
+          "backend/tests/test_person_understanding.py::test_person_voice_preserves_historical_words_but_never_treats_them_as_current_wishes"
+        ],
+        "ai_interpretation_presented_as_person_expression": [
+          "backend/tests/test_person_understanding.py::test_person_voice_preserves_historical_words_but_never_treats_them_as_current_wishes"
+        ],
+        "dependency_fingerprint_ignores_source_correction": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_dependency_version_vector_is_deterministic_and_content_free"
         ]
       },
       "uncovered_failure_modes": [
