@@ -113,6 +113,7 @@ def build_improvement_intelligence(
             "interpretation_limit": "No capability-specific operational evidence was supplied.",
         }
 
+    dimension_states: list[str] = []
     for name, item in dimensions.items():
         if not isinstance(item, dict):
             continue
@@ -122,11 +123,7 @@ def build_improvement_intelligence(
         state = "supported" if item.get("status") == "available" and evidence_count > 0 else (
             "partial" if item.get("status") == "partial" or evidence_count > 0 else "unknown"
         )
-        capability_states["continuous_care_understanding"]["status"] = (
-            "partial" if state == "partial" else
-            "supported" if state == "supported" else
-            capability_states["continuous_care_understanding"]["status"]
-        )
+        dimension_states.append(state)
         current = capability_states["continuous_care_understanding"]
         current["evidence_count"] += evidence_count
         current["evidence_record_ids"] = sorted(set(current["evidence_record_ids"]) | set(evidence_ids))
@@ -184,10 +181,19 @@ def build_improvement_intelligence(
         }),
         "interpretation_limit": "Detected gaps are surfaced; absence of a detected gap is not proof that all information is complete or correct.",
     })
+    if dimension_states:
+        if all(state == "supported" for state in dimension_states):
+            understanding_readiness = "supported"
+        elif any(state != "unknown" for state in dimension_states):
+            understanding_readiness = "partial"
+        else:
+            understanding_readiness = "unknown"
+        capability_states["continuous_care_understanding"]["status"] = understanding_readiness
+
     manifest = projection.get("dependency_manifest") if isinstance(projection.get("dependency_manifest"), dict) else {}
     manifest_complete = manifest.get("status") == "complete"
     capability_states["trust_and_reliability"].update({
-        "status": "partial" if not manifest_complete else "supported",
+        "status": "partial",
         "evidence_count": len(manifest.get("historical_sources") or {}),
         "evidence_record_ids": [],
         "interpretation_limit": "Projection dependency completeness is not proof of persistence, authorization or correction-propagation reliability.",
@@ -262,7 +268,7 @@ def build_improvement_intelligence(
 
     understanding_status = projection.get("status", "unknown")
     intelligence_status = (
-        "supported" if any(
+        "partial" if any(
             isinstance(item, dict) and (
                 item.get("changes") or item.get("patterns") or item.get("behavioural_findings")
             )
