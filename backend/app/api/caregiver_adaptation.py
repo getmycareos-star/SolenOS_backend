@@ -550,6 +550,11 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     _validate_event_data(payload.event_type, payload.event_data)
     event_data = dict(payload.event_data)
     if payload.event_type == "capacity_check_in_dismissed":
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+                {"lock_key": f"capacity-check-in-dismissal:{person_id}:{caregiver_id}"},
+            )
         now_for_dismissal = datetime.now(timezone.utc)
         recent_dismissals = db.query(CaregiverAdaptationEvent).filter(
             CaregiverAdaptationEvent.person_id == person_id,
