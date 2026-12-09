@@ -87,3 +87,25 @@ def test_improvement_projection_flags_missing_baseline_and_incomplete_manifest()
     assert "unresolved_information_conflict" in codes
     assert "missing_information_reported" in codes
     assert "person_understanding_dependency_manifest_incomplete" in codes
+
+
+
+def test_one_known_dimension_does_not_claim_complete_person_understanding():
+    result = build_improvement_intelligence(
+        person_understanding={
+            "status": "partial",
+            "dependency_manifest": {"status": "partial"},
+            "dimensions": {
+                "mobility": {
+                    "status": "available", "evidence_record_count": 2,
+                    "evidence_record_ids": ["m1", "m2"], "baseline_status": "established",
+                },
+                "sleep": {
+                    "status": "unknown", "evidence_record_count": 0,
+                    "evidence_record_ids": [], "baseline_status": "unknown",
+                },
+            },
+        }
+    )
+    assert result["capabilities"]["continuous_care_understanding"]["status"] == "partial"
+    assert result["capabilities"]["trust_and_reliability"]["status"] == "partial"
