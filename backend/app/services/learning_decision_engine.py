@@ -102,10 +102,15 @@ def matched_attempt_metrics(rows, task_key: str) -> dict:
 
 
 def _matched_attempt_metrics(db: Session, aggregate: LearningAggregate) -> dict | None:
-    """Load only the one currently instrumented task's coarse event tuples."""
-    if aggregate.workflow != "daily_care" or aggregate.event_name != "save_failed":
+    """Load coarse task-event tuples only for explicitly instrumented workflows."""
+    if aggregate.event_name != "save_failed":
         return None
-    task_key = "record_daily_update"
+    task_key = {
+        "daily_care": "record_daily_update",
+        "documents": "document_upload",
+    }.get(aggregate.workflow)
+    if task_key is None:
+        return None
     task_instance = ProductUsageEvent.properties["task_instance_id"].as_string()
     task_name = ProductUsageEvent.properties["task_key"].as_string()
     rows = db.query(
