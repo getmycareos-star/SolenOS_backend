@@ -772,6 +772,16 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
 
     metrics = {"save_failure_rate_pct": 3, "error_rate_pct": 4, "failure_rate_pct": 6}
     note = "Measured against the immutable baseline."
+    # A passing CI run cannot compensate for an unmet product success criterion.
+    unmet_success = client.patch(
+        f"{base}/{pid}", headers=reviewer,
+        json={"status": "verified", "result_metrics": {**metrics, "failure_rate_pct": 11},
+              "verification_note": note, "verification_evidence": _evidence()},
+    )
+    assert unmet_success.status_code == 409
+    assert "Success criteria" in unmet_success.json()["detail"]
+    assert verification_calls == []
+
     # Sensitive reviewer narratives are rejected before the verifier is called.
     unsafe_note = client.patch(
         f"{base}/{pid}", headers=reviewer,
