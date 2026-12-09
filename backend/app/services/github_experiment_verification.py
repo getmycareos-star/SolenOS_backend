@@ -22,6 +22,9 @@ WORKFLOW_PATH = ".github/workflows/backend-tests.yml"
 TRUSTED_WORKFLOW_BLOB_SHA = "1fbf379958572afd4f1c2c8db4774313578aeb90"
 TRUSTED_REPORT_PLUGIN_BLOB_SHA = "a1488844402bca74d94a5709589fc0326b9a00a3"
 TRUSTED_CONTRACT_REGISTRY_BLOB_SHA = "acafd6651eba6b3c5c51f0b387143e8962fb9724"
+TRUSTED_TEST_RUNNER_BLOB_SHA = "3d3b245bbf074f705ad4d9fa2f0c8a7530a750df"
+TRUSTED_TEST_IMAGE_BLOB_SHA = "2efeb1ed1a1c7913125d5a8599f8d45fa0c90bc4"
+TRUSTED_RESULT_VALIDATOR_BLOB_SHA = "9f8ced812f2700d8e9e5ec74e428be2eb56008f6"
 API_ROOT = "https://api.github.com"
 
 
@@ -122,6 +125,19 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     except (ValueError, TypeError) as exc:
         raise GitHubEvidenceError("The pinned quality-contract registry content is not valid base64.") from exc
     registry_sha256 = hashlib.sha256(registry_bytes).hexdigest()
+    trusted_execution_files = (
+        ("ci/run-backend-tests.sh", TRUSTED_TEST_RUNNER_BLOB_SHA),
+        ("ci/Dockerfile.backend-tests", TRUSTED_TEST_IMAGE_BLOB_SHA),
+        ("backend/scripts/validate_quality_test_results.py", TRUSTED_RESULT_VALIDATOR_BLOB_SHA),
+    )
+    for trusted_path, expected_blob_sha in trusted_execution_files:
+        trusted_file = _api_json(
+            f"/repos/{REPOSITORY}/contents/{trusted_path}?ref={evidence.commit_sha}"
+        )
+        if trusted_file.get("sha") != expected_blob_sha:
+            raise GitHubEvidenceError(
+                f"The test execution component {trusted_path} is not the pinned trusted version."
+            )
     if run.get("head_branch") != "main" or run.get("event") not in {"push", "workflow_dispatch"}:
         raise GitHubEvidenceError("Evidence must come from a main-branch backend validation run.")
     if run.get("head_sha") != evidence.commit_sha:
