@@ -17,6 +17,7 @@ from app.core.personal_baseline_taxonomy import (
 )
 
 ENGINE_VERSION = "person-understanding.v5-domain-coverage-provenance"
+POLICY_VERSION = "person-understanding-policy.v1"
 
 
 def _rows(value: Any) -> list[dict[str, Any]]:
@@ -518,6 +519,7 @@ def build_person_understanding_projection(
     }
     dependency_version_vector = {
         "person_understanding_engine": ENGINE_VERSION,
+        "person_understanding_policy": POLICY_VERSION,
         "personal_monitoring_taxonomy": TAXONOMY_VERSION,
         "person_scope_sha256": _component_sha256({"person_id": str(person_id)}),
         "caregiver_scope_sha256": _component_sha256({"caregiver_id": str(caregiver_id or "unbound")}),
@@ -561,6 +563,7 @@ def build_person_understanding_projection(
     )
     return {
         "engine_version": ENGINE_VERSION,
+        "policy_version": POLICY_VERSION,
         "person_id": str(person_id),
         "status": global_status,
         "source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
