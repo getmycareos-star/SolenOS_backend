@@ -1606,10 +1606,29 @@ def get_claim_downstream_impact(
     )
     edge_truncated = len(edge_rows) > edge_limit
     edge_rows = edge_rows[:edge_limit]
+    referenced_claim_ids = {
+        str(value)
+        for edge in edge_rows
+        for value in (edge.claim_id, edge.depends_on_claim_id)
+        if value
+    }
+    valid_claim_ids = {
+        str(row[0])
+        for row in db.query(CareAssertion.id).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(list(referenced_claim_ids or {"__none__"})),
+        ).all()
+    }
+    valid_edge_rows = [
+        edge for edge in edge_rows
+        if str(edge.claim_id) in valid_claim_ids
+        and str(edge.depends_on_claim_id) in valid_claim_ids
+    ]
+    invalid_edge_count = len(edge_rows) - len(valid_edge_rows)
     impact = build_claim_dependency_impact(
-        edge_rows,
+        valid_edge_rows,
         claim_id,
-        edge_limit_reached=edge_truncated,
+        edge_limit_reached=edge_truncated or invalid_edge_count > 0,
         max_nodes=1000,
         max_depth=64,
     )
@@ -1682,7 +1701,7 @@ def get_claim_downstream_impact(
         assessment = latest_assessments.get(dependent_id)
         assessment_time = _utc(assessment.created_at) if assessment else None
         assessment_after_change = bool(
-            root_time and assessment_time and assessment_time >= root_time
+            root_time and assessment_time and assessment_time > root_time
         )
         review_queue.append({
             **impact_item,
@@ -1714,8 +1733,11 @@ def get_claim_downstream_impact(
         "impact_status": impact["status"],
         "impact_complete": impact["impact_complete"],
         "edge_count_examined": len(edge_rows),
+        "valid_edge_count": len(valid_edge_rows),
+        "invalid_or_cross_person_edge_count": invalid_edge_count,
         "edge_limit": edge_limit,
         "edge_limit_reached": edge_truncated,
+        "invalid_or_cross_person_edges_make_impact_incomplete": invalid_edge_count > 0,
         "impacted_claim_count": impact["impacted_claim_count"],
         "review_required_count": sum(1 for item in review_queue if item["review_required"]),
         "review_queue": review_queue,
