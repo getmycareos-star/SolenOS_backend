@@ -1154,8 +1154,17 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
                 continue
             estimated_count += 1
             if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None:
-                known_task_minutes += estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week)
-                task_time_estimated += 1
+                responsibility = next((row for row in responsibility_rows[:100] if row.id == responsibility_id), None)
+                if responsibility is not None and responsibility.is_joint and estimate.allocation_percent is None:
+                    task_time_unquantified += 1
+                else:
+                    allocation = float(estimate.allocation_percent) if estimate.allocation_percent is not None else 100.0
+                    known_task_minutes += (
+                        estimate.estimated_minutes_per_occurrence
+                        * float(estimate.estimated_occurrences_per_week)
+                        * allocation / 100
+                    )
+                    task_time_estimated += 1
             else:
                 task_time_unquantified += 1
             if estimate.supervision_hours_per_week is not None:
