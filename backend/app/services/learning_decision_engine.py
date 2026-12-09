@@ -151,18 +151,42 @@ def assess_aggregate(
     score = int(round(min(100.0, severity_points + recurrence_points + breadth_points)))
     band = "critical" if score >= 90 else "high" if score >= 70 else "medium" if score >= 45 else "low"
 
+    attempt_metrics = attempt_metrics or {"available": False}
     gaps = [
-        "attempt_denominator_missing",
         "caregiver_outcome_not_directly_measured",
         "causal_attribution_not_established",
         "event_taxonomy_severity_is_a_review_rubric",
     ]
-    if aggregate.event_name == "save_failed" and not attempt_metrics.get("available"):\n        gaps.append("attempt_denominator_missing")\n        if attempt_metrics.get("unavailable_reason") == "matched_attempt_population_below_k":\n            gaps.append("matched_attempt_population_below_k")\n    elif aggregate.event_name != "save_failed":\n        gaps.append("attempt_denominator_missing")\n    if aggregate.event_name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected", "recurrence_ai_suggestion_corrected", "recurrence_ai_suggestion_rejected", "recurrence_document_review_corrected"}:
+    if aggregate.event_name == "save_failed":
+        if not attempt_metrics.get("available"):
+            gaps.append("attempt_denominator_missing")
+            if attempt_metrics.get("unavailable_reason") == "matched_attempt_population_below_k":
+                gaps.append("matched_attempt_population_below_k")
+    else:
+        gaps.append("attempt_denominator_missing")
+    if aggregate.event_name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected", "recurrence_ai_suggestion_corrected", "recurrence_ai_suggestion_rejected", "recurrence_document_review_corrected"}:
         gaps.append("human_correction_may_be_appropriate_oversight_not_a_product_defect")
     if aggregate.event_name.startswith("recurrence_"):
         gaps.append("derived_from_caregiver_scoped_recurrence_signals_and_may_overlap_usage_event_aggregate")
 
     impact_assessment = assess_product_impact(aggregate.event_name, aggregate.workflow, event_count, people)
+    if attempt_metrics.get("available"):
+        impact_assessment = {
+            **impact_assessment,
+            "matched_attempt_measurement": {
+                "attempt_count": attempt_metrics["attempt_count"],
+                "failed_attempt_task_count": attempt_metrics["failed_attempt_task_count"],
+                "failure_rate_pct": attempt_metrics["failure_rate_pct"],
+                "distinct_people": attempt_metrics["distinct_people"],
+                "task_key": attempt_metrics["task_key"],
+            },
+            "measured_caregiver_impact": False,
+            "causal_effect_established": False,
+            "missing_evidence": [
+                item for item in impact_assessment.get("missing_evidence", [])
+                if item != "matched_workflow_attempt_denominator"
+            ],
+        }
     strategy_options = propose_strategy_options(weakness_type)
     return {
         "algorithm_version": ALGORITHM_VERSION,
