@@ -937,6 +937,8 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert time_estimate.status_code == 201, time_estimate.text
     assert time_estimate.json()["estimated_weekly_minutes"] == 140
     assert time_estimate.json()["supervision_hours_per_week"] == 4
+    assert time_estimate.json()["allocation_percent"] == 100
+    assert time_estimate.json()["allocated_weekly_minutes"] == 140
     itemized = client.get(
         "/api/v1/caregiver/adaptation/responsibility-time-estimates",
         headers=first_headers,
@@ -946,7 +948,7 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert item["estimate_status"] == "reported"
     assert item["estimate"]["estimated_weekly_minutes"] == 140
     assert item["estimate"]["supervision_hours_per_week"] == 4
-    assert item["joint_allocation"] == "not_reported"
+    assert item["joint_allocation"] == "not_applicable"
     with pytest.raises(DBAPIError):
         with engine.begin() as connection:
             connection.execute(
