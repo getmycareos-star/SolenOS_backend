@@ -32,6 +32,7 @@ The execution plan records:
 - Implementation specification.
 - Affected quality-contract identifiers.
 - Mandatory regression test node IDs, each required to exist in the verified experiment evidence.
+- Repository component paths and quality-contract IDs are resolved against the checked-out backend tree and registered quality-contract catalogue; unknown references fail closed.
 - A written rollback plan.
 
 The implementation endpoint requires structured evidence for the exact canonical repository and main-branch GitHub Actions workflow. It verifies the submitted required tests before recording the implementation commit SHA and actor.
