@@ -394,6 +394,7 @@ class EvidenceClaimAssessment(Base):
     rationale = Column(Text, nullable=False)
     policy_version = Column(String(64), nullable=False)
     evidence_links = Column(JSONList, nullable=False)
+    dependency_snapshot = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
     reviewed_by_caregiver_id = Column(String, ForeignKey("caregivers.id"), nullable=False)
     supersedes_assessment_id = Column(String, ForeignKey("evidence_claim_assessments.id"), nullable=True)
     superseded_by_claim_id = Column(String, ForeignKey("care_assertions.id"), nullable=True)
