@@ -1582,6 +1582,21 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert requested.json()["acceptance_status"] == "unconfirmed"
     assert "person_id" not in requested.json()
     assert "from_caregiver_id" not in requested.json()
+
+    # A second request that overlaps the first pending commitment must be
+    # rejected. Pending is deliberately reserved so two families cannot both
+    # rely on the same caregiver's unconfirmed availability.
+    overlapping_request = client.post(
+        "/api/v1/caregiver/adaptation/respite-requests",
+        headers=headers,
+        json=request_payload,
+    )
+    assert overlapping_request.status_code == 409, overlapping_request.text
+    conflict = overlapping_request.json()["detail"]
+    assert conflict["code"] == "respite_availability_conflict"
+    assert conflict["availability_verified"] is False
+    assert requested.json()["id"] in conflict["conflicting_request_ids"]
+
     expired_handoff_id = str(uuid.uuid4())
     with Session() as db:
         db.execute(text(
