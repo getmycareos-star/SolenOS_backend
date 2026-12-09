@@ -1863,3 +1863,26 @@ def test_behavioral_source_truncation_makes_mood_dimension_and_projection_partia
     assert projection["dependency_manifest"]["status"] == "partial"
     assert projection["quality"]["behavioural_observation_count"] == 2000
     assert "analysis limit" in projection["dimensions"]["mood_behaviour"]["interpretation_limit"]
+
+
+
+def test_companion_person_understanding_does_not_expose_raw_caregiver_identifiers():
+    from app.services.lcr_context import _prompt_safe_person_understanding
+
+    safe = _prompt_safe_person_understanding({
+        "engine_version": "person-understanding.test",
+        "status": "available",
+        "dimensions": {},
+        "personhood": {
+            "reported_context": [{
+                "record_id": "perspective-1",
+                "reported_by": "caregiver-secret-id",
+                "reporter_attributed": True,
+                "content": "Prefers a quiet morning.",
+            }],
+        },
+    })
+    record = safe["personhood"]["reported_context"][0]
+    assert record["reporter_attributed"] is True
+    assert "reported_by" not in record
+    assert "caregiver-secret-id" not in str(safe)
