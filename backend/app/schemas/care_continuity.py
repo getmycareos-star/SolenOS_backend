@@ -213,6 +213,7 @@ class EvidenceClaimAssessmentResponse(BaseModel):
     rationale: str
     policy_version: str
     evidence_links: List[Dict[str, Any]]
+    dependency_snapshot: Dict[str, Any] = Field(default_factory=dict)
     reviewed_by_caregiver_id: str
     supersedes_assessment_id: Optional[str] = None
     superseded_by_claim_id: Optional[str] = None
