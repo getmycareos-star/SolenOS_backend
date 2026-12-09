@@ -19,7 +19,7 @@ from app.models.learning_decision import LearningDecision
 from app.services.learning_impact_assessment import assess_product_impact
 from app.services.learning_strategy_engine import propose_strategy_options
 
-ALGORITHM_VERSION = "improvement-decision-v1"
+ALGORITHM_VERSION = "improvement-decision-v2"
 MIN_DISTINCT_PEOPLE = 5
 WINDOW_DAYS = 30
 _DECISION_ASSESSMENT_LOCK_KEY = 7_201_003
@@ -316,6 +316,13 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
         LearningDecision.improvement_id.is_(None),
     ).with_for_update().all()
     for row in stale_rows:
+        if row.algorithm_version != ALGORITHM_VERSION:
+            row.status = "stale"
+            row.decision_note = "Assessment algorithm was superseded; review the current decision candidate."
+            row.reviewer_id = None
+            row.reviewed_at = now
+            refreshed += 1
+            continue
         if row.evidence_snapshot.get("window_end"):
             try:
                 end = datetime.fromisoformat(row.evidence_snapshot["window_end"].replace("Z", "+00:00"))
