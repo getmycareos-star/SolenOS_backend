@@ -20,7 +20,7 @@ from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.learning_system import (
     LearningAggregate, LearningImprovement, LearningMaintenanceRun, LearningSignal,
-    ProductFeedback, ProductUsageEvent, LearningReviewerCredential, LearningChangeExecution,
+    ProductFeedback, ProductUsageEvent, LearningReviewerCredential, LearningChangeExecution, LearningDecision,
 )
 from app.models.improvement_training_example import ImprovementTrainingExample
 from app.models.privacy_delivery import AuditLogEvent
@@ -61,7 +61,7 @@ def test_learning_maintenance_suite_refuses_unsafe_database_targets():
 def clean_learning_tables():
     _assert_safe_postgres_test_target(os.environ["DATABASE_URL"], os.getenv("APP_ENV", ""))
     with SessionLocal() as db:
-        for table in ("learning_change_executions", "learning_improvements", "learning_aggregates", "learning_signals", "product_feedback",
+        for table in ("learning_decisions", "learning_change_executions", "learning_improvements", "learning_aggregates", "learning_signals", "product_feedback",
                       "product_usage_events", "improvement_training_examples", "learning_maintenance_runs", "learning_reviewer_credentials"):
             db.execute(text(f"DELETE FROM {table}"))
         db.commit()
