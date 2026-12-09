@@ -978,3 +978,28 @@ def test_qwen_gateway_releases_inference_slot_after_transport_failure(monkeypatc
 
     assert qwen_gateway._INFERENCE_SEMAPHORE.acquire(blocking=False)
     qwen_gateway._INFERENCE_SEMAPHORE.release()
+
+@pytest.mark.parametrize(("configured", "expected"), [(None, "5m"), ("2m", "2m")])
+def test_qwen_request_keep_alive_uses_bounded_default_and_respects_explicit_override(
+    monkeypatch, configured, expected
+):
+    configure_gateway(monkeypatch)
+    if configured is None:
+        monkeypatch.delenv("OLLAMA_KEEP_ALIVE", raising=False)
+    else:
+        monkeypatch.setenv("OLLAMA_KEEP_ALIVE", configured)
+    captured = {}
+
+    def capture_request(request, **kwargs):
+        captured.update(json.loads(request.data.decode("utf-8")))
+        return FakeResponse(json.dumps({
+            "message": {"role": "assistant", "content": "Bounded residency response."},
+            "done": True,
+            "done_reason": "stop",
+        }).encode())
+
+    monkeypatch.setattr(qwen_gateway.urllib.request, "urlopen", capture_request)
+    assert qwen_gateway.qwen_chat(
+        [{"role": "user", "content": "Use synthetic evidence."}]
+    ) == "Bounded residency response."
+    assert captured["keep_alive"] == expected
