@@ -73,3 +73,11 @@ PostgreSQL tests must cover:
 - Rollback cannot be marked verified without exact-commit test evidence.
 - All lifecycle transitions produce audit records.
 - Product-learning withdrawal and maintenance never mutate care-record tables.
+
+## Retrieval-quality measurement
+
+The retrieval evaluator in `app.services.retrieval_quality_evaluation` scores an already executed `build_lcr_context` projection against synthetic, source-scoped golden judgments. Because LCR retrieval ranks records within source families rather than defining one global cross-source rank, precision@k, recall@k, reciprocal rank and graded nDCG are computed within each expected source family and macro-averaged. Per-source scores remain available for diagnosis.
+
+A case can require complete candidate scans for specified source families and declare records that must never be represented as current. A partial, failed or unsearchable required source fails the coverage gate; a declared blocked/superseded record marked current fails the currentness gate. The evaluator returns metrics and failure codes only; callers should not persist raw caregiver queries or care payloads in benchmark reports.
+
+This is an evaluation primitive, not proof of better retrieval. The benchmark corpus, PostgreSQL execution against the real `build_lcr_context` service, exact-main automation and a measured baseline are still required before a retrieval improvement can be claimed.
