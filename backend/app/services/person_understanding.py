@@ -321,9 +321,14 @@ def build_person_understanding_projection(
     for finding in behavioural_findings:
         if not _belongs_to_person(finding, person_id):
             continue
-        dimensions["mood_behaviour"]["behavioural_findings"].append(
-            _record_ref(finding, "behavioural_finding")
-        )
+        mapped_dimensions = _dimensions_for(finding)
+        if not mapped_dimensions:
+            unclassified.append(_record_ref(finding, "behavioural_finding"))
+            continue
+        for dimension in mapped_dimensions:
+            dimensions[dimension]["behavioural_findings"].append(
+                _record_ref(finding, "behavioural_finding")
+            )
 
     physical_projection = dimensions["physical_condition"]
     physical_projection["wellbeing_intelligence"] = {
