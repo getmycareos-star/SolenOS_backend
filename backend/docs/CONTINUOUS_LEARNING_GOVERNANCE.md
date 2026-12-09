@@ -59,7 +59,7 @@ When consent is withdrawn, delete that caregiver's usage events, feedback, recur
 | Area | Status |
 | --- | --- |
 | Time-based retention purge (`app/services/learning_maintenance.py`) | Implemented and PostgreSQL-tested. Runs only when enabled. |
-| Unattended aggregation | Implemented with a separate `SOLENOS_LEARNING_AGGREGATION_ENABLED` gate and `scripts/run_learning_aggregation.py`. It requires PostgreSQL at the exact Alembic heads and takes the aggregation advisory lock; it does not run retention deletion. Not enabled by this code. |
+| Unattended aggregation | Implemented with a separate `SOLENOS_LEARNING_AGGREGATION_ENABLED` gate and `scripts/run_learning_aggregation.py`. It requires PostgreSQL at the exact Alembic heads, rechecks activation/schema readiness after acquiring the advisory lock, and does not run retention deletion. A Railway cron service may invoke `python scripts/run_learning_aggregation.py` at a bounded cadence (for example, daily); source code does not create or enable that service. Not enabled by this code. |
 | Feedback de-identification (`app/services/learning_deidentification.py`) | Implemented as fail-closed heuristic screening. Not anonymisation. |
 | Experiment lifecycle (`app/services/learning_experiments.py`) | Implemented: immutable baseline, design gates, structured evidence. |
 | Reviewer identity/API credentials | **Implemented on main.** Individually issued high-entropy credentials are stored as SHA-256 hashes, have reviewer IDs, roles, expiry and individual revocation. Read-only credentials cannot mutate review state. Legacy shared env-token authentication is accepted only under `APP_ENV=test`. |
