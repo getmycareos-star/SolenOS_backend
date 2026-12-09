@@ -6,7 +6,7 @@ Unknown subject types remain unclassified instead of being guessed.
 """
 import re
 
-TAXONOMY_VERSION = "personal-monitoring-taxonomy.v3-functional-subjects"
+TAXONOMY_VERSION = "personal-monitoring-taxonomy.v4-personhood-namespaced-fields"
 
 MONITORING_DIMENSIONS = (
     "physical_condition",
