@@ -4624,26 +4624,46 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         compact_personhood[key] = []
                         continue
                     first = rows[0]
+                    attribution = first.get("person_voice_attribution")
+                    source_kind = (
+                        str(attribution.get("source_kind") or "unknown")
+                        if isinstance(attribution, dict) else None
+                    )
                     compact_item = {
                         "record_id": first.get("record_id"),
-                        "content": str(first.get("content") or "")[:80],
+                        "content": (
+                            None if source_kind in {
+                                "direct_expression", "historical_person_statement",
+                                "ai_interpretation",
+                            } else str(first.get("content") or "")[:80]
+                        ),
                         "epistemic_status": first.get("epistemic_status"),
+                        "reporter_attributed": first.get("reporter_attributed") is True,
+                        "information_visibility": first.get("information_visibility"),
+                        "event_time": first.get("event_time"),
+                        "recorded_at": first.get("recorded_at"),
                     }
-                    attribution = first.get("person_voice_attribution")
-                    if key == "voice_and_choice" and isinstance(attribution, dict):
+                    if isinstance(attribution, dict):
+                        voice_fields = (
+                            "category", "source_kind", "contributor_label",
+                            "communication_method", "communication_certainty",
+                            "currentness", "wording_status", "support_used",
+                            "person_expression", "participation", "assent_inferred",
+                            "interpretation_limit",
+                        )
                         compact_item["person_voice_attribution"] = {
                             nested_key: (
                                 str(attribution.get(nested_key) or "")[:80]
                                 if nested_key in {
-                                    "category", "communication_method", "support_used",
+                                    "category", "source_kind", "contributor_label",
+                                    "communication_method", "communication_certainty",
+                                    "currentness", "wording_status", "support_used",
                                     "person_expression", "participation",
+                                    "interpretation_limit",
                                 }
                                 else attribution.get(nested_key)
                             )
-                            for nested_key in (
-                                "category", "communication_method", "support_used",
-                                "person_expression", "participation", "assent_inferred",
-                            )
+                            for nested_key in voice_fields
                             if nested_key in attribution
                         }
                     compact_personhood[key] = [compact_item]
