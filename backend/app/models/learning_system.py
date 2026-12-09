@@ -195,6 +195,8 @@ class LearningChangeExecution(Base):
     release_approved_at = Column(DateTime(timezone=True), nullable=True)
     rollback_status = Column(String(24), nullable=False, default="not_started", server_default="not_started")
     rollback_note = Column(Text, nullable=True)
+    rollback_commit_sha = Column(String(40), nullable=True)
+    rollback_evidence = Column(JSON, nullable=True)
     rollback_recorded_by = Column(String(120), nullable=True)
     rollback_recorded_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
