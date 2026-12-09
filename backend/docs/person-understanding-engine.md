@@ -95,6 +95,11 @@ Person's Voice attribution is retained through the historical projection: direct
 
 It also preserves recorded decisions, linked reported outcomes, follow-up candidates, source relationships, conflicts, missing information, caregiver-impact context, and supervision requirements. A decision is not proof that an action occurred; a reported outcome is not proof of causation or clinical verification.
 
+When the behavioural engine reaches its source-observation cap, the mood/behaviour
+dimension and overall projection are explicitly marked partial. The bounded
+result must not be presented as complete merely because the upstream LCR scan
+completed.
+
 ## Safety and interpretation invariants
 
 - Person scope is inherited from authenticated LCR retrieval; explicit mismatched person IDs are rejected again during composition.
