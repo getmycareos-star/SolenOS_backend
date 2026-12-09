@@ -2354,3 +2354,45 @@ def test_person_understanding_rejects_foreign_top_level_source_projections():
     assert "foreign-history-row-without-person-id" not in str(projection)
     assert "foreign-behaviour" not in str(projection)
     assert "Foreign person's private" not in str(projection)
+
+
+
+def test_ai_person_voice_interpretation_alone_does_not_establish_person_understanding():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "history_coverage": "complete",
+            },
+            "personal_baseline_understanding": {
+                "status": "unknown",
+                "source_coverage": {"baseline_records": "available"},
+            },
+            "evidence": [{
+                "record_id": "ai-only-voice",
+                "person_id": "person-1",
+                "source_type": "assertions",
+                "claim_type": "choice_and_expression",
+                "content": "The person probably prefers to stay at home.",
+                "person_voice_attribution": {
+                    "source_kind": "ai_interpretation",
+                    "person_expression": "The person probably prefers to stay at home.",
+                },
+            }],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert projection["status"] == "unknown"
+    assert projection["quality"]["personhood_record_count"] == 0
+    assert all(
+        dimension["status"] == "unknown"
+        for dimension in projection["dimensions"].values()
+    )
+    ai_voice = projection["personhood"]["voice_and_choice"][0]
+    assert ai_voice["person_voice_attribution"]["wording_status"] == "ai_generated_inference_not_person_expression"
+    assert ai_voice["person_voice_attribution"]["person_expression"] is None
+    assert ai_voice["content"] == ""
