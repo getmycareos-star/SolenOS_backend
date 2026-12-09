@@ -1560,7 +1560,7 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
         "effective_time": effective_time.isoformat(),
     }
     requested = client.post("/api/v1/caregiver/adaptation/respite-requests", headers=headers, json=request_payload)
-    assert requested.status_code == 200, requested.text
+    assert requested.status_code == 201, requested.text
     assert requested.json()["handoff_kind"] == "respite"
     assert requested.json()["support_scope"] == "night_supervision"
     assert requested.json()["planned_duration_hours"] == 8
