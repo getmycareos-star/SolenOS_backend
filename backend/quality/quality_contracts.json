@@ -564,6 +564,7 @@
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
+        "No labelled messy-care benchmark currently establishes domain-classification recall, false assignment rates, or coverage calibration.",
         "Historical PUE snapshots are not persisted; immutable source revision reconstruction remains incomplete.",
         "Caregiver usability and accessibility of the new progressive-disclosure summary require observed testing.",
         "Concurrent corrections, withdrawals, and late-arriving evidence need end-to-end regression coverage."
