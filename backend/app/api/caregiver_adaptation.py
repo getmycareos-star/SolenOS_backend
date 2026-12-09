@@ -1027,6 +1027,12 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         sender = profile_by_id.get(handoff.from_caregiver_id)
         recipient = profile_by_id.get(handoff.to_caregiver_id)
         status = getattr(handoff.acceptance_status, "value", handoff.acceptance_status)
+        is_expired = bool(
+            not handoff.is_completed
+            and handoff.effective_time is not None
+            and handoff.planned_duration_hours is not None
+            and handoff.effective_time + timedelta(hours=handoff.planned_duration_hours) < now
+        )
         respite_requests.append({
             "id": handoff.id,
             "direction": "incoming" if handoff.to_caregiver_id == current_profile.id else "outgoing",
@@ -1037,8 +1043,9 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
             "effective_time": handoff.effective_time.isoformat() if handoff.effective_time else None,
             "status": status,
             "is_completed": bool(handoff.is_completed),
-            "can_respond": handoff.to_caregiver_id == current_profile.id and status == "unconfirmed",
-            "can_complete": handoff.to_caregiver_id == current_profile.id and status == "accepted" and not handoff.is_completed,
+            "is_expired": is_expired,
+            "can_respond": handoff.to_caregiver_id == current_profile.id and status == "unconfirmed" and not is_expired,
+            "can_complete": handoff.to_caregiver_id == current_profile.id and status == "accepted" and not handoff.is_completed and not is_expired,
         })
     items = []
     for appointment in appointments:
