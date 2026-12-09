@@ -2176,6 +2176,7 @@ def test_person_understanding_reports_source_attribution_without_caregiver_ident
                 "person_id": "person-1",
                 "source_type": "caregiver_perspectives",
                 "caregiver_id": "private-caregiver-id",
+                "claim_type": "daily_routines",
                 "field": "person_profile.daily_routines",
                 "content": "Prefers a quiet morning.",
             }],
