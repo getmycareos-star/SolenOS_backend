@@ -303,6 +303,11 @@ def build_person_understanding_projection(
             dimensions[dimension]["preferences"].append(_record_ref(preference, "preference"))
 
     behavioural_findings = _rows(behavioural.get("behavioural_findings"))
+    behavioural_coverage = (
+        behavioural.get("coverage_and_uncertainty")
+        if isinstance(behavioural.get("coverage_and_uncertainty"), dict) else {}
+    )
+    behavioural_history_truncated = behavioural_coverage.get("source_scan_truncated") is True
     for finding in behavioural_findings:
         if not _belongs_to_person(finding, person_id):
             continue
@@ -439,6 +444,14 @@ def build_person_understanding_projection(
         elif not retrieval_complete:
             projection["status"] = "partial"
 
+    if behavioural_history_truncated:
+        mood_projection = dimensions["mood_behaviour"]
+        mood_projection["status"] = "partial"
+        mood_projection["interpretation_limit"] = (
+            "Some behavioural source observations were beyond the analysis limit. "
+            "The patterns shown are incomplete and must not be treated as a complete view."
+        )
+
     if functional_profiles:
         daily_function = dimensions["daily_function_independence"]
         daily_function["status"] = (
@@ -493,8 +506,12 @@ def build_person_understanding_projection(
         )
     )
     global_status = (
-        "available" if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete and any_dimension_data
-        else "unknown" if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+        "available"
+        if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+        and not behavioural_history_truncated and any_dimension_data
+        else "unknown"
+        if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+        and not behavioural_history_truncated
         else "partial"
     )
     return {
@@ -754,6 +771,9 @@ def build_person_understanding_projection(
                 1 for item in dimensions.values() if item.get("status") == "unknown"
             ),
             "baseline_status": baseline_understanding.get("status", "unknown"),
+            "behavioural_history_truncated": behavioural_history_truncated,
+            "behavioural_observation_count": behavioural_coverage.get("source_observation_count"),
+            "eligible_behaviour_observation_count": behavioural_coverage.get("eligible_behaviour_observation_count"),
             "limitations": [
                 str(item)[:400] for item in (
                     historical.get("limitations") or []
