@@ -104,6 +104,10 @@ class CaregiverResponsibilityTimeEstimate(Base):
         ),
         CheckConstraint("allocation_percent IS NULL OR allocation_percent BETWEEN 0 AND 100", name="ck_caregiver_resp_time_allocation_percent"),
         CheckConstraint("report_action = 'report' OR allocation_percent IS NULL", name="ck_caregiver_resp_time_withdrawal_allocation"),
+        CheckConstraint(
+            "intensity_level IS NULL OR intensity_level IN ('low','moderate','high','very_high')",
+            name="ck_caregiver_resp_time_intensity",
+        ),
     )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -114,6 +118,7 @@ class CaregiverResponsibilityTimeEstimate(Base):
     estimated_occurrences_per_week = Column(Numeric(6, 2), nullable=True)
     allocation_percent = Column(Numeric(5, 2), nullable=True)
     supervision_hours_per_week = Column(Numeric(6, 2), nullable=True)
+    intensity_level = Column(String(16), nullable=True)
     timezone = Column(String(64), nullable=False)
     effective_from = Column(DateTime(timezone=True), nullable=False)
     recorded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
