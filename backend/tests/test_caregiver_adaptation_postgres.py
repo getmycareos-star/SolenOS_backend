@@ -894,7 +894,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
                 "event_name": event_name,
                 "workflow": "daily_care",
                 "outcome": "success" if suffix == "complete" else "neutral",
-                "properties": {"task_key": "record_daily_update", "task_instance_id": task_instance, "adaptation_version": 2},
+                "properties": {"task_key": "record_daily_update", "task_instance_id": task_instance, "adaptation_version": 1},
                 "occurred_at": at.isoformat(),
             })
     ingested = client.post(
