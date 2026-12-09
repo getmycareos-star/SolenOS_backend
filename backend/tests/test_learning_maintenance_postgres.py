@@ -1149,3 +1149,28 @@ def test_concurrent_decision_assessments_are_serialized_and_idempotent():
     with SessionLocal() as db:
         assert db.query(LearningDecision).count() == 1
     assert sum(item["created"] for item in results) == 1
+
+
+
+def test_production_direct_proposal_path_requires_accepted_decision_route(reviewer, monkeypatch):
+    client = TestClient(app)
+    _seed_people(client, 5, workflow="documents", name="api_write_failed")
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+    with SessionLocal() as db:
+        aggregate_id = db.query(LearningAggregate).one().id
+        token = "production-decision-reviewer-" + uuid.uuid4().hex
+        db.add(LearningReviewerCredential(
+            reviewer_id="production-reviewer",
+            token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            role="reviewer",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        ))
+        db.commit()
+    monkeypatch.setenv("APP_ENV", "production")
+    response = client.post(
+        "/api/v1/learning/reviewer/improvements",
+        headers={"X-SolenOS-Learning-Reviewer-Token": token},
+        json=_proposal(aggregate_id),
+    )
+    assert response.status_code == 409
+    assert "accepted Improvement Decision" in response.json()["detail"]
