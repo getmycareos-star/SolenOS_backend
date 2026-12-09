@@ -18,7 +18,7 @@ from app.models.caregiver_adaptation import CaregiverAdaptationProfile, Caregive
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff, ResponsibilityGap
-from app.core.caregiver_enums import HandoffAcceptanceStatus, CoverageGapStatus
+from app.core.caregiver_enums import (\n    HandoffAcceptanceStatus, CoverageGapStatus, ResponsibilityStatus,\n    ResponsibilityAcceptanceStatus,\n)
 from app.models.care import Caregiver
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
@@ -606,8 +606,54 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         "pending_outgoing": 0, "pending_incoming": 0,
         "rejected_or_failed": 0, "history_truncated": False,
     }
+    # Count this caregiver's current responsibility assignments separately
+    # from family-wide totals. Assignment counts are not time estimates.
+    responsibility_load = {
+        "in_scope": 0, "explicitly_accepted": 0, "unconfirmed": 0,
+        "inferred_not_accepted": 0, "unknown_acceptance": 0,
+        "joint_assignments": 0, "history_truncated": False,
+        "time_demand": "not_quantified",
+        "time_demand_reason": (
+            "The current responsibility schema has a free-text schedule_pattern "
+            "but no validated structured duration or frequency. No hours are inferred."
+        ),
+    }
     open_coverage_gap_count = 0
     if caregiver_profile is not None:
+        responsibility_rows = db.query(CaregiverResponsibility).filter(
+            CaregiverResponsibility.person_id == person_id,
+            CaregiverResponsibility.caregiver_id == caregiver_profile.id,
+            CaregiverResponsibility.status.in_([
+                ResponsibilityStatus.ACTIVE,
+                ResponsibilityStatus.JOINT,
+                ResponsibilityStatus.TEMPORARY,
+            ]),
+            CaregiverResponsibility.effective_start <= now,
+            or_(
+                CaregiverResponsibility.effective_end.is_(None),
+                CaregiverResponsibility.effective_end > now,
+            ),
+        ).order_by(
+            CaregiverResponsibility.effective_start.desc(),
+            CaregiverResponsibility.id.desc(),
+        ).limit(101).all()
+        responsibility_load["history_truncated"] = len(responsibility_rows) > 100
+        for responsibility in responsibility_rows[:100]:
+            responsibility_load["in_scope"] += 1
+            acceptance = getattr(
+                responsibility.acceptance_status, "value",
+                responsibility.acceptance_status,
+            )
+            if acceptance == ResponsibilityAcceptanceStatus.EXPLICIT.value:
+                responsibility_load["explicitly_accepted"] += 1
+            elif acceptance == ResponsibilityAcceptanceStatus.INFERRED.value:
+                responsibility_load["inferred_not_accepted"] += 1
+            elif acceptance == ResponsibilityAcceptanceStatus.UNCONFIRMED.value:
+                responsibility_load["unconfirmed"] += 1
+            else:
+                responsibility_load["unknown_acceptance"] += 1
+            if responsibility.is_joint:
+                responsibility_load["joint_assignments"] += 1
         handoff_rows = db.query(CaregiverHandoff).filter(
             CaregiverHandoff.person_id == person_id,
             or_(
@@ -639,6 +685,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         ).count()
     assessment["care_coordination"] = {
         "responsibilities": dict(family.get("responsibilities") or {}),
+        "authenticated_caregiver_responsibilities": responsibility_load,
         "availability": dict(family.get("availability") or {}),
         "willingness": dict(family.get("willingness") or {}),
         "handoffs": handoff_counts,
