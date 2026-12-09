@@ -917,6 +917,22 @@ def test_duration_baseline_is_opt_in_and_persisted():
         }]},
     )
     assert forged_version.status_code == 422
+    cross_version_completion = client.post(
+        "/api/v1/learning/usage-events", headers=headers,
+        json={"events": [{
+            "idempotency_key": "cross-version-task-complete-0001",
+            "event_name": "workflow_completed",
+            "workflow": "daily_care",
+            "outcome": "success",
+            "properties": {
+                "task_key": "record_daily_update",
+                "task_instance_id": "cross-version-instance-0001",
+                "adaptation_version": 1,
+            },
+            "occurred_at": (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat(),
+        }]},
+    )
+    assert cross_version_completion.status_code == 200, cross_version_completion.text
     now = datetime.now(timezone.utc)
     measured_events = []
     for index, seconds in enumerate((120, 100, 110)):
@@ -944,6 +960,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
     assert outcome.status_code == 200, outcome.text
     comparison = outcome.json()["duration_comparisons"][0]
     assert comparison["observed_median_seconds"] == 110
+    assert comparison["observed_sample_count"] == 3
     assert comparison["adaptation_version"] == 1
     assert comparison["baseline_adaptation_version"] == 0
     assert comparison["difference_seconds"] == 70
