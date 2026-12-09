@@ -951,6 +951,11 @@ def report_responsibility_time_estimate(
     if payload.estimated_minutes_per_occurrence is None and payload.supervision_hours_per_week is None:
         raise HTTPException(status_code=422, detail="Provide a duration and frequency estimate, or supervision hours.")
     if responsibility.is_joint and payload.estimated_minutes_per_occurrence is not None and payload.allocation_percent is None:
+        raise HTTPException(
+            status_code=422,
+            detail="For a joint responsibility, report the share of task time you personally cover.",
+        )
+    if responsibility.is_joint and payload.estimated_minutes_per_occurrence is not None and payload.allocation_percent is None:
         raise HTTPException(status_code=422, detail="For a shared responsibility, enter the percentage of task time you personally handle.")
     if not responsibility.is_joint and payload.allocation_percent is not None:
         raise HTTPException(status_code=422, detail="A time split is only needed for a shared responsibility.")
