@@ -165,5 +165,32 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
                 row.reviewed_at = None
                 row.decision_note = None
             refreshed += 1
+    # Candidates that have fallen outside the current evidence window are
+    # explicitly marked stale rather than silently remaining in the priority queue.
+    # A decision already linked to a proposal remains historical governance state;
+    # experiment validity is handled by the proposal's own immutable evidence gates.
+    stale_rows = db.query(LearningDecision).filter(
+        LearningDecision.status.in_(("candidate", "accepted", "deferred")),
+        LearningDecision.improvement_id.is_(None),
+    ).all()
+    for row in stale_rows:
+        if row.evidence_snapshot.get("window_end"):
+            try:
+                end = datetime.fromisoformat(row.evidence_snapshot["window_end"].replace("Z", "+00:00"))
+                if end.tzinfo is None:
+                    end = end.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                row.status = "stale"
+                row.decision_note = "Source evidence timestamp is invalid; reassessment required."
+                row.reviewer_id = None
+                row.reviewed_at = now
+                refreshed += 1
+                continue
+            if end < since:
+                row.status = "stale"
+                row.decision_note = "Source evidence is outside the active assessment window."
+                row.reviewer_id = None
+                row.reviewed_at = now
+                refreshed += 1
     db.flush()
     return {"created": created, "refreshed": refreshed, "skipped": skipped}
