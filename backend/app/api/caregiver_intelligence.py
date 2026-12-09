@@ -912,6 +912,18 @@ def reject_handoff(
 def complete_handoff(handoff_id: str, payload: dict, request: Request, db: Session = Depends(get_db)):
     person_id, session_caregiver_id, current_profile = _session_profile(request, db)
     require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
+    candidate = db.query(CaregiverHandoff).filter(
+        CaregiverHandoff.id == handoff_id,
+        CaregiverHandoff.person_id == person_id,
+        CaregiverHandoff.to_caregiver_id == current_profile.id,
+    ).first()
+    if (
+        candidate is not None
+        and candidate.handoff_kind == "respite"
+        and candidate.effective_time is not None
+        and candidate.effective_time > datetime.now(timezone.utc) + timedelta(minutes=15)
+    ):
+        raise HTTPException(status_code=409, detail="Respite support cannot be marked complete before its planned start time.")
     completion_evidence = payload.get("completion_evidence")
     if not isinstance(completion_evidence, str) or not completion_evidence.strip():
         raise HTTPException(status_code=422, detail="Record what was completed before closing this handoff")
