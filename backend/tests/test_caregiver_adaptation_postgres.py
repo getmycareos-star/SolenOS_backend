@@ -1704,6 +1704,10 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert past_request.status_code == 422
 
     with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": session["person"]["id"], "caregiver_id": session["caregiver"]["id"]})
         target_grant = db.query(CaregiverAccessGrant).filter(
             CaregiverAccessGrant.person_id == session["person"]["id"],
             CaregiverAccessGrant.caregiver_id == target_caregiver_id,
