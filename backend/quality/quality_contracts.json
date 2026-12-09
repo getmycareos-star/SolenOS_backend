@@ -767,7 +767,10 @@
         "population_change_does_not_invalidate_decision",
         "unaccepted_decision_creates_proposal",
         "missing_denominator_is_presented_as_failure_rate",
-        "human_correction_is_misclassified_as_proven_ai_failure"
+        "human_correction_is_misclassified_as_proven_ai_failure",
+        "release_authorized_without_implementation",
+        "release_self_approved_by_proposer_or_implementer",
+        "rollback_marked_verified_without_exact_ci_evidence"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -802,6 +805,7 @@
         "backend/tests/test_learning_maintenance_postgres.py::test_k_anonymity_boundary_and_idempotent_recomputation",
         "backend/tests/test_learning_maintenance_postgres.py::test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposal",
         "backend/tests/test_learning_maintenance_postgres.py::test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewer_disposition",
+        "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance",
         "backend/tests/test_learning_maintenance_postgres.py::test_decision_proposal_is_blocked_when_population_digest_changes_without_count_change",
         "backend/tests/test_learning_decision_engine.py::test_decision_assessment_is_deterministic_and_explainable",
         "backend/tests/test_learning_decision_engine.py::test_more_severe_and_broader_signals_rank_above_low_severity_feedback",
@@ -859,6 +863,15 @@
         ],
         "experiment_self_approval": [
           "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement"
+        ],
+        "release_authorized_without_implementation": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
+        "release_self_approved_by_proposer_or_implementer": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
+        "rollback_marked_verified_without_exact_ci_evidence": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
         ],
         "stale_proposal_survives_withdrawal": [
           "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k"
