@@ -7,8 +7,9 @@ from event counts alone.
 from __future__ import annotations
 
 def assess_product_impact(event_name: str, workflow: str, event_count: int, distinct_people: int) -> dict:
-    if event_name.startswith("feedback_"):
-        category = event_name[len("feedback_"):]
+    base_event_name = event_name[len("recurrence_"):] if event_name.startswith("recurrence_") else event_name
+    if base_event_name.startswith("feedback_"):
+        category = base_event_name[len("feedback_"):]
     else:
         category = None
 
@@ -36,7 +37,7 @@ def assess_product_impact(event_name: str, workflow: str, event_count: int, dist
         "help_improve": ("unspecified_feedback", "low", "not_established"),
         "other": ("unspecified_feedback", "low", "not_established"),
     }
-    profile = feedback_profiles.get(category) if category is not None else profiles.get(event_name)
+    profile = feedback_profiles.get(category) if category is not None else profiles.get(base_event_name)
     if profile is None:
         return {
             "potential_consequence": "unclassified",
@@ -52,7 +53,7 @@ def assess_product_impact(event_name: str, workflow: str, event_count: int, dist
     consequence, severity, continuity = profile
     if category in {"difficult", "too_many_questions", "confusing"}:
         burden = "caregiver_reported_feedback_category"
-    elif event_name == "workflow_abandoned":
+    elif base_event_name == "workflow_abandoned":
         burden = "interaction_behavior_proxy_not_self_report"
     else:
         burden = "not_directly_observed"
