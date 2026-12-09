@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core.database import SessionLocal, engine
 from app.models.learning_system import (
     LearningAggregate, LearningImprovement, LearningMaintenanceRun,
-    ProductFeedback, ProductUsageEvent,
+    ProductFeedback, ProductUsageEvent, LearningSignal,
 )
 from app.models.privacy_delivery import AuditLogEvent
 from app.services.continuous_learning import (
@@ -334,6 +334,31 @@ def recompute_learning_aggregates(db, now: datetime | None = None) -> dict[str, 
     ).order_by(wf, ProductFeedback.category).all()
     for workflow, category, count, people, person_ids in feedback:
         event_name = f"feedback_{category}"
+        digest = subject_population_digest(workflow, event_name, window_end, person_ids)
+        invalidated += _upsert_aggregate(db, workflow, event_name, count, people, window_start, window_end, digest)
+        written += 1
+
+    # Promote only k-anonymous recurrence patterns from caregiver-scoped signals.
+    # Individual LearningSignal rows and their event IDs are never exposed here.
+    recurrence = db.query(
+        LearningSignal.workflow,
+        LearningSignal.signal_type,
+        func.sum(LearningSignal.evidence_count),
+        func.count(func.distinct(LearningSignal.person_id)),
+        func.array_agg(func.distinct(LearningSignal.person_id)),
+    ).filter(
+        LearningSignal.created_at >= window_start,
+        LearningSignal.created_at <= window_end,
+        LearningSignal.status.in_(("needs_review", "triaged")),
+    ).group_by(
+        LearningSignal.workflow, LearningSignal.signal_type,
+    ).having(
+        func.count(func.distinct(LearningSignal.person_id)) >= MIN_DISTINCT_PEOPLE,
+    ).order_by(
+        LearningSignal.workflow, LearningSignal.signal_type,
+    ).all()
+    for workflow, signal_type, count, people, person_ids in recurrence:
+        event_name = f"recurrence_{signal_type}"
         digest = subject_population_digest(workflow, event_name, window_end, person_ids)
         invalidated += _upsert_aggregate(db, workflow, event_name, count, people, window_start, window_end, digest)
         written += 1
