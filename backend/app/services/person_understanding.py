@@ -21,14 +21,27 @@ def _rows(value: Any) -> list[dict[str, Any]]:
 
 
 def _belongs_to_person(row: dict[str, Any], person_id: str) -> bool:
+    """Reject explicit cross-person rows; callers must supply already-scoped sources.
+
+    A missing person_id is tolerated only because several canonical LCR source
+    projections omit the redundant foreign key after person-scoped retrieval.
+    """
     row_person_id = row.get("person_id")
     return row_person_id is None or str(row_person_id) == str(person_id)
 
 
+def _rows_for_person(value: Any, person_id: str) -> list[dict[str, Any]]:
+    return [
+        row for row in _rows(value)
+        if _belongs_to_person(row, person_id)
+    ]
+
+
 def _dimensions_for(row: dict[str, Any]) -> list[str]:
+    """Classify from semantic subject/type fields, never opaque record IDs."""
     dimensions: list[str] = []
     for field in (
-        "subject_type", "subject_id", "field", "attribute",
+        "subject_type", "field", "attribute",
         "observation_type", "category", "event_type",
     ):
         value = row.get(field)
@@ -145,11 +158,16 @@ def build_person_understanding_projection(
         "history_complete": False,
         "interpretation_limit": "Structured wellbeing observations were not included in this retrieval.",
     }
-    wellbeing_patterns = _rows(wellbeing.get("patterns"))
-    wellbeing_observations = _rows(wellbeing.get("observations"))
+    wellbeing_patterns = _rows_for_person(wellbeing.get("patterns"), person_id)
+    wellbeing_observations = _rows_for_person(wellbeing.get("observations"), person_id)
+    # A pattern may aggregate source rows. Retain only same-person rows when
+    # the pattern carries explicit record-level lineage.
+    for pattern in wellbeing_patterns:
+        if isinstance(pattern.get("records"), list):
+            pattern["records"] = _rows_for_person(pattern["records"], person_id)
     if str(functional.get("person_id") or "") != str(person_id):
         functional = {}
-    functional_profiles = _rows(functional.get("profiles"))
+    functional_profiles = _rows_for_person(functional.get("profiles"), person_id)
     baseline_understanding = historical.get("personal_baseline_understanding")
     if not isinstance(baseline_understanding, dict):
         baseline_understanding = {}
@@ -499,8 +517,7 @@ def build_person_understanding_projection(
                     "persisted_question": False,
                     "creates_task": False,
                 }
-                for item in (functional.get("caregiver_follow_up_candidates") or [])[:5]
-                if isinstance(item, dict)
+                for item in _rows_for_person(functional.get("caregiver_follow_up_candidates"), person_id)[:5]
             ],
             "follow_up_policy": {
                 "maximum_questions_per_turn": 1,
@@ -509,7 +526,7 @@ def build_person_understanding_projection(
                 "persisted_questions_created": False,
                 "tasks_created": False,
             },
-            "preserved_abilities": _rows(functional.get("preserved_abilities"))[:20],
+            "preserved_abilities": _rows_for_person(functional.get("preserved_abilities"), person_id)[:20],
             "support_implications": (
                 functional.get("support_implications")
                 if isinstance(functional.get("support_implications"), dict) else {}
@@ -537,7 +554,7 @@ def build_person_understanding_projection(
         "health_and_treatment": dimensions["treatment_health"],
         "behavioural_understanding": dimensions["mood_behaviour"],
         "relationships": {
-            "source_relationships": _rows(historical.get("relationships"))[:40],
+            "source_relationships": _rows_for_person(historical.get("relationships"), person_id)[:40],
             "suspected_context_associations": [
                 row for row in _rows(behavioural.get("suspected_context_associations"))
                 if _belongs_to_person(row, person_id)
@@ -554,17 +571,20 @@ def build_person_understanding_projection(
                 historical.get("decision_support", {}).get("status", "unavailable")
                 if isinstance(historical.get("decision_support"), dict) else "unavailable"
             ),
-            "recorded_decisions": _rows(
+            "recorded_decisions": _rows_for_person(
                 (historical.get("decision_support") or {}).get("decisions")
-                if isinstance(historical.get("decision_support"), dict) else []
+                if isinstance(historical.get("decision_support"), dict) else [],
+                person_id,
             )[:30],
-            "reported_outcomes": _rows(
+            "reported_outcomes": _rows_for_person(
                 (historical.get("decision_support") or {}).get("outcomes")
-                if isinstance(historical.get("decision_support"), dict) else []
+                if isinstance(historical.get("decision_support"), dict) else [],
+                person_id,
             )[:40],
-            "follow_up_candidates": _rows(
+            "follow_up_candidates": _rows_for_person(
                 (historical.get("decision_support") or {}).get("follow_up_candidates")
-                if isinstance(historical.get("decision_support"), dict) else []
+                if isinstance(historical.get("decision_support"), dict) else [],
+                person_id,
             )[:20],
             "decision_outcome_interpretation_limit": (
                 (historical.get("decision_support") or {}).get("interpretation_limit")
@@ -583,7 +603,8 @@ def build_person_understanding_projection(
             ],
             "caregiver_context_associations": [
                 row for row in _rows(behavioural.get("suspected_context_associations"))
-                if row.get("context_dimension") in {
+                if _belongs_to_person(row, person_id)
+                and row.get("context_dimension") in {
                     "caregiver_impact", "supervision_requirement", "care_task_difficulty"
                 }
             ][:20],
