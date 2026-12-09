@@ -532,7 +532,9 @@ def qwen_chat(
         "model": model,
         "messages": messages,
         "stream": False,
-        "keep_alive": os.getenv("OLLAMA_KEEP_ALIVE", "30m"),
+        # Request-level keep_alive overrides the Ollama server default.
+        # Keep it aligned with the bounded Railway model-residency policy.
+        "keep_alive": os.getenv("OLLAMA_KEEP_ALIVE", "5m"),
         "options": bounded_options,
     }
     # Qwen 3.x models expose a separate reasoning channel. On CPU-constrained
