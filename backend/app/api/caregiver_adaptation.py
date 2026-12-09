@@ -8,7 +8,7 @@ from typing import Any, Literal
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text, func, or_
 
@@ -96,13 +96,11 @@ class ResponsibilityTimeEstimateInput(BaseModel):
     timezone: str = Field(min_length=1, max_length=64)
     effective_from: datetime | None = None
 
-    @classmethod
-    def validate_pair(cls, values):
-        minutes = values.get("estimated_minutes_per_occurrence")
-        frequency = values.get("estimated_occurrences_per_week")
-        if (minutes is None) != (frequency is None):
+    @model_validator(mode="after")
+    def validate_pair(self):
+        if (self.estimated_minutes_per_occurrence is None) != (self.estimated_occurrences_per_week is None):
             raise ValueError("Duration and weekly frequency must be supplied together.")
-        return values
+        return self
 
 
 class FamilyAvailabilityReportInput(BaseModel):
@@ -623,7 +621,7 @@ def report_responsibility_time_estimate(
     except Exception:
         raise HTTPException(status_code=422, detail="The time zone is not recognised.")
     row = CaregiverResponsibilityTimeEstimate(
-        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=profile.id,
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=session_caregiver_id,
         responsibility_id=responsibility.id, report_action="report",
         estimated_minutes_per_occurrence=payload.estimated_minutes_per_occurrence,
         estimated_occurrences_per_week=payload.estimated_occurrences_per_week,
@@ -670,7 +668,7 @@ def withdraw_responsibility_time_estimate(
     if responsibility is None:
         raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
     row = CaregiverResponsibilityTimeEstimate(
-        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=profile.id,
+        id=str(uuid.uuid4()), person_id=person_id, caregiver_id=session_caregiver_id,
         responsibility_id=responsibility.id, report_action="withdraw",
         timezone=profile.timezone or "UTC", effective_from=datetime.now(timezone.utc),
         provenance="explicit_caregiver_withdrawal",
