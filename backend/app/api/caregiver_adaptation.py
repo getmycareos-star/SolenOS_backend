@@ -1035,7 +1035,6 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
             "support_scope": handoff.support_scope,
             "planned_duration_hours": handoff.planned_duration_hours,
             "effective_time": handoff.effective_time.isoformat() if handoff.effective_time else None,
-            "timezone": handoff.effective_time.tzinfo.tzname(handoff.effective_time) if handoff.effective_time and handoff.effective_time.tzinfo else None,
             "status": status,
             "is_completed": bool(handoff.is_completed),
             "can_respond": handoff.to_caregiver_id == current_profile.id and status == "unconfirmed",
