@@ -62,6 +62,29 @@ def test_retrieval_benchmark_fails_closed_on_missing_source_scan_and_currentness
     assert result["required_source_gaps"] == ["assertions", "corrections"]
 
 
+def test_retrieval_benchmark_checks_dependency_currentness_not_only_display_status():
+    case = {
+        "expected_relevant": [{"source": "assertions", "id": "derived-claim", "relevance": 2}],
+        "must_not_be_current": [{"source": "assertions", "id": "derived-claim"}],
+    }
+    context = {
+        "sources": {
+            "assertions": {
+                "status": "available",
+                "candidate_scan_complete": True,
+                "items": [{
+                    "id": "derived-claim",
+                    "information_status": "historical",
+                    "dependency_currentness": "current",
+                }],
+            }
+        }
+    }
+    result = evaluate_retrieval_case(case, context)
+    assert result["passed"] is False
+    assert result["currentness_leaks"] == [{"source": "assertions", "id": "derived-claim"}]
+
+
 def test_retrieval_metrics_use_graded_relevance_and_penalize_bad_ranking():
     case = {
         "expected_relevant": [
