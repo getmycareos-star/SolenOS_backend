@@ -797,6 +797,11 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         "in_scope": 0, "explicitly_accepted": 0, "unconfirmed": 0,
         "inferred_not_accepted": 0, "unknown_acceptance": 0,
         "joint_assignments": 0, "history_truncated": False,
+        "estimated_responsibilities": 0, "unquantified_responsibilities": 0,
+        "task_time_unquantified_responsibilities": 0,
+        "supervision_unquantified_responsibilities": 0,
+        "known_task_weekly_minutes": 0.0, "known_supervision_hours_weekly": 0.0,
+        "estimate_history_truncated": False,
         "time_demand": "not_quantified",
         "time_demand_reason": (
             "The current responsibility schema has a free-text schedule_pattern "
@@ -857,18 +862,28 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         known_task_minutes = 0.0
         known_supervision_hours = 0.0
         estimated_count = 0
+        task_time_unquantified = 0
+        supervision_unquantified = 0
         for responsibility_id in active_responsibility_ids:
             estimate = latest_estimates.get(responsibility_id)
             if estimate is None or estimate.report_action == "withdraw":
-                responsibility_load["unquantified_responsibilities"] = responsibility_load.get("unquantified_responsibilities", 0) + 1
+                task_time_unquantified += 1
+                supervision_unquantified += 1
                 continue
             estimated_count += 1
             if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None:
                 known_task_minutes += estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week)
+            else:
+                task_time_unquantified += 1
             if estimate.supervision_hours_per_week is not None:
                 known_supervision_hours += float(estimate.supervision_hours_per_week)
+            else:
+                supervision_unquantified += 1
         responsibility_load.update({
             "estimated_responsibilities": estimated_count,
+            "unquantified_responsibilities": task_time_unquantified,
+            "task_time_unquantified_responsibilities": task_time_unquantified,
+            "supervision_unquantified_responsibilities": supervision_unquantified,
             "known_task_weekly_minutes": round(known_task_minutes, 2),
             "known_supervision_hours_weekly": round(known_supervision_hours, 2),
             "estimate_history_truncated": responsibility_load["estimate_history_truncated"],
