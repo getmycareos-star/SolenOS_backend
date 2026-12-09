@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.models.learning_system import LearningAggregate
+from app.models.learning_system import LearningAggregate, ProductUsageEvent
 from app.models.learning_decision import LearningDecision
 from app.services.learning_impact_assessment import assess_product_impact
 from app.services.learning_strategy_engine import propose_strategy_options
@@ -57,7 +57,78 @@ def _profile(event_name: str):
         return _FEEDBACK_PROFILES.get(event_name[len("feedback_"):])
     return _EVENT_PROFILES.get(event_name)
 
-def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) -> dict | None:
+def matched_attempt_metrics(rows, task_key: str) -> dict:
+    """Measure completed task instances with at least one matched failure.
+
+    A task enters the denominator only when a start and terminal event share
+    person, caregiver and task_instance_id. Open/incomplete tasks and orphan
+    failures are excluded. Only aggregate counts leave this function.
+    """
+    instances = {}
+    for person_id, caregiver_id, task_instance_id, event_name in rows:
+        if not person_id or not caregiver_id or not task_instance_id:
+            continue
+        if event_name not in {"workflow_started", "workflow_completed", "save_failed"}:
+            continue
+        key = (str(person_id), str(caregiver_id), str(task_instance_id))
+        state = instances.setdefault(key, {"started": False, "completed": False, "failed": False})
+        if event_name == "workflow_started":
+            state["started"] = True
+        elif event_name == "workflow_completed":
+            state["completed"] = True
+        elif event_name == "save_failed":
+            state["failed"] = True
+
+    terminal = {
+        key: state for key, state in instances.items()
+        if state["started"] and (state["completed"] or state["failed"])
+    }
+    people = {key[0] for key in terminal}
+    denominator = len(terminal)
+    failures = sum(1 for state in terminal.values() if state["failed"])
+    available = len(people) >= MIN_DISTINCT_PEOPLE and denominator > 0
+    return {
+        "available": available,
+        "task_key": task_key,
+        "attempt_count": denominator if available else None,
+        "failed_attempt_task_count": failures if available else None,
+        "distinct_people": len(people),
+        "failure_rate_pct": round((failures / denominator) * 100.0, 2) if available else None,
+        "measurement": "matched_started_and_terminal_task_instances",
+        "unavailable_reason": None if available else (
+            "matched_attempt_population_below_k" if denominator else "no_matched_terminal_attempts"
+        ),
+    }
+
+
+def _matched_attempt_metrics(db: Session, aggregate: LearningAggregate) -> dict | None:
+    """Load only the one currently instrumented task's coarse event tuples."""
+    if aggregate.workflow != "daily_care" or aggregate.event_name != "save_failed":
+        return None
+    task_key = "record_daily_update"
+    task_instance = ProductUsageEvent.properties["task_instance_id"].as_string()
+    task_name = ProductUsageEvent.properties["task_key"].as_string()
+    rows = db.query(
+        ProductUsageEvent.person_id,
+        ProductUsageEvent.caregiver_id,
+        task_instance,
+        ProductUsageEvent.event_name,
+    ).filter(
+        ProductUsageEvent.workflow == aggregate.workflow,
+        ProductUsageEvent.event_name.in_(("workflow_started", "workflow_completed", "save_failed")),
+        ProductUsageEvent.occurred_at >= aggregate.window_start,
+        ProductUsageEvent.occurred_at <= aggregate.window_end,
+        task_name == task_key,
+        task_instance.isnot(None),
+    ).all()
+    return matched_attempt_metrics(rows, task_key)
+
+
+def assess_aggregate(
+    aggregate: LearningAggregate,
+    now: datetime | None = None,
+    attempt_metrics: dict | None = None,
+) -> dict | None:
     """Return an explainable priority assessment; None means not a weakness signal."""
     now = now or datetime.now(timezone.utc)
     if aggregate.distinct_people < MIN_DISTINCT_PEOPLE or aggregate.minimum_subject_threshold < MIN_DISTINCT_PEOPLE:
@@ -86,7 +157,7 @@ def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) 
         "causal_attribution_not_established",
         "event_taxonomy_severity_is_a_review_rubric",
     ]
-    if aggregate.event_name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected", "recurrence_ai_suggestion_corrected", "recurrence_ai_suggestion_rejected", "recurrence_document_review_corrected"}:
+    if aggregate.event_name == "save_failed" and not attempt_metrics.get("available"):\n        gaps.append("attempt_denominator_missing")\n        if attempt_metrics.get("unavailable_reason") == "matched_attempt_population_below_k":\n            gaps.append("matched_attempt_population_below_k")\n    elif aggregate.event_name != "save_failed":\n        gaps.append("attempt_denominator_missing")\n    if aggregate.event_name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected", "recurrence_ai_suggestion_corrected", "recurrence_ai_suggestion_rejected", "recurrence_document_review_corrected"}:
         gaps.append("human_correction_may_be_appropriate_oversight_not_a_product_defect")
     if aggregate.event_name.startswith("recurrence_"):
         gaps.append("derived_from_caregiver_scoped_recurrence_signals_and_may_overlap_usage_event_aggregate")
@@ -116,7 +187,14 @@ def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) 
             "window_end": aggregate.window_end.date().isoformat(),
             "population_digest_present": bool(aggregate.subject_population_digest),
             "source_kind": "caregiver_recurrence_aggregate" if aggregate.event_name.startswith("recurrence_") else "usage_or_feedback_aggregate",
-            "attempt_denominator_available": False,
+            "attempt_denominator_available": bool(attempt_metrics.get("available")),
+            "attempt_count": attempt_metrics.get("attempt_count"),
+            "failed_attempt_task_count": attempt_metrics.get("failed_attempt_task_count"),
+            "failure_rate_pct": attempt_metrics.get("failure_rate_pct"),
+            "attempt_distinct_people": attempt_metrics.get("distinct_people", 0),
+            "attempt_measurement": attempt_metrics.get("measurement"),
+            "attempt_task_key": attempt_metrics.get("task_key"),
+            "attempt_unavailable_reason": attempt_metrics.get("unavailable_reason"),
         },
     }
 
@@ -150,7 +228,7 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
             if (aggregate.workflow, base_event_name) in base_aggregate_keys:
                 skipped += 1
                 continue
-        result = assess_aggregate(aggregate, now)
+        attempt_metrics = _matched_attempt_metrics(db, aggregate)\n        result = assess_aggregate(aggregate, now, attempt_metrics=attempt_metrics)
         if result is None:
             skipped += 1
             continue
