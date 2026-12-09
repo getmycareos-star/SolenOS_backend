@@ -71,6 +71,45 @@ def _enable_improvement_consent(client, created, headers):
     assert response.status_code == 200, response.text
 
 
+
+def test_task_elapsed_time_property_is_allowlisted_and_bounded():
+    client = TestClient(app)
+    created = _session(client, "Task timing test " + uuid.uuid4().hex[:8])
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    _enable_improvement_consent(client, created, headers)
+    task_id = uuid.uuid4().hex
+    now = datetime.now(timezone.utc).isoformat()
+    event = {
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "workflow_completed",
+        "workflow": "appointments",
+        "outcome": "success",
+        "occurred_at": now,
+        "properties": {
+            "task_key": "appointment_action",
+            "task_instance_id": task_id,
+            "task_elapsed_ms": 1800000,
+        },
+    }
+    accepted = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
+    assert accepted.status_code == 200, accepted.text
+    with SessionLocal() as db:
+        stored = db.query(ProductUsageEvent).filter_by(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+            idempotency_key=event["idempotency_key"],
+        ).one()
+        assert stored.properties["task_elapsed_ms"] == 1800000
+
+    invalid = {
+        **event,
+        "idempotency_key": uuid.uuid4().hex,
+        "properties": {**event["properties"], "task_elapsed_ms": 1800001},
+    }
+    rejected = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [invalid]})
+    assert rejected.status_code == 422
+
+
 def test_feedback_is_caregiver_scoped_and_withdrawable():
     client = TestClient(app)
     created = _session(client, "Feedback test " + uuid.uuid4().hex[:8])
