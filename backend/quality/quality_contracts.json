@@ -855,9 +855,7 @@
         "Browser telemetry failure must remain best-effort, but the full set of UI care-operation non-blocking paths is not certified by backend PostgreSQL tests.",
         "The maintenance worker is opt-in (SOLENOS_LEARNING_MAINTENANCE_ENABLED) and is not claimed to be enabled in any deployed environment.",
         "Feedback free-text screening is heuristic risk reduction, not anonymisation; it can miss indirect identifiers and rare narratives.",
-        "Experiment verification evidence is validated for shape and hash-bound to the baseline; the backend does not query GitHub to confirm the commit, workflow run or test outcomes.",
-        "No internal reviewer console and no production telemetry dashboard exist; the reviewer credential is a single shared token, so two-person approval cannot be enforced.",
-        "backend/tests/test_learning_maintenance_postgres.py is not yet wired into the PostgreSQL CI workflow (the push credential lacked workflow permission); it must be added by a maintainer."
+        "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced; the approving reviewer may also verify the experiment.",
       ],
       "verification_state": "partially_mapped"
     },
