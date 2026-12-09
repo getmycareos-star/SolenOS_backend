@@ -795,7 +795,7 @@ def test_companion_blocks_unproven_sleep_trend_without_writing_care_events(monke
     client = setup_client(monkeypatch)
     captured = {}
 
-    def fake_qwen(messages, *, timeout=None, options=None, audit_context=None):
+    def fake_qwen(messages, *, timeout=None, queue_timeout=None, options=None, audit_context=None):
         captured["messages"] = messages
         captured["options"] = options
         return "Poor sleep was reported last night; one report cannot establish a trend."
@@ -1399,7 +1399,7 @@ def test_companion_prompt_prioritizes_direct_answers_and_separates_chat_from_car
     client = setup_client(monkeypatch)
     captured = {}
 
-    def fake_qwen(messages, *, timeout=None, options=None, audit_context=None):
+    def fake_qwen(messages, *, timeout=None, queue_timeout=None, options=None, audit_context=None):
         captured["messages"] = messages
         return "The record has one observation, so there is not enough information to establish a pattern."
 
@@ -1426,7 +1426,7 @@ def test_companion_does_not_use_pretraining_for_unapproved_dementia_education(mo
     client = setup_client(monkeypatch)
     captured = {}
 
-    def fake_qwen(messages, *, timeout=None, options=None, audit_context=None):
+    def fake_qwen(messages, *, timeout=None, queue_timeout=None, options=None, audit_context=None):
         captured["messages"] = messages
         return "SolenOS does not currently have approved information for this topic."
 
