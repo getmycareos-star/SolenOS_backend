@@ -1101,7 +1101,8 @@
         "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_fails_closed_on_missing_source_scan_and_currentness_leak",
         "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_use_graded_relevance_and_penalize_bad_ranking",
         "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_benchmark_rejects_malformed_cases_and_invalid_metrics",
-        "backend/tests/test_retrieval_quality_evaluation.py::test_benchmark_summary_reports_macro_metrics_and_case_failure_rate"
+        "backend/tests/test_retrieval_quality_evaluation.py::test_benchmark_summary_reports_macro_metrics_and_case_failure_rate",
+        "backend/tests/test_unified_lcr_retrieval.py::test_hybrid_retrieval_includes_all_four_persisted_source_pathways"
       ],
       "known_gaps": [
         "A maintained synthetic golden-query corpus has not yet been built from adversarial retrieval scenarios.",
@@ -1110,7 +1111,8 @@
       ],
       "failure_mode_coverage": {
         "missed_relevant_record": [
-          "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_score_actual_ranked_projection_and_complete_sources"
+          "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_score_actual_ranked_projection_and_complete_sources",
+          "backend/tests/test_unified_lcr_retrieval.py::test_hybrid_retrieval_includes_all_four_persisted_source_pathways"
         ],
         "misranked_relevant_record": [
           "backend/tests/test_retrieval_quality_evaluation.py::test_retrieval_metrics_use_graded_relevance_and_penalize_bad_ranking"
