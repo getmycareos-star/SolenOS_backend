@@ -1,5 +1,5 @@
 """Reviewer API for evidence assessment, prioritization and decision governance."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -80,7 +80,7 @@ def list_decisions(
     reviewer_id: str = Depends(_learning_reviewer),
     db: Session = Depends(get_db),
 ):
-    allowed = {"all", "candidate", "accepted", "deferred", "rejected", "proposal_created"}
+    allowed = {"all", "candidate", "accepted", "deferred", "rejected", "proposal_created", "stale"}
     if status not in allowed:
         raise HTTPException(status_code=422, detail="Unsupported decision status filter.")
     limit = max(1, min(int(limit), 200))
@@ -116,7 +116,19 @@ def set_decision_disposition(
     if row is None:
         raise HTTPException(status_code=404, detail="Improvement decision was not found.")
     if row.status != "candidate":
-        raise HTTPException(status_code=409, detail="Only an undecided candidate can receive a reviewer disposition.")
+        raise HTTPException(status_code=409, detail="Only a current undecided candidate can receive a reviewer disposition.")
+    aggregate = db.query(LearningAggregate).filter(
+        LearningAggregate.id == row.aggregate_id,
+        LearningAggregate.distinct_people >= 5,
+        LearningAggregate.minimum_subject_threshold >= 5,
+    ).first()
+    snapshot = row.evidence_snapshot or {}
+    if aggregate is None or aggregate.window_end < datetime.now(timezone.utc) - timedelta(days=30) or (
+        int(snapshot.get("event_count", -1)) != aggregate.event_count
+        or int(snapshot.get("distinct_people", -1)) != aggregate.distinct_people
+        or row.population_digest != aggregate.subject_population_digest
+    ):
+        raise HTTPException(status_code=409, detail="The source evidence changed or expired; reassess before deciding.")
     note = _safe_learning_text(payload.decision_note, "Decision note")
     if not note:
         raise HTTPException(status_code=422, detail="A decision rationale is required.")
