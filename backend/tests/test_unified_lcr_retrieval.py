@@ -4137,8 +4137,9 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
             assert "impact-foreign-dependent" not in str(result)
             assert set(queue) == {"impact-dependent-before", "impact-dependent-after"}
             assert queue["impact-dependent-before"]["review_required"] is True
-            assert queue["impact-dependent-before"]["review_reason"] == "assessment_predates_source_change"
-            assert queue["impact-dependent-after"]["review_required"] is False
+            assert queue["impact-dependent-before"]["review_reason"] == "impact_projection_incomplete"
+            assert queue["impact-dependent-after"]["review_required"] is True
+            assert queue["impact-dependent-after"]["review_reason"] == "impact_projection_incomplete"
             assert queue["impact-dependent-after"]["assessment_after_source_change"] is True
             assert result["review_required_count"] == 2
     finally:
