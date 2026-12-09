@@ -252,7 +252,8 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
             if (aggregate.workflow, base_event_name) in base_aggregate_keys:
                 skipped += 1
                 continue
-        attempt_metrics = _matched_attempt_metrics(db, aggregate)\n        result = assess_aggregate(aggregate, now, attempt_metrics=attempt_metrics)
+        attempt_metrics = _matched_attempt_metrics(db, aggregate)
+        result = assess_aggregate(aggregate, now, attempt_metrics=attempt_metrics)
         if result is None:
             skipped += 1
             continue
