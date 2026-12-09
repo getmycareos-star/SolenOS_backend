@@ -18,8 +18,6 @@ from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverA
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff
 from app.models.care import Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care import Caregiver
-from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.anonymous_session import AnonymousSession
 from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus, HandoffAcceptanceStatus
 from app.models.collaboration import ConsentRecord
