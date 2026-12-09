@@ -33,6 +33,27 @@ def test_unknown_answers_are_not_converted_to_recovery_or_capacity():
     assert result["dimensions"]["sleep"]["status"] == "not_reported"
 
 
+def test_confidence_and_condition_understanding_gaps_are_not_misclassified_as_unsustainable_care():
+    result = build_caregiver_capacity_assessment([
+        event(care_confidence="low", condition_understanding="needs_explanation")
+    ], now=NOW)
+    assert result["state"] == "support_or_information_need_reported"
+    assert set(result["pressure_dimensions"]) == {"care_confidence", "condition_understanding"}
+    assert result["severe_pressure_dimensions"] == []
+    assert result["suggested_next_step"] == (
+        "Offer a clear explanation or answer one care question at a time, if wanted."
+    )
+
+
+def test_persistent_knowledge_gaps_alone_never_create_sustainability_concern():
+    result = build_caregiver_capacity_assessment([
+        event(days_ago=10, care_confidence="low", condition_understanding="needs_explanation"),
+        event(days_ago=1, care_confidence="low", condition_understanding="needs_explanation"),
+    ], now=NOW)
+    assert result["state"] == "support_or_information_need_reported"
+    assert result["persistent_pressure_dimensions"] == ["care_confidence", "condition_understanding"]
+
+
 def test_single_reported_pressure_is_emerging_pressure_not_diagnosis():
     result = build_caregiver_capacity_assessment([
         event(sleep="severely_disrupted")
