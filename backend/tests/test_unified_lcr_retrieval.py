@@ -4354,8 +4354,8 @@ def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(
 
             db.add(EvidenceClaimDependency(
                 id="snapshot-cross-person-edge", person_id=person.id,
-                claim_id=foreign.id, depends_on_claim_id=root.id,
-                dependency_type="derived_from", rationale="Must invalidate snapshot",
+                claim_id=dependent.id, depends_on_claim_id=foreign.id,
+                dependency_type="derived_from", rationale="Must invalidate reachable snapshot",
                 created_by_caregiver_id=caregiver.id,
             ))
             db.flush()
