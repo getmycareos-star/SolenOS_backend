@@ -52,9 +52,13 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
         item["name"] for item in inspector.get_check_constraints("caregiver_appointment_coverage_events")
     }
     assert {"ck_caregiver_appt_coverage_action", "ck_caregiver_appt_coverage_role"} <= appointment_coverage_checks
-    assert "allocation_percent" in {
+    assert {"allocation_percent", "intensity_level"} <= {
         item["name"] for item in inspector.get_columns("caregiver_responsibility_time_estimates")
     }
+    responsibility_time_checks = {
+        item["name"] for item in inspector.get_check_constraints("caregiver_responsibility_time_estimates")
+    }
+    assert "ck_caregiver_resp_time_intensity" in responsibility_time_checks
     adaptation_event_checks = {
         item["name"]: item.get("sqltext", "")
         for item in inspector.get_check_constraints("caregiver_adaptation_events")
@@ -2046,4 +2050,8 @@ def test_joint_responsibility_requires_explicit_personal_time_allocation():
         headers=headers,
     )
     assert assessment.status_code == 200, assessment.text
-    assert assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]["known_task_weekly_minutes"] == 105
+    capacity_load = assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
+    assert capacity_load["known_task_weekly_minutes"] == 105
+    assert capacity_load["reported_intensity_responsibilities"] == 1
+    assert capacity_load["reported_intensity_by_level"]["high"] == 1
+    assert capacity_load["reported_intensity_weekly_task_minutes_by_level"]["high"] == 105
