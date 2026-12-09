@@ -4353,6 +4353,17 @@ def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(
             assert current_impact["review_queue"][0]["review_reason"] == "dependency_snapshot_matches_current_source"
 
             db.add(EvidenceClaimDependency(
+                id="snapshot-unrelated-cross-person-edge", person_id=person.id,
+                claim_id=foreign.id, depends_on_claim_id=foreign.id,
+                dependency_type="derived_from", rationale="Unrelated integrity defect",
+                created_by_caregiver_id=caregiver.id,
+            ))
+            db.flush()
+            unrelated = build_claim_dependency_snapshot(db, person.id, dependent.id)
+            assert unrelated["complete"] is True
+            assert unrelated["invalid_or_cross_person_edge_count"] == 0
+
+            db.add(EvidenceClaimDependency(
                 id="snapshot-cross-person-edge", person_id=person.id,
                 claim_id=dependent.id, depends_on_claim_id=foreign.id,
                 dependency_type="derived_from", rationale="Must invalidate reachable snapshot",
