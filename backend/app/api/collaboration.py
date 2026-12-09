@@ -50,7 +50,7 @@ from app.models.care_continuity import (
     EvidenceObservation,
     CareRecordRelationship,
 )
-from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile, CaregiverResponsibility, CaregiverRole, ResponsibilityGap, CaregiverResponsibilityTimeEstimate
+from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile, CaregiverResponsibility, CaregiverRole, ResponsibilityGap, CaregiverResponsibilityTimeEstimate, CaregiverAppointmentCoverageEvent
 from app.core.caregiver_enums import ResponsibilityStatus, CoverageGapStatus
 from app.api.open_loops import OPEN_STATES
 from app.services.companion_caregiver_context import (
@@ -10139,6 +10139,12 @@ async def companion_message(
     }
     responsibility_gap_rows = []
     gaps_truncated = False
+    appointment_coverage_summary = {
+        "status": "not_available", "appointments_in_window": 0,
+        "assignments_in_scope": 0, "pending": 0, "accepted": 0,
+        "declined": 0, "withdrawn": 0, "completed": 0,
+        "appointments_with_unknown_time": 0, "history_truncated": False,
+    }
     if caregiver_profile is not None:
         active_responsibility_ids = [str(row.id) for row in active_responsibilities]
         if active_responsibility_ids:
@@ -10226,6 +10232,59 @@ async def companion_message(
         gaps_truncated = len(responsibility_gap_rows) > 50
         responsibility_gap_rows = responsibility_gap_rows[:50]
 
+        upcoming_appointments = db.query(Appointment).filter(
+            Appointment.person_id == person_id,
+            Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled", "date_unknown"]),
+            or_(
+                Appointment.scheduled_at.is_(None),
+                Appointment.scheduled_at.between(context_now, context_now + timedelta(days=90)),
+            ),
+        ).order_by(Appointment.scheduled_at.asc().nullslast(), Appointment.id.asc()).limit(51).all()
+        appointment_list_truncated = len(upcoming_appointments) > 50
+        upcoming_appointments = upcoming_appointments[:50]
+        appointment_ids = [row.id for row in upcoming_appointments]
+        coverage_truncated = False
+        if appointment_ids:
+            coverage_ranked = db.query(
+                CaregiverAppointmentCoverageEvent.id.label("coverage_event_id"),
+                func.row_number().over(
+                    partition_by=(
+                        CaregiverAppointmentCoverageEvent.appointment_id,
+                        CaregiverAppointmentCoverageEvent.coverage_role,
+                    ),
+                    order_by=(
+                        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+                        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+                        CaregiverAppointmentCoverageEvent.id.desc(),
+                    ),
+                ).label("position"),
+            ).filter(
+                CaregiverAppointmentCoverageEvent.person_id == person_id,
+                CaregiverAppointmentCoverageEvent.assigned_caregiver_id == caregiver_id,
+                CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids),
+                CaregiverAppointmentCoverageEvent.effective_from <= context_now,
+            ).subquery()
+            coverage_rows = db.query(CaregiverAppointmentCoverageEvent).join(
+                coverage_ranked,
+                CaregiverAppointmentCoverageEvent.id == coverage_ranked.c.coverage_event_id,
+            ).filter(coverage_ranked.c.position == 1).limit(251).all()
+            coverage_truncated = len(coverage_rows) > 250
+            coverage_rows = coverage_rows[:250]
+            unknown_time_ids = set()
+            for coverage in coverage_rows:
+                appointment_coverage_summary["assignments_in_scope"] += 1
+                if coverage.event_action in {"proposed", "accepted", "declined", "withdrawn", "completed"}:
+                    appointment_coverage_summary[coverage.event_action] += 1
+                appointment = next((row for row in upcoming_appointments if row.id == coverage.appointment_id), None)
+                if appointment is not None and appointment.scheduled_at is None:
+                    unknown_time_ids.add(appointment.id)
+            appointment_coverage_summary["appointments_with_unknown_time"] = len(unknown_time_ids)
+        appointment_coverage_summary.update({
+            "status": "available",
+            "appointments_in_window": len(upcoming_appointments),
+            "history_truncated": bool(appointment_list_truncated or coverage_truncated),
+        })
+
     authenticated_session_id = _resolve_anonymous_session_id(
         request, db, person_id, caregiver_id,
     )
@@ -10276,6 +10335,7 @@ async def companion_message(
         gaps_truncated=gaps_truncated,
         caregiver_profile_id=str(caregiver_profile.id) if caregiver_profile is not None else None,
         responsibility_time_summary=responsibility_time_summary,
+        appointment_coverage_summary=appointment_coverage_summary,
         has_prior_conversation=has_prior_conversation,
     )
 
