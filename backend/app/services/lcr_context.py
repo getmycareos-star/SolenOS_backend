@@ -3995,6 +3995,7 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             "retrieval_complete": quality.get("retrieval_complete", False),
             "baseline_retrieval_complete": quality.get("baseline_retrieval_complete", False),
             "baseline_source_status": quality.get("baseline_source_status"),
+            "behavioural_retrieval_complete": quality.get("behavioural_retrieval_complete", False),
             "history_coverage": quality.get("history_coverage"),
             "missing_information_count": quality.get("missing_information_count", 0),
             "conflict_count": quality.get("conflict_count", 0),
@@ -4665,6 +4666,10 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "baseline_source_status": (
                     quality_payload.get("baseline_source_status")
                     if isinstance(quality_payload, dict) else None
+                ),
+                "behavioural_retrieval_complete": (
+                    quality_payload.get("behavioural_retrieval_complete", False)
+                    if isinstance(quality_payload, dict) else False
                 ),
                 "history_coverage": (
                     quality_payload.get("history_coverage")
