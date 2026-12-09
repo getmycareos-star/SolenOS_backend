@@ -203,9 +203,12 @@ def build_caregiver_capacity_assessment(
         latest = observations[-1] if observations else None
         is_pressure = bool(latest and latest[2] in PRESSURE_VALUES[name])
         is_severe = bool(latest and latest[2] in SEVERE_VALUES.get(name, set()))
+        # Repeated historical pressure is not current strain after the caregiver
+        # has explicitly reported a non-pressure state. Persistence therefore
+        # requires the latest effective report to still indicate pressure.
         pressure_observations = [item for item in observations if item[2] in PRESSURE_VALUES[name]]
         distinct_days = {item[0].date() for item in pressure_observations}
-        persistent = len(distinct_days) >= 2 and (
+        persistent = bool(is_pressure) and len(distinct_days) >= 2 and (
             max(item[0] for item in pressure_observations)
             - min(item[0] for item in pressure_observations)
         ) >= timedelta(days=3)
