@@ -743,7 +743,10 @@ def propose_appointment_coverage(
         raise HTTPException(status_code=422, detail="The time zone is not recognised.")
     if payload.effective_from is not None and payload.effective_from.tzinfo is None:
         raise HTTPException(status_code=422, detail="Include a time zone for the effective date.")
-    effective = payload.effective_from.astimezone(timezone.utc) if payload.effective_from else datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    if payload.effective_from is not None and payload.effective_from > now + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="Record the coverage commitment when it is made; use the appointment date for the planned visit.")
+    effective = payload.effective_from.astimezone(timezone.utc) if payload.effective_from else now
     latest = db.query(CaregiverAppointmentCoverageEvent).filter(
         CaregiverAppointmentCoverageEvent.person_id == person_id,
         CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
