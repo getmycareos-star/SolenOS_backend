@@ -823,11 +823,19 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         CaregiverAccessGrant.revoked_at.is_(None),
     ).limit(101).all()
     grants_truncated = len(grants) > 100
+    actor_grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == actor_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).first()
     authorised_session_ids = {
         str(grant.caregiver_id)
         for grant in grants[:100]
         if caregiver_has_permission(grant, "view_lcr")
     }
+    if actor_grant is not None and caregiver_has_permission(actor_grant, "view_lcr"):
+        authorised_session_ids.add(str(actor_id))
     profiles = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id,
         CaregiverProfile.session_caregiver_id.in_(authorised_session_ids or ["__none__"]),
@@ -841,10 +849,9 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         "relationship": (row.relationship or "not_recorded")[:60],
         "is_me": str(row.session_caregiver_id) == str(actor_id),
     } for row in profiles]
-    actor_can_manage_responsibilities = any(
-        str(grant.caregiver_id) == str(actor_id)
-        and caregiver_has_permission(grant, "manage_responsibilities")
-        for grant in grants[:100]
+    actor_can_manage_responsibilities = bool(
+        actor_grant is not None
+        and caregiver_has_permission(actor_grant, "manage_responsibilities")
     )
 
     coverage_rows = db.query(CaregiverAppointmentCoverageEvent).filter(
