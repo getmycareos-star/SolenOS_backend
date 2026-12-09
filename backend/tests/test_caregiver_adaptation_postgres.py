@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -42,10 +43,11 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
                 'caregiver_adaptation_events',
                 'caregiver_adaptation_revisions',
                 'caregiver_availability_reports',
-                'caregiver_workflow_baselines'
+                'caregiver_workflow_baselines',
+                'caregiver_responsibility_time_estimates'
             )
         """)).all()
-        assert len(secured) == 5
+        assert len(secured) == 6
         assert all(row.relrowsecurity and row.relforcerowsecurity for row in secured)
         policies = connection.execute(text("""
             SELECT tablename FROM pg_policies
@@ -55,7 +57,8 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
                 'caregiver_adaptation_events_scope_policy',
                 'caregiver_adaptation_revisions_scope_policy',
                 'caregiver_availability_reports_scope_policy',
-                'caregiver_workflow_baselines_scope_policy'
+                'caregiver_workflow_baselines_scope_policy',
+                'caregiver_responsibility_time_estimates_scope'
             )
         """)).scalars().all()
         assert set(policies) == {
@@ -64,6 +67,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
             "caregiver_adaptation_revisions",
             "caregiver_availability_reports",
             "caregiver_workflow_baselines",
+            "caregiver_responsibility_time_estimates",
         }
 
     suffix = uuid.uuid4().hex[:10]
@@ -896,6 +900,12 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert time_estimate.status_code == 201, time_estimate.text
     assert time_estimate.json()["estimated_weekly_minutes"] == 140
     assert time_estimate.json()["supervision_hours_per_week"] == 4
+    with pytest.raises(DBAPIError):
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE caregiver_responsibility_time_estimates SET provenance = 'tampered' WHERE id = :id"),
+                {"id": time_estimate.json()["id"]},
+            )
     estimate_assessment = client.get(
         "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
     )
