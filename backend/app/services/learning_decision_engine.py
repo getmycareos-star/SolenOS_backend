@@ -225,7 +225,7 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
                 row.reviewed_at = now
                 refreshed += 1
                 continue
-            if end < since:
+            if end.date() < since.date():
                 row.status = "stale"
                 row.decision_note = "Source evidence is outside the active assessment window."
                 row.reviewer_id = None
