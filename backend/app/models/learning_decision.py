@@ -18,7 +18,7 @@ class LearningDecision(Base):
         Index("ix_learning_decisions_aggregate", "aggregate_id"),
         CheckConstraint("priority_score BETWEEN 0 AND 100", name="ck_learning_decision_score"),
         CheckConstraint(
-            "status IN ('candidate','accepted','deferred','rejected','proposal_created')",
+            "status IN ('candidate','accepted','deferred','rejected','proposal_created','stale')",
             name="ck_learning_decision_status",
         ),
     )
