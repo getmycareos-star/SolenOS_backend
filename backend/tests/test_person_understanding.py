@@ -1730,12 +1730,14 @@ def test_companion_person_understanding_quality_keeps_baseline_source_incomplete
             "retrieval_complete": False,
             "baseline_retrieval_complete": False,
             "baseline_source_status": "partial",
+            "behavioural_retrieval_complete": False,
             "history_coverage": "complete",
         },
     })
     assert safe["quality"]["retrieval_complete"] is False
     assert safe["quality"]["baseline_retrieval_complete"] is False
     assert safe["quality"]["baseline_source_status"] == "partial"
+    assert safe["quality"]["behavioural_retrieval_complete"] is False
 
 
 
