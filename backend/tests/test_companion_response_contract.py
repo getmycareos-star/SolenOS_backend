@@ -670,9 +670,27 @@ def test_companion_inference_and_queue_deadlines_fit_the_production_gateway_budg
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "240")
     assert collaboration._companion_inference_timeout_seconds() == 16.0
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "1")
-    assert collaboration._companion_inference_timeout_seconds() == 5.0
+    assert collaboration._companion_inference_timeout_seconds() == 1.0
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "not-a-number")
     assert collaboration._companion_inference_timeout_seconds() == 16.0
+
+    monkeypatch.delenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", raising=False)
+    assert collaboration._companion_request_budget_seconds() == 22.0
+    monkeypatch.setenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", "90")
+    assert collaboration._companion_request_budget_seconds() == 22.0
+    monkeypatch.setenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", "invalid")
+    assert collaboration._companion_request_budget_seconds() == 22.0
+
+    # An early request can use the normal inference allowance while retaining
+    # a four-second reserve for fallback, persistence and response delivery.
+    monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 0.0)
+    deadlines = collaboration._companion_inference_deadlines(0.0)
+    assert deadlines == (16.0, 2.5)
+
+    # If retrieval has consumed the synchronous request budget, do not start
+    # a model call that will outlive the Netlify request.
+    monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 20.5)
+    assert collaboration._companion_inference_deadlines(0.0) is None
 
     captured = {}
     monkeypatch.setenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "77")
@@ -692,10 +710,12 @@ def test_companion_inference_and_queue_deadlines_fit_the_production_gateway_budg
         "http://ollama.internal",
         "qwen-test",
         [{"role": "user", "content": "What changed?"}],
+        timeout_seconds=4.0,
+        queue_timeout_seconds=0.75,
     )
     assert reply == "bounded reply"
-    assert captured["timeout"] == 16.0
-    assert captured["queue_timeout"] == 2.5
+    assert captured["timeout"] == 4.0
+    assert captured["queue_timeout"] == 0.75
 
 
 def test_medication_dose_recall_directly_retrieves_person_scoped_report_and_evidence(monkeypatch):
