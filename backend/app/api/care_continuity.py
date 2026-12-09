@@ -1652,6 +1652,7 @@ def get_claim_downstream_impact(
     ]
     entity_table_by_type = {
         "care_assertion": "care_assertions",
+        "care_fact": "care_facts",
         "evidence": "evidence",
         "handoff_draft": "handoff_drafts",
         "care_event": "care_events",
