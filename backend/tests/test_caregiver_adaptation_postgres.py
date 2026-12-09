@@ -978,3 +978,27 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert {item["id"] for item in history.json()["items"]} >= {
         report_id, correction.json()["id"], withdrawal.json()["id"],
     }
+
+    # Dedicated capacity history must not be crowded out by unrelated adaptation
+    # feedback and must retain the bounded correction chain needed by the UI.
+    client.post(
+        "/api/v1/caregiver/adaptation/events",
+        headers=first_headers,
+        json={
+            "event_type": "adaptation_feedback",
+            "source": "caregiver_report",
+            "event_data": {"usefulness": "helpful"},
+        },
+    )
+    capacity_history = client.get(
+        "/api/v1/caregiver/adaptation/events?limit=250&event_type=capacity_check_in",
+        headers=first_headers,
+    )
+    assert capacity_history.status_code == 200, capacity_history.text
+    assert capacity_history.json()["items"]
+    assert all(item["event_type"] == "capacity_check_in" for item in capacity_history.json()["items"])
+    invalid_filter = client.get(
+        "/api/v1/caregiver/adaptation/events?event_type=unknown_event",
+        headers=first_headers,
+    )
+    assert invalid_filter.status_code == 422
