@@ -70,3 +70,35 @@ def test_typed_dependency_impact_external_integrity_failure_fails_closed():
     )
     assert result["impact_complete"] is False
     assert result["impacted_records"] == []
+
+
+def test_typed_dependency_impact_diamond_is_not_misclassified_as_cycle():
+    rows = [
+        edge("root-a", "appointment_workspace_record", "a", "prepared_from", "care_assertion", "root"),
+        edge("root-b", "care_decision", "b", "informed_by", "care_assertion", "root"),
+        edge("a-handoff", "handoff_draft", "h", "summarizes", "appointment_workspace_record", "a"),
+        edge("b-handoff", "handoff_draft", "h", "summarizes", "care_decision", "b"),
+    ]
+    result = build_typed_record_dependency_impact(rows, "care_assertion", "root")
+    assert result["impact_complete"] is True
+    assert result["cycle_detected"] is False
+    assert result["impacted_record_count"] == 3
+    shared = next(
+        item for item in result["impacted_records"]
+        if item["record_type"] == "handoff_draft"
+    )
+    assert shared["record_id"] == "h"
+    assert shared["minimum_depth"] == 2
+    assert shared["dependency_path"][0] == {
+        "record_type": "care_assertion", "record_id": "root",
+    }
+
+
+def test_typed_dependency_impact_self_loop_is_cycle():
+    rows = [
+        edge("root-a", "appointment", "a", "depends_on", "care_assertion", "root"),
+        edge("a-a", "appointment", "a", "derived_from", "appointment", "a"),
+    ]
+    result = build_typed_record_dependency_impact(rows, "care_assertion", "root")
+    assert result["cycle_detected"] is True
+    assert result["impact_complete"] is False
