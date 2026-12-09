@@ -39,11 +39,6 @@ def upgrade():
         ),
     )
     op.create_index("ix_learning_decisions_priority", "learning_decisions", ["status", "priority_score"])
-    op.create_foreign_key(
-        "fk_learning_improvement_source_decision",
-        "learning_improvements", "learning_decisions",
-        ["source_decision_id"], ["id"], ondelete="SET NULL",
-    ) if False else None
     op.add_column("learning_improvements", sa.Column("source_decision_id", sa.String(length=36), nullable=True))
     op.create_foreign_key(
         "fk_learning_improvement_source_decision",
