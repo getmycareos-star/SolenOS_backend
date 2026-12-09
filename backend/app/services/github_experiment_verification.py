@@ -6,6 +6,8 @@ missing artifacts, stale/mismatched SHAs, unsuccessful jobs or test outcomes.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import io
 import json
 import os
@@ -112,6 +114,14 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
     )
     if contract_registry.get("sha") != TRUSTED_CONTRACT_REGISTRY_BLOB_SHA:
         raise GitHubEvidenceError("The quality-contract registry at this commit is not the pinned trusted version.")
+    encoded_registry = contract_registry.get("content")
+    if not isinstance(encoded_registry, str):
+        raise GitHubEvidenceError("GitHub did not return the pinned quality-contract registry content.")
+    try:
+        registry_bytes = base64.b64decode(encoded_registry, validate=False)
+    except (ValueError, TypeError) as exc:
+        raise GitHubEvidenceError("The pinned quality-contract registry content is not valid base64.") from exc
+    registry_sha256 = hashlib.sha256(registry_bytes).hexdigest()
     if run.get("head_branch") != "main" or run.get("event") not in {"push", "workflow_dispatch"}:
         raise GitHubEvidenceError("Evidence must come from a main-branch backend validation run.")
     if run.get("head_sha") != evidence.commit_sha:
@@ -175,6 +185,8 @@ def verify_github_actions_evidence(evidence, required_test_ids: list[str]) -> di
         raise GitHubEvidenceError("The test report is not bound to this exact workflow run and commit.")
     if report.get("overall_result") != "passed":
         raise GitHubEvidenceError("The exact-commit quality test report is not fully passing.")
+    if report.get("quality_contract_register_sha256") != registry_sha256:
+        raise GitHubEvidenceError("The test report was generated from a different quality-contract registry.")
 
     results = report.get("test_results")
     expected_nodeids = report.get("expected_nodeids")
