@@ -1005,6 +1005,13 @@ def create_improvement_execution_plan(
         raise HTTPException(status_code=404, detail="Improvement proposal was not found.")
     if improvement.status != "verified":
         raise HTTPException(status_code=409, detail="An execution plan requires a verified improvement experiment.")
+    stored_evidence = improvement.verification_evidence or {}
+    if (
+        not improvement.verified_at
+        or not stored_evidence.get("commit_sha")
+        or not (stored_evidence.get("github_verification") or {}).get("verified")
+    ):
+        raise HTTPException(status_code=409, detail="A verified improvement requires persisted exact-commit GitHub evidence before execution planning.")
     if db.query(LearningChangeExecution.id).filter_by(improvement_id=improvement_id).first():
         raise HTTPException(status_code=409, detail="An execution plan already exists for this improvement.")
     verified_tests = {
