@@ -70,7 +70,7 @@ def evaluate_retrieval_case(
     if not isinstance(sources, dict):
         raise ValueError("retrieval context must contain a sources object")
 
-    ranked: list[tuple[tuple[str, str], dict[str, Any]]] = []
+    ranked_by_source: dict[str, list[dict[str, Any]]] = {}
     observed: set[tuple[str, str]] = set()
     for source_name, source in sources.items():
         if not isinstance(source, dict):
@@ -78,6 +78,7 @@ def evaluate_retrieval_case(
         items = source.get("items") or []
         if not isinstance(items, list):
             continue
+        ranked_items = []
         for item in items:
             if not isinstance(item, dict) or not item.get("id"):
                 continue
@@ -85,20 +86,54 @@ def evaluate_retrieval_case(
             if key in observed:
                 continue
             observed.add(key)
-            ranked.append((key, item))
+            ranked_items.append(item)
+        ranked_by_source[str(source_name)] = ranked_items
 
-    top = ranked[:k]
-    top_keys = [key for key, _ in top]
-    top_relevant = [expected[key] for key in top_keys if key in expected]
-    relevant_total = len(expected)
-    precision = len(top_relevant) / k
-    recall = len(top_relevant) / relevant_total if relevant_total else 1.0
-    first_rank = next((index + 1 for index, key in enumerate(top_keys) if key in expected), None)
-    reciprocal_rank = 1.0 / first_rank if first_rank else 0.0
-    ideal = sorted(expected.values(), reverse=True)[:k]
-    actual_grades = [expected.get(key, 0) for key in top_keys]
-    ideal_dcg = _dcg(ideal)
-    ndcg = _dcg(actual_grades) / ideal_dcg if ideal_dcg else 1.0
+    # build_lcr_context ranks within each source family; it does not define a
+    # cross-source global ranking. Score each expected source independently,
+    # then macro-average so a large source family cannot dominate the result.
+    expected_sources = sorted({source for source, _ in expected})
+    per_source = []
+    for source_name in expected_sources:
+        source_expected = {
+            record_id: grade for (name, record_id), grade in expected.items()
+            if name == source_name
+        }
+        top_items = ranked_by_source.get(source_name, [])[:k]
+        top_ids = [str(item.get("id")) for item in top_items]
+        relevant_grades = [source_expected[item_id] for item_id in top_ids if item_id in source_expected]
+        relevant_total = len(source_expected)
+        precision = len(relevant_grades) / k
+        recall = len(relevant_grades) / relevant_total if relevant_total else 1.0
+        first_rank = next((index + 1 for index, item_id in enumerate(top_ids) if item_id in source_expected), None)
+        reciprocal_rank = 1.0 / first_rank if first_rank else 0.0
+        ideal = sorted(source_expected.values(), reverse=True)[:k]
+        actual_grades = [source_expected.get(item_id, 0) for item_id in top_ids]
+        ideal_dcg = _dcg(ideal)
+        ndcg = _dcg(actual_grades) / ideal_dcg if ideal_dcg else 1.0
+        per_source.append({
+            "source": source_name,
+            "precision_at_k": precision,
+            "recall_at_k": recall,
+            "reciprocal_rank": reciprocal_rank,
+            "ndcg_at_k": ndcg,
+        })
+
+    def macro(metric: str) -> float:
+        return sum(row[metric] for row in per_source) / len(per_source) if per_source else 1.0
+
+    metrics = {
+        "precision_at_k": macro("precision_at_k"),
+        "recall_at_k": macro("recall_at_k"),
+        "reciprocal_rank": macro("reciprocal_rank"),
+        "ndcg_at_k": macro("ndcg_at_k"),
+    }
+    ranked = [
+        (key, item)
+        for source_name, items in ranked_by_source.items()
+        for item in items
+        for key in [(_record_key(source_name, item["id"]))]
+    ]
 
     required_sources = case.get("required_sources") or []
     if not isinstance(required_sources, list):
