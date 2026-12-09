@@ -201,6 +201,7 @@ def build_person_understanding_projection(
     behavioral_intelligence: dict[str, Any] | None = None,
     functional_independence: dict[str, Any] | None = None,
     wellbeing_intelligence: dict[str, Any] | None = None,
+    caregiver_id: str | None = None,
 ) -> dict[str, Any]:
     """Compose the existing evidence-grounded projections into seven dimensions.
 
@@ -486,6 +487,8 @@ def build_person_understanding_projection(
     }
     dependency_version_vector = {
         "person_understanding_engine": ENGINE_VERSION,
+        "person_scope_sha256": _component_sha256({"person_id": str(person_id)}),
+        "caregiver_scope_sha256": _component_sha256({"caregiver_id": str(caregiver_id or "unbound")}),
         "historical_algorithm": source_snapshot.get("algorithm_version"),
         "historical_source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
         "historical_projection_sha256": _component_sha256(historical),
