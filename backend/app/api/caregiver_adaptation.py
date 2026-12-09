@@ -760,6 +760,46 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
                 responsibility_load["unknown_acceptance"] += 1
             if responsibility.is_joint:
                 responsibility_load["joint_assignments"] += 1
+        active_responsibility_ids = {row.id for row in responsibility_rows[:100]}
+        estimate_rows = db.query(CaregiverResponsibilityTimeEstimate).filter(
+            CaregiverResponsibilityTimeEstimate.person_id == person_id,
+            CaregiverResponsibilityTimeEstimate.caregiver_id == caregiver_id,
+            CaregiverResponsibilityTimeEstimate.responsibility_id.in_(active_responsibility_ids or ["__none__"]),
+            CaregiverResponsibilityTimeEstimate.effective_from <= now,
+        ).order_by(
+            CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
+            CaregiverResponsibilityTimeEstimate.id.desc(),
+        ).limit(501).all()
+        responsibility_load["estimate_history_truncated"] = len(estimate_rows) > 500
+        latest_estimates = {}
+        for estimate in estimate_rows[:500]:
+            if estimate.responsibility_id not in latest_estimates:
+                latest_estimates[estimate.responsibility_id] = estimate
+        known_task_minutes = 0.0
+        known_supervision_hours = 0.0
+        estimated_count = 0
+        for responsibility_id in active_responsibility_ids:
+            estimate = latest_estimates.get(responsibility_id)
+            if estimate is None or estimate.report_action == "withdraw":
+                responsibility_load["unquantified_responsibilities"] = responsibility_load.get("unquantified_responsibilities", 0) + 1
+                continue
+            estimated_count += 1
+            if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None:
+                known_task_minutes += estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week)
+            if estimate.supervision_hours_per_week is not None:
+                known_supervision_hours += float(estimate.supervision_hours_per_week)
+        responsibility_load.update({
+            "estimated_responsibilities": estimated_count,
+            "known_task_weekly_minutes": round(known_task_minutes, 2),
+            "known_supervision_hours_weekly": round(known_supervision_hours, 2),
+            "estimate_history_truncated": responsibility_load["estimate_history_truncated"],
+            "time_demand": "caregiver_reported_partial_estimate" if estimated_count else "not_quantified",
+            "time_demand_reason": (
+                "These are caregiver-entered estimates, not observed durations. "
+                "Supervision hours are reported separately and are not added to task minutes. "
+                "Overlapping tasks and joint-care allocation are not inferred."
+            ),
+        })
         handoff_rows = db.query(CaregiverHandoff).filter(
             CaregiverHandoff.person_id == person_id,
             or_(
