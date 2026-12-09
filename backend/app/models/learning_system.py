@@ -170,7 +170,7 @@ class LearningChangeExecution(Base):
             name="ck_learning_change_execution_class",
         ),
         CheckConstraint(
-            "release_status IN ('not_authorized','authorized','rollback_required','rolled_back')",
+            "release_status IN ('not_authorized','authorized','deployment_reported','rollback_required','rolled_back')",
             name="ck_learning_change_execution_release_status",
         ),
         CheckConstraint(
@@ -193,6 +193,10 @@ class LearningChangeExecution(Base):
     release_status = Column(String(24), nullable=False, default="not_authorized", server_default="not_authorized")
     release_approved_by = Column(String(120), nullable=True)
     release_approved_at = Column(DateTime(timezone=True), nullable=True)
+    release_deployment_ref = Column(String(180), nullable=True)
+    release_environment = Column(String(24), nullable=True)
+    release_recorded_by = Column(String(120), nullable=True)
+    release_recorded_at = Column(DateTime(timezone=True), nullable=True)
     rollback_status = Column(String(24), nullable=False, default="not_started", server_default="not_started")
     rollback_note = Column(Text, nullable=True)
     rollback_commit_sha = Column(String(40), nullable=True)
