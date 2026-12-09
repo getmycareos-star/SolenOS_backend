@@ -6,6 +6,7 @@ Requires a migrated PostgreSQL DATABASE_URL (no SQLite fallback, no mocks of the
 import os
 import hashlib
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -26,6 +27,7 @@ from app.models.improvement_training_example import ImprovementTrainingExample
 from app.models.learning_decision import LearningDecision
 from app.models.privacy_delivery import AuditLogEvent
 from app.services import learning_maintenance as maint
+from app.services.learning_decision_engine import assess_learning_decisions
 from app.services.learning_deidentification import screen_feedback_detail
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
@@ -1075,3 +1077,22 @@ def test_decision_proposal_is_blocked_when_population_digest_changes_without_cou
         json=_proposal(decision["aggregate_id"]),
     )
     assert response.status_code == 409, response.text
+
+
+
+def test_concurrent_decision_assessments_are_serialized_and_idempotent():
+    client = TestClient(app)
+    _seed_people(client, 6, workflow="documents", name="api_write_failed")
+    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+
+    def assess_once():
+        with SessionLocal() as db:
+            counts = assess_learning_decisions(db)
+            db.commit()
+            return counts
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: assess_once(), range(2)))
+    with SessionLocal() as db:
+        assert db.query(LearningDecision).count() == 1
+    assert sum(item["created"] for item in results) == 1
