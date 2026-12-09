@@ -464,6 +464,27 @@ def build_person_understanding_projection(
             "The patterns shown are incomplete and must not be treated as a complete view."
         )
 
+    personhood_categories = {
+        "identity_individuality", "daily_routines", "personal_priorities",
+        "decision_participation",
+    }
+    personhood_source_types = {
+        "caregiver_contexts", "caregiver_perspectives",
+        "assertions", "evidence_observations", "caregiver_observations",
+    }
+    personhood_record_ids = {
+        str(row.get("record_id") or row.get("id") or "")
+        for row in _rows_for_person(historical.get("evidence"), person_id)
+        if (
+            _personhood_category(row) in personhood_categories
+            or isinstance(row.get("person_voice_attribution"), dict)
+            or row.get("source_type") in personhood_source_types
+        )
+        and (row.get("record_id") or row.get("id"))
+    }
+    personhood_record_count = len(personhood_record_ids)
+    any_dimension_data = any_dimension_data or personhood_record_count > 0
+
     if functional_profiles:
         daily_function = dimensions["daily_function_independence"]
         daily_function["status"] = (
@@ -789,6 +810,7 @@ def build_person_understanding_projection(
             "baseline_status": baseline_understanding.get("status", "unknown"),
             "behavioural_history_truncated": behavioural_history_truncated,
             "behavioural_observation_count": behavioural_coverage.get("source_observation_count"),
+            "personhood_record_count": personhood_record_count,
             "eligible_behaviour_observation_count": behavioural_coverage.get("eligible_behaviour_observation_count"),
             "limitations": [
                 str(item)[:400] for item in (
