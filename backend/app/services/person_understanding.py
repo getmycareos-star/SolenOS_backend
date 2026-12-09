@@ -70,22 +70,54 @@ def _person_voice_attribution(row: dict[str, Any]) -> dict[str, Any] | None:
         return None
     allowed = {
         "category", "source_kind", "contributor_label", "communication_method",
-        "support_used", "record_kind", "decision_under_consideration",
+        "support_used", "communication_certainty", "record_kind", "decision_under_consideration",
         "decision_context", "participation", "person_expression", "outcome",
         "relationship_to_wishes", "rationale", "unresolved_questions",
         "assent_inferred", "interpretation_limit",
     }
     attribution = {key: value for key, value in raw.items() if key in allowed}
-    if not attribution.get("source_kind"):
-        attribution["source_kind"] = "unknown"
-    if attribution.get("source_kind") != "direct_expression":
-        attribution["person_expression"] = None
+    source_kind = str(attribution.get("source_kind") or "unknown").strip().casefold()
+    supported_source_kinds = {
+        "direct_expression",
+        "historical_person_statement",
+        "caregiver_observation",
+        "third_party_report",
+        "professional_documentation",
+        "ai_interpretation",
+        "unknown",
+    }
+    if source_kind not in supported_source_kinds:
+        source_kind = "unknown"
+    attribution["source_kind"] = source_kind
     attribution["currentness"] = "not_established"
-    attribution["wording_status"] = "not_verified_verbatim"
-    attribution.setdefault(
-        "interpretation_limit",
-        "This is source-attributed Person's Voice information, not proof of current wishes, consent or agreement.",
-    )
+    if source_kind == "historical_person_statement":
+        # Preserve the earlier words, but never present them as current wishes.
+        attribution["wording_status"] = "historical_person_words_not_independently_verified"
+        attribution["currentness"] = "historical_not_current"
+        attribution.setdefault(
+            "interpretation_limit",
+            "These are words attributed to the person at an earlier time. They are not automatically current wishes, and exact wording is not independently verified.",
+        )
+    elif source_kind == "direct_expression":
+        attribution["wording_status"] = "not_verified_verbatim"
+        attribution.setdefault(
+            "interpretation_limit",
+            "This is a source-attributed direct expression. Its currentness and exact wording are not independently verified.",
+        )
+    elif source_kind == "ai_interpretation":
+        attribution["person_expression"] = None
+        attribution["wording_status"] = "ai_generated_inference_not_person_expression"
+        attribution.setdefault(
+            "interpretation_limit",
+            "This is an AI-generated interpretation awaiting caregiver review. It is not the person's expression or an established wish.",
+        )
+    else:
+        attribution["person_expression"] = None
+        attribution["wording_status"] = "not_verified_verbatim"
+        attribution.setdefault(
+            "interpretation_limit",
+            "This is source-attributed Person's Voice information, not proof of current wishes, consent or agreement.",
+        )
     return attribution
 
 
