@@ -1017,6 +1017,10 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert estimate_load["estimated_responsibilities"] == 1
     assert estimate_load["known_task_weekly_minutes"] == 140
     assert estimate_load["known_supervision_hours_weekly"] == 4
+    demand_reconciliation = estimate_assessment.json()["care_demand_reconciliation"]
+    assert demand_reconciliation["scope"] == "authenticated_caregiver_only"
+    assert demand_reconciliation["explicitly_accepted_responsibilities"] == 2
+    assert demand_reconciliation["potential_mismatch"] is True
 
     cross_scope_estimate = client.post(
         f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates",
