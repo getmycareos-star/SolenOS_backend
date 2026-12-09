@@ -1155,6 +1155,8 @@ class CompanionCreate(BaseModel):
 class ClientRuntimeErrorReport(BaseModel):
     """Allowlisted browser failure metadata; never accepts message, stack, URL or care data."""
 
+    model_config = {"extra": "forbid"}
+
     client_event_id: str = Field(min_length=36, max_length=36, pattern=r"^[0-9a-fA-F-]{36}$")
     error_kind: Literal["react_boundary", "global_error", "unhandled_rejection", "window_error"]
     error_name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$")
