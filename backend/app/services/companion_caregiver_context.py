@@ -431,7 +431,7 @@ def _caregiver_demand_reconciliation(
                 "outgoing_accepted": 0, "outgoing_completed_reported": 0,
                 "incoming_pending": 0, "incoming_accepted": 0,
                 "incoming_completed_reported": 0, "declined": 0,
-                "history_truncated": True,
+                "expired_uncompleted": 0, "history_truncated": True,
             }
         ),
         "declined_appointment_coverage": declined_appointment_coverage,
@@ -692,7 +692,7 @@ def build_companion_caregiver_context(
                 "outgoing_accepted": 0, "outgoing_completed_reported": 0,
                 "incoming_pending": 0, "incoming_accepted": 0,
                 "incoming_completed_reported": 0, "declined": 0,
-                "history_truncated": True,
+                "expired_uncompleted": 0, "history_truncated": True,
             }
         ),
         "caregiver_responsibility_time_summary": (
