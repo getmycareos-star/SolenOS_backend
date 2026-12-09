@@ -773,7 +773,11 @@
         "rollback_marked_verified_without_exact_ci_evidence",
         "rollback_started_before_deployment_reported",
         "deployment_reported_by_approver_or_implementer",
-        "deployment_commit_differs_from_authorized_commit"
+        "deployment_commit_differs_from_authorized_commit",
+        "unmet_success_criteria_marked_verified",
+        "missing_success_metric_marked_verified",
+        "potential_impact_claimed_as_observed_harm",
+        "decision_assessment_race_creates_duplicate_decisions"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -815,7 +819,13 @@
         "backend/tests/test_learning_decision_engine.py::test_successful_or_unclassified_events_do_not_become_weaknesses",
         "backend/tests/test_learning_decision_engine.py::test_sub_k_or_stale_evidence_is_not_assessed",
         "backend/tests/test_learning_decision_engine.py::test_human_correction_is_not_misrepresented_as_proven_ai_failure",
-        "backend/tests/test_learning_decision_engine.py::test_assessment_explicitly_discloses_missing_denominators_and_causality"
+        "backend/tests/test_learning_decision_engine.py::test_assessment_explicitly_discloses_missing_denominators_and_causality",
+        "backend/tests/test_learning_maintenance_postgres.py::test_concurrent_decision_assessments_are_serialized_and_idempotent",
+        "backend/tests/test_learning_decision_engine.py::test_success_criteria_require_measured_change_and_fail_closed",
+        "backend/tests/test_learning_decision_engine.py::test_absolute_success_criteria_require_present_numeric_metrics",
+        "backend/tests/test_learning_decision_engine.py::test_impact_assessment_separates_potential_continuity_consequence_from_observed_outcome",
+        "backend/tests/test_learning_decision_engine.py::test_impact_assessment_labels_caregiver_reported_burden_without_claiming_causality",
+        "backend/tests/test_learning_decision_engine.py::test_ai_correction_is_not_misreported_as_measured_caregiver_harm"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -911,6 +921,20 @@
         ],
         "human_correction_is_misclassified_as_proven_ai_failure": [
           "backend/tests/test_learning_decision_engine.py::test_human_correction_is_not_misrepresented_as_proven_ai_failure"
+        ],
+        "unmet_success_criteria_marked_verified": [
+          "backend/tests/test_learning_decision_engine.py::test_success_criteria_require_measured_change_and_fail_closed"
+        ],
+        "missing_success_metric_marked_verified": [
+          "backend/tests/test_learning_decision_engine.py::test_absolute_success_criteria_require_present_numeric_metrics"
+        ],
+        "potential_impact_claimed_as_observed_harm": [
+          "backend/tests/test_learning_decision_engine.py::test_impact_assessment_separates_potential_continuity_consequence_from_observed_outcome",
+          "backend/tests/test_learning_decision_engine.py::test_impact_assessment_labels_caregiver_reported_burden_without_claiming_causality",
+          "backend/tests/test_learning_decision_engine.py::test_ai_correction_is_not_misreported_as_measured_caregiver_harm"
+        ],
+        "decision_assessment_race_creates_duplicate_decisions": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_concurrent_decision_assessments_are_serialized_and_idempotent"
         ]
       },
       "uncovered_failure_modes": [
