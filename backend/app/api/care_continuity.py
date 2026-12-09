@@ -1644,8 +1644,7 @@ def get_claim_downstream_impact(
     }
     relevant_invalid_claim_edges = [
         edge for edge in invalid_claim_edges
-        if str(edge.claim_id) in reachable_claim_ids
-        or str(edge.depends_on_claim_id) in reachable_claim_ids
+        if str(edge.depends_on_claim_id) in reachable_claim_ids
     ]
     invalid_edge_count = len(relevant_invalid_claim_edges)
     if invalid_edge_count:
