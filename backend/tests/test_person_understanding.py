@@ -73,6 +73,12 @@ def test_person_understanding_composes_seven_dimensions_without_guessing_unknown
     assert result["dimensions"]["daily_function_independence"]["personal_baselines"][0]["record_id"] == "baseline-dressing"
     assert result["dimensions"]["daily_function_independence"]["personal_baselines"][0]["content"] == "independent"
     assert result["dimensions"]["daily_function_independence"]["baseline_status"] == "established"
+    established_baseline = result["dimensions"]["daily_function_independence"]["personal_baselines"][0]
+    assert established_baseline["baseline_state"] == "established"
+    assert established_baseline["coverage_status"] == "covered"
+    assert established_baseline["history_completeness"] == "complete"
+    assert established_baseline["state_value"] == "independent"
+    assert established_baseline["source_record_ids"] == ["event-1", "event-2"]
     assert result["dimensions"]["daily_function_independence"]["baseline_candidates_pending_review"][0]["record_id"] == "baseline-candidate"
     assert result["dimensions"]["physical_condition"]["caregiver_designated_baselines"][0]["record_id"] == "baseline-sleep"
     assert result["dimensions"]["mobility"]["changes"][0]["record_id"] == "fall-change"
