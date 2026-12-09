@@ -1663,6 +1663,16 @@ def test_person_understanding_dependency_version_vector_is_deterministic_and_con
     assert first_manifest["snapshot_kind"] == "ephemeral_retrieval_version_vector"
     assert first_manifest["status"] == "complete"
     assert first_manifest["dependency_snapshot_sha256"] == second["dependency_manifest"]["dependency_snapshot_sha256"]
+    other_caregiver = build_person_understanding_projection(
+        **{**kwargs, "caregiver_id": "caregiver-2"}
+    )
+    other_person = build_person_understanding_projection(
+        **{**kwargs, "person_id": "person-2"}
+    )
+    assert other_caregiver["dependency_manifest"]["dependency_snapshot_sha256"] != first_manifest["dependency_snapshot_sha256"]
+    assert other_person["dependency_manifest"]["dependency_snapshot_sha256"] != first_manifest["dependency_snapshot_sha256"]
+    assert "caregiver-2" not in str(other_caregiver["dependency_manifest"])
+    assert "person-2" not in str(other_person["dependency_manifest"])
     assert first_manifest["historical_sources"]["assertions"]["sha256"] == "b" * 64
     assert "PRIVATE CARE DETAIL" not in str(first_manifest)
     assert "private-id" not in str(first_manifest)
