@@ -59,3 +59,14 @@ def test_aggregation_requires_explicit_opt_in_and_current_migration_heads(monkey
     monkeypatch.setenv("SOLENOS_LEARNING_AGGREGATION_ENABLED", "true")
     monkeypatch.setattr(maintenance, "_database_at_repository_migration_heads", lambda: False)
     assert maintenance.aggregation_runtime_ready() is False
+
+
+
+def test_scheduled_maintenance_requires_exact_database_name_confirmation(monkeypatch):
+    monkeypatch.delenv("SOLENOS_LEARNING_MAINTENANCE_DATABASE_NAME", raising=False)
+    monkeypatch.setattr(maintenance, "_current_database_name", lambda: "solenos_test")
+    assert maintenance.maintenance_database_name_confirmation() == (False, "solenos_test", None)
+    monkeypatch.setenv("SOLENOS_LEARNING_MAINTENANCE_DATABASE_NAME", "solenos_test")
+    assert maintenance.maintenance_database_name_confirmation() == (True, "solenos_test", "solenos_test")
+    monkeypatch.setenv("SOLENOS_LEARNING_MAINTENANCE_DATABASE_NAME", "solenos_production")
+    assert maintenance.maintenance_database_name_confirmation() == (False, "solenos_test", "solenos_production")
