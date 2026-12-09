@@ -666,6 +666,18 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
         aggregate_id = db.query(LearningAggregate).one().id
     base = "/api/v1/learning/reviewer/improvements"
 
+    # Reviewer-authored narratives and metric labels cannot turn governance rows into clinical notes.
+    unsafe_hypothesis = client.post(
+        base, headers=reviewer,
+        json=_proposal(aggregate_id, hypothesis="The person was diagnosed with dementia and needs more help."),
+    )
+    assert unsafe_hypothesis.status_code == 422
+    unsafe_metric = client.post(
+        base, headers=reviewer,
+        json=_proposal(aggregate_id, baseline_metrics={"case_note": "The patient takes 10mg of medication."}),
+    )
+    assert unsafe_metric.status_code == 422
+
     # An incomplete design cannot be approved.
     incomplete = client.post(base, headers=reviewer, json=_proposal(aggregate_id, owner=None, guardrails={}))
     assert incomplete.status_code == 201
@@ -691,6 +703,14 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
 
     metrics = {"save_failure_rate_pct": 3, "error_rate_pct": 4, "failure_rate_pct": 6}
     note = "Measured against the immutable baseline."
+    # Sensitive reviewer narratives are rejected before the verifier is called.
+    unsafe_note = client.patch(
+        f"{base}/{pid}", headers=reviewer,
+        json={"status": "verified", "result_metrics": metrics,
+              "verification_note": "The person was diagnosed with dementia.",
+              "verification_evidence": _evidence()},
+    )
+    assert unsafe_note.status_code == 422
     # Free-form artifact strings are not evidence.
     assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": metrics,
         "verification_note": note, "verification_artifact_ref": "trust me"}).status_code == 422
