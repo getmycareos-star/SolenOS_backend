@@ -105,3 +105,8 @@ The production `/conversation/message` route now queries the authenticated careg
 ## Verification status
 
 The repository contains focused unit tests and static frontend assertions for the new behavior. Those tests have not been executed in this implementation session. No PostgreSQL test result, migration result, deployment result, or real-model validation is claimed.
+
+
+### Workload intensity extension
+
+Responsibility time reports now accept an optional caregiver-selected intensity level (low, moderate, high, or very_high). The value is stored with the immutable report history, constrained in PostgreSQL, returned by the responsibility estimate endpoint, and aggregated in capacity intelligence. Weekly task minutes are grouped by reported level only when the joint allocation is explicit. The system does not convert intensity into a clinical severity rating, multiply minutes by arbitrary weights, or infer intensity from activity. A missing intensity remains unknown.
