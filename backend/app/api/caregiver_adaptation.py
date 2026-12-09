@@ -18,7 +18,10 @@ from app.models.caregiver_adaptation import CaregiverAdaptationProfile, Caregive
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff, ResponsibilityGap
-from app.core.caregiver_enums import (\n    HandoffAcceptanceStatus, CoverageGapStatus, ResponsibilityStatus,\n    ResponsibilityAcceptanceStatus,\n)
+from app.core.caregiver_enums import (
+    HandoffAcceptanceStatus, CoverageGapStatus, ResponsibilityStatus,
+    ResponsibilityAcceptanceStatus,
+)
 from app.models.care import Caregiver
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
