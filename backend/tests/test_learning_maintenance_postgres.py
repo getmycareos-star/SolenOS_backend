@@ -931,6 +931,18 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
     assert authorized.json()["release_status"] == "authorized"
     assert authorized.json()["deployment_performed"] is False
 
+    premature_rollback = client.patch(f"{base}/rollback", headers=reviewer, json={
+        "status": "required", "note": "Post-release regression requires the approved rollback procedure."
+    })
+    assert premature_rollback.status_code == 409
+
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "independent-deployment-operator")
+    release_record = client.post(f"{base}/release-record", headers=reviewer, json={
+        "commit_sha": SHA, "environment": "production", "deployment_ref": "railway:deployment-12345"
+    })
+    assert release_record.status_code == 200, release_record.text
+    assert release_record.json()["deployment_independently_verified"] is False
+
     required = client.patch(f"{base}/rollback", headers=reviewer, json={
         "status": "required", "note": "Post-release regression requires the approved rollback procedure."
     })
