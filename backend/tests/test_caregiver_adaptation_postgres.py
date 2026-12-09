@@ -36,6 +36,10 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert inspector.has_table("caregiver_workflow_baselines")
     assert inspector.has_table("caregiver_responsibility_time_estimates")
     assert inspector.has_table("caregiver_appointment_coverage_events")
+    handoff_columns = {item["name"] for item in inspector.get_columns("caregiver_handoffs")}
+    assert {"handoff_kind", "support_scope", "planned_duration_hours"} <= handoff_columns
+    handoff_checks = {item["name"] for item in inspector.get_check_constraints("caregiver_handoffs")}
+    assert {"ck_caregiver_handoff_kind", "ck_caregiver_handoff_respite_fields"} <= handoff_checks
     appointment_coverage_checks = {
         item["name"] for item in inspector.get_check_constraints("caregiver_appointment_coverage_events")
     }
