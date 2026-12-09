@@ -90,7 +90,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             "lifecycle_status", "outcome_status",
             "decision_link_status", "is_intended_outcome", "epistemic_status", "information_status",
             "information_visibility", "is_promoted_to_shared",
-            "reported_by", "event_time", "recorded_at", "baseline_state",
+            "reporter_attributed", "event_time", "recorded_at", "baseline_state",
             "state_value", "coverage_status", "history_completeness",
             "confidence", "observation_density", "analysis_version", "is_active",
             "window_start", "window_end", "event_count", "frequency_per_period",
