@@ -2120,6 +2120,22 @@ def test_unavailable_behavioural_source_prevents_available_person_understanding(
     assert projection["quality"]["behavioural_retrieval_complete"] is False
     assert projection["dependency_manifest"]["status"] == "partial"
 
+    missing_status = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+        },
+        behavioral_intelligence={},
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert missing_status["status"] == "partial"
+    assert missing_status["quality"]["behavioural_retrieval_complete"] is False
 
 
 def test_companion_safe_person_voice_keeps_historical_and_ai_interpretation_labels():
