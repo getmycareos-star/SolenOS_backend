@@ -18,6 +18,8 @@ from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverA
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 from app.models.care import Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
+from app.models.care import Caregiver
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.anonymous_session import AnonymousSession
 from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 from app.models.collaboration import ConsentRecord
@@ -1503,6 +1505,92 @@ def test_joint_responsibility_partner_can_report_and_withdraw_own_share():
         if row["responsibility_id"] == responsibility_id
     )
     assert item_after_withdrawal["estimate_status"] == "withdrawn"
+
+
+def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_accepts():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Respite recipient", "caregiver_name": "Respite requester"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    target_caregiver_id = str(uuid.uuid4())
+    target_profile_id = str(uuid.uuid4())
+    with Session() as db:
+        db.add(Caregiver(
+            id=target_caregiver_id,
+            person_id=session["person"]["id"],
+            name="Backup caregiver",
+            relationship="family",
+            timezone="America/Chicago",
+        ))
+        db.flush()
+        db.add(CaregiverProfile(
+            id=target_profile_id,
+            person_id=session["person"]["id"],
+            session_caregiver_id=target_caregiver_id,
+            name="Backup caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            id=str(uuid.uuid4()),
+            person_id=session["person"]["id"],
+            caregiver_id=target_caregiver_id,
+            caregiver_profile_id=target_profile_id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            can_manage_members=False,
+            permissions=["view_lcr", "manage_handoffs"],
+            granted_by_caregiver_id=session["caregiver"]["id"],
+        ))
+        db.commit()
+
+    effective_time = datetime.now(timezone.utc) + timedelta(days=2)
+    request_payload = {
+        "from_caregiver_id": session["caregiver"]["profile_id"],
+        "to_caregiver_id": target_profile_id,
+        "person_id": session["person"]["id"],
+        "responsibility_type": "respite_support",
+        "handoff_kind": "respite",
+        "support_scope": "night_supervision",
+        "planned_duration_hours": 8,
+        "scope": "night_supervision",
+        "effective_time": effective_time.isoformat(),
+        "provenance": "caregiver_capacity_respite_request",
+    }
+    requested = client.post("/api/v1/caregiver-handoffs", headers=headers, json=request_payload)
+    assert requested.status_code == 200, requested.text
+    assert requested.json()["handoff_kind"] == "respite"
+    assert requested.json()["support_scope"] == "night_supervision"
+    assert requested.json()["planned_duration_hours"] == 8
+    assert requested.json()["acceptance_status"] == "unconfirmed"
+    assert requested.json()["context"].startswith("Caregiver-requested temporary respite support.")
+
+    coordination = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
+        headers=headers,
+    )
+    assert coordination.status_code == 200, coordination.text
+    respite = next(row for row in coordination.json()["respite_requests"] if row["id"] == requested.json()["id"])
+    assert respite["direction"] == "outgoing"
+    assert respite["status"] == "unconfirmed"
+    assert respite["planned_duration_hours"] == 8
+    assert respite["can_respond"] is False
+    assert respite["is_completed"] is False
+
+    self_request = client.post(
+        "/api/v1/caregiver-handoffs",
+        headers=headers,
+        json={
+            **request_payload,
+            "to_caregiver_id": session["caregiver"]["profile_id"],
+        },
+    )
+    assert self_request.status_code == 422
 
 
 def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptance():
