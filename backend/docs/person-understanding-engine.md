@@ -109,6 +109,19 @@ It also preserves recorded decisions, linked reported outcomes, follow-up candid
 
 ## Current verification coverage
 
+The projection now applies a second person-scope check to explicit person IDs across
+nested decision, outcome, relationship, functional, wellbeing, and behavioural
+collections. Opaque subject IDs are not used to assign a monitoring dimension.
+Person's Voice distinguishes direct expression, historical person statements,
+and AI-generated interpretation; historical words are retained as historical,
+while AI interpretation is never emitted as the person's own expression.
+
+Each projection also carries a privacy-preserving, deterministic dependency
+version vector over the historical, functional, wellbeing, and behavioural
+inputs. It contains hashes and source status/count metadata, not care text or
+source record IDs. This vector is ephemeral for the retrieval run: it is not a
+persisted immutable snapshot and cannot reconstruct source history.
+
 Relevant implementation and tests:
 
 - `backend/app/services/person_understanding.py`
