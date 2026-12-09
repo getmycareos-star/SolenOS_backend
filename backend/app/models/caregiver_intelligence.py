@@ -122,6 +122,16 @@ class CaregiverResponsibilityTimeEstimate(Base):
 
 class CaregiverAppointmentCoverageEvent(Base):
     __tablename__ = "caregiver_appointment_coverage_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_action IN ('proposed','accepted','declined','withdrawn','completed')",
+            name="ck_caregiver_appt_coverage_action",
+        ),
+        CheckConstraint(
+            "coverage_role IN ('attend','transport','preparation','follow_up','supervision')",
+            name="ck_caregiver_appt_coverage_role",
+        ),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
     appointment_id = Column(String, ForeignKey("appointments.id", ondelete="CASCADE"), nullable=False, index=True)
