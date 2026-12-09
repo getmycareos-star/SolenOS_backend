@@ -1025,7 +1025,7 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert estimate_load["known_task_weekly_minutes"] == 224
     assert estimate_load["known_supervision_hours_weekly"] == 4
     demand_reconciliation = estimate_assessment.json()["care_demand_reconciliation"]
-    assert demand_reconciliation["scope"] == "authenticated_caregiver_only"
+    assert demand_reconciliation["scope"] == "caregiver_scoped_reports_plus_person_level_coordination"
     assert demand_reconciliation["explicitly_accepted_responsibilities"] == 2
     assert demand_reconciliation["potential_mismatch"] is True
 
@@ -1361,6 +1361,9 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     assert pending_capacity.status_code == 200
     assert pending_capacity.json()["care_coordination"]["appointment_coverage"]["pending"] == 1
     assert pending_capacity.json()["care_coordination"]["appointment_coverage"]["accepted"] == 0
+    pending_demand = pending_capacity.json()["care_demand_reconciliation"]
+    assert pending_demand["pending_appointment_coverage"] == 1
+    assert pending_demand["unresolved_coverage_signal"] is True
     pending_coordination = client.get(
         "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
         headers=headers,
@@ -1382,6 +1385,8 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     appointment_summary = capacity.json()["care_coordination"]["appointment_coverage"]
     assert appointment_summary["accepted"] == 1
     assert appointment_summary["pending"] == 0
+    accepted_demand = capacity.json()["care_demand_reconciliation"]
+    assert accepted_demand["accepted_appointment_coverage_count_as_demand"] == 1
     assert appointment_summary["appointments_with_unknown_time"] == 1
     accepted_coordination = client.get(
         "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
