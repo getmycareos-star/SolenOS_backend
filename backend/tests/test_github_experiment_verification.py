@@ -78,6 +78,9 @@ def _api_responses():
             "content": base64.b64encode(_registry_content()).decode("ascii"),
             "encoding": "base64",
         },
+        {"sha": "3d3b245bbf074f705ad4d9fa2f0c8a7530a750df"},
+        {"sha": "2efeb1ed1a1c7913125d5a8599f8d45fa0c90bc4"},
+        {"sha": "9f8ced812f2700d8e9e5ec74e428be2eb56008f6"},
         {"jobs": [{
             "name": "test", "status": "completed", "conclusion": "success",
             "head_sha": "a" * 40,
