@@ -809,10 +809,12 @@ def test_duration_baselines_require_consent_and_are_caregiver_scoped():
     saved = client.post("/api/v1/caregiver/adaptation/duration-baselines", headers=headers, json=payload)
     assert saved.status_code == 201, saved.text
     assert saved.json()["baseline_seconds"] == 180
+    assert saved.json()["adaptation_version"] == 0
     listed = client.get("/api/v1/caregiver/adaptation/duration-baselines", headers=headers)
     assert listed.status_code == 200, listed.text
     assert listed.json()["items"][0]["task_key"] == "record_daily_update"
     assert listed.json()["items"][0]["baseline_method"] == "timed_observation"
+    assert listed.json()["items"][0]["adaptation_version"] == 0
 
 
 
@@ -843,6 +845,31 @@ def test_duration_baseline_is_opt_in_and_persisted():
     saved = client.post("/api/v1/caregiver/adaptation/duration-baselines", headers=headers, json=payload)
     assert saved.status_code == 201, saved.text
     now = datetime.now(timezone.utc)
+    pre_change_events = []
+    for index, seconds in enumerate((90, 95, 100)):
+        task_instance = "baseline-version-instance-" + str(index).zfill(4)
+        start = now - timedelta(minutes=30 - index * 4)
+        for event_name, suffix, at in (
+            ("workflow_started", "start", start),
+            ("workflow_completed", "complete", start + timedelta(seconds=seconds)),
+        ):
+            pre_change_events.append({
+                "idempotency_key": "baseline-version-" + str(index) + "-" + suffix,
+                "event_name": event_name,
+                "workflow": "daily_care",
+                "outcome": "success" if suffix == "complete" else "neutral",
+                "properties": {"task_key": "record_daily_update", "task_instance_id": task_instance, "adaptation_version": 0},
+                "occurred_at": at.isoformat(),
+            })
+    pre_change_ingested = client.post(
+        "/api/v1/learning/usage-events", headers=headers,
+        json={"events": pre_change_events},
+    )
+    assert pre_change_ingested.status_code == 200, pre_change_ingested.text
+    pre_change_outcome = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
+    assert pre_change_outcome.status_code == 200, pre_change_outcome.text
+    assert pre_change_outcome.json()["duration_comparisons"] == []
+
     measured_events = []
     for index, seconds in enumerate((120, 100, 110)):
         task_instance = "baseline-instance-" + str(index).zfill(4)
@@ -870,6 +897,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
     comparison = outcome.json()["duration_comparisons"][0]
     assert comparison["observed_median_seconds"] == 110
     assert comparison["adaptation_version"] == 2
+    assert comparison["baseline_adaptation_version"] == 0
     assert comparison["difference_seconds"] == 70
     listed = client.get("/api/v1/caregiver/adaptation/duration-baselines", headers=headers)
     assert listed.status_code == 200, listed.text
