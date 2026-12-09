@@ -729,6 +729,13 @@ def create_learning_improvement(
     reviewer_id: str = Depends(_learning_reviewer_writer),
     db: Session = Depends(get_db),
 ):
+    # Preserve the legacy direct path for isolated historical tests only.
+    # Production proposals must originate from an accepted, evidence-ranked decision.
+    if os.getenv("APP_ENV", "").strip().lower() != "test":
+        raise HTTPException(
+            status_code=409,
+            detail="Create improvement proposals from an accepted Improvement Decision.",
+        )
     aggregate = _qualifying_aggregate(db, payload.aggregate_id)
     if aggregate is None:
         raise HTTPException(status_code=404, detail="A qualifying aggregate learning signal was not found.")
