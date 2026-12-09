@@ -135,6 +135,7 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
                 priority_band=result["priority_band"],
                 weakness_type=result["weakness_type"],
                 evidence_quality=result["evidence_quality"],
+                population_digest=aggregate.subject_population_digest,
                 dimensions={k: result[k] for k in ("severity_rubric", "recurrence_points", "breadth_points")},
                 evidence_snapshot=snapshot,
                 evidence_gaps=result["evidence_gaps"],
@@ -144,7 +145,7 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
             db.add(row)
             created += 1
         else:
-            evidence_changed = row.evidence_snapshot != snapshot
+            evidence_changed = (row.evidence_snapshot != snapshot or row.population_digest != aggregate.subject_population_digest)
             if evidence_changed and row.improvement_id:
                 # A decision linked to an experiment is immutable history; never
                 # rewrite its evidence underneath the proposal.
