@@ -47,11 +47,15 @@ def build_claim_dependency_snapshot(
             CareAssertion.id.in_(list(referenced or {"__none__"})),
         ).all()
     }
-    invalid_edges = [
-        edge for edge in edges
-        if str(edge.claim_id) not in existing or str(edge.depends_on_claim_id) not in existing
-    ]
-    valid_edges = [edge for edge in edges if edge not in invalid_edges]
+    invalid_edges_by_dependent = defaultdict(list)
+    valid_edges = []
+    for edge in edges:
+        dependent_id = str(edge.claim_id)
+        prerequisite_id = str(edge.depends_on_claim_id)
+        if dependent_id not in existing or prerequisite_id not in existing:
+            invalid_edges_by_dependent[dependent_id].append(edge)
+            continue
+        valid_edges.append(edge)
     adjacency = defaultdict(list)
     for edge in valid_edges:
         adjacency[str(edge.claim_id)].append(str(edge.depends_on_claim_id))
@@ -63,9 +67,11 @@ def build_claim_dependency_snapshot(
     depth_limited = False
     node_limited = False
     cycle_detected = False
+    relevant_invalid_edge_count = 0
     dependencies = set()
     while queue:
         current, depth = queue.popleft()
+        relevant_invalid_edge_count += len(invalid_edges_by_dependent.get(current, []))
         prerequisites = adjacency.get(current, [])
         if prerequisites and depth >= max_depth:
             depth_limited = True
@@ -120,7 +126,7 @@ def build_claim_dependency_snapshot(
         })
 
     complete = not (
-        edge_truncated or invalid_edges or depth_limited or node_limited
+        edge_truncated or relevant_invalid_edge_count > 0 or depth_limited or node_limited
         or cycle_detected or missing
     )
     return {
@@ -129,7 +135,7 @@ def build_claim_dependency_snapshot(
         "captured_at": datetime.now(timezone.utc).isoformat(),
         "complete": complete,
         "edge_count_examined": len(edges),
-        "invalid_or_cross_person_edge_count": len(invalid_edges),
+        "invalid_or_cross_person_edge_count": relevant_invalid_edge_count,
         "edge_limit_reached": edge_truncated,
         "node_limit_reached": node_limited,
         "depth_limit_reached": depth_limited,
