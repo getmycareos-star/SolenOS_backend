@@ -528,7 +528,9 @@
         "historical_person_words_presented_as_current_wishes",
         "ai_interpretation_presented_as_person_expression",
         "dependency_fingerprint_ignores_source_correction",
-        "truncated_behavioural_history_misrepresented_as_complete"
+        "truncated_behavioural_history_misrepresented_as_complete",
+        "raw_caregiver_identifiers_exposed_to_companion",
+        "canonical_dimension_mapping_regression"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -620,6 +622,12 @@
         ],
         "pending_baseline_promoted_without_review": [
           "backend/tests/test_person_understanding.py::test_person_understanding_composes_seven_dimensions_without_guessing_unknown_subjects"
+        ],
+        "raw_caregiver_identifiers_exposed_to_companion": [
+          "backend/tests/test_person_understanding.py::test_companion_person_understanding_does_not_expose_raw_caregiver_identifiers"
+        ],
+        "canonical_dimension_mapping_regression": [
+          "backend/tests/test_person_understanding.py::test_labelled_person_understanding_domain_assignment_benchmark"
         ]
       },
       "uncovered_failure_modes": []
