@@ -196,7 +196,7 @@ class FeedbackReviewInput(BaseModel):
 class ImprovementDesign(BaseModel):
     """Experiment design fields; all required before approval, bounded scalars only."""
     model_config = ConfigDict(extra="forbid")
-    owner: Optional[str] = Field(default=None, min_length=2, max_length=120, pattern=r"^[A-Za-z0-9_.@:\- ]+$")
+    owner: Optional[str] = Field(default=None, min_length=2, max_length=80, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,79}$")
     test_window_start: Optional[datetime] = None
     test_window_end: Optional[datetime] = None
     cohort: dict[str, Any] = Field(default_factory=dict)
@@ -218,7 +218,10 @@ class ImprovementUpdateInput(BaseModel):
     status: str
     result_metrics: dict[str, Any] = Field(default_factory=dict)
     verification_note: Optional[str] = Field(default=None, max_length=500)
-    verification_artifact_ref: Optional[str] = Field(default=None, max_length=255)
+    verification_artifact_ref: Optional[str] = Field(
+        default=None, max_length=255,
+        pattern=r"^(?:https://github\.com/getmycareos-star/SolenOS_backend/actions/runs/[0-9]{1,13}|solenos-quality-contract-tests-[0-9a-f]{40})$",
+    )
     verification_evidence: Optional[VerificationEvidence] = None
 
     @field_validator("status")
