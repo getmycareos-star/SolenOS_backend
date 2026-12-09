@@ -30,12 +30,22 @@ def upgrade():
         "caregiver_responsibility_time_estimates",
         "allocation_percent IS NULL OR allocation_percent BETWEEN 0 AND 100",
     )
+    op.create_check_constraint(
+        "ck_caregiver_resp_time_withdrawal_allocation",
+        "caregiver_responsibility_time_estimates",
+        "report_action = 'report' OR allocation_percent IS NULL",
+    )
 
 
 def downgrade():
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
         raise RuntimeError("Joint caregiver workload allocation requires PostgreSQL.")
+    op.drop_constraint(
+        "ck_caregiver_resp_time_withdrawal_allocation",
+        "caregiver_responsibility_time_estimates",
+        type_="check",
+    )
     op.drop_constraint(
         "ck_caregiver_resp_time_allocation_percent",
         "caregiver_responsibility_time_estimates",
