@@ -224,6 +224,7 @@ def test_demand_reconciliation_distinguishes_handoff_acceptance_and_open_coverag
     assert result["accepted_or_executed_handoffs"] == 2
     assert result["accepted_outgoing_handoffs"] == 1
     assert result["accepted_incoming_handoffs"] == 1
+    assert result["accepted_incoming_handoffs_count_as_demand"] == 1
     assert result["pending_outgoing_handoffs"] == 1
     assert result["pending_incoming_handoffs"] == 0
     assert result["pending_handoffs"] == 1
