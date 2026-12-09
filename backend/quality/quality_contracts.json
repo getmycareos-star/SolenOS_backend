@@ -1149,6 +1149,60 @@
         ]
       },
       "uncovered_failure_modes": []
+    },
+    {
+      "id": "QG-CORRECTION-IMPACT-001",
+      "domain": "correction_dependency_propagation",
+      "severity": "critical",
+      "invariant": "A source claim change produces a bounded, person-scoped downstream review queue. Cycles, truncation, and invalid or cross-person edges fail closed; no dependent claim or workflow record is silently rewritten.",
+      "authoritative_boundary": "The endpoint reports declared dependency impact only. A timestamp alone is not proof that a downstream reviewer considered the changed prerequisite.",
+      "required_failure_modes": [
+        "transitive_dependent_omitted",
+        "dependency_cycle_or_limit_claimed_complete",
+        "cross_person_dependency_included_or_identifier_leaked",
+        "dependent_assessment_treated_current_from_timestamp_only",
+        "incomplete_impact_does_not_queue_all_dependents"
+      ],
+      "test_files": [
+        "backend/tests/test_claim_dependency_impact.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "test_nodeids": [
+        "backend/tests/test_claim_dependency_impact.py::test_impact_walks_transitive_dependents_in_stable_order",
+        "backend/tests/test_claim_dependency_impact.py::test_reachable_cycle_makes_impact_indeterminate",
+        "backend/tests/test_claim_dependency_impact.py::test_edge_limit_makes_even_a_partial_projection_indeterminate",
+        "backend/tests/test_claim_dependency_impact.py::test_node_limit_never_claims_a_complete_impact_set",
+        "backend/tests/test_claim_dependency_impact.py::test_depth_limit_never_claims_a_complete_impact_set",
+        "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+      ],
+      "failure_mode_coverage": {
+        "transitive_dependent_omitted": [
+          "backend/tests/test_claim_dependency_impact.py::test_impact_walks_transitive_dependents_in_stable_order",
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "dependency_cycle_or_limit_claimed_complete": [
+          "backend/tests/test_claim_dependency_impact.py::test_reachable_cycle_makes_impact_indeterminate",
+          "backend/tests/test_claim_dependency_impact.py::test_edge_limit_makes_even_a_partial_projection_indeterminate",
+          "backend/tests/test_claim_dependency_impact.py::test_node_limit_never_claims_a_complete_impact_set",
+          "backend/tests/test_claim_dependency_impact.py::test_depth_limit_never_claims_a_complete_impact_set"
+        ],
+        "cross_person_dependency_included_or_identifier_leaked": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "dependent_assessment_treated_current_from_timestamp_only": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "incomplete_impact_does_not_queue_all_dependents": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ]
+      },
+      "uncovered_failure_modes": [],
+      "verification_state": "mapped_not_run",
+      "known_gaps": [
+        "This queue covers declared claim dependencies, not every appointment, handoff, decision, and generated summary. Those workflows need explicit typed dependency links before they can be included safely.",
+        "The endpoint does not mutate downstream claims or assessments; a separate governed reviewer action must persist a reassessment.",
+        "The PostgreSQL integration test has been added but its CI result is not yet observed."
+      ]
     }
   ]
 }
