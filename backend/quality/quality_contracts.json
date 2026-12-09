@@ -793,7 +793,8 @@
         "task_elapsed_time_misrepresented_as_active_effort_or_caregiver_benefit",
         "task_elapsed_time_property_missing_or_unbounded_at_ingestion",
         "task_elapsed_time_boolean_or_nonterminal_event_accepted",
-        "task_started_before_rolling_window_but_terminal_inside_window_dropped"
+        "task_started_before_rolling_window_but_terminal_inside_window_dropped",
+        "elapsed_time_exposed_from_timed_subset_below_k"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -854,7 +855,8 @@
         "backend/tests/test_learning_decision_engine.py::test_task_denominator_registry_is_explicit_and_workflow_scoped",
         "backend/tests/test_learning_maintenance_postgres.py::test_matched_task_denominators_cover_each_instrumented_workflow_family",
         "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_reports_median_elapsed_time_only_for_k_anonymous_people",
-        "backend/tests/test_continuous_learning_postgres.py::test_task_elapsed_time_property_is_allowlisted_and_bounded"
+        "backend/tests/test_continuous_learning_postgres.py::test_task_elapsed_time_property_is_allowlisted_and_bounded",
+        "backend/tests/test_learning_decision_engine.py::test_elapsed_time_is_withheld_when_timed_subset_is_below_k_even_if_failure_denominator_is_available"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -1018,6 +1020,9 @@
         ],
         "task_started_before_rolling_window_but_terminal_inside_window_dropped": [
           "backend/tests/test_learning_maintenance_postgres.py::test_matched_task_denominators_cover_each_instrumented_workflow_family"
+        ],
+        "elapsed_time_exposed_from_timed_subset_below_k": [
+          "backend/tests/test_learning_decision_engine.py::test_elapsed_time_is_withheld_when_timed_subset_is_below_k_even_if_failure_denominator_is_available"
         ]
       },
       "uncovered_failure_modes": [
