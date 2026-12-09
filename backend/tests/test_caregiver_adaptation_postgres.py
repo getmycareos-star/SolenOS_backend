@@ -2008,6 +2008,7 @@ def test_joint_responsibility_requires_explicit_personal_time_allocation():
     base_payload = {
         "estimated_minutes_per_occurrence": 60,
         "estimated_occurrences_per_week": 7,
+        "intensity_level": "high",
         "timezone": "America/Chicago",
     }
     missing_allocation = client.post(
@@ -2031,6 +2032,7 @@ def test_joint_responsibility_requires_explicit_personal_time_allocation():
     assert allocated.json()["estimated_weekly_minutes"] == 420
     assert allocated.json()["allocation_percent"] == 25
     assert allocated.json()["allocated_weekly_minutes"] == 105
+    assert allocated.json()["intensity_level"] == "high"
     itemized = client.get(
         "/api/v1/caregiver/adaptation/responsibility-time-estimates",
         headers=headers,
