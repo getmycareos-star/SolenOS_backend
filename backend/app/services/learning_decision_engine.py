@@ -1,0 +1,168 @@
+"""Deterministic, privacy-bounded improvement decision assessment.
+
+This is a product-quality prioritization aid, not a statistical risk model,
+clinical inference engine, or estimate of caregiver harm. It consumes only
+k-anonymous aggregates and never reads care-record content.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
+
+from app.models.learning_system import LearningAggregate, LearningImprovement
+from app.models.learning_decision import LearningDecision
+
+ALGORITHM_VERSION = "improvement-decision-v1"
+MIN_DISTINCT_PEOPLE = 5
+WINDOW_DAYS = 30
+
+# Severity is a review-priority rubric, not an assertion that the event caused harm.
+_EVENT_PROFILES = {
+    "api_write_failed": (5, "write_reliability", "Investigate failed writes, retry safety and user-visible recovery."),
+    "save_failed": (5, "write_reliability", "Trace save failures through validation, persistence and recovery."),
+    "document_extraction_failed": (4, "document_intelligence", "Inspect extraction quality, fallback paths and review burden."),
+    "retrieval_empty": (4, "information_retrieval", "Inspect retrieval coverage, indexing freshness and missing-context handling."),
+    "workflow_abandoned": (3, "workflow_completion", "Inspect the last successful stage and identify avoidable friction."),
+    "validation_failed": (3, "input_quality", "Inspect validation messages, input constraints and correction burden."),
+    "ai_suggestion_rejected": (2, "human_ai_review", "Review why suggestions are rejected; do not treat rejection alone as model failure."),
+    "ai_suggestion_corrected": (2, "human_ai_review", "Review correction patterns; preserve caregiver authority and avoid assuming model error."),
+    "document_review_corrected": (2, "document_review", "Inspect correction categories and review effort without reading document content."),
+}
+_FEEDBACK_PROFILES = {
+    "confusing": (3, "usability", "Review the affected workflow for unclear language and navigation."),
+    "difficult": (3, "caregiver_burden", "Inspect the workflow for avoidable steps, repetition and time cost."),
+    "missing_feature": (2, "capability_gap", "Validate the unmet workflow before committing to a new feature."),
+    "incorrect_ai": (4, "human_ai_review", "Audit the relevant suggestion pathway and its correction safeguards."),
+    "missing_context": (4, "context_continuity", "Inspect context retrieval, provenance and missing-evidence handling."),
+    "too_many_questions": (3, "interaction_burden", "Measure clarification burden and test whether existing evidence can answer safely."),
+    "document_problem": (3, "document_intelligence", "Inspect document ingestion, extraction and review stages."),
+    "help_improve": (1, "unspecified_feedback", "Clarify the workflow and failure mode before proposing a code change."),
+    "human_validation": (1, "human_validation", "Review the specific validation point; human review is not itself a defect."),
+    "other": (1, "unspecified_feedback", "Classify the issue before proposing a product intervention."),
+}
+
+def _profile(event_name: str):
+    if event_name.startswith("feedback_"):
+        return _FEEDBACK_PROFILES.get(event_name[len("feedback_"):])
+    return _EVENT_PROFILES.get(event_name)
+
+def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) -> dict | None:
+    """Return an explainable priority assessment; None means not a weakness signal."""
+    now = now or datetime.now(timezone.utc)
+    if aggregate.distinct_people < MIN_DISTINCT_PEOPLE or aggregate.minimum_subject_threshold < MIN_DISTINCT_PEOPLE:
+        return None
+    if aggregate.window_end < now - timedelta(days=WINDOW_DAYS) or aggregate.event_count <= 0:
+        return None
+    profile = _profile(aggregate.event_name)
+    if profile is None:
+        return None
+    severity, weakness_type, recommendation = profile
+    event_count = int(aggregate.event_count)
+    people = int(aggregate.distinct_people)
+
+    # A transparent ordinal score: severity + observed recurrence + breadth.
+    # It deliberately does not use a failure rate because attempt denominators
+    # are not yet consistently captured across workflows.
+    recurrence_points = min(20.0, math.log2(event_count + 1) * 4.0)
+    breadth_points = min(20.0, math.log2(people + 1) * 4.0)
+    severity_points = float(severity * 12)
+    score = int(round(min(100.0, severity_points + recurrence_points + breadth_points)))
+    band = "critical" if score >= 80 else "high" if score >= 60 else "medium" if score >= 40 else "low"
+
+    gaps = [
+        "attempt_denominator_missing",
+        "caregiver_outcome_not_directly_measured",
+        "causal_attribution_not_established",
+        "event_taxonomy_severity_is_a_review_rubric",
+    ]
+    if aggregate.event_name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected"}:
+        gaps.append("human_correction_may_be_appropriate_oversight_not_a_product_defect")
+
+    return {
+        "algorithm_version": ALGORITHM_VERSION,
+        "priority_score": score,
+        "priority_band": band,
+        "weakness_type": weakness_type,
+        "severity_rubric": severity,
+        "recurrence_points": round(recurrence_points, 2),
+        "breadth_points": round(breadth_points, 2),
+        "recommendation": recommendation,
+        "evidence_quality": "limited",
+        "evidence_gaps": gaps,
+        "evidence_snapshot": {
+            "workflow": aggregate.workflow,
+            "event_name": aggregate.event_name,
+            "event_count": event_count,
+            "distinct_people": people,
+            "minimum_subject_threshold": int(aggregate.minimum_subject_threshold),
+            "window_start": aggregate.window_start.isoformat(),
+            "window_end": aggregate.window_end.isoformat(),
+            "population_digest_present": bool(aggregate.subject_population_digest),
+            "attempt_denominator_available": False,
+        },
+    }
+
+def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[str, int]:
+    """Upsert current candidate decisions from eligible aggregates.
+
+    Decisions are refreshed only while still candidates. A reviewer disposition
+    is preserved; changes to source evidence invalidate the prior disposition.
+    """
+    now = now or datetime.now(timezone.utc)
+    since = now - timedelta(days=WINDOW_DAYS)
+    aggregates = db.query(LearningAggregate).filter(
+        LearningAggregate.window_end >= since,
+        LearningAggregate.distinct_people >= MIN_DISTINCT_PEOPLE,
+        LearningAggregate.minimum_subject_threshold >= MIN_DISTINCT_PEOPLE,
+    ).order_by(LearningAggregate.window_end.desc()).limit(500).all()
+    created = refreshed = skipped = 0
+    for aggregate in aggregates:
+        result = assess_aggregate(aggregate, now)
+        if result is None:
+            skipped += 1
+            continue
+        fingerprint = f"{ALGORITHM_VERSION}:{aggregate.fingerprint}"
+        row = db.query(LearningDecision).filter_by(fingerprint=fingerprint).with_for_update().first()
+        snapshot = result["evidence_snapshot"]
+        if row is None:
+            row = LearningDecision(
+                aggregate_id=aggregate.id,
+                fingerprint=fingerprint,
+                algorithm_version=ALGORITHM_VERSION,
+                priority_score=result["priority_score"],
+                priority_band=result["priority_band"],
+                weakness_type=result["weakness_type"],
+                evidence_quality=result["evidence_quality"],
+                dimensions={k: result[k] for k in ("severity_rubric", "recurrence_points", "breadth_points")},
+                evidence_snapshot=snapshot,
+                evidence_gaps=result["evidence_gaps"],
+                recommendation=result["recommendation"],
+                status="candidate",
+            )
+            db.add(row)
+            created += 1
+        else:
+            evidence_changed = row.evidence_snapshot != snapshot
+            if evidence_changed and row.improvement_id:
+                # A decision linked to an experiment is immutable history; never
+                # rewrite its evidence underneath the proposal.
+                skipped += 1
+                continue
+            row.priority_score = result["priority_score"]
+            row.priority_band = result["priority_band"]
+            row.weakness_type = result["weakness_type"]
+            row.evidence_quality = result["evidence_quality"]
+            row.dimensions = {k: result[k] for k in ("severity_rubric", "recurrence_points", "breadth_points")}
+            row.evidence_snapshot = snapshot
+            row.evidence_gaps = result["evidence_gaps"]
+            row.recommendation = result["recommendation"]
+            if evidence_changed:
+                row.status = "candidate"
+                row.reviewer_id = None
+                row.reviewed_at = None
+                row.decision_note = None
+            refreshed += 1
+    db.flush()
+    return {"created": created, "refreshed": refreshed, "skipped": skipped}
