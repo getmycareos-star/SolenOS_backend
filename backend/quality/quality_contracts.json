@@ -792,7 +792,8 @@
         "task_denominator_workflow_registry_is_incomplete_or_cross_mixed",
         "task_elapsed_time_misrepresented_as_active_effort_or_caregiver_benefit",
         "task_elapsed_time_property_missing_or_unbounded_at_ingestion",
-        "task_elapsed_time_boolean_or_nonterminal_event_accepted"
+        "task_elapsed_time_boolean_or_nonterminal_event_accepted",
+        "task_started_before_rolling_window_but_terminal_inside_window_dropped"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -1014,6 +1015,9 @@
         ],
         "task_elapsed_time_boolean_or_nonterminal_event_accepted": [
           "backend/tests/test_continuous_learning_postgres.py::test_task_elapsed_time_property_is_allowlisted_and_bounded"
+        ],
+        "task_started_before_rolling_window_but_terminal_inside_window_dropped": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_matched_task_denominators_cover_each_instrumented_workflow_family"
         ]
       },
       "uncovered_failure_modes": [
