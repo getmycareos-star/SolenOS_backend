@@ -591,6 +591,85 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
     return {"id": event.id, "event_type": event.event_type, "recorded_at": event.recorded_at.isoformat()}
 
 
+@router.get("/caregiver/adaptation/responsibility-time-estimates")
+def list_responsibility_time_estimates(request: Request, db: Session = Depends(get_db)):
+    """Return this caregiver's active responsibilities with latest effective time reports."""
+    person_id, session_caregiver_id = _adaptation_scope(
+        request, db, required_permission="view_lcr",
+    )
+    profile = db.query(CaregiverProfile).filter_by(
+        person_id=person_id, session_caregiver_id=session_caregiver_id,
+    ).first()
+    if profile is None:
+        return {"items": [], "partial": False, "as_of": datetime.now(timezone.utc).isoformat()}
+    now = datetime.now(timezone.utc)
+    responsibilities = db.query(CaregiverResponsibility).filter(
+        CaregiverResponsibility.person_id == person_id,
+        CaregiverResponsibility.caregiver_id == profile.id,
+        CaregiverResponsibility.status.in_([
+            ResponsibilityStatus.ACTIVE, ResponsibilityStatus.JOINT,
+            ResponsibilityStatus.TEMPORARY,
+        ]),
+        CaregiverResponsibility.effective_start <= now,
+        or_(CaregiverResponsibility.effective_end.is_(None), CaregiverResponsibility.effective_end > now),
+    ).order_by(CaregiverResponsibility.effective_start.desc(), CaregiverResponsibility.id.desc()).limit(101).all()
+    partial = len(responsibilities) > 100
+    responsibilities = responsibilities[:100]
+    ids = [row.id for row in responsibilities]
+    estimate_rows = db.query(CaregiverResponsibilityTimeEstimate).filter(
+        CaregiverResponsibilityTimeEstimate.person_id == person_id,
+        CaregiverResponsibilityTimeEstimate.caregiver_id == session_caregiver_id,
+        CaregiverResponsibilityTimeEstimate.responsibility_id.in_(ids or ["__none__"]),
+        CaregiverResponsibilityTimeEstimate.effective_from <= now,
+    ).order_by(
+        CaregiverResponsibilityTimeEstimate.effective_from.desc(),
+        CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
+        CaregiverResponsibilityTimeEstimate.id.desc(),
+    ).limit(501).all()
+    partial = partial or len(estimate_rows) > 500
+    latest = {}
+    for estimate in estimate_rows[:500]:
+        latest.setdefault(estimate.responsibility_id, estimate)
+    items = []
+    for responsibility in responsibilities:
+        estimate = latest.get(responsibility.id)
+        acceptance = getattr(responsibility.acceptance_status, "value", responsibility.acceptance_status)
+        items.append({
+            "responsibility_id": responsibility.id,
+            "responsibility_type": responsibility.responsibility_type,
+            "scope": responsibility.scope,
+            "acceptance_status": acceptance,
+            "is_joint": bool(responsibility.is_joint),
+            "joint_allocation": "not_reported",
+            "schedule_pattern": responsibility.schedule_pattern,
+            "estimate": None if estimate is None or estimate.report_action == "withdraw" else {
+                "id": estimate.id,
+                "estimated_minutes_per_occurrence": estimate.estimated_minutes_per_occurrence,
+                "estimated_occurrences_per_week": float(estimate.estimated_occurrences_per_week) if estimate.estimated_occurrences_per_week is not None else None,
+                "estimated_weekly_minutes": (
+                    estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week)
+                    if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None else None
+                ),
+                "supervision_hours_per_week": float(estimate.supervision_hours_per_week) if estimate.supervision_hours_per_week is not None else None,
+                "timezone": estimate.timezone,
+                "effective_from": estimate.effective_from.isoformat(),
+                "recorded_at": estimate.recorded_at.isoformat() if estimate.recorded_at else None,
+                "provenance": estimate.provenance,
+            },
+            "estimate_status": "withdrawn" if estimate is not None and estimate.report_action == "withdraw" else "reported" if estimate is not None else "not_reported",
+        })
+    return {
+        "items": items,
+        "partial": partial,
+        "as_of": now.isoformat(),
+        "interpretation": (
+            "All durations are voluntary caregiver estimates. Task minutes and supervision hours are separate "
+            "because overlap is unknown. Joint responsibility time is not divided unless an explicit allocation "
+            "is reported. Unconfirmed and inferred assignments are shown but are not represented as accepted."
+        ),
+    }
+
+
 @router.post("/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates", status_code=201)
 def report_responsibility_time_estimate(
     responsibility_id: str, payload: ResponsibilityTimeEstimateInput,
