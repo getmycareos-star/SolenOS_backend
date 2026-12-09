@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.api.v1 import router as api_v1_router
 from app.api.learning_system import router as learning_system_router
+from app.api.learning_decisions import router as learning_decisions_router
 from app.models.care import Correction as CorrectionModel
 from app.api.uncertainty import router as uncertainty_router
 from app.api.change import router as change_router
@@ -519,6 +520,7 @@ app.include_router(identity_security_router, prefix="/api/v1")
 app.include_router(security_incidents_router, prefix="/api/v1")
 app.include_router(api_v1_router, prefix="/api/v1")
 app.include_router(learning_system_router, prefix="/api/v1")
+app.include_router(learning_decisions_router, prefix="/api/v1")
 app.include_router(uncertainty_router, prefix="/api/v1")
 app.include_router(change_router, prefix="/api/v1")
 app.include_router(significance_review_router, prefix="/api/v1")
