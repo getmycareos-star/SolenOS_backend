@@ -900,6 +900,16 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert time_estimate.status_code == 201, time_estimate.text
     assert time_estimate.json()["estimated_weekly_minutes"] == 140
     assert time_estimate.json()["supervision_hours_per_week"] == 4
+    itemized = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=first_headers,
+    )
+    assert itemized.status_code == 200, itemized.text
+    item = next(row for row in itemized.json()["items"] if row["responsibility_id"] == responsibility_id)
+    assert item["estimate_status"] == "reported"
+    assert item["estimate"]["estimated_weekly_minutes"] == 140
+    assert item["estimate"]["supervision_hours_per_week"] == 4
+    assert item["joint_allocation"] == "not_reported"
     with pytest.raises(DBAPIError):
         with engine.begin() as connection:
             connection.execute(
@@ -939,6 +949,14 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     withdrawn_load = withdrawn_assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
     assert withdrawn_load["estimated_responsibilities"] == 0
     assert withdrawn_load["unquantified_responsibilities"] == 1
+    withdrawn_itemized = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=first_headers,
+    )
+    assert withdrawn_itemized.status_code == 200, withdrawn_itemized.text
+    withdrawn_item = next(row for row in withdrawn_itemized.json()["items"] if row["responsibility_id"] == responsibility_id)
+    assert withdrawn_item["estimate_status"] == "withdrawn"
+    assert withdrawn_item["estimate"] is None
 
     non_caregiver_marker = client.post(
         "/api/v1/caregiver/adaptation/events",
