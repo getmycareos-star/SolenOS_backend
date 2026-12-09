@@ -153,10 +153,11 @@ def maintenance_runtime_ready() -> bool:
 
 
 def aggregation_enabled() -> bool:
-    """Aggregation has a separate opt-in; it is not gated on legal retention sign-off."""
-    return os.getenv("SOLENOS_LEARNING_AGGREGATION_ENABLED", "false").strip().lower() in {
+    """Aggregation has a separate opt-in; combined maintenance approval also enables it."""
+    explicitly_enabled = os.getenv("SOLENOS_LEARNING_AGGREGATION_ENABLED", "false").strip().lower() in {
         "1", "true", "yes", "on",
     }
+    return explicitly_enabled or maintenance_enabled()
 
 
 def aggregation_runtime_ready() -> bool:
@@ -345,8 +346,11 @@ def _record_finish(run_id: str, status: str, counts: dict, error_type: str | Non
         db.commit()
 
 
-def run_maintenance_job(job: str, *, trigger: str = "scheduler", policy: RetentionPolicy | None = None) -> dict:
-    """Run one job exactly once across replicas; fail closed and audit every run."""
+def run_maintenance_job(
+    job: str, *, trigger: str = "scheduler", policy: RetentionPolicy | None = None,
+    enforce_activation: bool = False,
+) -> dict:
+    """Run one job exactly once across replicas; recheck runtime gates after taking its lock."""
     if job not in _LOCK_KEYS:
         raise ValueError("unknown maintenance job")
     with engine.connect() as lock_conn:
@@ -355,6 +359,13 @@ def run_maintenance_job(job: str, *, trigger: str = "scheduler", policy: Retenti
         if not got:
             return {"job": job, "status": "skipped_locked", "counts": {}}
         try:
+            if enforce_activation:
+                ready = maintenance_runtime_ready() if job == "retention" else aggregation_runtime_ready()
+                if not ready:
+                    return {
+                        "job": job, "status": "blocked_not_ready", "counts": {},
+                        "reason": "activation_or_migration_gate",
+                    }
             run_id = _record_start(job, trigger)
             try:
                 if job == "retention":
@@ -390,7 +401,7 @@ def run_all_maintenance(trigger: str = "scheduler", *, enforce_activation: bool 
     # Do not let aggregation race a retention run on another replica. The jobs
     # use separate advisory locks, so a replica that skips a locked retention
     # job must also skip aggregation. A failed purge likewise blocks aggregation.
-    retention = run_maintenance_job("retention", trigger=trigger)
+    retention = run_maintenance_job("retention", trigger=trigger, enforce_activation=enforce_activation)
     results = [retention]
     if retention.get("status") != "succeeded":
         results.append({
@@ -400,5 +411,5 @@ def run_all_maintenance(trigger: str = "scheduler", *, enforce_activation: bool 
             "reason": "retention_not_succeeded",
         })
         return results
-    results.append(run_maintenance_job("aggregation", trigger=trigger))
+    results.append(run_maintenance_job("aggregation", trigger=trigger, enforce_activation=enforce_activation))
     return results
