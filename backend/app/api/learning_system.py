@@ -1179,16 +1179,15 @@ def assess_learning_decisions(
     for aggregate in aggregates:
         weakness_type, evidence_gaps = _decision_classification(aggregate.event_name)
         score, band = _decision_priority(aggregate.event_count, aggregate.distinct_people)
+        inserted = db.execute(pg_insert(LearningDecision.__table__).values(
+            id=str(uuid.uuid4()), aggregate_id=aggregate.id, workflow=aggregate.workflow,
+            event_name=aggregate.event_name, weakness_type=weakness_type,
+            evidence_quality="limited", evidence_gaps=evidence_gaps,
+            priority_score=score, priority_band=band, status="needs_review",
+        ).on_conflict_do_nothing(constraint="uq_learning_decision_aggregate"))
+        created += int(inserted.rowcount or 0)
         row = db.query(LearningDecision).filter_by(aggregate_id=aggregate.id).with_for_update().first()
-        if row is None:
-            row = LearningDecision(
-                aggregate_id=aggregate.id, workflow=aggregate.workflow, event_name=aggregate.event_name,
-                weakness_type=weakness_type, evidence_quality="limited", evidence_gaps=evidence_gaps,
-                priority_score=score, priority_band=band, status="needs_review",
-            )
-            db.add(row)
-            created += 1
-        else:
+        if row is not None:
             row.workflow = aggregate.workflow
             row.event_name = aggregate.event_name
             row.weakness_type = weakness_type
