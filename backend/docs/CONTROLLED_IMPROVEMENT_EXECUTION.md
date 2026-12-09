@@ -111,3 +111,11 @@ This is still not proof of complete real-world propagation: existing workflow re
 Appointment workspace creation and revision now append explicit `depends_on` edges to the selected appointment and `uses_as_evidence` edges to validated attached evidence. Generated handoff drafts append `summarizes` edges to the exact persisted source records referenced by generated sections, after verifying each target belongs to the same care recipient. These links are lineage records only; they do not approve a handoff, validate clinical truth, or promote workspace notes into accepted LCR assertions. Existing historical records are not backfilled.
 
 The generated-handoff source-link capture is exercised by the handoff-draft idempotency/review/share integration test using a persisted canonical care-fact source. The appointment-workspace PostgreSQL regression test verifies its appointment dependency edge. These tests are mapped to `QG-TYPED-DEPENDENCY-IMPACT-001`; their execution status remains pending CI.
+
+## Immutable prerequisite snapshots for downstream reassessment
+
+Every newly persisted `EvidenceClaimAssessment` now stores a `dependency_snapshot` version vector. The vector captures the assessed claim's transitive declared prerequisites, each prerequisite's current assertion status and latest care-state revision number, plus traversal completeness and integrity diagnostics. The snapshot is append-only with the assessment.
+
+The downstream correction review queue no longer relies on assessment timestamps. A dependent claim clears only when its latest assessment contains a complete snapshot that includes the changed source claim and matches that source's current revision number and assertion status. Missing, stale, malformed, cyclic, truncated, or cross-person dependency evidence keeps the dependent claim queued.
+
+Historical assessments receive the migration default empty object and cannot clear a new correction review. They must be reassessed to create a trustworthy version vector. This proves the recorded dependency versions, not clinical truth or semantic correctness.
