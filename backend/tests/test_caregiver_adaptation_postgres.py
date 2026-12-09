@@ -1250,6 +1250,14 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     )
     assert before_assignment.status_code == 200, before_assignment.text
     assert before_assignment.json()["care_coordination"]["appointment_coverage"]["in_scope"] == 0
+    coordination_before = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
+        headers=headers,
+    )
+    assert coordination_before.status_code == 200, coordination_before.text
+    appointment_before = next(row for row in coordination_before.json()["items"] if row["appointment_id"] == appointment_id)
+    assert appointment_before["coverage_status"] == "no_explicit_coverage_record"
+    assert any(option["caregiver_profile_id"] == session["caregiver"]["profile_id"] for option in coordination_before.json()["caregiver_options"])
 
     proposed = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage",
@@ -1276,6 +1284,13 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     assert pending_capacity.status_code == 200
     assert pending_capacity.json()["care_coordination"]["appointment_coverage"]["pending"] == 1
     assert pending_capacity.json()["care_coordination"]["appointment_coverage"]["accepted"] == 0
+    pending_coordination = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
+        headers=headers,
+    )
+    pending_item = next(row for row in pending_coordination.json()["items"] if row["appointment_id"] == appointment_id)
+    assert pending_item["coverage_status"] == "awaiting_confirmation"
+    assert pending_item["coverage_records"][0]["status"] == "proposed"
 
     accepted = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{proposed.json()['id']}/respond",
@@ -1291,6 +1306,13 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     assert appointment_summary["accepted"] == 1
     assert appointment_summary["pending"] == 0
     assert appointment_summary["appointments_with_unknown_time"] == 1
+    accepted_coordination = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
+        headers=headers,
+    )
+    accepted_item = next(row for row in accepted_coordination.json()["items"] if row["appointment_id"] == appointment_id)
+    assert accepted_item["coverage_status"] == "some_coverage_accepted"
+    assert accepted_item["coverage_records"][0]["status"] == "accepted"
 
     withdrawn = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{accepted.json()['id']}/withdraw",
