@@ -371,6 +371,8 @@ def test_companion_output_validation_audit_records_pass_and_rejection_without_ra
 
 def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezone_identity(monkeypatch):
     from app.models.caregiver_adaptation import CaregiverAdaptationEvent
+    from app.models.caregiver_intelligence import CaregiverProfile, CaregiverHandoff, ResponsibilityGap
+    from app.core.caregiver_enums import HandoffAcceptanceStatus, CoverageGapStatus
 
     suffix = uuid.uuid4().hex[:10]
     client = TestClient(app)
@@ -389,6 +391,57 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
         caregiver.timezone = "America/New_York"
         caregiver.timezone_configured = True
         reported_at = datetime.now(timezone.utc)
+        current_profile = CaregiverProfile(
+            id=f"profile-current-{suffix}",
+            person_id=person_id,
+            session_caregiver_id=caregiver_id,
+            name="Mary Johnson",
+            relationship="Daughter",
+        )
+        other_profile = CaregiverProfile(
+            id=f"profile-other-{suffix}",
+            person_id=person_id,
+            name="Alex Johnson",
+            relationship="Son",
+        )
+        db.add_all([current_profile, other_profile])
+        db.flush()
+        db.add_all([
+            CaregiverHandoff(
+                id=f"handoff-out-accepted-{suffix}",
+                person_id=person_id,
+                from_caregiver_id=current_profile.id,
+                to_caregiver_id=other_profile.id,
+                responsibility_type="overnight_supervision",
+                timestamp=reported_at,
+                acceptance_status=HandoffAcceptanceStatus.ACCEPTED,
+            ),
+            CaregiverHandoff(
+                id=f"handoff-out-pending-{suffix}",
+                person_id=person_id,
+                from_caregiver_id=current_profile.id,
+                to_caregiver_id=other_profile.id,
+                responsibility_type="medication",
+                timestamp=reported_at,
+                acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+            ),
+            CaregiverHandoff(
+                id=f"handoff-in-accepted-{suffix}",
+                person_id=person_id,
+                from_caregiver_id=other_profile.id,
+                to_caregiver_id=current_profile.id,
+                responsibility_type="appointments",
+                timestamp=reported_at,
+                acceptance_status=HandoffAcceptanceStatus.ACCEPTED,
+            ),
+            ResponsibilityGap(
+                id=f"gap-open-{suffix}",
+                person_id=person_id,
+                responsibility_type="night_supervision",
+                status=CoverageGapStatus.OPEN,
+                detected_at=reported_at,
+            ),
+        ])
         db.add(CaregiverAdaptationEvent(
             id=f"capacity-report-{suffix}",
             person_id=person_id,
@@ -436,8 +489,12 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
     assert context["caregiver_capacity_assessment"]["dimensions"]["emotional_exhaustion"]["latest_value"] == "high"
     assert context["caregiver_capacity_assessment"]["dimensions"]["sleep"]["latest_value"] == "disrupted"
     assert context["caregiver_capacity_assessment"]["evidence"]["partial"] is False
-    assert context["caregiver_demand_reconciliation"]["state"] == "reported_pressure_without_confirmed_demand_rows"
-    assert context["caregiver_demand_reconciliation"]["potential_mismatch"] is False
+    assert context["caregiver_demand_reconciliation"]["state"] == "reported_pressure_with_unresolved_coverage"
+    assert context["caregiver_demand_reconciliation"]["potential_mismatch"] is True
+    assert context["caregiver_demand_reconciliation"]["accepted_outgoing_handoffs"] == 1
+    assert context["caregiver_demand_reconciliation"]["accepted_incoming_handoffs"] == 1
+    assert context["caregiver_demand_reconciliation"]["pending_outgoing_handoffs"] == 1
+    assert context["caregiver_demand_reconciliation"]["open_or_partially_covered_responsibility_gaps"] == 1
     assert "voluntary self-reports" in prompt
     assert "Never diagnose burnout" in prompt
     assert "Do not copy private caregiver wellbeing disclosures" in prompt
