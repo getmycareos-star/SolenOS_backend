@@ -93,6 +93,7 @@ class CaregiverResponsibilityTimeEstimate(Base):
     report_action = Column(String, nullable=False)
     estimated_minutes_per_occurrence = Column(Integer, nullable=True)
     estimated_occurrences_per_week = Column(Numeric(6, 2), nullable=True)
+    allocation_percent = Column(Numeric(5, 2), nullable=True)
     supervision_hours_per_week = Column(Numeric(6, 2), nullable=True)
     timezone = Column(String(64), nullable=False)
     effective_from = Column(DateTime(timezone=True), nullable=False)
