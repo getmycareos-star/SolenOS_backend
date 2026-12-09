@@ -142,3 +142,36 @@ def build_claim_dependency_snapshot(
             "visible at assessment time. It does not prove semantic entailment or clinical truth."
         ),
     }
+
+
+def dependency_snapshot_covers_source(
+    snapshot: Any,
+    source_claim_id: str,
+    current_revision_number: int,
+    current_assertion_status: str,
+) -> bool:
+    """Return true only when a complete immutable vector matches the live source."""
+    if not isinstance(snapshot, dict):
+        return False
+    if snapshot.get("schema_version") != "claim-dependency-snapshot.v1" or snapshot.get("complete") is not True:
+        return False
+    dependencies = snapshot.get("dependencies")
+    if not isinstance(dependencies, list):
+        return False
+    source = next(
+        (
+            item for item in dependencies
+            if isinstance(item, dict) and str(item.get("claim_id")) == str(source_claim_id)
+        ),
+        None,
+    )
+    if source is None:
+        return False
+    try:
+        recorded_revision = int(source.get("revision_number", -1))
+    except (TypeError, ValueError):
+        return False
+    return (
+        recorded_revision == int(current_revision_number)
+        and str(source.get("assertion_status") or "") == str(current_assertion_status or "")
+    )
