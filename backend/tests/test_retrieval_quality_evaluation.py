@@ -31,7 +31,7 @@ def test_retrieval_metrics_score_actual_ranked_projection_and_complete_sources()
             },
         }
     }
-    result = evaluate_retrieval_case(case, context, k=2)
+    result = evaluate_retrieval_case(case, context, k=1)
     assert result["passed"] is True
     assert result["metrics"]["precision_at_k"] == 1.0
     assert result["metrics"]["recall_at_k"] == 1.0
