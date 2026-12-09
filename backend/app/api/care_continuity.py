@@ -1707,11 +1707,22 @@ def get_claim_downstream_impact(
         ) in valid_typed_nodes
     ]
     invalid_typed_relationship_count = len(typed_rows) - len(valid_typed_relationships)
+    root_has_declared_typed_dependency = any(
+        str(row.target_type or "").casefold() == "care_assertion"
+        and str(row.target_id) == str(claim_id)
+        for row in valid_typed_relationships
+    )
     typed_impact = build_typed_record_dependency_impact(
         valid_typed_relationships,
         "care_assertion",
         claim_id,
-        incomplete=typed_truncated or invalid_typed_relationship_count > 0,
+        # Absence of a root edge cannot establish absence of workflow
+        # dependencies because legacy records have not been backfilled.
+        incomplete=(
+            typed_truncated
+            or invalid_typed_relationship_count > 0
+            or not root_has_declared_typed_dependency
+        ),
         max_nodes=500,
         max_depth=32,
     )
@@ -1841,6 +1852,7 @@ def get_claim_downstream_impact(
             "invalid_or_cross_person_edge_count": invalid_typed_relationship_count,
             "edge_limit": typed_edge_limit,
             "edge_limit_reached": typed_truncated,
+            "root_has_declared_dependency": root_has_declared_typed_dependency,
             "review_required_count": len(typed_review_queue),
             "review_queue": typed_review_queue,
         },
