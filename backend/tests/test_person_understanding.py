@@ -2032,3 +2032,28 @@ def test_personhood_only_evidence_is_not_reported_as_no_understanding():
         dimension["status"] == "unknown"
         for dimension in projection["dimensions"].values()
     )
+
+
+
+def test_unavailable_behavioural_source_prevents_available_person_understanding():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+        },
+        behavioral_intelligence={
+            "status": "unavailable",
+            "behavioural_findings": [],
+            "coverage_and_uncertainty": {"observation_coverage": "unknown"},
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert projection["status"] == "partial"
+    assert projection["quality"]["behavioural_retrieval_complete"] is False
+    assert projection["dependency_manifest"]["status"] == "partial"
