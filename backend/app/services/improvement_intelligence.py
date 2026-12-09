@@ -144,6 +144,46 @@ def build_improvement_intelligence(
         if item.get("missing_information"):
             add_gap("missing_information_reported", "information_quality", name, evidence_ids)
 
+    # Capability readiness is derived only from explicit source evidence.
+    baseline_evidence = [
+        row for item in dimensions.values() if isinstance(item, dict)
+        for row in (item.get("personal_baselines") or []) + (item.get("caregiver_designated_baselines") or [])
+        if isinstance(row, dict)
+    ]
+    established_baselines = [
+        row for row in baseline_evidence if row.get("baseline_state") == "established"
+    ]
+    pending_baselines = [
+        row for item in dimensions.values() if isinstance(item, dict)
+        for row in (item.get("baseline_candidates_pending_review") or [])
+        if isinstance(row, dict)
+    ]
+    capability_states["personal_baseline_refinement"].update({
+        "status": "supported" if established_baselines else "partial" if pending_baselines or baseline_evidence else "unknown",
+        "evidence_count": len(baseline_evidence) + len(pending_baselines),
+        "evidence_record_ids": sorted({
+            str(row.get("record_id")) for row in baseline_evidence + pending_baselines
+            if row.get("record_id")
+        }),
+        "interpretation_limit": "Baseline presence is not proof of stability; qualification and subject-specific observation coverage remain authoritative.",
+    })
+    conflict_rows = [
+        row for item in dimensions.values() if isinstance(item, dict)
+        for row in item.get("conflicts", []) if isinstance(row, dict)
+    ]
+    missing_rows = [
+        row for item in dimensions.values() if isinstance(item, dict)
+        for row in item.get("missing_information", []) if isinstance(row, dict)
+    ]
+    capability_states["information_quality"].update({
+        "status": "partial" if conflict_rows or missing_rows else "unknown",
+        "evidence_count": len(conflict_rows) + len(missing_rows),
+        "evidence_record_ids": sorted({
+            str(row.get("record_id")) for row in conflict_rows + missing_rows
+            if row.get("record_id")
+        }),
+        "interpretation_limit": "Detected gaps are surfaced; absence of a detected gap is not proof that all information is complete or correct.",
+    })
     manifest = projection.get("dependency_manifest") if isinstance(projection.get("dependency_manifest"), dict) else {}
     manifest_complete = manifest.get("status") == "complete"
     capability_states["trust_and_reliability"].update({
