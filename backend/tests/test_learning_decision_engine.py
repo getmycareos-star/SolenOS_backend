@@ -1,0 +1,64 @@
+"""Unit tests for deterministic improvement decision assessment."""
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+from app.services.learning_decision_engine import assess_aggregate, ALGORITHM_VERSION
+
+
+def _aggregate(event_name, event_count=20, people=8, days_old=1):
+    end = datetime.now(timezone.utc) - timedelta(days=days_old)
+    return SimpleNamespace(
+        workflow="documents",
+        event_name=event_name,
+        event_count=event_count,
+        distinct_people=people,
+        minimum_subject_threshold=5,
+        window_start=end - timedelta(days=30),
+        window_end=end,
+        subject_population_digest="f" * 64,
+    )
+
+
+def test_decision_assessment_is_deterministic_and_explainable():
+    aggregate = _aggregate("api_write_failed")
+    first = assess_aggregate(aggregate)
+    second = assess_aggregate(aggregate)
+    assert first == second
+    assert first["algorithm_version"] == ALGORITHM_VERSION
+    assert 0 <= first["priority_score"] <= 100
+    assert first["priority_band"] in {"low", "medium", "high", "critical"}
+    assert first["weakness_type"] == "write_reliability"
+    assert first["dimensions"]["severity_rubric"] == 5 if "dimensions" in first else first["severity_rubric"] == 5
+
+
+def test_more_severe_and_broader_signals_rank_above_low_severity_feedback():
+    severe = assess_aggregate(_aggregate("api_write_failed", event_count=40, people=20))
+    mild = assess_aggregate(_aggregate("feedback_other", event_count=5, people=5))
+    assert severe["priority_score"] > mild["priority_score"]
+
+
+def test_successful_or_unclassified_events_do_not_become_weaknesses():
+    assert assess_aggregate(_aggregate("workflow_completed")) is None
+    assert assess_aggregate(_aggregate("api_write_succeeded")) is None
+    assert assess_aggregate(_aggregate("appointment_created")) is None
+
+
+def test_sub_k_or_stale_evidence_is_not_assessed():
+    assert assess_aggregate(_aggregate("api_write_failed", people=4)) is None
+    assert assess_aggregate(_aggregate("api_write_failed", days_old=31)) is None
+
+
+def test_human_correction_is_not_misrepresented_as_proven_ai_failure():
+    result = assess_aggregate(_aggregate("ai_suggestion_corrected"))
+    assert result is not None
+    assert "human_correction_may_be_appropriate_oversight_not_a_product_defect" in result["evidence_gaps"]
+    assert result["evidence_quality"] == "limited"
+
+
+def test_assessment_explicitly_discloses_missing_denominators_and_causality():
+    result = assess_aggregate(_aggregate("api_write_failed"))
+    assert result["evidence_snapshot"]["attempt_denominator_available"] is False
+    assert "attempt_denominator_missing" in result["evidence_gaps"]
+    assert "caregiver_outcome_not_directly_measured" in result["evidence_gaps"]
+    assert "causal_attribution_not_established" in result["evidence_gaps"]
+    assert "population_digest" not in result["evidence_snapshot"]
