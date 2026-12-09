@@ -161,7 +161,7 @@ def aggregation_enabled() -> bool:
 
 
 def aggregation_runtime_ready() -> bool:
-    """Allow bounded aggregation independently while destructive retention stays disabled."""
+    """Require separate opt-in and current schema before aggregate rows or proposals can be changed."""
     return aggregation_enabled() and _database_at_repository_migration_heads()
 
 
