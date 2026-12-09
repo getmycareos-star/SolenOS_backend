@@ -3742,6 +3742,7 @@ def build_lcr_context(
         behavioral_intelligence=result.get("behavioral_intelligence"),
         functional_independence=result.get("functional_independence"),
         wellbeing_intelligence=result.get("wellbeing_intelligence"),
+        caregiver_id=str(caregiver_id) if caregiver_id else None,
     )
     return result
 
