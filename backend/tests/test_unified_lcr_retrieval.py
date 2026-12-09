@@ -4050,7 +4050,11 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
                 id="impact-caregiver", name="Reviewer",
                 relationship="family", person_id=person.id,
             )
-            db.add(caregiver)
+            foreign_caregiver = Caregiver(
+                id="impact-foreign-caregiver", name="Foreign reviewer",
+                relationship="family", person_id=foreign_person.id,
+            )
+            db.add_all([caregiver, foreign_caregiver])
             db.flush()
 
             def assertion(identifier, owner_id):
@@ -4169,7 +4173,7 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
 
             db.add(AppointmentWorkspaceRecord(
                 id="impact-foreign-workspace", person_id=foreign_person.id,
-                created_by_caregiver_id=caregiver.id,
+                created_by_caregiver_id=foreign_caregiver.id,
                 status="preparation", version_number=1,
                 payload={"summary": "Must never leak"},
             ))
