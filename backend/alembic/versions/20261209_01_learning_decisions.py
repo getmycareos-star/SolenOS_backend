@@ -27,6 +27,7 @@ def upgrade():
         sa.Column("weakness_type", sa.String(48), nullable=False),
         sa.Column("evidence_quality", sa.String(24), nullable=False),
         sa.Column("impact_assessment", sa.JSON(), nullable=False, server_default="{}"),
+        sa.Column("strategy_options", sa.JSON(), nullable=False, server_default="[]"),
         sa.Column("population_digest", sa.String(64), nullable=True),
         sa.Column("dimensions", sa.JSON(), nullable=False, server_default="{}"),
         sa.Column("evidence_snapshot", sa.JSON(), nullable=False, server_default="{}"),
