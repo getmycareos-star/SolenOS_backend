@@ -1030,6 +1030,15 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         ),
     }
     open_coverage_gap_count = 0
+    appointment_coverage = {
+        "in_scope": 0, "accepted": 0, "pending": 0, "declined": 0,
+        "completed": 0, "withdrawn": 0, "appointments_with_unknown_time": 0,
+        "history_truncated": False,
+        "interpretation": (
+            "Only explicit appointment coverage assignments and caregiver responses count. "
+            "Appointment creators are not treated as attendees or owners. Pending requests are not accepted coverage."
+        ),
+    }
     if caregiver_profile is not None:
         responsibility_rows = db.query(CaregiverResponsibility).filter(
             CaregiverResponsibility.person_id == person_id,
@@ -1145,6 +1154,43 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             ResponsibilityGap.person_id == person_id,
             ResponsibilityGap.status.in_([CoverageGapStatus.OPEN, CoverageGapStatus.PARTIALLY_COVERED]),
         ).count()
+        upcoming_appointments = db.query(Appointment).filter(
+            Appointment.person_id == person_id,
+            Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled", "date_unknown"]),
+            or_(
+                Appointment.scheduled_at.is_(None),
+                Appointment.scheduled_at.between(now, now + timedelta(days=90)),
+            ),
+        ).order_by(Appointment.scheduled_at.asc().nullslast(), Appointment.id.asc()).limit(101).all()
+        appointment_coverage["history_truncated"] = len(upcoming_appointments) > 100
+        upcoming_appointments = upcoming_appointments[:100]
+        appointment_ids = [item.id for item in upcoming_appointments]
+        appointment_coverage_rows = db.query(CaregiverAppointmentCoverageEvent).filter(
+            CaregiverAppointmentCoverageEvent.person_id == person_id,
+            CaregiverAppointmentCoverageEvent.assigned_caregiver_id == caregiver_id,
+            CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids or ["__none__"]),
+            CaregiverAppointmentCoverageEvent.effective_from <= now,
+        ).order_by(
+            CaregiverAppointmentCoverageEvent.effective_from.desc(),
+            CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+            CaregiverAppointmentCoverageEvent.id.desc(),
+        ).limit(501).all()
+        appointment_coverage["history_truncated"] = (
+            appointment_coverage["history_truncated"] or len(appointment_coverage_rows) > 500
+        )
+        latest_appointment_coverage = {}
+        for coverage in appointment_coverage_rows[:500]:
+            latest_appointment_coverage.setdefault(
+                (coverage.appointment_id, coverage.coverage_role), coverage,
+            )
+        for coverage in latest_appointment_coverage.values():
+            appointment_coverage["in_scope"] += 1
+            action = coverage.event_action
+            if action in {"accepted", "proposed", "declined", "completed", "withdrawn"}:
+                appointment_coverage[action] += 1
+            appointment = next((item for item in upcoming_appointments if item.id == coverage.appointment_id), None)
+            if appointment is not None and appointment.scheduled_at is None:
+                appointment_coverage["appointments_with_unknown_time"] += 1
     assessment["care_coordination"] = {
         "responsibilities": dict(family.get("responsibilities") or {}),
         "authenticated_caregiver_responsibilities": responsibility_load,
@@ -1152,6 +1198,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         "willingness": dict(family.get("willingness") or {}),
         "handoffs": handoff_counts,
         "open_or_partially_covered_responsibility_gaps": open_coverage_gap_count,
+        "appointment_coverage": appointment_coverage,
         "responsibility_data_truncated": bool(family.get("responsibilities_truncated")),
         "availability_data_truncated": bool(family.get("availability_reports_truncated")),
         "interpretation": (
