@@ -313,6 +313,55 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 if item["activity"] == "dressing"
             )
             assert later_evidence.id not in withdrawn_profile["evidence_ids"]
+
+            # A late-arriving report with an older event time still changes the
+            # retrieved historical understanding and its dependency vector.
+            late_evidence = Evidence(
+                id=f"pue-functional-evidence-late-{suffix}",
+                person_id=person_id,
+                type="note",
+                source_text=passage,
+                uploaded_by_caregiver_id=caregiver_id,
+                reported_by_caregiver_id=caregiver_id,
+                evidence_status="active",
+            )
+            db.add(late_evidence)
+            db.flush()
+            late_observation = EvidenceObservation(
+                id=f"pue-functional-observation-late-{suffix}",
+                person_id=person_id,
+                evidence_id=late_evidence.id,
+                observation_kind="caregiver_report",
+                epistemic_status="reported",
+                subject_label="Person",
+                attribute="dressing.assistance_level",
+                normalized_value="verbal prompting",
+                context={},
+                occurred_at=now - timedelta(days=45),
+                occurred_at_precision="exact",
+                observer_label="Family caregiver",
+                observer_caregiver_id=caregiver_id,
+                source_passage=passage,
+                source_span_start=0,
+                source_span_end=len(passage),
+                extraction_method="structured_daily_capture",
+                extraction_version="pue-functional-test-v1",
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add(late_observation)
+            db.flush()
+            after_late_arrival = build_lcr_context(
+                db,
+                person_id,
+                caregiver_id=caregiver_id,
+                limit_per_source=1,
+            )
+            assert after_late_arrival["person_understanding"]["dependency_manifest"]["dependency_snapshot_sha256"] != after_withdrawal["person_understanding"]["dependency_manifest"]["dependency_snapshot_sha256"]
+            late_profile = next(
+                item for item in after_late_arrival["functional_independence"]["profiles"]
+                if item["activity"] == "dressing"
+            )
+            assert late_evidence.id in late_profile["evidence_ids"]
             db.rollback()
     finally:
         engine.dispose()
