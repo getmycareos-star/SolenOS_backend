@@ -1297,6 +1297,62 @@
         "No matched control cohort or prospective causal evaluation exists.",
         "CI must run against the migrated PostgreSQL schema before this change is accepted."
       ]
+    },
+    {
+      "id": "QG-TYPED-DEPENDENCY-IMPACT-001",
+      "domain": "typed_care_workflow_dependency_propagation",
+      "severity": "critical",
+      "invariant": "A corrected care assertion exposes transitive downstream typed workflow records only through explicit registered dependency relationship types and same-person persisted entities. Cycles, truncation, missing entities, unknown entity types, and cross-person edges cannot produce a complete-impact claim.",
+      "authoritative_boundary": "This is a read-only review projection. It does not mutate accepted care records or mark a downstream workflow reviewed. No semantic dependency is inferred from text similarity or timestamps.",
+      "required_failure_modes": [
+        "transitive_appointment_handoff_or_workspace_dependency_omitted",
+        "descriptive_relationship_mistaken_for_dependency",
+        "unknown_entity_type_or_missing_record_accepted",
+        "cross_person_typed_relationship_included",
+        "cycle_or_limit_reported_complete",
+        "assessment_timestamp_treated_as_reassessment_proof"
+      ],
+      "test_files": [
+        "backend/tests/test_care_record_dependency_impact.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "test_nodeids": [
+        "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order",
+        "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_cycles_fail_closed",
+        "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_depth_and_node_limits_fail_closed",
+        "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_external_integrity_failure_fails_closed",
+        "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+      ],
+      "failure_mode_coverage": {
+        "transitive_appointment_handoff_or_workspace_dependency_omitted": [
+          "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order",
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "descriptive_relationship_mistaken_for_dependency": [
+          "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order"
+        ],
+        "unknown_entity_type_or_missing_record_accepted": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "cross_person_typed_relationship_included": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "cycle_or_limit_reported_complete": [
+          "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_cycles_fail_closed",
+          "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_depth_and_node_limits_fail_closed"
+        ],
+        "assessment_timestamp_treated_as_reassessment_proof": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ]
+      },
+      "uncovered_failure_modes": [],
+      "verification_state": "mapped_not_run",
+      "known_gaps": [
+        "Only registered entity types and explicit relationship types are traversed; other downstream record types must be registered and linked before they are covered.",
+        "Existing workflows are not retroactively backfilled with dependencies. A missing edge is not evidence that no dependency exists.",
+        "A separate governed reviewer action is still required to persist and version downstream reassessment.",
+        "The PostgreSQL route integration test and service unit tests have not yet been observed passing in CI."
+      ]
     }
   ]
 }
