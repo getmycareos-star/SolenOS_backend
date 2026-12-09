@@ -133,6 +133,8 @@ def set_decision_disposition(
     if aggregate is None or aggregate.window_end < datetime.now(timezone.utc) - timedelta(days=30) or (
         int(snapshot.get("event_count", -1)) != aggregate.event_count
         or int(snapshot.get("distinct_people", -1)) != aggregate.distinct_people
+        or snapshot.get("window_start") != aggregate.window_start.date().isoformat()
+        or snapshot.get("window_end") != aggregate.window_end.date().isoformat()
         or row.population_digest != aggregate.subject_population_digest
     ):
         raise HTTPException(status_code=409, detail="The source evidence changed or expired; reassess before deciding.")
