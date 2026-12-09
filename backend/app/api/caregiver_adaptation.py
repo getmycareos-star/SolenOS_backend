@@ -47,6 +47,47 @@ def _adaptation_scope(request: Request, db: Session, *, required_permission: str
     return person_id, caregiver_id
 
 
+def _adaptation_preference_version_at(db: Session, person_id: str, caregiver_id: str, instant: datetime) -> int:
+    """Resolve the preference version active at an event/baseline timestamp."""
+    history = db.query(CaregiverAdaptationRevision).filter(
+        CaregiverAdaptationRevision.person_id == person_id,
+        CaregiverAdaptationRevision.caregiver_id == caregiver_id,
+        CaregiverAdaptationRevision.created_at <= instant,
+    ).order_by(
+        CaregiverAdaptationRevision.version.asc(),
+        CaregiverAdaptationRevision.created_at.asc(),
+        CaregiverAdaptationRevision.id.asc(),
+    ).all()
+    if history:
+        latest = history[-1]
+        if int(latest.preference_version or 0) > 0:
+            return int(latest.preference_version)
+        # Old append-only revisions predate separate version dimensions.
+        # Reconstruct the preference counter without rewriting those rows.
+        version = 1
+        for revision in history[1:]:
+            if revision.change_source in {"explicit_preference", "restore"}:
+                version += 1
+        return version
+    profile = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).first()
+    if profile is None:
+        return 0
+    created_at = profile.created_at
+    if created_at is not None:
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if instant < created_at:
+            return 0
+    if int(profile.version or 0) == 1:
+        return 1
+    raise HTTPException(
+        status_code=422,
+        detail="The adaptation version at this timestamp cannot be verified from saved revision history.",
+    )
+
+
 ALLOWED_PREFERENCE_KEYS = {
     "communication_style", "response_length", "interaction_density",
     "reminder_tolerance", "preferred_check_in", "accessibility_needs",
@@ -2441,11 +2482,16 @@ def get_caregiver_adaptation_outcomes(
                 for (workflow, task_key, version), samples in durations.items()
                 if (workflow, task_key) == key
             ]
+            baseline_version = baseline.adaptation_version
+            if baseline_version == 0:
+                baseline_version = _adaptation_preference_version_at(
+                    db, person_id, caregiver_id, baseline.recorded_at,
+                )
             for adaptation_version, samples in versioned_samples:
                 # A baseline only measures later adaptation versions. Comparing
                 # events from the same/older version would be a pre/post claim
                 # without an actual post-change observation window.
-                if adaptation_version <= baseline.adaptation_version:
+                if adaptation_version <= baseline_version:
                     continue
                 if len(samples) < 3 or (baseline.baseline_method == "timed_observation" and baseline.sample_count < 3):
                     continue
@@ -2457,7 +2503,7 @@ def get_caregiver_adaptation_outcomes(
                     "baseline_seconds": baseline.baseline_seconds,
                     "baseline_method": baseline.baseline_method,
                     "baseline_sample_count": baseline.sample_count,
-                    "baseline_adaptation_version": baseline.adaptation_version,
+                    "baseline_adaptation_version": baseline_version,
                     "observed_median_seconds": median,
                     "observed_sample_count": len(samples),
                     "difference_seconds": baseline.baseline_seconds - median,
