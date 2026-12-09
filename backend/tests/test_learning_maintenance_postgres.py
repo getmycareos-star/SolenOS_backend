@@ -650,15 +650,18 @@ def _evidence(**overrides):
 
 def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
     from app.api import learning_system
-    monkeypatch.setattr(
-        learning_system, "verify_github_actions_evidence",
-        lambda evidence, required: {
+    verification_calls = []
+
+    def fake_github_verification(evidence, required):
+        verification_calls.append(evidence.workflow_run_id)
+        return {
             "verified": True, "repository": evidence.repository,
             "workflow_name": evidence.workflow_name, "workflow_run_id": evidence.workflow_run_id,
             "commit_sha": evidence.commit_sha, "completed_at": evidence.completed_at.isoformat(),
             "verified_test_count": len(required), "verified_test_ids": required,
-        },
-    )
+        }
+
+    monkeypatch.setattr(learning_system, "verify_github_actions_evidence", fake_github_verification)
     client = TestClient(app)
     _seed_people(client, 5)
     maint.run_maintenance_job("aggregation", trigger="test")
@@ -711,6 +714,7 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
               "verification_evidence": _evidence()},
     )
     assert unsafe_note.status_code == 422
+    assert verification_calls == []
     # Free-form artifact strings are not evidence.
     assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": metrics,
         "verification_note": note, "verification_artifact_ref": "trust me"}).status_code == 422
@@ -730,6 +734,7 @@ def test_experiment_lifecycle_invariants_and_audit(reviewer, monkeypatch):
 
     verified = client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "verified", "result_metrics": metrics, "verification_note": note, "verification_evidence": _evidence()})
     assert verified.status_code == 200, verified.text
+    assert verification_calls == [123456789]
     assert len(verified.json()["evidence_binding_sha256"]) == 64
     # Terminal state.
     assert client.patch(f"{base}/{pid}", headers=reviewer, json={"status": "rejected"}).status_code == 409
