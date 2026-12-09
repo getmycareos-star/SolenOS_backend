@@ -360,6 +360,10 @@ def test_dimension_reporting_activity_is_not_misrepresented_as_observation_cover
     assert activity["record_count"] == 3
     assert activity["distinct_event_days"] == 2
     assert activity["distinct_reporters"] == 2
+    evidence = result["dimensions"]["mobility"]["evidence"]
+    assert evidence[0]["reporter_attributed"] is True
+    assert "reported_by" not in evidence[0]
+    assert "caregiver-a" not in str(evidence)
     assert activity["is_observation_coverage"] is False
     assert result["dimensions"]["mobility"]["baseline_status"] == "unknown"
 
