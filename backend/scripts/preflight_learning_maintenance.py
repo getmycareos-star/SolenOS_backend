@@ -18,6 +18,7 @@ from app.services.learning_maintenance import (  # noqa: E402
     RetentionPolicy,
     maintenance_enabled,
     aggregation_enabled,
+    maintenance_database_name_confirmation,
     retention_policy_approval,
 )
 
@@ -36,6 +37,9 @@ def main() -> int:
             "SELECT current_database() AS database_name, current_user AS database_role"
         )).mappings().one()
         report["database"] = dict(identity)
+        database_confirmed, _, expected_database_name = maintenance_database_name_confirmation()
+        report["database"]["expected_database_name"] = expected_database_name
+        report["checks"]["database_identity"] = "passed" if database_confirmed else "failed"
         try:
             applied = sorted(row[0] for row in connection.execute(
                 text("SELECT version_num FROM alembic_version")
@@ -70,6 +74,7 @@ def main() -> int:
 
     schema_ready = (
         report["checks"].get("postgresql") == "passed"
+        and report["checks"].get("database_identity") == "passed"
         and report["checks"].get("migration_head") == "passed"
     )
     retention_ready = (
