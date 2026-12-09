@@ -52,6 +52,19 @@ def _configured_inference_queue_timeout() -> float:
         return 5.0
 
 
+def _resolve_inference_queue_timeout(requested: float | None) -> float:
+    """Resolve a per-workflow queue deadline without weakening the global cap."""
+    if requested is None:
+        return _configured_inference_queue_timeout()
+    try:
+        value = float(requested)
+    except (TypeError, ValueError):
+        return _configured_inference_queue_timeout()
+    if not math.isfinite(value):
+        return _configured_inference_queue_timeout()
+    return max(0.0, min(value, 30.0))
+
+
 # Ollama runs beside the API in the same constrained Railway service. A
 # process-wide gate prevents simultaneous requests from multiplying model
 # memory use. Uvicorn currently runs one application process; if that changes,
@@ -388,6 +401,7 @@ def qwen_chat(
     messages: list[dict],
     *,
     timeout: float | None = None,
+    queue_timeout: float | None = None,
     response_format: dict | str | None = None,
     options: dict | None = None,
     audit_context: dict | None = None,
@@ -556,8 +570,8 @@ def qwen_chat(
     )
     started = time.monotonic()
     queue_started = started
-    queue_timeout = _configured_inference_queue_timeout()
-    if not _INFERENCE_SEMAPHORE.acquire(timeout=queue_timeout):
+    effective_queue_timeout = _resolve_inference_queue_timeout(queue_timeout)
+    if not _INFERENCE_SEMAPHORE.acquire(timeout=effective_queue_timeout):
         audit_metadata["inference_queue_wait_ms"] = round(
             (time.monotonic() - queue_started) * 1000, 3
         )
