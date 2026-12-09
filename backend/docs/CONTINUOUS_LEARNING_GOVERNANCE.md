@@ -214,3 +214,6 @@ The decision engine now attaches multiple deterministic strategy alternatives fo
 When the opt-in maintenance worker successfully recomputes rolling aggregates, it now runs the decision assessment in the same PostgreSQL transaction. The candidate queue therefore refreshes with scheduled evidence collection; it does not wait for a reviewer to invoke the assessment endpoint. Reviewers still control acceptance, deferral, rejection and proposal creation.
 
 In production, the legacy direct proposal endpoint is blocked. A new improvement proposal must originate from an accepted decision. The direct endpoint remains available only to isolated test-mode fixtures for legacy lifecycle regression tests.
+
+
+Caregiver-scoped recurrence signals are also promoted into cross-caregiver decision evidence when at least five distinct care recipients contribute to the same workflow and signal type. The aggregate stores summed recurrence counts, distinct-person reach and a population digest; it does not expose individual signal IDs or event IDs. The decision snapshot labels this source separately and discloses that recurrence aggregates may overlap with raw usage-event aggregates, so they must not be summed as independent populations.
