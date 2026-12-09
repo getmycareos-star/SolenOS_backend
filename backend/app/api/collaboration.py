@@ -10,6 +10,7 @@ import math
 import os
 import re
 import secrets
+import threading
 import urllib.error
 import urllib.request
 import uuid
@@ -1151,6 +1152,17 @@ class CompanionCreate(BaseModel):
     language: Literal["en", "es", "fr"] = "en"
 
 
+class ClientRuntimeErrorReport(BaseModel):
+    """Allowlisted browser failure metadata; never accepts message, stack, URL or care data."""
+
+    client_event_id: str = Field(min_length=36, max_length=36, pattern=r"^[0-9a-fA-F-]{36}$")
+    error_kind: Literal["react_boundary", "global_error", "unhandled_rejection", "window_error"]
+    error_name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$")
+    component: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    route: Literal["root", "workspace", "daily_care", "documents", "appointments", "handoffs", "other"]
+    digest: Optional[str] = Field(default=None, max_length=96, pattern=r"^[A-Za-z0-9_.:-]*$")
+
+
 class QwenBackgroundJobCreate(BaseModel):
     task_text: str = Field(min_length=1, max_length=1800)
     context_text: str = Field(default="", max_length=3000)
@@ -1580,6 +1592,37 @@ def _companion_scope(request: Request, db: Session) -> tuple[str, str]:
     )
     _resolve_anonymous_session_id(request, db, person_id, caregiver_id)
     return person_id, caregiver_id
+
+
+_CLIENT_ERROR_REPORT_LOCK = threading.Lock()
+_CLIENT_ERROR_REPORT_TIMES: dict[str, list[float]] = {}
+_CLIENT_ERROR_REPORT_WINDOW_SECONDS = 300.0
+_CLIENT_ERROR_REPORT_LIMIT = 8
+
+
+def _allow_client_error_report(caregiver_id: str, now: float | None = None) -> bool:
+    """Bound browser error log volume per authenticated caregiver without persisting identity."""
+    timestamp = _monotonic() if now is None else float(now)
+    key = hashlib.sha256(str(caregiver_id).encode("utf-8")).hexdigest()
+    cutoff = timestamp - _CLIENT_ERROR_REPORT_WINDOW_SECONDS
+    with _CLIENT_ERROR_REPORT_LOCK:
+        recent = [
+            value for value in _CLIENT_ERROR_REPORT_TIMES.get(key, [])
+            if value > cutoff
+        ]
+        if len(recent) >= _CLIENT_ERROR_REPORT_LIMIT:
+            _CLIENT_ERROR_REPORT_TIMES[key] = recent
+            return False
+        recent.append(timestamp)
+        _CLIENT_ERROR_REPORT_TIMES[key] = recent
+        if len(_CLIENT_ERROR_REPORT_TIMES) > 4096:
+            stale_keys = [
+                item_key for item_key, values in _CLIENT_ERROR_REPORT_TIMES.items()
+                if not values or max(values) <= cutoff
+            ]
+            for item_key in stale_keys:
+                _CLIENT_ERROR_REPORT_TIMES.pop(item_key, None)
+        return True
 
 
 def _post_json(db: Session, post: CommunityPost, actor_id: Optional[str] = None) -> dict:
@@ -9996,6 +10039,39 @@ def _lcr_missing_context_instruction(coverage: dict, context_truncated: bool) ->
         + "If the supplied records do not answer, say the information is not present in the retrieved care record; "
         "do not infer that the event did not occur. "
     )
+
+
+@router.post("/client-errors", status_code=202)
+def report_client_runtime_error(
+    payload: ClientRuntimeErrorReport,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Accept authenticated, allowlisted browser crash metadata without care content."""
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    _resolve_anonymous_session_id(request, db, person_id, caregiver_id)
+    if not _allow_client_error_report(caregiver_id):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many browser error reports. Please try again later.",
+            headers={"Retry-After": "60"},
+        )
+    event = {
+        "event": "client_runtime_error",
+        "client_event_id": payload.client_event_id,
+        "error_kind": payload.error_kind,
+        "error_name": payload.error_name,
+        "component": payload.component,
+        "route": payload.route,
+        "digest": payload.digest,
+        "request_id": getattr(getattr(request, "state", None), "request_id", None),
+        "deployment_commit": os.getenv("RAILWAY_GIT_COMMIT_SHA") or None,
+    }
+    logger.warning(
+        "solenos_client_runtime_error %s",
+        json.dumps(event, separators=(",", ":"), sort_keys=True),
+    )
+    return {"accepted": True}
 
 
 @router.post("/conversation/message")
