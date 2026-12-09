@@ -17,6 +17,7 @@ from app.core.database import engine  # noqa: E402
 from app.services.learning_maintenance import (  # noqa: E402
     RetentionPolicy,
     maintenance_enabled,
+    aggregation_enabled,
     retention_policy_approval,
 )
 
@@ -59,11 +60,27 @@ def main() -> int:
     approved, reason = retention_policy_approval()
     report["checks"]["retention_policy_signoff"] = "passed" if approved else "failed"
     report["retention_policy_signoff"] = reason
-    enabled = maintenance_enabled()
-    report["checks"]["maintenance_activation"] = "passed" if enabled else "failed"
-    report["maintenance_activation"] = enabled
+    retention_enabled = maintenance_enabled()
+    report["checks"]["retention_activation"] = "passed" if retention_enabled else "failed"
+    report["retention_activation"] = retention_enabled
 
-    report["ready"] = all(value == "passed" for value in report["checks"].values())
+    aggregation_opt_in = aggregation_enabled()
+    report["checks"]["aggregation_activation"] = "passed" if aggregation_opt_in else "failed"
+    report["aggregation_activation"] = aggregation_opt_in
+
+    base_ready = (
+        report["checks"].get("postgresql") == "passed"
+        and report["checks"].get("migration_head") == "passed"
+        and report["checks"].get("retention_policy_values") == "passed"
+    )
+    report["retention_ready"] = base_ready and retention_enabled and approved
+    report["aggregation_ready"] = base_ready and aggregation_opt_in
+    report["ready"] = report["retention_ready"] or report["aggregation_ready"]
+    report["ready_mode"] = (
+        "retention_and_aggregation" if report["retention_ready"]
+        else "aggregation_only" if report["aggregation_ready"]
+        else "not_ready"
+    )
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if report["ready"] else 1
 
