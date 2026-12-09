@@ -472,6 +472,7 @@ def build_person_understanding_projection(
         "person_understanding_engine": ENGINE_VERSION,
         "historical_algorithm": source_snapshot.get("algorithm_version"),
         "historical_source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
+        "historical_projection_sha256": _component_sha256(historical),
         "functional_algorithm": functional.get("version"),
         "functional_input_sha256": _component_sha256(functional),
         "wellbeing_algorithm": wellbeing.get("version"),
