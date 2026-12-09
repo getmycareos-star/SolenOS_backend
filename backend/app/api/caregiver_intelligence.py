@@ -850,6 +850,19 @@ def create_handoff(handoff: CaregiverHandoffCreate, request: Request, db: Sessio
 def accept_handoff(handoff_id: str, request: Request, acceptance_evidence: Optional[str] = None, db: Session = Depends(get_db)):
     person_id, session_caregiver_id, current_profile = _session_profile(request, db)
     require_caregiver_permission(db, person_id, session_caregiver_id, "manage_handoffs")
+    candidate = db.query(CaregiverHandoff).filter(
+        CaregiverHandoff.id == handoff_id,
+        CaregiverHandoff.person_id == person_id,
+        CaregiverHandoff.to_caregiver_id == current_profile.id,
+    ).first()
+    if (
+        candidate is not None
+        and candidate.handoff_kind == "respite"
+        and candidate.effective_time is not None
+        and candidate.planned_duration_hours is not None
+        and candidate.effective_time + timedelta(hours=candidate.planned_duration_hours) < datetime.now(timezone.utc)
+    ):
+        raise HTTPException(status_code=409, detail="This respite request has passed its planned time window and can no longer be accepted.")
     service = CaregiverIntelligenceService(db)
     try:
         handoff = service.accept_handoff(handoff_id, acceptance_evidence, person_id=person_id, accepting_caregiver_id=current_profile.id)
