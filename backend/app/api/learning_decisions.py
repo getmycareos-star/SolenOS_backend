@@ -266,6 +266,8 @@ def list_improvement_memory(
             "weakness_type": decision.weakness_type,
             "priority_score": decision.priority_score,
             "recommendation": decision.recommendation,
+            "impact_assessment": decision.impact_assessment,
+            "strategy_options": decision.strategy_options,
             "decision_note": decision.decision_note,
             "intervention": {
                 "title": improvement.title,
