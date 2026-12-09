@@ -209,7 +209,7 @@ def _assert_person_scope(request: Request, db: Session, person_id: str) -> tuple
     scoped_person_id, scoped_caregiver_id = _resolve_scoped_session(request, db)
     require_caregiver_permission(db, scoped_person_id, scoped_caregiver_id, "view_lcr")
     if str(person_id) != str(scoped_person_id):
-        raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+        raise HTTPException(status_code=403, detail="This session is not authorized for that care record")
     return str(scoped_person_id), str(scoped_caregiver_id)
 
 
