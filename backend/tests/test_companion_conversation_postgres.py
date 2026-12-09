@@ -511,6 +511,24 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
                 acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
             ),
             CaregiverHandoff(
+                id=f"handoff-respite-in-accepted-{suffix}",
+                person_id=person_id,
+                from_caregiver_id=other_profile.id,
+                to_caregiver_id=current_profile.id,
+                responsibility_type="respite_support",
+                handoff_kind="respite",
+                support_scope="daily_care",
+                planned_duration_hours=3,
+                scope="daily_care",
+                effective_time=reported_at + timedelta(days=1),
+                context="Caregiver-requested temporary respite support. Acceptance is required before treating this as planned coverage.",
+                provenance="caregiver_capacity_respite_request",
+                timestamp=reported_at,
+                acceptance_status=HandoffAcceptanceStatus.ACCEPTED,
+                accepted_by_caregiver_id=current_profile.id,
+                accepted_at=reported_at,
+            ),
+            CaregiverHandoff(
                 id=f"handoff-in-accepted-{suffix}",
                 person_id=person_id,
                 from_caregiver_id=other_profile.id,
@@ -589,7 +607,9 @@ def test_companion_prompt_receives_authenticated_caregiver_recipient_and_timezon
     assert context["caregiver_demand_reconciliation"]["accepted_appointment_coverage_count_as_demand"] == 1
     assert context["caregiver_demand_reconciliation"]["pending_appointment_coverage"] == 1
     assert context["caregiver_respite_support_summary"]["outgoing_pending"] == 1
+    assert context["caregiver_respite_support_summary"]["incoming_accepted"] == 1
     assert context["caregiver_demand_reconciliation"]["respite_support"]["outgoing_pending"] == 1
+    assert context["caregiver_demand_reconciliation"]["accepted_incoming_respite_requests_count_as_demand"] == 1
     assert context["caregiver_demand_reconciliation"]["pending_outgoing_handoffs"] == 1
     assert "voluntary self-reports" in prompt
     assert "Never diagnose burnout" in prompt
