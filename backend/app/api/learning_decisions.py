@@ -123,7 +123,7 @@ def set_decision_disposition(
         LearningAggregate.id == row.aggregate_id,
         LearningAggregate.distinct_people >= 5,
         LearningAggregate.minimum_subject_threshold >= 5,
-    ).first()
+    ).with_for_update().first()
     snapshot = row.evidence_snapshot or {}
     if aggregate is None or aggregate.window_end < datetime.now(timezone.utc) - timedelta(days=30) or (
         int(snapshot.get("event_count", -1)) != aggregate.event_count
