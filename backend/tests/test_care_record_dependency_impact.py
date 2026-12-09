@@ -19,6 +19,7 @@ def edge(edge_id, source_type, source_id, relationship_type, target_type, target
 def test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order():
     rows = [
         edge("e3", "caregiver_handoff", "handoff-1", "summarizes", "appointment", "appt-1"),
+        edge("e4", "handoff_draft", "draft-1", "summarizes", "caregiver_handoff", "handoff-1"),
         edge("e2", "appointment_workspace_record", "workspace-1", "prepared_from", "care_assertion", "claim-1"),
         edge("e1", "appointment", "appt-1", "depends_on", "appointment_workspace_record", "workspace-1"),
         edge("ignored", "caregiver_handoff", "handoff-2", "mentions", "care_assertion", "claim-1"),
@@ -32,6 +33,7 @@ def test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_ord
         ("appointment_workspace_record", "workspace-1", 1),
         ("appointment", "appt-1", 2),
         ("caregiver_handoff", "handoff-1", 3),
+        ("handoff_draft", "draft-1", 4),
     ]
 
 
