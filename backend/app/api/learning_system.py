@@ -1005,13 +1005,16 @@ def get_improvement_execution_plan(
         "affected_quality_contracts": row.affected_quality_contracts,
         "required_test_nodes": row.required_test_nodes, "rollback_plan": row.rollback_plan,
         "implementation_commit_sha": row.implementation_commit_sha,
+        "implementation_evidence": row.implementation_evidence,
         "implementation_recorded_by": row.implementation_recorded_by,
         "implementation_recorded_at": row.implementation_recorded_at,
         "release_status": row.release_status, "release_approved_by": row.release_approved_by,
         "release_approved_at": row.release_approved_at, "release_deployment_ref": row.release_deployment_ref,
         "release_environment": row.release_environment, "release_recorded_by": row.release_recorded_by,
         "release_recorded_at": row.release_recorded_at, "rollback_status": row.rollback_status,
-        "rollback_note": row.rollback_note, "rollback_recorded_by": row.rollback_recorded_by,
+        "rollback_note": row.rollback_note, "rollback_commit_sha": row.rollback_commit_sha,
+        "rollback_verified": bool((row.rollback_evidence or {}).get("github_verification", {}).get("verified")),
+        "rollback_recorded_by": row.rollback_recorded_by,
         "rollback_recorded_at": row.rollback_recorded_at,
     }
 
@@ -1039,7 +1042,10 @@ def record_improvement_implementation(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except GitHubEvidenceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    evidence_json = evidence.model_dump(mode="json")
+    evidence_json["github_verification"] = verified
     execution.implementation_commit_sha = evidence.commit_sha
+    execution.implementation_evidence = evidence_json
     execution.implementation_recorded_by = reviewer_id
     execution.implementation_recorded_at = datetime.now(timezone.utc)
     _audit_learning_review(db, reviewer_id, "learning.implementation_evidence_recorded", "learning_change_execution", execution.id, {
