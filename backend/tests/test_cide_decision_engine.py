@@ -26,6 +26,60 @@ from app.services.cide_decision_engine import (
 )
 
 
+
+def test_cide_decision_lifecycle_projection_preserves_partial_resolution_and_reopening():
+    from app.services.cide_decision_engine import project_cide_decision_lifecycle
+
+    outcomes = [
+        {
+            "id": "outcome-1", "cide_event_type": "decision_partially_resolved",
+            "outcome_status": "partially_resolved", "description": "One part is addressed.",
+            "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+            "observed_at": datetime(2026, 12, 8, 9, tzinfo=timezone.utc),
+            "evidence_ids": ["evidence-1"], "source_event_ids": [],
+        },
+        {
+            "id": "outcome-2", "cide_event_type": "decision_resolved",
+            "outcome_status": "resolved", "description": "The remaining concern was reviewed.",
+            "created_at": datetime(2026, 12, 8, 11, tzinfo=timezone.utc),
+            "observed_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+            "evidence_ids": ["evidence-2"], "source_event_ids": [],
+        },
+        {
+            "id": "outcome-3", "cide_event_type": "decision_reopened",
+            "outcome_status": "reopened", "description": "A new report needs review.",
+            "created_at": datetime(2026, 12, 8, 12, tzinfo=timezone.utc),
+            "observed_at": datetime(2026, 12, 8, 12, tzinfo=timezone.utc),
+            "evidence_ids": ["evidence-3"], "source_event_ids": [],
+        },
+    ]
+
+    projected = project_cide_decision_lifecycle(outcomes)
+    assert projected["status"] == "reopened"
+    assert [item["to"] for item in projected["history"]] == [
+        "partially_resolved", "resolved", "reopened",
+    ]
+    assert [item["from"] for item in projected["history"]] == [
+        "open", "partially_resolved", "resolved",
+    ]
+    assert projected["is_caregiver_recorded"] is True
+    assert projected["clinical_resolution_established"] is False
+
+
+def test_cide_decision_lifecycle_projection_does_not_treat_action_completion_as_resolution():
+    from app.services.cide_decision_engine import project_cide_decision_lifecycle
+
+    projected = project_cide_decision_lifecycle([{
+        "id": "outcome-action", "cide_event_type": "action_taken",
+        "outcome_status": "completed", "description": "A planned action was completed.",
+        "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+        "observed_at": None, "evidence_ids": [], "source_event_ids": [],
+    }])
+    assert projected["status"] == "open"
+    assert projected["history"] == []
+    assert projected["clinical_resolution_established"] is False
+
+
 def test_emergency_phrase_screen_detects_current_explicit_red_flags():
     assert "new one-sided weakness" in detect_emergency_phrases(
         "Caregiver reports new one-sided weakness that started suddenly."
