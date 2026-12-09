@@ -44,6 +44,14 @@ def downgrade():
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
         raise RuntimeError("Joint caregiver time allocation requires PostgreSQL.")
+    has_allocations = bind.execute(sa.text(
+        "SELECT 1 FROM caregiver_responsibility_time_estimates "
+        "WHERE allocation_percent IS NOT NULL LIMIT 1"
+    )).first()
+    if has_allocations is not None:
+        raise RuntimeError(
+            "Cannot downgrade while caregiver workload allocation data exists; preserve the reported shares."
+        )
     op.drop_constraint(
         "ck_caregiver_resp_time_withdrawal_allocation",
         "caregiver_responsibility_time_estimates",
