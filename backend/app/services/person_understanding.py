@@ -41,7 +41,7 @@ def _dimensions_for(row: dict[str, Any]) -> list[str]:
     """Classify from semantic subject/type fields, never opaque record IDs."""
     dimensions: list[str] = []
     for field in (
-        "subject_type", "field", "attribute",
+        "subject_type", "field", "attribute", "claim_type", "assertion_kind",
         "observation_type", "category", "event_type",
     ):
         value = row.get(field)
