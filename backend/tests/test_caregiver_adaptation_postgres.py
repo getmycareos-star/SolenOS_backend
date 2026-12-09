@@ -1378,6 +1378,58 @@ def test_joint_responsibility_time_is_allocated_only_from_explicit_personal_shar
     assert workload["task_time_estimated_responsibilities"] == 1
 
 
+def test_stale_responsibility_time_estimates_are_visible_but_excluded_from_current_totals():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Stale estimate recipient", "caregiver_name": "Stale estimate caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    responsibility = client.post(
+        "/api/v1/caregiver-responsibilities",
+        headers=headers,
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "responsibility_type": "Daily care",
+            "scope": "Daily care",
+            "effective_start": (datetime.now(timezone.utc) - timedelta(days=60)).isoformat(),
+            "status": "active",
+            "acceptance_status": "explicit",
+            "assignment_source": "caregiver_self_reported",
+            "is_joint": False,
+        },
+    )
+    assert responsibility.status_code == 200, responsibility.text
+    estimate = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{responsibility.json()['id']}/time-estimates",
+        headers=headers,
+        json={
+            "estimated_minutes_per_occurrence": 30,
+            "estimated_occurrences_per_week": 7,
+            "timezone": "America/Chicago",
+            "effective_from": (datetime.now(timezone.utc) - timedelta(days=46)).isoformat(),
+        },
+    )
+    assert estimate.status_code == 201, estimate.text
+    listed = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=headers,
+    )
+    item = next(row for row in listed.json()["items"] if row["responsibility_id"] == responsibility.json()["id"])
+    assert item["estimate_status"] == "stale"
+    assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence",
+        headers=headers,
+    )
+    workload = assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
+    assert workload["known_task_weekly_minutes"] is None
+    assert workload["stale_time_estimates"] == 1
+    assert workload["task_time_unquantified_responsibilities"] == 1
+
+
 def test_joint_responsibility_partner_can_report_and_withdraw_own_share():
     client = TestClient(app)
     created = client.post(
