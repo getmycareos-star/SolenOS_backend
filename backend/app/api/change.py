@@ -2158,7 +2158,8 @@ class CideOutcomeInput(BaseModel):
 _CIDE_OUTCOME_EVENTS = {
     "caregiver_response", "action_planned", "action_taken",
     "professional_contacted", "outcome_observed", "decision_corrected",
-    "safety_status_checked",
+    "safety_status_checked", "decision_partially_resolved",
+    "decision_resolved", "decision_reopened",
 }
 _CIDE_OUTCOME_STATUSES = {
     "acknowledged", "planned", "completed", "not_followed", "unable_to_act",
@@ -2173,6 +2174,9 @@ _CIDE_OUTCOME_STATUS_BY_EVENT = {
     "outcome_observed": {"improved", "worsened", "unchanged", "unknown"},
     "decision_corrected": {"corrected"},
     "safety_status_checked": {"happening_now", "not_happening_now", "unknown", "emergency_services_contacted"},
+    "decision_partially_resolved": {"partially_resolved"},
+    "decision_resolved": {"resolved"},
+    "decision_reopened": {"reopened"},
 }
 
 
@@ -2286,11 +2290,18 @@ def list_cide_decisions(
         scope = decision_scope.get(str(outcome["decision_id"]))
         if scope:
             grouped.setdefault(scope, []).append(dict(outcome))
+    from app.services.cide_decision_engine import project_cide_decision_lifecycle
     return {
         "person_id": person_id,
         "count": len(rows),
         "decisions": [
-            {**dict(row), "outcomes": grouped.get(str(row["decision_scope_key"]), [])}
+            {
+                **dict(row),
+                "outcomes": grouped.get(str(row["decision_scope_key"]), []),
+                "lifecycle": project_cide_decision_lifecycle(
+                    grouped.get(str(row["decision_scope_key"]), [])
+                ),
+            }
             for row in rows
         ],
     }
@@ -2377,6 +2388,44 @@ def record_cide_outcome(
         if existing["cide_response_payload"] != response:
             raise HTTPException(status_code=409, detail="This idempotency key was already used for a different outcome")
         return dict(existing)
+
+    lifecycle_event_types = {
+        "decision_partially_resolved", "decision_resolved", "decision_reopened",
+    }
+    if payload.event_type in lifecycle_event_types:
+        if not (payload.description or "").strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Add a short explanation for this decision update.",
+            )
+        if payload.event_type in {"decision_partially_resolved", "decision_resolved"} and not (evidence_ids or event_ids):
+            raise HTTPException(
+                status_code=422,
+                detail="Link at least one saved care record before marking a decision resolved or partly resolved.",
+            )
+        lifecycle_rows = db.execute(select(
+            outcomes.c.cide_event_type, outcomes.c.outcome_status,
+        ).where(
+            outcomes.c.person_id == person_id,
+            outcomes.c.decision_id == decision_id,
+            outcomes.c.cide_event_type.in_(lifecycle_event_types),
+        ).order_by(outcomes.c.created_at.desc(), outcomes.c.id.desc()).limit(1)).first()
+        current_state = (
+            {"decision_partially_resolved": "partially_resolved",
+             "decision_resolved": "resolved",
+             "decision_reopened": "reopened"}.get(lifecycle_rows.cide_event_type, "open")
+            if lifecycle_rows else "open"
+        )
+        allowed_from = {
+            "decision_partially_resolved": {"open", "partially_resolved", "reopened"},
+            "decision_resolved": {"open", "partially_resolved", "reopened"},
+            "decision_reopened": {"resolved", "partially_resolved"},
+        }
+        if current_state not in allowed_from[payload.event_type]:
+            raise HTTPException(
+                status_code=409,
+                detail=f"This decision is already {current_state.replace('_', ' ')}. Record a valid next update instead.",
+            )
 
     row = {
         "id": str(uuid.uuid4()),
