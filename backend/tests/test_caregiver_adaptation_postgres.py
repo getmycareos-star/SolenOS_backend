@@ -872,6 +872,24 @@ def test_duration_baseline_is_opt_in_and_persisted():
     assert pre_change_outcome.status_code == 200, pre_change_outcome.text
     assert pre_change_outcome.json()["duration_comparisons"] == []
 
+    cross_version_start_at = datetime.now(timezone.utc)
+    cross_version_start = client.post(
+        "/api/v1/learning/usage-events", headers=headers,
+        json={"events": [{
+            "idempotency_key": "cross-version-task-start-0001",
+            "event_name": "workflow_started",
+            "workflow": "daily_care",
+            "outcome": "neutral",
+            "properties": {
+                "task_key": "record_daily_update",
+                "task_instance_id": "cross-version-instance-0001",
+                "adaptation_version": 0,
+            },
+            "occurred_at": cross_version_start_at.isoformat(),
+        }]},
+    )
+    assert cross_version_start.status_code == 200, cross_version_start.text
+
     adapted = client.put(
         "/api/v1/caregiver/adaptation",
         headers=headers,
@@ -903,7 +921,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
     measured_events = []
     for index, seconds in enumerate((120, 100, 110)):
         task_instance = "baseline-instance-" + str(index).zfill(4)
-        start = now - timedelta(minutes=15 - index * 4)
+        start = now + timedelta(seconds=index * 50)
         for event_name, suffix, at in (
             ("workflow_started", "start", start),
             ("workflow_completed", "complete", start + timedelta(seconds=seconds)),
