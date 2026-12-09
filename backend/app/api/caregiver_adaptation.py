@@ -1680,8 +1680,8 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         "estimate_history_truncated": False,
         "time_demand": "not_quantified",
         "time_demand_reason": (
-            "The current responsibility schema has a free-text schedule_pattern "
-            "but no validated structured duration or frequency. No hours are inferred."
+            "Only explicit, current caregiver duration/frequency and supervision reports are aggregated. "
+            "Free-text schedule patterns are not parsed into hours; missing time and intensity remain unknown."
         ),
     }
     open_coverage_gap_count = 0
