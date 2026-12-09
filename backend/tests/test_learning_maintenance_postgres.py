@@ -1181,11 +1181,13 @@ def test_matched_task_denominators_cover_each_instrumented_workflow_family(revie
                     "task_key": task_key,
                     "task_instance_id": f"{workflow}-task-{index}",
                 }
+                start_at = now - timedelta(days=30, minutes=5) if index == 0 else now
+                terminal_at = now - timedelta(days=30) + timedelta(minutes=1) if index == 0 else now
                 common = {
                     "person_id": created["person"]["id"],
                     "caregiver_id": created["caregiver"]["id"],
                     "properties": shared,
-                    "occurred_at": now,
+                    "occurred_at": start_at,
                     "received_at": now,
                 }
                 db.add(ProductUsageEvent(
@@ -1198,6 +1200,7 @@ def test_matched_task_denominators_cover_each_instrumented_workflow_family(revie
                 terminal_common = {
                     **common,
                     "properties": {**shared, "task_elapsed_ms": (index + 1) * 1000},
+                    "occurred_at": terminal_at,
                 }
                 db.add(ProductUsageEvent(
                     **terminal_common,
