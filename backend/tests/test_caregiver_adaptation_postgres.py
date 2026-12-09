@@ -1447,6 +1447,10 @@ def test_joint_responsibility_partner_can_report_and_withdraw_own_share():
     owner_profile_id = str(uuid.uuid4())
     responsibility_id = str(uuid.uuid4())
     with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": session["person"]["id"], "caregiver_id": session["caregiver"]["id"]})
         db.add(CaregiverProfile(
             id=owner_profile_id,
             person_id=session["person"]["id"],
@@ -1522,6 +1526,10 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     target_caregiver_id = str(uuid.uuid4())
     target_profile_id = str(uuid.uuid4())
     with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": session["person"]["id"], "caregiver_id": session["caregiver"]["id"]})
         db.add(Caregiver(
             id=target_caregiver_id,
             person_id=session["person"]["id"],
@@ -1569,6 +1577,10 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert "from_caregiver_id" not in requested.json()
     expired_handoff_id = str(uuid.uuid4())
     with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": session["person"]["id"], "caregiver_id": session["caregiver"]["id"]})
         db.add(CaregiverHandoff(
             id=expired_handoff_id,
             person_id=session["person"]["id"],
@@ -1635,6 +1647,10 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert capacity.json()["care_demand_reconciliation"]["respite_support"]["outgoing_pending"] == 1
 
     with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": session["person"]["id"], "caregiver_id": target_caregiver_id})
         service = CaregiverIntelligenceService(db)
         accepted = service.accept_handoff(
             requested.json()["id"],
