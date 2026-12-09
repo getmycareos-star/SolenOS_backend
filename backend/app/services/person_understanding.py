@@ -165,7 +165,11 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "promotion_attributed": bool(row.get("promoted_by_caregiver_id")),
         # Preserve the fact that a source was attributed without carrying
         # caregiver account identifiers into the derived person projection.
-        "reporter_attributed": bool(row.get("reported_by") or row.get("recorded_by")),
+        "reporter_attributed": bool(
+            row.get("reported_by") or row.get("recorded_by")
+            or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
+            or row.get("created_by_caregiver_id")
+        ),
         "event_time": (
             row.get("event_time") or row.get("first_observed_at")
             or row.get("decided_at") or row.get("observed_at")
