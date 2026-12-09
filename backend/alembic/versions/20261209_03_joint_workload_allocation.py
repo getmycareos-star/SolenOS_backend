@@ -1,13 +1,13 @@
 """Add explicit caregiver allocation for joint responsibility time.
 
 Revision ID: 20261209_03_jwa
-Revises: 20261209_01_capacity_dismissal, 20261209_02_cac
+Revises: 20261209_03_capacity_dismissal
 """
 from alembic import op
 import sqlalchemy as sa
 
 revision = "20261209_03_jwa"
-down_revision = ("20261209_01_capacity_dismissal", "20261209_02_cac")
+down_revision = "20261209_03_capacity_dismissal"
 branch_labels = None
 depends_on = None
 
