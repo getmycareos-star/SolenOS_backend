@@ -2317,7 +2317,8 @@ def list_cide_decisions(
                 **dict(row),
                 "outcomes": grouped.get(str(row["decision_scope_key"]), []),
                 "lifecycle": project_cide_decision_lifecycle(
-                    grouped.get(str(row["decision_scope_key"]), [])
+                    grouped.get(str(row["decision_scope_key"]), []),
+                    current_decision_id=str(row["id"]),
                 ),
             }
             for row in rows
@@ -2333,12 +2334,18 @@ def record_cide_outcome(
     _require_change_permission(request, db, person_id, "add_evidence")
     session = _require_person_scope(request, db, person_id)
     decisions, outcomes = _cide_tables(db)
+    superseded_decision_ids = select(decisions.c.supersedes_decision_id).where(
+        decisions.c.person_id == person_id,
+        decisions.c.decision_engine_version.is_not(None),
+        decisions.c.supersedes_decision_id.is_not(None),
+    )
     decision_row = db.execute(select(
         decisions.c.id, decisions.c.classification, decisions.c.evidence_ids,
     ).where(
         decisions.c.id == decision_id,
         decisions.c.person_id == person_id,
         decisions.c.decision_engine_version.is_not(None),
+        ~decisions.c.id.in_(superseded_decision_ids),
     )).first()
     if decision_row is None:
         raise HTTPException(status_code=404, detail="Care decision not found")
