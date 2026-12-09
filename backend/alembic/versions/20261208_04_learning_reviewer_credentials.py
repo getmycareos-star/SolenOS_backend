@@ -9,24 +9,49 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
-        "learning_reviewer_credentials",
-        sa.Column("id", sa.String(length=36), primary_key=True),
-        sa.Column("reviewer_id", sa.String(length=120), nullable=False),
-        sa.Column("token_hash", sa.String(length=64), nullable=False),
-        sa.Column("role", sa.String(length=24), nullable=False, server_default="reviewer"),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=True),
-        sa.UniqueConstraint("token_hash", name="uq_learning_reviewer_token_hash"),
-        sa.CheckConstraint("role IN ('admin','reviewer','read_only')", name="ck_learning_reviewer_role"),
-    )
-    op.create_index(
-        "ix_learning_reviewer_active",
-        "learning_reviewer_credentials",
-        ["reviewer_id", "revoked_at"],
-    )
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    table_name = "learning_reviewer_credentials"
+
+    # The durable-schema baseline uses Base.metadata.create_all() on a fresh
+    # database. Because this model is registered there, the table can already
+    # exist before this feature migration is reached. Reconcile rather than
+    # failing with DuplicateTable; never replace or truncate existing rows.
+    if not inspector.has_table(table_name):
+        op.create_table(
+            table_name,
+            sa.Column("id", sa.String(length=36), primary_key=True),
+            sa.Column("reviewer_id", sa.String(length=120), nullable=False),
+            sa.Column("token_hash", sa.String(length=64), nullable=False),
+            sa.Column("role", sa.String(length=24), nullable=False, server_default="reviewer"),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=True),
+            sa.UniqueConstraint("token_hash", name="uq_learning_reviewer_token_hash"),
+            sa.CheckConstraint("role IN ('admin','reviewer','read_only')", name="ck_learning_reviewer_role"),
+        )
+        inspector = sa.inspect(bind)
+
+    required_columns = {
+        "id", "reviewer_id", "token_hash", "role", "created_at",
+        "expires_at", "revoked_at", "last_used_at",
+    }
+    actual_columns = {column["name"] for column in inspector.get_columns(table_name)}
+    missing_columns = required_columns - actual_columns
+    if missing_columns:
+        raise RuntimeError(
+            "Existing learning_reviewer_credentials table is incomplete; "
+            f"missing columns: {sorted(missing_columns)}"
+        )
+
+    indexes = {index["name"] for index in inspector.get_indexes(table_name)}
+    if "ix_learning_reviewer_active" not in indexes:
+        op.create_index(
+            "ix_learning_reviewer_active",
+            table_name,
+            ["reviewer_id", "revoked_at"],
+        )
 
 
 def downgrade():
