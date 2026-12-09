@@ -121,6 +121,7 @@ class LearningImprovement(Base):
     approved_at = Column(DateTime(timezone=True), nullable=True)
     verification_evidence = Column(JSON, nullable=False, default=dict)
     evidence_binding_sha256 = Column(String(64), nullable=True)
+    source_decision_id = Column(String(36), ForeignKey("learning_decisions.id", ondelete="SET NULL"), nullable=True, unique=True)
 
 
 class LearningMaintenanceRun(Base):
@@ -199,5 +200,38 @@ class LearningChangeExecution(Base):
     rollback_evidence = Column(JSON, nullable=True)
     rollback_recorded_by = Column(String(120), nullable=True)
     rollback_recorded_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class LearningDecision(Base):
+    """Prioritized, evidence-qualified product weakness; never a care-record assertion."""
+    __tablename__ = "learning_decisions"
+    __table_args__ = (
+        UniqueConstraint("aggregate_id", name="uq_learning_decision_aggregate"),
+        Index("ix_learning_decisions_priority", "status", "priority_score"),
+        CheckConstraint(
+            "status IN ('needs_review','accepted','deferred','rejected','proposal_created')",
+            name="ck_learning_decision_status",
+        ),
+        CheckConstraint(
+            "priority_band IN ('low','medium','high','critical')",
+            name="ck_learning_decision_priority_band",
+        ),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    aggregate_id = Column(String(36), ForeignKey("learning_aggregates.id", ondelete="RESTRICT"), nullable=False)
+    workflow = Column(String(48), nullable=False)
+    event_name = Column(String(64), nullable=False)
+    weakness_type = Column(String(48), nullable=False)
+    evidence_quality = Column(String(24), nullable=False)
+    evidence_gaps = Column(JSON, nullable=False, default=list)
+    priority_score = Column(Float, nullable=False)
+    priority_band = Column(String(16), nullable=False)
+    status = Column(String(24), nullable=False, default="needs_review", server_default="needs_review")
+    decision_note = Column(Text, nullable=True)
+    reviewer_id = Column(String(120), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    improvement_id = Column(String(36), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
