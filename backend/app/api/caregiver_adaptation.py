@@ -373,6 +373,39 @@ def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
             raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
 
 
+def _latest_responsibility_time_estimates(
+    db: Session, *, person_id: str, caregiver_id: str,
+    responsibility_ids: list[str], now: datetime,
+) -> tuple[dict[str, CaregiverResponsibilityTimeEstimate], bool]:
+    """Fetch one latest-effective estimate per responsibility without one noisy
+    history consuming the bounded sample for every other responsibility.
+    """
+    if not responsibility_ids:
+        return {}, False
+    filters = (
+        CaregiverResponsibilityTimeEstimate.person_id == person_id,
+        CaregiverResponsibilityTimeEstimate.caregiver_id == caregiver_id,
+        CaregiverResponsibilityTimeEstimate.responsibility_id.in_(responsibility_ids),
+        CaregiverResponsibilityTimeEstimate.effective_from <= now,
+    )
+    total = db.query(func.count(CaregiverResponsibilityTimeEstimate.id)).filter(*filters).scalar() or 0
+    ranked = db.query(
+        CaregiverResponsibilityTimeEstimate.id.label("estimate_id"),
+        func.row_number().over(
+            partition_by=CaregiverResponsibilityTimeEstimate.responsibility_id,
+            order_by=(
+                CaregiverResponsibilityTimeEstimate.effective_from.desc(),
+                CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
+                CaregiverResponsibilityTimeEstimate.id.desc(),
+            ),
+        ).label("position"),
+    ).filter(*filters).subquery()
+    latest_rows = db.query(CaregiverResponsibilityTimeEstimate).join(
+        ranked, CaregiverResponsibilityTimeEstimate.id == ranked.c.estimate_id,
+    ).filter(ranked.c.position == 1).limit(101).all()
+    return {row.responsibility_id: row for row in latest_rows}, total > 500
+
+
 def _capacity_event_data(value: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(value, dict) or value.get("self_reported") is not True:
         return None
@@ -837,20 +870,11 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
     partial = len(responsibilities) > 100
     responsibilities = responsibilities[:100]
     ids = [row.id for row in responsibilities]
-    estimate_rows = db.query(CaregiverResponsibilityTimeEstimate).filter(
-        CaregiverResponsibilityTimeEstimate.person_id == person_id,
-        CaregiverResponsibilityTimeEstimate.caregiver_id == session_caregiver_id,
-        CaregiverResponsibilityTimeEstimate.responsibility_id.in_(ids or ["__none__"]),
-        CaregiverResponsibilityTimeEstimate.effective_from <= now,
-    ).order_by(
-        CaregiverResponsibilityTimeEstimate.effective_from.desc(),
-        CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
-        CaregiverResponsibilityTimeEstimate.id.desc(),
-    ).limit(501).all()
-    partial = partial or len(estimate_rows) > 500
-    latest = {}
-    for estimate in estimate_rows[:500]:
-        latest.setdefault(estimate.responsibility_id, estimate)
+    latest, estimate_history_truncated = _latest_responsibility_time_estimates(
+        db, person_id=person_id, caregiver_id=session_caregiver_id,
+        responsibility_ids=ids, now=now,
+    )
+    partial = partial or estimate_history_truncated
     items = []
     for responsibility in responsibilities:
         estimate = latest.get(responsibility.id)
@@ -1075,21 +1099,11 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             if responsibility.is_joint:
                 responsibility_load["joint_assignments"] += 1
         active_responsibility_ids = {row.id for row in responsibility_rows[:100]}
-        estimate_rows = db.query(CaregiverResponsibilityTimeEstimate).filter(
-            CaregiverResponsibilityTimeEstimate.person_id == person_id,
-            CaregiverResponsibilityTimeEstimate.caregiver_id == caregiver_id,
-            CaregiverResponsibilityTimeEstimate.responsibility_id.in_(active_responsibility_ids or ["__none__"]),
-            CaregiverResponsibilityTimeEstimate.effective_from <= now,
-        ).order_by(
-            CaregiverResponsibilityTimeEstimate.effective_from.desc(),
-            CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
-            CaregiverResponsibilityTimeEstimate.id.desc(),
-        ).limit(501).all()
-        responsibility_load["estimate_history_truncated"] = len(estimate_rows) > 500
-        latest_estimates = {}
-        for estimate in estimate_rows[:500]:
-            if estimate.responsibility_id not in latest_estimates:
-                latest_estimates[estimate.responsibility_id] = estimate
+        latest_estimates, estimate_history_truncated = _latest_responsibility_time_estimates(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            responsibility_ids=list(active_responsibility_ids), now=now,
+        )
+        responsibility_load["estimate_history_truncated"] = estimate_history_truncated
         known_task_minutes = 0.0
         known_supervision_hours = 0.0
         estimated_count = 0
