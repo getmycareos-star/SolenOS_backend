@@ -90,10 +90,10 @@ def matched_attempt_metrics(rows, task_key: str) -> dict:
     return {
         "available": available,
         "task_key": task_key,
-        "attempt_count": denominator if available else None,
-        "failed_attempt_task_count": failures if available else None,
+        "terminal_task_count": denominator if available else None,
+        "tasks_with_failure": failures if available else None,
         "distinct_people": len(people),
-        "failure_rate_pct": round((failures / denominator) * 100.0, 2) if available else None,
+        "task_failure_rate_pct": round((failures / denominator) * 100.0, 2) if available else None,
         "measurement": "matched_started_and_terminal_task_instances",
         "unavailable_reason": None if available else (
             "matched_attempt_population_below_k" if denominator else "no_matched_terminal_attempts"
@@ -143,8 +143,8 @@ def assess_aggregate(
     people = int(aggregate.distinct_people)
 
     # A transparent ordinal score: severity + observed recurrence + breadth.
-    # It deliberately does not use a failure rate because attempt denominators
-    # are not yet consistently captured across workflows.
+    # Matched task failure rates are exposed as evidence, not yet used in ranking:
+    # coverage exists for one task only and is not comparable across workflows.
     recurrence_points = min(20.0, math.log2(event_count + 1) * 4.0)
     breadth_points = min(20.0, math.log2(people + 1) * 4.0)
     severity_points = float(severity * 12)
@@ -173,10 +173,10 @@ def assess_aggregate(
     if attempt_metrics.get("available"):
         impact_assessment = {
             **impact_assessment,
-            "matched_attempt_measurement": {
-                "attempt_count": attempt_metrics["attempt_count"],
-                "failed_attempt_task_count": attempt_metrics["failed_attempt_task_count"],
-                "failure_rate_pct": attempt_metrics["failure_rate_pct"],
+            "matched_task_measurement": {
+                "terminal_task_count": attempt_metrics["terminal_task_count"],
+                "tasks_with_failure": attempt_metrics["tasks_with_failure"],
+                "task_failure_rate_pct": attempt_metrics["task_failure_rate_pct"],
                 "distinct_people": attempt_metrics["distinct_people"],
                 "task_key": attempt_metrics["task_key"],
             },
@@ -212,9 +212,9 @@ def assess_aggregate(
             "population_digest_present": bool(aggregate.subject_population_digest),
             "source_kind": "caregiver_recurrence_aggregate" if aggregate.event_name.startswith("recurrence_") else "usage_or_feedback_aggregate",
             "attempt_denominator_available": bool(attempt_metrics.get("available")),
-            "attempt_count": attempt_metrics.get("attempt_count"),
-            "failed_attempt_task_count": attempt_metrics.get("failed_attempt_task_count"),
-            "failure_rate_pct": attempt_metrics.get("failure_rate_pct"),
+            "terminal_task_count": attempt_metrics.get("terminal_task_count"),
+            "tasks_with_failure": attempt_metrics.get("tasks_with_failure"),
+            "task_failure_rate_pct": attempt_metrics.get("task_failure_rate_pct"),
             "attempt_distinct_people": attempt_metrics.get("distinct_people", 0),
             "attempt_measurement": attempt_metrics.get("measurement"),
             "attempt_task_key": attempt_metrics.get("task_key"),
