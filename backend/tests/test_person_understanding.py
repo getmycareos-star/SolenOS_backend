@@ -397,6 +397,7 @@ def test_personhood_category_can_be_explicitly_carried_by_assertion_kind_or_fiel
         },
     )
     assert result["personhood"]["identity_and_individuality"][0]["record_id"] == "identity-assertion"
+    assert result["dimensions"]["lived_experience"]["evidence"][0]["record_id"] == "identity-assertion"
 
 
 
@@ -1913,6 +1914,8 @@ def test_labelled_person_understanding_domain_assignment_benchmark():
         ("daily_function", {"assertion_kind": "bathing"}, {"daily_function_independence"}),
         ("treatment", {"attribute": "medication_refusal"}, {"treatment_health"}),
         ("lived_experience", {"claim_type": "hobby"}, {"lived_experience"}),
+        ("personhood", {"assertion_kind": "identity_individuality"}, {"lived_experience"}),
+        ("voice_choice", {"claim_type": "choice_and_expression"}, {"lived_experience"}),
         ("multi_domain", {"subject_type": "mobility_assistance_required"}, {"mobility", "daily_function_independence"}),
         ("unknown", {"subject_type": "unmapped_future_category", "subject_id": "sleep"}, set()),
     ]
