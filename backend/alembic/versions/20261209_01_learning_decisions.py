@@ -47,12 +47,16 @@ def upgrade():
     )
     op.create_index("ix_learning_decisions_priority", "learning_decisions", ["status", "priority_score"])
     op.create_index("ix_learning_decisions_aggregate", "learning_decisions", ["aggregate_id"])
+    op.create_index("ix_learning_decisions_improvement", "learning_decisions", ["improvement_id"])
+    op.create_index("ix_learning_decisions_weakness", "learning_decisions", ["weakness_type"])
 
 
 def downgrade():
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
         raise RuntimeError("Improvement decisions require PostgreSQL.")
+    op.drop_index("ix_learning_decisions_weakness", table_name="learning_decisions")
+    op.drop_index("ix_learning_decisions_improvement", table_name="learning_decisions")
     op.drop_index("ix_learning_decisions_aggregate", table_name="learning_decisions")
     op.drop_index("ix_learning_decisions_priority", table_name="learning_decisions")
     op.drop_table("learning_decisions")
