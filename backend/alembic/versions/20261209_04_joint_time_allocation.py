@@ -1,7 +1,8 @@
-"""Persist explicit caregiver share for joint responsibility time estimates."""
-from alembic import op
-import sqlalchemy as sa
+"""Compatibility revision after the joint workload allocation migration.
 
+The allocation column and constraints are owned by 20261209_03_jwa.
+This revision intentionally performs no schema mutation.
+"""
 revision = "20261209_04_joint_time_allocation"
 down_revision = "20261209_03_jwa"
 branch_labels = None
@@ -9,57 +10,8 @@ depends_on = None
 
 
 def upgrade():
-    bind = op.get_bind()
-    if bind.dialect.name != "postgresql":
-        raise RuntimeError("Joint caregiver time allocation requires PostgreSQL.")
-    inspector = sa.inspect(bind)
-    if not inspector.has_table("caregiver_responsibility_time_estimates"):
-        raise RuntimeError("Caregiver responsibility time estimates table is required.")
-    columns = {item["name"] for item in inspector.get_columns("caregiver_responsibility_time_estimates")}
-    if "allocation_percent" not in columns:
-        op.add_column(
-            "caregiver_responsibility_time_estimates",
-            sa.Column("allocation_percent", sa.Numeric(5, 2), nullable=True),
-        )
-    checks = {
-        item["name"] for item in sa.inspect(bind).get_check_constraints(
-            "caregiver_responsibility_time_estimates"
-        )
-    }
-    if "ck_caregiver_resp_time_allocation_percent" not in checks:
-        op.create_check_constraint(
-            "ck_caregiver_resp_time_allocation_percent",
-            "caregiver_responsibility_time_estimates",
-            "allocation_percent IS NULL OR allocation_percent BETWEEN 0 AND 100",
-        )
-    if "ck_caregiver_resp_time_withdrawal_allocation" not in checks:
-        op.create_check_constraint(
-            "ck_caregiver_resp_time_withdrawal_allocation",
-            "caregiver_responsibility_time_estimates",
-            "report_action = 'report' OR allocation_percent IS NULL",
-        )
+    pass
 
 
 def downgrade():
-    bind = op.get_bind()
-    if bind.dialect.name != "postgresql":
-        raise RuntimeError("Joint caregiver time allocation requires PostgreSQL.")
-    has_allocations = bind.execute(sa.text(
-        "SELECT 1 FROM caregiver_responsibility_time_estimates "
-        "WHERE allocation_percent IS NOT NULL LIMIT 1"
-    )).first()
-    if has_allocations is not None:
-        raise RuntimeError(
-            "Cannot downgrade while caregiver workload allocation data exists; preserve the reported shares."
-        )
-    op.drop_constraint(
-        "ck_caregiver_resp_time_withdrawal_allocation",
-        "caregiver_responsibility_time_estimates",
-        type_="check",
-    )
-    op.drop_constraint(
-        "ck_caregiver_resp_time_allocation_percent",
-        "caregiver_responsibility_time_estimates",
-        type_="check",
-    )
-    op.drop_column("caregiver_responsibility_time_estimates", "allocation_percent")
+    pass
