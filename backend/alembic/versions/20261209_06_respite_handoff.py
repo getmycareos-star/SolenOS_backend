@@ -31,7 +31,8 @@ def upgrade():
     }
     checks = set(check_definitions)
     existing_respite_check = check_definitions.get("ck_caregiver_handoff_respite_fields", "")
-    if "support_scope IS NOT NULL" not in existing_respite_check or "planned_duration_hours IS NOT NULL" not in existing_respite_check:
+    normalized_respite_check = existing_respite_check.replace('"', "").lower()
+    if "support_scope is not null" not in normalized_respite_check or "planned_duration_hours is not null" not in normalized_respite_check:
         if "ck_caregiver_handoff_respite_fields" in checks:
             op.drop_constraint("ck_caregiver_handoff_respite_fields", "caregiver_handoffs", type_="check")
         checks.discard("ck_caregiver_handoff_respite_fields")
