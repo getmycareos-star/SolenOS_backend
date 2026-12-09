@@ -50,7 +50,7 @@ from app.models.care_continuity import (
     EvidenceObservation,
     CareRecordRelationship,
 )
-from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile, CaregiverResponsibility, CaregiverRole
+from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile, CaregiverResponsibility, CaregiverRole, ResponsibilityGap
 from app.core.caregiver_enums import ResponsibilityStatus
 from app.api.open_loops import OPEN_STATES
 from app.services.companion_caregiver_context import (
@@ -10120,6 +10120,31 @@ async def companion_message(
     ).limit(9).all()
     open_loops_truncated = len(open_loop_rows) > 8
     assigned_open_loops = open_loop_rows[:8]
+
+    # Handoff acceptance is explicit coverage evidence; an invitation or
+    # unconfirmed handoff must never be represented as replacement care.
+    handoff_rows = []
+    handoffs_truncated = False
+    responsibility_gap_rows = []
+    gaps_truncated = False
+    if caregiver_profile is not None:
+        handoff_rows = db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.person_id == person_id,
+            or_(
+                CaregiverHandoff.from_caregiver_id == caregiver_profile.id,
+                CaregiverHandoff.to_caregiver_id == caregiver_profile.id,
+            ),
+            CaregiverHandoff.timestamp >= context_now - timedelta(days=90),
+        ).order_by(CaregiverHandoff.timestamp.desc(), CaregiverHandoff.id.desc()).limit(51).all()
+        handoffs_truncated = len(handoff_rows) > 50
+        handoff_rows = handoff_rows[:50]
+        responsibility_gap_rows = db.query(ResponsibilityGap).filter(
+            ResponsibilityGap.person_id == person_id,
+            ResponsibilityGap.status.in_(["open", "partially_covered"]),
+        ).order_by(ResponsibilityGap.detected_at.desc(), ResponsibilityGap.id.desc()).limit(51).all()
+        gaps_truncated = len(responsibility_gap_rows) > 50
+        responsibility_gap_rows = responsibility_gap_rows[:50]
+
     authenticated_session_id = _resolve_anonymous_session_id(
         request, db, person_id, caregiver_id,
     )
@@ -10164,6 +10189,10 @@ async def companion_message(
         assigned_open_loops=assigned_open_loops,
         responsibilities_truncated=responsibilities_truncated,
         open_loops_truncated=open_loops_truncated,
+        handoff_records=handoff_rows,
+        responsibility_gaps=responsibility_gap_rows,
+        handoffs_truncated=handoffs_truncated,
+        gaps_truncated=gaps_truncated,
         has_prior_conversation=has_prior_conversation,
     )
 
