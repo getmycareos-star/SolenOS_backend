@@ -2076,3 +2076,51 @@ def test_unavailable_behavioural_source_prevents_available_person_understanding(
     assert projection["status"] == "partial"
     assert projection["quality"]["behavioural_retrieval_complete"] is False
     assert projection["dependency_manifest"]["status"] == "partial"
+
+
+
+def test_companion_safe_person_voice_keeps_historical_and_ai_interpretation_labels():
+    from app.services.lcr_context import _prompt_safe_person_understanding
+
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [
+                {
+                    "record_id": "historical-voice",
+                    "field": "persons_voice.expressed_wishes",
+                    "person_voice_attribution": {
+                        "source_kind": "historical_person_statement",
+                        "person_expression": "I want to remain at home.",
+                        "communication_certainty": "reported_by_family",
+                    },
+                },
+                {
+                    "record_id": "ai-voice",
+                    "field": "persons_voice.expressed_wishes",
+                    "person_voice_attribution": {
+                        "source_kind": "ai_interpretation",
+                        "person_expression": "The person probably wants to remain at home.",
+                    },
+                },
+            ],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    safe = _prompt_safe_person_understanding(projection)
+    by_id = {
+        row["record_id"]: row["person_voice_attribution"]
+        for row in safe["personhood"]["voice_and_choice"]
+    }
+    assert by_id["historical-voice"]["currentness"] == "historical_not_current"
+    assert by_id["historical-voice"]["wording_status"] == "historical_person_words_not_independently_verified"
+    assert by_id["historical-voice"]["communication_certainty"] == "reported_by_family"
+    assert by_id["ai-voice"]["person_expression"] is None
+    assert by_id["ai-voice"]["wording_status"] == "ai_generated_inference_not_person_expression"
