@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import io
 import json
 import zipfile
@@ -23,9 +25,15 @@ def _evidence():
     )
 
 
+def _registry_content():
+    return b'{"contracts":[{"id":"learning","test_nodeids":["test_retention","test_aggregation"]}]}'
+
+
 def _report():
     return {
+        "schema_version": 1,
         "artifact_type": "solenos_quality_contract_test_results",
+        "quality_contract_register_sha256": hashlib.sha256(_registry_content()).hexdigest(),
         "commit_sha": "a" * 40,
         "workflow_run_id": 123456,
         "overall_result": "passed",
@@ -65,7 +73,11 @@ def _api_responses():
         },
         {"sha": "1fbf379958572afd4f1c2c8db4774313578aeb90"},
         {"sha": "a1488844402bca74d94a5709589fc0326b9a00a3"},
-        {"sha": "acafd6651eba6b3c5c51f0b387143e8962fb9724"},
+        {
+            "sha": "acafd6651eba6b3c5c51f0b387143e8962fb9724",
+            "content": base64.b64encode(_registry_content()).decode("ascii"),
+            "encoding": "base64",
+        },
         {"jobs": [{
             "name": "test", "status": "completed", "conclusion": "success",
             "head_sha": "a" * 40,
