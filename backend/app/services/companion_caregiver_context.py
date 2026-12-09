@@ -379,13 +379,21 @@ def _caregiver_demand_reconciliation(
         if isinstance(capacity_assessment, dict) else "insufficient_information"
     )
     pressure = capacity_state in {"emerging_pressure", "increasing_strain", "sustainability_concern"}
-    demand_count = len(accepted) + len(unconfirmed) + len(gaps) + len(unresolved_loops)
+    demand_count = (
+        len(accepted) + len(unconfirmed) + len(gaps) + len(unresolved_loops)
+        + accepted_incoming
+    )
+    unresolved_coverage = bool(open_gaps or pending_outgoing)
     if capacity_state == "insufficient_information":
         state = "insufficient_capacity_information"
+    elif pressure and unresolved_coverage:
+        state = "reported_pressure_with_unresolved_coverage"
     elif pressure and demand_count:
         state = "reported_pressure_with_assigned_care_demands"
     elif pressure:
         state = "reported_pressure_without_confirmed_demand_rows"
+    elif unresolved_coverage:
+        state = "unresolved_coverage_without_current_pressure_report"
     elif demand_count:
         state = "assigned_demands_without_current_pressure_report"
     else:
@@ -398,7 +406,9 @@ def _caregiver_demand_reconciliation(
     )
     return {
         "state": state,
-        "potential_mismatch": bool(pressure and demand_count),
+        "potential_mismatch": bool(pressure and (demand_count or unresolved_coverage)),
+        "unresolved_coverage_signal": unresolved_coverage,
+        "accepted_incoming_handoffs_count_as_demand": accepted_incoming,
         "capacity_state": capacity_state,
         "explicitly_accepted_responsibilities": len(accepted),
         "unconfirmed_or_inferred_responsibilities": len(unconfirmed),
