@@ -2155,6 +2155,7 @@ def test_companion_safe_person_voice_keeps_historical_and_ai_interpretation_labe
         wellbeing_intelligence={"status": "available", "history_complete": True},
     )
     safe = _prompt_safe_person_understanding(projection)
+    assert safe["policy_version"] == "person-understanding-policy.v1"
     by_id = {
         row["record_id"]: row["person_voice_attribution"]
         for row in safe["personhood"]["voice_and_choice"]
