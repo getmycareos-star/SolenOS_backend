@@ -1160,7 +1160,7 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage",
         headers=headers,
         json={
-            "caregiver_profile_id": session["caregiver_profile"]["id"],
+            "caregiver_profile_id": session["caregiver"]["profile_id"],
             "coverage_role": "attend",
             "timezone": "America/Chicago",
         },
