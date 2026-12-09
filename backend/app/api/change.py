@@ -2393,6 +2393,14 @@ def record_cide_outcome(
         "decision_partially_resolved", "decision_resolved", "decision_reopened",
     }
     if payload.event_type in lifecycle_event_types:
+        if db.get_bind().dialect.name == "postgresql":
+            from sqlalchemy import text
+            # Serialize lifecycle transitions per decision, not merely per
+            # idempotency key, so two caregivers cannot resolve/reopen from
+            # the same stale predecessor state concurrently.
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"), {
+                "lock_key": f"cide-lifecycle:{person_id}:{decision_id}",
+            })
         if not (payload.description or "").strip():
             raise HTTPException(
                 status_code=422,
