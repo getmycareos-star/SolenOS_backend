@@ -880,13 +880,18 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
     for responsibility in responsibilities:
         estimate = latest.get(responsibility.id)
         acceptance = getattr(responsibility.acceptance_status, "value", responsibility.acceptance_status)
+        allocation_percent = (
+            float(estimate.allocation_percent)
+            if estimate is not None and estimate.report_action != "withdraw" and estimate.allocation_percent is not None
+            else None if responsibility.is_joint else 100.0
+        )
         items.append({
             "responsibility_id": responsibility.id,
             "responsibility_type": responsibility.responsibility_type,
             "scope": responsibility.scope,
             "acceptance_status": acceptance,
             "is_joint": bool(responsibility.is_joint),
-            "joint_allocation": "not_reported",
+            "joint_allocation": "not_applicable" if not responsibility.is_joint else "reported" if allocation_percent is not None and estimate is not None and estimate.report_action != "withdraw" else "not_reported",
             "schedule_pattern": responsibility.schedule_pattern,
             "estimate": None if estimate is None or estimate.report_action == "withdraw" else {
                 "id": estimate.id,
@@ -896,10 +901,10 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
                     estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week)
                     if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None else None
                 ),
-                "allocation_percent": float(estimate.allocation_percent) if estimate.allocation_percent is not None else None,
+                "allocation_percent": allocation_percent,
                 "allocated_weekly_minutes": (
-                    estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week) * float(estimate.allocation_percent) / 100
-                    if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None and estimate.allocation_percent is not None else None
+                    estimate.estimated_minutes_per_occurrence * float(estimate.estimated_occurrences_per_week) * allocation_percent / 100
+                    if estimate.estimated_minutes_per_occurrence is not None and estimate.estimated_occurrences_per_week is not None and allocation_percent is not None else None
                 ),
                 "supervision_hours_per_week": float(estimate.supervision_hours_per_week) if estimate.supervision_hours_per_week is not None else None,
                 "timezone": estimate.timezone,
