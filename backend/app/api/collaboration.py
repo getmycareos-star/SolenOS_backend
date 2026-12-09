@@ -10126,6 +10126,13 @@ async def companion_message(
     # unconfirmed handoff must never be represented as replacement care.
     handoff_rows = []
     handoffs_truncated = False
+    respite_support_summary = {
+        "status": "not_available", "outgoing_pending": 0,
+        "outgoing_accepted": 0, "outgoing_completed_reported": 0,
+        "incoming_pending": 0, "incoming_accepted": 0,
+        "incoming_completed_reported": 0, "declined": 0,
+        "history_truncated": False,
+    }
     responsibility_time_summary = {
         "status": "not_available",
         "known_task_weekly_minutes": None,
@@ -10225,6 +10232,7 @@ async def companion_message(
 
         handoff_rows = db.query(CaregiverHandoff).filter(
             CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.handoff_kind == "responsibility",
             or_(
                 CaregiverHandoff.from_caregiver_id == caregiver_profile.id,
                 CaregiverHandoff.to_caregiver_id == caregiver_profile.id,
@@ -10233,6 +10241,36 @@ async def companion_message(
         ).order_by(CaregiverHandoff.timestamp.desc(), CaregiverHandoff.id.desc()).limit(51).all()
         handoffs_truncated = len(handoff_rows) > 50
         handoff_rows = handoff_rows[:50]
+        respite_rows = db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.handoff_kind == "respite",
+            or_(
+                CaregiverHandoff.from_caregiver_id == caregiver_profile.id,
+                CaregiverHandoff.to_caregiver_id == caregiver_profile.id,
+            ),
+            CaregiverHandoff.timestamp >= context_now - timedelta(days=90),
+        ).order_by(CaregiverHandoff.timestamp.desc(), CaregiverHandoff.id.desc()).limit(51).all()
+        respite_support_summary["history_truncated"] = len(respite_rows) > 50
+        respite_rows = respite_rows[:50]
+        respite_support_summary["status"] = "available"
+        for respite in respite_rows:
+            status = getattr(respite.acceptance_status, "value", respite.acceptance_status)
+            outgoing = str(respite.from_caregiver_id) == str(caregiver_profile.id)
+            incoming = str(respite.to_caregiver_id) == str(caregiver_profile.id)
+            if status == "unconfirmed" and outgoing:
+                respite_support_summary["outgoing_pending"] += 1
+            if status == "unconfirmed" and incoming:
+                respite_support_summary["incoming_pending"] += 1
+            if status in {"accepted", "executed"} and outgoing:
+                respite_support_summary["outgoing_accepted"] += 1
+            if status in {"accepted", "executed"} and incoming:
+                respite_support_summary["incoming_accepted"] += 1
+            if status in {"rejected", "failed"}:
+                respite_support_summary["declined"] += 1
+            if respite.is_completed and outgoing:
+                respite_support_summary["outgoing_completed_reported"] += 1
+            if respite.is_completed and incoming:
+                respite_support_summary["incoming_completed_reported"] += 1
         responsibility_gap_rows = db.query(ResponsibilityGap).filter(
             ResponsibilityGap.person_id == person_id,
             ResponsibilityGap.status.in_([CoverageGapStatus.OPEN, CoverageGapStatus.PARTIALLY_COVERED]),
@@ -10344,6 +10382,7 @@ async def companion_message(
         caregiver_profile_id=str(caregiver_profile.id) if caregiver_profile is not None else None,
         responsibility_time_summary=responsibility_time_summary,
         appointment_coverage_summary=appointment_coverage_summary,
+        respite_support_summary=respite_support_summary,
         has_prior_conversation=has_prior_conversation,
     )
 
