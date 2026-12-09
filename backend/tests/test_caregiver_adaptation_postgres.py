@@ -880,6 +880,23 @@ def test_duration_baseline_is_opt_in_and_persisted():
     )
     assert adapted.status_code == 200, adapted.text
     assert adapted.json()["version"] == 1
+    forged_version = client.post(
+        "/api/v1/learning/usage-events",
+        headers=headers,
+        json={"events": [{
+            "idempotency_key": "forged-adaptation-version-0001",
+            "event_name": "workflow_started",
+            "workflow": "daily_care",
+            "outcome": "neutral",
+            "properties": {
+                "task_key": "record_daily_update",
+                "task_instance_id": "forged-instance-0001",
+                "adaptation_version": 0,
+            },
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+        }]},
+    )
+    assert forged_version.status_code == 422
     now = datetime.now(timezone.utc)
     measured_events = []
     for index, seconds in enumerate((120, 100, 110)):
