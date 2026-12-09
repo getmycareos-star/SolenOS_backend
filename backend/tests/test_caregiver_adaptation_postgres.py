@@ -1581,6 +1581,15 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert respite["planned_duration_hours"] == 8
     assert respite["can_respond"] is False
     assert respite["is_completed"] is False
+    capacity = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence",
+        headers=headers,
+    )
+    assert capacity.status_code == 200, capacity.text
+    care_coordination = capacity.json()["care_coordination"]
+    assert care_coordination["respite_support"]["outgoing_pending"] == 1
+    assert care_coordination["handoffs"]["pending_outgoing"] == 0
+    assert capacity.json()["care_demand_reconciliation"]["respite_support"]["outgoing_pending"] == 1
 
     self_request = client.post(
         "/api/v1/caregiver-handoffs",
