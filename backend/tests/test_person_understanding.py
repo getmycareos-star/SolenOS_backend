@@ -1953,3 +1953,47 @@ def test_labelled_person_understanding_domain_assignment_benchmark():
     mapped_expected = sum(len(value) for value in expected.values())
     mapped_actual = sum(len(value) for value in actual.values())
     assert mapped_actual == mapped_expected
+
+
+
+def test_behavioural_findings_are_assigned_to_their_actual_personal_domains():
+    findings = [
+        {"record_id": "sleep", "category": "sleep_behaviour"},
+        {"record_id": "wandering", "category": "wandering"},
+        {"record_id": "withdrawal", "category": "social_withdrawal_or_change"},
+        {"record_id": "personal-care", "category": "personal_care_resistance"},
+        {"record_id": "confusion", "category": "confusion_disorientation"},
+        {"record_id": "unknown", "category": "future_unmapped_behaviour"},
+    ]
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+        },
+        behavioral_intelligence={
+            "status": "available",
+            "behavioural_findings": findings,
+            "coverage_and_uncertainty": {"source_scan_truncated": False},
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    def ids(dimension):
+        return {
+            row["record_id"]
+            for row in projection["dimensions"][dimension]["behavioural_findings"]
+        }
+    assert ids("physical_condition") == {"sleep"}
+    assert ids("mood_behaviour") == {"wandering", "withdrawal", "personal-care"}
+    assert ids("mobility") == {"wandering"}
+    assert ids("lived_experience") == {"withdrawal"}
+    assert ids("daily_function_independence") == {"personal-care"}
+    assert ids("cognitive_memory") == {"confusion"}
+    assert "unknown" in {
+        row["record_id"] for row in projection["unclassified_records"]
+    }
