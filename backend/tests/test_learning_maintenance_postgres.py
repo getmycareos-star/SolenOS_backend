@@ -1039,6 +1039,11 @@ def test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposa
     assert proposal.status_code == 201, proposal.text
     assert proposal.json()["source_decision_id"] == decision_id
     assert proposal.json()["status"] == "proposed"
+    memory = client.get("/api/v1/learning/decisions/memory", headers=reviewer)
+    assert memory.status_code == 200, memory.text
+    assert len(memory.json()["memory"]) == 1
+    assert memory.json()["memory"][0]["outcome_classification"] == "not_yet_verified"
+    assert "person_id" not in str(memory.json()) and "caregiver_id" not in str(memory.json())
 
     with SessionLocal() as db:
         stored = db.query(LearningDecision).filter_by(id=decision_id).one()
