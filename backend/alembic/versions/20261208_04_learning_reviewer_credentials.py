@@ -45,6 +45,35 @@ def upgrade():
             f"missing columns: {sorted(missing_columns)}"
         )
 
+    primary_key = inspector.get_pk_constraint(table_name).get("constrained_columns") or []
+    if primary_key != ["id"]:
+        raise RuntimeError(
+            "Existing learning_reviewer_credentials table has an unexpected primary key; "
+            f"expected ['id'], got {primary_key!r}"
+        )
+
+    unique_constraints = {
+        constraint["name"]
+        for constraint in inspector.get_unique_constraints(table_name)
+    }
+    if "uq_learning_reviewer_token_hash" not in unique_constraints:
+        op.create_unique_constraint(
+            "uq_learning_reviewer_token_hash",
+            table_name,
+            ["token_hash"],
+        )
+
+    check_constraints = {
+        constraint["name"]
+        for constraint in inspector.get_check_constraints(table_name)
+    }
+    if "ck_learning_reviewer_role" not in check_constraints:
+        op.create_check_constraint(
+            "ck_learning_reviewer_role",
+            table_name,
+            "role IN ('admin','reviewer','read_only')",
+        )
+
     indexes = {index["name"] for index in inspector.get_indexes(table_name)}
     if "ix_learning_reviewer_active" not in indexes:
         op.create_index(
