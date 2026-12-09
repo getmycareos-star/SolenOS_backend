@@ -504,6 +504,7 @@ def build_companion_caregiver_context(
     handoffs_truncated: bool = False,
     gaps_truncated: bool = False,
     caregiver_profile_id: str | None = None,
+    responsibility_time_summary: dict | None = None,
     has_prior_conversation: bool | None = None,
 ) -> dict:
     """Return a JSON-safe context for one authenticated caregiver/person pair.
@@ -662,6 +663,17 @@ def build_companion_caregiver_context(
         "caregiver_capacity": caregiver_capacity,
         "caregiver_capacity_assessment": caregiver_capacity_assessment,
         "caregiver_demand_reconciliation": caregiver_demand_reconciliation,
+        "caregiver_responsibility_time_summary": (
+            responsibility_time_summary if isinstance(responsibility_time_summary, dict) else {
+                "status": "not_available",
+                "known_task_weekly_minutes": None,
+                "known_supervision_hours_weekly": None,
+                "task_time_estimated_responsibilities": 0,
+                "supervision_estimated_responsibilities": 0,
+                "partial": True,
+                "interpretation": "No caregiver time estimate was available. Missing estimates are not zero workload.",
+            }
+        ),
         "notification_preferences": ({
             "quiet_hours_enabled": bool(getattr(notification_preferences, "quiet_hours_enabled", False)),
             "quiet_hours_start": _clean(getattr(notification_preferences, "quiet_hours_start", None), limit=5),
@@ -757,6 +769,7 @@ def build_companion_prompt_identity_context(
     result["caregiver_capacity"] = context.get("caregiver_capacity")
     result["caregiver_capacity_assessment"] = context.get("caregiver_capacity_assessment")
     result["caregiver_demand_reconciliation"] = context.get("caregiver_demand_reconciliation")
+    result["caregiver_responsibility_time_summary"] = context.get("caregiver_responsibility_time_summary")
     result["notification_preferences"] = context.get("notification_preferences")
     result["caregiver_profile"] = context.get("caregiver_profile")
     result["active_roles"] = context.get("active_roles", [])
