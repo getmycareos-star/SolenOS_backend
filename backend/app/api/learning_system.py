@@ -208,7 +208,7 @@ class ImprovementDesign(BaseModel):
 class ImprovementCreateInput(ImprovementDesign):
     aggregate_id: str = Field(min_length=1, max_length=36)
     title: str = Field(min_length=5, max_length=180)
-    hypothesis: str = Field(min_length=10, max_length=3000)
+    hypothesis: str = Field(min_length=10, max_length=500)
     success_criteria: dict[str, Any] = Field(default_factory=dict)
     baseline_metrics: dict[str, Any] = Field(default_factory=dict)
 
@@ -217,7 +217,7 @@ class ImprovementUpdateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str
     result_metrics: dict[str, Any] = Field(default_factory=dict)
-    verification_note: Optional[str] = Field(default=None, max_length=3000)
+    verification_note: Optional[str] = Field(default=None, max_length=500)
     verification_artifact_ref: Optional[str] = Field(default=None, max_length=255)
     verification_evidence: Optional[VerificationEvidence] = None
 
@@ -227,6 +227,17 @@ class ImprovementUpdateInput(BaseModel):
         if value not in {"approved", "testing", "verified", "rejected"}:
             raise ValueError("Unsupported improvement status")
         return value
+
+
+def _safe_learning_text(value: Optional[str], field_name: str) -> Optional[str]:
+    """Screen reviewer-authored learning text before it enters durable governance records."""
+    result = screen_feedback_detail(value)
+    if not result.accepted or (value and not result.text):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} was not saved. Keep learning records product-focused and exclude personal, identifying or clinical details.",
+        )
+    return result.text
 
 
 def _safe_reviewer_note(value: Optional[str]) -> Optional[str]:
@@ -254,7 +265,10 @@ def _safe_metrics(value: dict[str, Any]) -> dict[str, Any]:
         elif isinstance(item, float) and math.isfinite(item) and abs(item) <= 10**12:
             safe[key] = item
         elif isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_.:% -]{1,80}", item):
-            safe[key] = item
+            screened = _safe_learning_text(item, "Metric value")
+            if screened is None:
+                raise HTTPException(status_code=422, detail="Metric text must not be empty.")
+            safe[key] = screened
         else:
             raise HTTPException(status_code=422, detail="Metrics must be bounded scalar values, not free text.")
     return safe
@@ -717,9 +731,13 @@ def create_learning_improvement(
     baseline = _safe_metrics(payload.baseline_metrics)
     baseline["source_event_count"] = aggregate.event_count
     baseline["source_distinct_people"] = aggregate.distinct_people
+    title = _safe_learning_text(payload.title, "Proposal title")
+    hypothesis = _safe_learning_text(payload.hypothesis, "Proposal hypothesis")
+    if not title or not hypothesis:
+        raise HTTPException(status_code=422, detail="Proposal title and hypothesis are required.")
     row = LearningImprovement(
-        aggregate_id=aggregate.id, title=payload.title.strip(),
-        hypothesis=payload.hypothesis.strip(), status="proposed",
+        aggregate_id=aggregate.id, title=title,
+        hypothesis=hypothesis, status="proposed",
         success_criteria=_safe_metrics(payload.success_criteria), baseline_metrics=baseline,
         baseline_sha256=baseline_hash(aggregate.fingerprint, baseline),
         result_metrics={}, reviewer_id=reviewer_id,
@@ -826,7 +844,8 @@ def update_learning_improvement(
     row.status = payload.status
     if payload.status != "approved" and payload.status != "testing":
         row.result_metrics = _safe_metrics(payload.result_metrics)
-    row.verification_note = (payload.verification_note or "").strip() or row.verification_note
+    if payload.verification_note is not None:
+        row.verification_note = _safe_learning_text(payload.verification_note, "Verification note") or row.verification_note
     row.verification_artifact_ref = (payload.verification_artifact_ref or "").strip() or row.verification_artifact_ref
     _audit_learning_review(db, reviewer_id, "learning.improvement_updated", "learning_improvement", row.id,
         {"status": row.status, "verified": row.status == "verified",
