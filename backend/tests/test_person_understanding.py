@@ -1408,3 +1408,129 @@ def test_single_wellbeing_observation_populates_physical_condition_without_patte
     assert physical["wellbeing_patterns"] == []
     assert physical["evidence_record_ids"] == ["single-observation"]
     assert physical["wellbeing_evidence_ids"] == ["source-evidence"]
+
+
+
+def test_opaque_subject_id_never_assigns_a_person_understanding_dimension():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "history_coverage": "complete",
+            },
+            "evidence": [{
+                "record_id": "opaque-id",
+                "subject_type": "custom_unmapped_subject",
+                "subject_id": "sleep",
+                "content": "A custom identifier, not a sleep observation.",
+            }],
+            "personal_baseline_understanding": {},
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert result["dimensions"]["physical_condition"]["status"] == "unknown"
+    assert result["unclassified_records"][0]["record_id"] == "opaque-id"
+
+
+def test_person_understanding_filters_explicit_foreign_person_rows_across_nested_projections():
+    historical = {
+        "retrieval_status": "available",
+        "coverage": {
+            "retrieval_scan_complete": True,
+            "retrieval_projection_complete": True,
+            "historical_projection_complete": True,
+            "history_coverage": "complete",
+        },
+        "personal_baseline_understanding": {},
+        "relationships": [
+            {"record_id": "own-relationship", "person_id": "person-1"},
+            {"record_id": "foreign-relationship", "person_id": "person-2"},
+        ],
+        "decision_support": {
+            "status": "available",
+            "decisions": [
+                {"decision_id": "own-decision", "person_id": "person-1"},
+                {"decision_id": "foreign-decision", "person_id": "person-2"},
+            ],
+            "outcomes": [
+                {"outcome_id": "own-outcome", "person_id": "person-1"},
+                {"outcome_id": "foreign-outcome", "person_id": "person-2"},
+            ],
+            "follow_up_candidates": [
+                {"record_id": "own-followup", "person_id": "person-1"},
+                {"record_id": "foreign-followup", "person_id": "person-2"},
+            ],
+        },
+    }
+    behavioural = {
+        "status": "available",
+        "suspected_context_associations": [
+            {"record_id": "own-association", "person_id": "person-1"},
+            {"record_id": "foreign-association", "person_id": "person-2"},
+        ],
+        "possible_physical_or_medical_contributors": [
+            {"record_id": "own-contributor", "person_id": "person-1"},
+            {"record_id": "foreign-contributor", "person_id": "person-2"},
+        ],
+    }
+    functional = {
+        "person_id": "person-1",
+        "retrieval_status": "available",
+        "history_complete": True,
+        "profiles": [
+            {"activity": "dressing", "person_id": "person-1"},
+            {"activity": "bathing", "person_id": "person-2"},
+        ],
+        "caregiver_follow_up_candidates": [
+            {"activity": "dressing", "person_id": "person-1"},
+            {"activity": "bathing", "person_id": "person-2"},
+        ],
+        "preserved_abilities": [
+            {"activity": "walking", "person_id": "person-1"},
+            {"activity": "cooking", "person_id": "person-2"},
+        ],
+    }
+    wellbeing = {
+        "status": "available",
+        "history_complete": True,
+        "observations": [
+            {"record_id": "own-wellbeing", "person_id": "person-1"},
+            {"record_id": "foreign-wellbeing", "person_id": "person-2"},
+        ],
+        "patterns": [
+            {
+                "record_id": "own-pattern",
+                "person_id": "person-1",
+                "records": [
+                    {"record_id": "own-pattern-row", "person_id": "person-1"},
+                    {"record_id": "foreign-pattern-row", "person_id": "person-2"},
+                ],
+            },
+            {"record_id": "foreign-pattern", "person_id": "person-2"},
+        ],
+    }
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding=historical,
+        behavioral_intelligence=behavioural,
+        functional_independence=functional,
+        wellbeing_intelligence=wellbeing,
+    )
+    assert [row["record_id"] for row in projection["relationships"]["source_relationships"]] == ["own-relationship"]
+    assert [row["decision_id"] for row in projection["care_support_considerations"]["recorded_decisions"]] == ["own-decision"]
+    assert [row["outcome_id"] for row in projection["care_support_considerations"]["reported_outcomes"]] == ["own-outcome"]
+    assert [row["record_id"] for row in projection["care_support_considerations"]["follow_up_candidates"]] == ["own-followup"]
+    assert [row["record_id"] for row in projection["relationships"]["suspected_context_associations"]] == ["own-association"]
+    assert [row["record_id"] for row in projection["relationships"]["possible_physical_or_medical_contributors"]] == ["own-contributor"]
+    assert [row["activity"] for row in projection["functional_ability_intelligence"]["profiles"]] == ["dressing"]
+    assert [row["activity"] for row in projection["functional_ability_intelligence"]["preserved_abilities"]] == ["walking"]
+    assert [row["record_id"] for row in projection["wellbeing_intelligence"]["observations"]] == ["own-wellbeing"]
+    assert [row["record_id"] for row in projection["wellbeing_intelligence"]["patterns"]] == ["own-pattern"]
+    assert [row["record_id"] for row in projection["wellbeing_intelligence"]["patterns"][0]["records"]] == ["own-pattern-row"]
+    assert "foreign-" not in str(projection)
+    # The composer must not mutate caller-owned retrieval objects.
+    assert len(wellbeing["patterns"][0]["records"]) == 2
