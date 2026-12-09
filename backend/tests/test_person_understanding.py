@@ -1676,3 +1676,23 @@ def test_partial_baseline_source_prevents_available_person_understanding_status(
     assert projection["quality"]["retrieval_complete"] is False
     assert projection["quality"]["baseline_retrieval_complete"] is False
     assert projection["quality"]["baseline_source_status"] == "partial"
+
+
+
+def test_companion_person_understanding_quality_keeps_baseline_source_incompleteness():
+    from app.services.lcr_context import _prompt_safe_person_understanding
+
+    safe = _prompt_safe_person_understanding({
+        "engine_version": "person-understanding.test",
+        "status": "partial",
+        "dimensions": {},
+        "quality": {
+            "retrieval_complete": False,
+            "baseline_retrieval_complete": False,
+            "baseline_source_status": "partial",
+            "history_coverage": "complete",
+        },
+    })
+    assert safe["quality"]["retrieval_complete"] is False
+    assert safe["quality"]["baseline_retrieval_complete"] is False
+    assert safe["quality"]["baseline_source_status"] == "partial"
