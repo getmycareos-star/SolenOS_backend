@@ -916,7 +916,7 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
     implementation = client.post(f"{base}/implementation", headers=reviewer, json={"evidence": evidence})
     assert implementation.status_code == 200, implementation.text
     assert implementation.json()["implementation_commit_sha"] == SHA
-    assert implementation.json()["deployment_performed"] if "deployment_performed" in implementation.json() else True
+    assert implementation.json()["github_verified"] is True
 
     # The proposer/implementer cannot authorize release.
     self_approval = client.post(f"{base}/release-approval", headers=reviewer)
@@ -937,8 +937,15 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
         "status": "in_progress", "note": "Rollback is being carried out against the recorded implementation commit."
     })
     assert in_progress.status_code == 200, in_progress.text
+    rollback_evidence = {
+        **evidence,
+        "commit_sha": "c" * 40,
+        "workflow_run_id": 123456790,
+    }
     verified = client.patch(f"{base}/rollback", headers=reviewer, json={
-        "status": "verified", "note": "Rollback verification evidence confirms the prior behavior is restored."
+        "status": "verified",
+        "note": "Rollback verification evidence confirms the prior behavior is restored.",
+        "evidence": rollback_evidence,
     })
     assert verified.status_code == 200, verified.text
     assert verified.json()["release_status"] == "rolled_back"
@@ -951,6 +958,8 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
     with SessionLocal() as db:
         row = db.query(LearningChangeExecution).filter_by(id=execution_id).one()
         assert row.release_approved_by == "independent-release-approver"
+        assert row.rollback_commit_sha == "c" * 40
+        assert row.rollback_evidence["github_verification"]["verified"] is True
         actions = [event.action for event in db.query(AuditLogEvent).filter_by(target_id=execution_id).all()]
         assert "learning.execution_plan_created" in actions
         assert "learning.implementation_evidence_recorded" in actions
