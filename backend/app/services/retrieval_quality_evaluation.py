@@ -66,6 +66,9 @@ def evaluate_retrieval_case(
             raise ValueError("expected_relevant contains duplicate source/id pairs")
         expected[key] = _valid_relevance(row.get("relevance", 1))
 
+    if not expected:
+        raise ValueError("expected_relevant must contain at least one judgment")
+
     sources = context.get("sources")
     if not isinstance(sources, dict):
         raise ValueError("retrieval context must contain a sources object")
