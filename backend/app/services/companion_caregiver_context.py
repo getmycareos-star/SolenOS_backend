@@ -290,6 +290,10 @@ def _caregiver_demand_reconciliation(
     *,
     responsibilities_truncated: bool = False,
     open_loops_truncated: bool = False,
+    handoff_records=None,
+    responsibility_gaps=None,
+    handoffs_truncated: bool = False,
+    gaps_truncated: bool = False,
     now: datetime | None = None,
 ) -> dict:
     """Compare explicit caregiver reports with records assigned to that caregiver.
@@ -334,6 +338,17 @@ def _caregiver_demand_reconciliation(
             if deadline <= instant:
                 due_loops.append(row)
 
+    handoffs = list(handoff_records or [])
+    gaps_records = list(responsibility_gaps or [])
+    handoff_status = [_enum_value(getattr(row, "acceptance_status", None)) for row in handoffs]
+    accepted_handoffs = sum(status in {"accepted", "executed"} for status in handoff_status)
+    pending_handoffs = sum(status == "unconfirmed" for status in handoff_status)
+    rejected_handoffs = sum(status in {"rejected", "failed"} for status in handoff_status)
+    completed_handoffs = sum(bool(getattr(row, "is_completed", False)) for row in handoffs)
+    open_gaps = [
+        row for row in gaps_records
+        if _enum_value(getattr(row, "status", None)) in {"open", "partially_covered"}
+    ]
     capacity_state = (
         capacity_assessment.get("state")
         if isinstance(capacity_assessment, dict) else "insufficient_information"
@@ -366,15 +381,25 @@ def _caregiver_demand_reconciliation(
         "assigned_unresolved_open_loops": len(unresolved_loops),
         "high_or_urgent_open_loops": len(high_priority),
         "past_deadline_open_loops": len(due_loops),
+        "handoffs_in_scope": len(handoffs),
+        "accepted_or_executed_handoffs": accepted_handoffs,
+        "pending_handoffs": pending_handoffs,
+        "rejected_or_failed_handoffs": rejected_handoffs,
+        "completed_handoffs": completed_handoffs,
+        "open_or_partially_covered_responsibility_gaps": len(open_gaps),
+        "handoff_history_truncated": bool(handoffs_truncated),
+        "responsibility_gap_history_truncated": bool(gaps_truncated),
         "responsibility_history_truncated": bool(responsibilities_truncated),
         "open_loop_history_truncated": bool(open_loops_truncated),
-        "partial": partial,
+        "partial": partial or bool(handoffs_truncated) or bool(gaps_truncated),
         "scope": "authenticated_caregiver_only",
         "limitations": [
             "Assignment records do not prove that a task was performed or measure its time or complexity.",
             "No rows returned does not prove that no caregiving work exists.",
             "This is not a diagnosis, workload score, or automatic responsibility reassignment.",
-            "Only explicitly accepted responsibility rows count as accepted.",
+            "Only accepted or executed handoffs count as accepted coverage; unconfirmed handoffs are not coverage.",
+            "A completed handoff is not independent proof that the underlying care task was performed.",
+            "Open responsibility gaps are record-level signals and may not describe the full care arrangement.",
         ],
     }
 
@@ -419,6 +444,10 @@ def build_companion_caregiver_context(
     assigned_open_loops=None,
     responsibilities_truncated: bool = False,
     open_loops_truncated: bool = False,
+    handoff_records=None,
+    responsibility_gaps=None,
+    handoffs_truncated: bool = False,
+    gaps_truncated: bool = False,
     has_prior_conversation: bool | None = None,
 ) -> dict:
     """Return a JSON-safe context for one authenticated caregiver/person pair.
@@ -536,6 +565,10 @@ def build_companion_caregiver_context(
         assigned_open_loops,
         responsibilities_truncated=responsibilities_truncated,
         open_loops_truncated=open_loops_truncated,
+        handoff_records=handoff_records,
+        responsibility_gaps=responsibility_gaps,
+        handoffs_truncated=handoffs_truncated,
+        gaps_truncated=gaps_truncated,
         now=now,
     )
     return {
