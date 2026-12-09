@@ -618,7 +618,14 @@ def build_person_understanding_projection(
         not behavioural_input_provided
         or (
             behavioural_scope_valid
-            and behavioural.get("status") in {"evidence_bounded_assessment", "available", "empty"}
+            and (
+                behavioural.get("status") in {"available", "empty"}
+                or (
+                    behavioural.get("status") == "evidence_bounded_assessment"
+                    and isinstance(behavioural_coverage, dict)
+                    and behavioural_coverage.get("source_scan_truncated") is False
+                )
+            )
             and not behavioural_history_truncated
         )
     )
