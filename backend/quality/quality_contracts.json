@@ -1204,7 +1204,9 @@
         "backend/tests/test_claim_dependency_impact.py::test_edge_limit_makes_even_a_partial_projection_indeterminate",
         "backend/tests/test_claim_dependency_impact.py::test_node_limit_never_claims_a_complete_impact_set",
         "backend/tests/test_claim_dependency_impact.py::test_depth_limit_never_claims_a_complete_impact_set",
-        "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges",
+        "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version",
+        "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
       ],
       "failure_mode_coverage": {
         "transitive_dependent_omitted": [
@@ -1225,6 +1227,10 @@
         ],
         "incomplete_impact_does_not_queue_all_dependents": [
           "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "assessment_predates_source_change": [
+          "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version",
+          "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
         ]
       },
       "uncovered_failure_modes": [],
@@ -1360,6 +1366,58 @@
         "The PostgreSQL route integration test and service unit tests have not yet been observed passing in CI.",
         "Appointment workspace create/update now appends explicit appointment and attached-evidence lineage links; PostgreSQL CI must verify the write path.",
         "Generated handoff source lineage is now persisted for registered source tables; the existing handoff draft integration test asserts a care-fact link."
+      ]
+    },
+    {
+      "id": "QG-DEPENDENCY-SNAPSHOT-001",
+      "domain": "immutable_claim_dependency_reassessment",
+      "severity": "critical",
+      "invariant": "Every new claim assessment stores an immutable, bounded transitive prerequisite version vector. A dependent claim is cleared from correction review only when its latest assessment has a complete vector matching the changed source claim's current revision number and assertion status.",
+      "authoritative_boundary": "The snapshot proves which declared prerequisite versions were visible when the assessment was persisted. It does not prove clinical truth, semantic entailment, or review quality.",
+      "required_failure_modes": [
+        "assessment_snapshot_missing_or_incomplete",
+        "source_revision_changed_after_assessment",
+        "source_assertion_status_changed_after_assessment",
+        "source_prerequisite_missing_from_snapshot",
+        "cross_person_or_missing_dependency_endpoint",
+        "dependency_cycle_or_traversal_limit"
+      ],
+      "test_files": [
+        "backend/tests/test_claim_dependency_snapshot.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
+      ],
+      "test_nodeids": [
+        "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version",
+        "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
+      ],
+      "failure_mode_coverage": {
+        "assessment_snapshot_missing_or_incomplete": [
+          "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version",
+          "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
+        ],
+        "source_revision_changed_after_assessment": [
+          "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version",
+          "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
+        ],
+        "source_assertion_status_changed_after_assessment": [
+          "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version"
+        ],
+        "source_prerequisite_missing_from_snapshot": [
+          "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version"
+        ],
+        "cross_person_or_missing_dependency_endpoint": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
+        ],
+        "dependency_cycle_or_traversal_limit": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
+        ]
+      },
+      "uncovered_failure_modes": [],
+      "verification_state": "mapped_not_run",
+      "known_gaps": [
+        "Existing historical assessments are backfilled with an empty snapshot and therefore remain unproven for changed prerequisites until a new assessment is recorded.",
+        "The snapshot covers declared EvidenceClaimDependency edges only; undeclared semantic dependencies remain outside its scope.",
+        "CI has not yet executed the PostgreSQL integration test against the new migration."
       ]
     }
   ]
