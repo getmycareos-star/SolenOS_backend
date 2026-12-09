@@ -28,6 +28,11 @@ The capability is deliberately separate from care-recipient clinical facts. It d
 - Companion reconciliation now reads handoff records involving the authenticated caregiver and person-level open/partially-covered responsibility gaps. It distinguishes incoming from outgoing handoffs, accepted/executed from unconfirmed and rejected/failed, and completed handoff markers from acceptance. Only accepted/executed handoffs count as accepted coverage evidence; an unconfirmed handoff never counts as replacement care.
 - The reconciliation exposes aggregate counts only. It does not send other caregivers' private wellbeing disclosures, handoff notes, or identity labels into this caregiver's capacity assessment.
 - Incoming accepted handoffs count as additional recorded demand. Pending outgoing handoffs and open coverage gaps are unresolved-coverage signals when the caregiver reports pressure. Accepted outgoing handoffs are shown separately and do not prove the transferred care task was completed.
+- Responsibility time estimates are append-only, scoped to the authenticated caregiver, and retain effective time, recorded time, timezone and provenance. Task duration/frequency and supervision hours are separate because they may overlap; unknown values are not zero.
+- Joint responsibility task time is counted for an individual only when that caregiver explicitly reports their own allocation percentage. Gross joint task time is not silently attributed or divided. The PostgreSQL schema constrains allocation to 0–100%.
+- The itemized responsibility endpoint returns the latest effective report per active responsibility, including not-reported and withdrawn states. A window-function query selects one latest row per responsibility so a high-volume history for one task cannot starve other responsibilities from the bounded result.
+- Appointment coverage is an append-only proposal/response ledger. A proposal is not accepted coverage; accepted coverage is not proof of attendance or completion. The coordination endpoint exposes upcoming appointments, current explicit coverage records and only care-team members with active `view_lcr` permission. It distinguishes no recorded coverage, pending, accepted, declined and withdrawn states. Appointment creation never implies attendance ownership.
+- In-app check-in dismissal is persisted as a caregiver-scoped event. The server applies a seven-day cooldown for the first two dismissals in a rolling 90-day period and a 30-day cooldown from the third; concurrent dismissals are serialized. This is not a notification or background monitoring system.
 
 ## Event lifecycle
 
@@ -61,14 +66,18 @@ These are deterministic routing states, not validated clinical thresholds. The r
 ## API
 
 - `GET /api/caregiver/adaptation/capacity-intelligence`: current caregiver-scoped assessment and aggregate coordination context.
-- `POST /api/caregiver/adaptation/events`: append a caregiver capacity report, correction, or withdrawal using the strict event contract.
+- `POST /api/caregiver/adaptation/events`: append a caregiver capacity report, correction, withdrawal or dismissal event using the strict event contract.
 - `GET /api/caregiver/adaptation/events`: review the authenticated caregiver's own event history. It supports bounded `event_type` filtering so capacity reports are not crowded out by unrelated adaptation events.
+- `GET /api/caregiver/adaptation/responsibility-time-estimates`: itemized current reports for active responsibilities.
+- `POST /api/caregiver/adaptation/responsibilities/{id}/time-estimates` and `/withdraw`: append a time estimate or withdrawal.
+- `GET /api/caregiver/adaptation/appointment-coverage/coordination`: upcoming appointments, explicit team coverage, authorized caregiver choices and coverage gaps.
+- `POST /api/caregiver/adaptation/appointments/{id}/coverage` and `/respond`: propose a role-specific coverage assignment and record the assigned caregiver's acceptance or decline.
 
 The endpoint requires the existing `view_lcr` caregiver permission because it is mounted in the adaptation router. It does not grant access to another caregiver's private disclosures.
 
 ## Interaction policy
 
-The frontend presents wellbeing questions collapsed and optional. It does not force a questionnaire, require disclosure, or change access when the caregiver skips the check-in. It provides correction and withdrawal actions for the latest active report. The caregiver can choose `never`, `weekly`, or `when_needed`. The frontend may show a quiet in-app offer only after seven days without an active report: weekly requires the explicit weekly preference; when-needed additionally requires a current reported pressure state. No push notification, email, background monitoring, or out-of-app prompt is enabled.
+The frontend presents wellbeing questions collapsed and optional. It does not force a questionnaire, require disclosure, or change access when the caregiver skips the check-in. It provides correction and withdrawal actions for the latest active report. The caregiver can choose `never`, `weekly`, or `when_needed`. The frontend may show a quiet in-app offer only after seven days without an active report: weekly requires the explicit weekly preference; when-needed additionally requires a current reported pressure state. Dismissal is persisted with a server-owned cooldown: seven days for the first two dismissals in 90 days and 30 days from the third. The cooldown is caregiver-scoped and concurrent dismissal writes are serialized. No push notification, email, background monitoring, or out-of-app prompt is enabled.
 
 ## Companion boundary
 
@@ -77,8 +86,8 @@ The production `/conversation/message` route now queries the authenticated careg
 ## Known remaining work
 
 1. Run and inspect the Companion production-route PostgreSQL tests on the exact current main SHA, including the new route case with accepted incoming/outgoing handoffs, a pending outgoing handoff, and an open coverage gap; helper-level tests alone do not prove runtime database behavior.
-2. Extend the current bounded Companion reconciliation with time-weighted responsibility demand, supervision coverage, appointment coverage, and explicit replacement-care coverage. Handoff acceptance and open responsibility gaps are now included as bounded aggregate evidence. The current model still does not estimate hours, task frequency, complexity, actual task performance, or complete care-demand coverage.
-3. Extend the in-app cadence policy with explicit dismissal cooldowns and suppression after repeated skips. The current implementation does not send push/email notifications or run background monitoring.
+2. Integrate the new responsibility time estimates and appointment coverage records into the production Companion demand reconciliation. The adaptation API and workspace now capture these data, but the Companion reconciliation still does not consume itemized hours, task frequency, individual joint allocation or appointment-role coverage. Complexity, actual task performance and complete care-demand coverage remain unknown.
+3. Build explicit respite and replacement-care planning on top of accepted handoffs. A family availability report, proposed handoff or accepted appointment role must not be represented as a confirmed respite plan or proof that care was delivered.
 4. Add report-history UI beyond the latest active report, including correction-chain review and export/delete request integration.
 5. Verify deletion/export and retention semantics with the existing privacy-request subsystem; no new retention policy is inferred here.
 6. Add PostgreSQL integration tests for same-person caregiver isolation, cross-person target rejection, duplicate supersession rejection, RLS under the runtime role, migration/schema compatibility, and transactional failure behavior.
