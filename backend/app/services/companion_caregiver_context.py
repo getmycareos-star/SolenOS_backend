@@ -388,13 +388,18 @@ def _caregiver_demand_reconciliation(
     declined_appointment_coverage = int(appointment_summary.get("declined") or 0)
     withdrawn_appointment_coverage = int(appointment_summary.get("withdrawn") or 0)
     unknown_time_appointments = int(appointment_summary.get("appointments_with_unknown_time") or 0)
+    respite_summary = respite_support_summary if isinstance(respite_support_summary, dict) else {}
+    pending_respite_requests = int(respite_summary.get("outgoing_pending") or 0) + int(respite_summary.get("incoming_pending") or 0)
+    accepted_incoming_respite = int(respite_summary.get("incoming_accepted") or 0)
+    expired_respite_requests = int(respite_summary.get("expired_uncompleted") or 0)
     demand_count = (
         len(accepted) + len(unconfirmed) + len(gaps) + len(unresolved_loops)
-        + accepted_incoming + accepted_appointment_coverage
+        + accepted_incoming + accepted_appointment_coverage + accepted_incoming_respite
     )
     unresolved_coverage = bool(
         open_gaps or pending_outgoing or pending_appointment_coverage
         or declined_appointment_coverage or withdrawn_appointment_coverage
+        or pending_respite_requests or expired_respite_requests
     )
     if capacity_state == "insufficient_information":
         state = "insufficient_capacity_information"
@@ -416,6 +421,7 @@ def _caregiver_demand_reconciliation(
         or open_loops_truncated
         or (isinstance(capacity_assessment, dict) and capacity_assessment.get("evidence", {}).get("partial"))
         or bool(appointment_summary.get("history_truncated"))
+        or bool(respite_summary.get("history_truncated"))
     )
     return {
         "state": state,
@@ -423,6 +429,9 @@ def _caregiver_demand_reconciliation(
         "unresolved_coverage_signal": unresolved_coverage,
         "accepted_incoming_handoffs_count_as_demand": accepted_incoming,
         "accepted_appointment_coverage_count_as_demand": accepted_appointment_coverage,
+        "accepted_incoming_respite_requests_count_as_demand": accepted_incoming_respite,
+        "pending_respite_requests": pending_respite_requests,
+        "expired_uncompleted_respite_requests": expired_respite_requests,
         "completed_appointment_coverage_reported": completed_appointment_coverage,
         "pending_appointment_coverage": pending_appointment_coverage,
         "respite_support": (
