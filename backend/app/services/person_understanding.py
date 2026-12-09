@@ -158,13 +158,17 @@ def build_person_understanding_projection(
         "history_complete": False,
         "interpretation_limit": "Structured wellbeing observations were not included in this retrieval.",
     }
-    wellbeing_patterns = _rows_for_person(wellbeing.get("patterns"), person_id)
+    wellbeing_patterns = [
+        {
+            **pattern,
+            **(
+                {"records": _rows_for_person(pattern.get("records"), person_id)}
+                if isinstance(pattern.get("records"), list) else {}
+            ),
+        }
+        for pattern in _rows_for_person(wellbeing.get("patterns"), person_id)
+    ]
     wellbeing_observations = _rows_for_person(wellbeing.get("observations"), person_id)
-    # A pattern may aggregate source rows. Retain only same-person rows when
-    # the pattern carries explicit record-level lineage.
-    for pattern in wellbeing_patterns:
-        if isinstance(pattern.get("records"), list):
-            pattern["records"] = _rows_for_person(pattern["records"], person_id)
     if str(functional.get("person_id") or "") != str(person_id):
         functional = {}
     functional_profiles = _rows_for_person(functional.get("profiles"), person_id)
