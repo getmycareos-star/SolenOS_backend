@@ -49,7 +49,7 @@ ALLOWED_PREFERENCE_KEYS = {
 ALLOWED_EVENT_TYPES = {
     "capacity_check_in", "burden_source_reported", "support_changed",
     "responsibility_changed", "adaptation_feedback",
-    "recovery_reported", "profile_corrected",
+    "recovery_reported", "profile_corrected", "capacity_check_in_dismissed",
 }
 ALLOWED_SOURCES = {"caregiver_report"}
 
@@ -299,6 +299,7 @@ EVENT_DATA_ALLOWED = {
     "adaptation_feedback": {"usefulness", "reason_code", "effort_change", "workflow", "adaptation_version"},
     "recovery_reported": {"capacity", "reason_code"},
     "profile_corrected": {"field", "reason_code"},
+    "capacity_check_in_dismissed": {"cooldown_days"},
 }
 EVENT_DATA_REQUIRED = {
     "capacity_check_in": {"capacity"},
@@ -308,6 +309,7 @@ EVENT_DATA_REQUIRED = {
     "adaptation_feedback": {"usefulness"},
     "recovery_reported": {"capacity"},
     "profile_corrected": {"field"},
+    "capacity_check_in_dismissed": {"cooldown_days"},
 }
 EVENT_VALUE_ALLOWLIST = {
     "capacity": {"very_limited", "limited", "normal", "unknown"},
@@ -331,6 +333,7 @@ EVENT_VALUE_ALLOWLIST = {
     "effort_change": {"much_less", "a_little_less", "about_the_same", "a_little_more", "much_more", "not_sure"},
     "workflow": {"daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"},
     "adaptation_version": set(range(0, 10001)),
+    "cooldown_days": {7, 30},
 }
 
 
@@ -495,6 +498,21 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
         raise HTTPException(status_code=422, detail="This update type is not supported.")
     _validate_small_json(payload.event_data)
     _validate_event_data(payload.event_type, payload.event_data)
+    event_data = dict(payload.event_data)
+    if payload.event_type == "capacity_check_in_dismissed":
+        now_for_dismissal = datetime.now(timezone.utc)
+        recent_dismissals = db.query(CaregiverAdaptationEvent).filter(
+            CaregiverAdaptationEvent.person_id == person_id,
+            CaregiverAdaptationEvent.caregiver_id == caregiver_id,
+            CaregiverAdaptationEvent.event_type == "capacity_check_in_dismissed",
+            CaregiverAdaptationEvent.recorded_at >= now_for_dismissal - timedelta(days=90),
+        ).count()
+        # The server, not the browser, determines suppression duration.
+        cooldown_days = 30 if recent_dismissals >= 2 else 7
+        event_data = {
+            "cooldown_until": (now_for_dismissal + timedelta(days=cooldown_days)).isoformat(),
+            "dismissal_count_90d": recent_dismissals + 1,
+        }
     action = payload.event_data.get("report_action")
     target_event_id = payload.event_data.get("target_event_id")
     if action is not None or target_event_id is not None:
@@ -578,7 +596,6 @@ def record_caregiver_adaptation_event(payload: AdaptationEventCreate, request: R
         raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
     if occurred_at > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise HTTPException(status_code=422, detail="An update cannot be dated in the future.")
-    event_data = dict(payload.event_data)
     if action is not None:
         event_data["target_event_id"] = lifecycle_target_id
     event = CaregiverAdaptationEvent(
