@@ -114,16 +114,21 @@ def set_decision_disposition(
 ):
     row = db.query(LearningDecision).filter(
         LearningDecision.id == decision_id,
-    ).with_for_update().first()
+    ).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Improvement decision was not found.")
-    if row.status != "candidate":
-        raise HTTPException(status_code=409, detail="Only a current undecided candidate can receive a reviewer disposition.")
     aggregate = db.query(LearningAggregate).filter(
         LearningAggregate.id == row.aggregate_id,
         LearningAggregate.distinct_people >= 5,
         LearningAggregate.minimum_subject_threshold >= 5,
     ).with_for_update().first()
+    row = db.query(LearningDecision).filter(
+        LearningDecision.id == decision_id,
+    ).with_for_update().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Improvement decision was not found.")
+    if row.status != "candidate":
+        raise HTTPException(status_code=409, detail="Only a current undecided candidate can receive a reviewer disposition.")
     snapshot = row.evidence_snapshot or {}
     if aggregate is None or aggregate.window_end < datetime.now(timezone.utc) - timedelta(days=30) or (
         int(snapshot.get("event_count", -1)) != aggregate.event_count
@@ -156,7 +161,7 @@ def create_proposal_from_decision(
     """Convert an accepted decision into a normal governed experiment proposal."""
     decision = db.query(LearningDecision).filter(
         LearningDecision.id == decision_id,
-    ).with_for_update().first()
+    ).first()
     if decision is None:
         raise HTTPException(status_code=404, detail="Improvement decision was not found.")
     if decision.status != "accepted":
@@ -173,6 +178,13 @@ def create_proposal_from_decision(
     ).with_for_update().first()
     if aggregate is None:
         raise HTTPException(status_code=409, detail="The source aggregate is no longer eligible or has expired.")
+    decision = db.query(LearningDecision).filter(
+        LearningDecision.id == decision_id,
+    ).with_for_update().first()
+    if decision is None:
+        raise HTTPException(status_code=404, detail="Improvement decision was not found.")
+    if decision.status != "accepted" or decision.improvement_id:
+        raise HTTPException(status_code=409, detail="The decision changed before proposal creation.")
     snapshot = decision.evidence_snapshot or {}
     if (
         int(snapshot.get("event_count", -1)) != aggregate.event_count
