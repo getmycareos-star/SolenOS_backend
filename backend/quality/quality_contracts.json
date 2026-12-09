@@ -779,7 +779,8 @@
         "potential_impact_claimed_as_observed_harm",
         "decision_assessment_race_creates_duplicate_decisions",
         "execution_plan_references_unknown_component_or_quality_contract",
-        "rollback_verifier_is_not_independent"
+        "rollback_verifier_is_not_independent",
+        "execution_plan_created_without_persisted_exact_commit_evidence"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -945,6 +946,9 @@
           "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
         ],
         "rollback_verifier_is_not_independent": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
+        "execution_plan_created_without_persisted_exact_commit_evidence": [
           "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
         ]
       },
