@@ -199,6 +199,34 @@ def _component_sha256(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _stable_fingerprint_payload(value: Any) -> Any:
+    """Remove retrieval-clock noise while retaining source and reference-date changes."""
+    if not isinstance(value, dict):
+        return value
+    volatile_fields = {
+        "as_of", "generated_at", "retrieved_at", "computed_at",
+        "built_at", "captured_at",
+    }
+    stable = {
+        key: item for key, item in value.items()
+        if key not in volatile_fields
+    }
+    reference_time = value.get("as_of")
+    if reference_time is not None:
+        reference_text = (
+            reference_time.isoformat()
+            if hasattr(reference_time, "isoformat") else str(reference_time)
+        )
+        stable["reference_date"] = reference_text[:10]
+    reproducibility = stable.get("reproducibility")
+    if isinstance(reproducibility, dict):
+        stable["reproducibility"] = {
+            key: item for key, item in reproducibility.items()
+            if key not in volatile_fields
+        }
+    return stable
+
+
 def build_person_understanding_projection(
     *,
     person_id: str,
@@ -529,13 +557,13 @@ def build_person_understanding_projection(
         "caregiver_scope_sha256": _component_sha256({"caregiver_id": str(caregiver_id or "unbound")}),
         "historical_algorithm": source_snapshot.get("algorithm_version"),
         "historical_source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
-        "historical_projection_sha256": _component_sha256(historical),
+        "historical_projection_sha256": _component_sha256(_stable_fingerprint_payload(historical)),
         "functional_algorithm": functional.get("version"),
-        "functional_input_sha256": _component_sha256(functional),
+        "functional_input_sha256": _component_sha256(_stable_fingerprint_payload(functional)),
         "wellbeing_algorithm": wellbeing.get("version"),
-        "wellbeing_input_sha256": _component_sha256(wellbeing),
+        "wellbeing_input_sha256": _component_sha256(_stable_fingerprint_payload(wellbeing)),
         "behavioural_algorithm": behavioural.get("version"),
-        "behavioural_input_sha256": _component_sha256(behavioural),
+        "behavioural_input_sha256": _component_sha256(_stable_fingerprint_payload(behavioural)),
     }
     dependency_snapshot_sha256 = _component_sha256(dependency_version_vector)
     wellbeing_retrieval_complete = (
