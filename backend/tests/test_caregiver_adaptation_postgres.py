@@ -1649,6 +1649,41 @@ def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptanc
     completed_item = next(row for row in completed_coordination.json()["items"] if row["appointment_id"] == appointment_id)
     assert any(row["status"] == "completed" for row in completed_item["coverage_records"])
 
+    future_appointment = client.post(
+        "/api/v1/appointments",
+        headers=headers,
+        json={
+            "person_id": session["person"]["id"],
+            "title": "Future specialist visit",
+            "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+            "created_by_caregiver_id": session["caregiver"]["id"],
+        },
+    )
+    assert future_appointment.status_code == 200, future_appointment.text
+    future_appointment_id = future_appointment.json()["id"]
+    future_role = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{future_appointment_id}/coverage",
+        headers=headers,
+        json={
+            "caregiver_profile_id": session["caregiver"]["profile_id"],
+            "coverage_role": "attend",
+            "timezone": "America/Chicago",
+        },
+    )
+    assert future_role.status_code == 201, future_role.text
+    future_accepted = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{future_appointment_id}/coverage/{future_role.json()['id']}/respond",
+        headers=headers,
+        json={"decision": "accepted", "timezone": "America/Chicago"},
+    )
+    assert future_accepted.status_code == 201, future_accepted.text
+    premature_completion = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{future_appointment_id}/coverage/{future_accepted.json()['id']}/complete",
+        headers=headers,
+        json={},
+    )
+    assert premature_completion.status_code == 409
+
     withdrawn = client.post(
         f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{accepted.json()['id']}/withdraw",
         headers=headers,
