@@ -2262,6 +2262,8 @@ def list_caregiver_adaptation_revisions(
     ).order_by(CaregiverAdaptationRevision.version.desc()).limit(limit).all()
     return {"items": [{
         "version": item.version,
+        "preference_version": item.preference_version,
+        "care_profile_version": item.care_profile_version,
         "snapshot": item.snapshot,
         "change_source": item.change_source,
         "created_at": item.created_at.isoformat(),
