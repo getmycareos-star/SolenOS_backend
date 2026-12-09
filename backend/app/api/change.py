@@ -2192,6 +2192,24 @@ def _validate_cide_outcome(classification: str | None, event_type: str, outcome_
     return None
 
 
+def _cide_lifecycle_transition_error(current_state: str, event_type: str) -> str | None:
+    """Reject duplicate or backwards lifecycle transitions without rewriting history."""
+    allowed_from = {
+        "decision_partially_resolved": {"open", "partially_resolved", "reopened"},
+        "decision_resolved": {"open", "partially_resolved", "reopened"},
+        "decision_reopened": {"resolved", "partially_resolved"},
+    }
+    permitted = allowed_from.get(event_type)
+    if permitted is None:
+        return "Unsupported decision lifecycle update"
+    if current_state not in permitted:
+        return (
+            f"This decision is already {current_state.replace('_', ' ')}. "
+            "Record a valid next update instead."
+        )
+    return None
+
+
 def _cide_tables(db: Session):
     metadata = MetaData()
     return (
@@ -2432,16 +2450,11 @@ def record_cide_outcome(
              "decision_reopened": "reopened"}.get(lifecycle_rows.cide_event_type, "open")
             if lifecycle_rows else "open"
         )
-        allowed_from = {
-            "decision_partially_resolved": {"open", "partially_resolved", "reopened"},
-            "decision_resolved": {"open", "partially_resolved", "reopened"},
-            "decision_reopened": {"resolved", "partially_resolved"},
-        }
-        if current_state not in allowed_from[payload.event_type]:
-            raise HTTPException(
-                status_code=409,
-                detail=f"This decision is already {current_state.replace('_', ' ')}. Record a valid next update instead.",
-            )
+        transition_error = _cide_lifecycle_transition_error(
+            current_state, payload.event_type,
+        )
+        if transition_error:
+            raise HTTPException(status_code=409, detail=transition_error)
 
     row = {
         "id": str(uuid.uuid4()),
