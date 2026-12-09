@@ -49,9 +49,10 @@ from app.services.observation_coverage import assess_observation_coverage
 from app.services.change_intelligence_reconciliation import reconcile_person_change_intelligence
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.claim_dependency_impact import build_claim_dependency_impact
+from app.services.care_record_dependency_impact import build_typed_record_dependency_impact, DEPENDENCY_RELATIONSHIP_TYPES
 from app.services.individual_care_understanding import reviewed_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
-from app.models.care_continuity import EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
+from app.models.care_continuity import CareRecordRelationship, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
 from app.schemas.care_continuity import EvidenceClaimAssessmentCreate, EvidenceClaimAssessmentResponse
 
 logger = logging.getLogger(__name__)
@@ -1632,6 +1633,98 @@ def get_claim_downstream_impact(
         max_nodes=1000,
         max_depth=64,
     )
+
+    # Typed relationships extend the claim-only graph to appointments, handoffs,
+    # decisions, assessments and summaries when explicit dependency edges exist.
+    typed_edge_limit = 4000
+    typed_rows = (
+        db.query(CareRecordRelationship)
+        .filter(CareRecordRelationship.person_id == person_id)
+        .order_by(CareRecordRelationship.created_at.asc(), CareRecordRelationship.id.asc())
+        .limit(typed_edge_limit + 1)
+        .all()
+    )
+    typed_truncated = len(typed_rows) > typed_edge_limit
+    typed_rows = typed_rows[:typed_edge_limit]
+    typed_rows = [
+        row for row in typed_rows
+        if str(row.relationship_type or "").casefold() in DEPENDENCY_RELATIONSHIP_TYPES
+    ]
+    entity_table_by_type = {
+        "care_assertion": "care_assertions",
+        "care_event": "care_events",
+        "appointment": "appointments",
+        "appointment_workspace_record": "appointment_workspace_records",
+        "caregiver_handoff": "caregiver_handoffs",
+        "care_decision": "care_decisions",
+        "decision_outcome": "decision_outcomes",
+        "significance_assessment": "significance_assessments",
+        "open_loop_record": "open_loop_records",
+        "insight": "insights",
+        "change": "changes",
+        "situation": "situations",
+        "pattern": "patterns",
+        "care_action_outcome": "care_action_outcomes",
+    }
+    referenced_nodes = {}
+    for row in typed_rows:
+        for entity_type, entity_id in (
+            (row.source_type, row.source_id),
+            (row.target_type, row.target_id),
+        ):
+            table_name = entity_table_by_type.get(str(entity_type or "").casefold())
+            if table_name and entity_id:
+                referenced_nodes.setdefault(table_name, set()).add(str(entity_id))
+    valid_typed_nodes = set()
+    bind = db.get_bind()
+    existing_tables = set(inspect(bind).get_table_names())
+    for table_name, ids in referenced_nodes.items():
+        if table_name not in existing_tables:
+            continue
+        table = Table(table_name, MetaData(), autoload_with=bind)
+        if "id" not in table.c or "person_id" not in table.c:
+            continue
+        valid_typed_nodes.update(
+            (table_name, str(row[0]))
+            for row in db.execute(
+                select(table.c.id).where(
+                    table.c.person_id == person_id,
+                    table.c.id.in_(list(ids)),
+                )
+            ).all()
+        )
+    valid_typed_relationships = [
+        row for row in typed_rows
+        if (
+            entity_table_by_type.get(str(row.source_type or "").casefold()),
+            str(row.source_id),
+        ) in valid_typed_nodes
+        and (
+            entity_table_by_type.get(str(row.target_type or "").casefold()),
+            str(row.target_id),
+        ) in valid_typed_nodes
+    ]
+    invalid_typed_relationship_count = len(typed_rows) - len(valid_typed_relationships)
+    typed_impact = build_typed_record_dependency_impact(
+        valid_typed_relationships,
+        "care_assertion",
+        claim_id,
+        incomplete=typed_truncated or invalid_typed_relationship_count > 0,
+        max_nodes=500,
+        max_depth=32,
+    )
+    typed_review_queue = [
+        {
+            **item,
+            "review_required": True,
+            "review_reason": (
+                "typed_dependency_projection_incomplete"
+                if not typed_impact["impact_complete"]
+                else "dependency_review_not_proven"
+            ),
+        }
+        for item in typed_impact["impacted_records"]
+    ]
     impacted_ids = [item["claim_id"] for item in impact["impacted_claims"]]
     claim_rows = []
     latest_assessments = {}
@@ -1739,12 +1832,23 @@ def get_claim_downstream_impact(
         "impacted_claim_count": impact["impacted_claim_count"],
         "review_required_count": sum(1 for item in review_queue if item["review_required"]),
         "review_queue": review_queue,
+        "typed_record_impact": {
+            **typed_impact,
+            "edge_count_examined": len(typed_rows),
+            "valid_edge_count": len(valid_typed_relationships),
+            "invalid_or_cross_person_edge_count": invalid_typed_relationship_count,
+            "edge_limit": typed_edge_limit,
+            "edge_limit_reached": typed_truncated,
+            "review_required_count": len(typed_review_queue),
+            "review_queue": typed_review_queue,
+        },
+        "overall_impact_complete": impact["impact_complete"] and typed_impact["impact_complete"],
         "interpretation_limit": (
-            "This projection covers declared claim-dependency edges only. It does not "
-            "establish semantic entailment or prove that every dependent is invalid. "
-            "Appointments, handoffs, decisions and summaries without explicit claim "
-            "dependency links are not silently assumed to be covered. No record is "
-            "automatically changed; a caregiver/reviewer must perform and persist each review."
+            "The claim graph and typed care-record graph cover only explicitly declared "
+            "dependencies. Unknown entity types, missing records, cross-person links, cycles, "
+            "and traversal limits make the relevant projection incomplete. No record is "
+            "automatically changed; a caregiver/reviewer must perform and persist each review. "
+            "No semantic dependency is inferred from text similarity or timestamps."
         ),
     }
 
