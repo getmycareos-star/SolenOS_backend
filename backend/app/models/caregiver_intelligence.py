@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Boolean, Text, ForeignKey, Enum
+from sqlalchemy import Column, String, DateTime, Boolean, Text, ForeignKey, Enum, Integer, Numeric
 from sqlalchemy.sql import func
 import uuid
 from app.core.database import Base
@@ -82,6 +82,22 @@ class CaregiverResponsibility(Base):
     provenance = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class CaregiverResponsibilityTimeEstimate(Base):
+    __tablename__ = "caregiver_responsibility_time_estimates"
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
+    caregiver_id = Column(String, ForeignKey("caregiver_profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    responsibility_id = Column(String, ForeignKey("caregiver_responsibilities.id", ondelete="CASCADE"), nullable=False, index=True)
+    report_action = Column(String, nullable=False)
+    estimated_minutes_per_occurrence = Column(Integer, nullable=True)
+    estimated_occurrences_per_week = Column(Numeric(6, 2), nullable=True)
+    supervision_hours_per_week = Column(Numeric(6, 2), nullable=True)
+    timezone = Column(String(64), nullable=False)
+    effective_from = Column(DateTime(timezone=True), nullable=False)
+    recorded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    provenance = Column(Text, nullable=False)
 
 
 class CaregiverObservation(Base):
