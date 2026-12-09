@@ -121,11 +121,13 @@ Person's Voice distinguishes direct expression, historical person statements,
 and AI-generated interpretation; historical words are retained as historical,
 while AI interpretation is never emitted as the person's own expression.
 
-Each projection also carries a privacy-preserving, deterministic dependency
-version vector over the historical, functional, wellbeing, and behavioural
-inputs. It contains hashes and source status/count metadata, not care text or
-source record IDs. This vector is ephemeral for the retrieval run: it is not a
-persisted immutable snapshot and cannot reconstruct source history.
+Each projection also carries a deterministic, content-free dependency version
+vector over the historical, functional, wellbeing, and behavioural inputs. It
+contains hashes and source status/count metadata, not care text or source record
+IDs. The digests are integrity/freshness fingerprints only—not encryption, an
+authorization boundary, or a guarantee against guessing low-entropy source data.
+The vector is ephemeral for the retrieval run: it is not a persisted immutable
+snapshot and cannot reconstruct source history.
 
 Relevant implementation and tests:
 
