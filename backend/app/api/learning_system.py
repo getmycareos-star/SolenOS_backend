@@ -22,7 +22,7 @@ from app.services.learning_deidentification import screen_feedback_detail
 from app.services.continuous_learning import refresh_learning_aggregates
 from app.services.learning_experiments import (
     VerificationEvidence, baseline_hash, design_gaps, evidence_binding, as_utc,
-    guardrail_breaches, stop_condition_hits,
+    guardrail_breaches, stop_condition_hits, success_criteria_failures,
 )
 from app.services.github_experiment_verification import (
     GitHubEvidenceError, GitHubEvidenceUnavailable, verify_github_actions_evidence,
@@ -833,6 +833,12 @@ def update_learning_improvement(
         if completed < as_utc(row.test_window_start) or completed > now + timedelta(minutes=5):
             raise HTTPException(status_code=422, detail="Evidence must be completed inside or after the test window and not in the future.")
         results = _safe_metrics(payload.result_metrics)
+        unmet_criteria = success_criteria_failures(row.success_criteria or {}, row.baseline_metrics or {}, results)
+        if unmet_criteria:
+            raise HTTPException(
+                status_code=409,
+                detail="Success criteria are not met or cannot be measured: " + ", ".join(unmet_criteria) + ".",
+            )
         breaches = guardrail_breaches(row, results)
         if breaches:
             raise HTTPException(status_code=409, detail="Guardrail metrics are missing or breached: " + ", ".join(breaches) + ".")
