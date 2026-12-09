@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from app.services.learning_decision_engine import assess_aggregate, ALGORITHM_VERSION
 from app.services.learning_experiments import success_criteria_failures
+from app.services.learning_impact_assessment import assess_product_impact
 
 
 def _aggregate(event_name, event_count=20, people=8, days_old=1):
@@ -83,3 +84,26 @@ def test_absolute_success_criteria_require_present_numeric_metrics():
     assert success_criteria_failures(criteria, {}, {
         "save_failure_rate_pct": 7, "completion_count": 8,
     }) == ["completion_count_at_least", "save_failure_rate_pct_at_most"]
+
+
+
+def test_impact_assessment_separates_potential_continuity_consequence_from_observed_outcome():
+    impact = assess_product_impact("api_write_failed", "documents", 30, 8)
+    assert impact["potential_severity"] == "high"
+    assert impact["continuity_relevance"] == "potentially_relevant"
+    assert impact["measured_caregiver_impact"] is False
+    assert impact["causal_effect_established"] is False
+    assert "matched_workflow_attempt_denominator" in impact["missing_evidence"]
+
+
+def test_impact_assessment_labels_caregiver_reported_burden_without_claiming_causality():
+    impact = assess_product_impact("feedback_difficult", "daily_care", 8, 6)
+    assert impact["caregiver_burden_evidence"] == "caregiver_reported_feedback_category"
+    assert impact["measured_caregiver_impact"] is False
+    assert impact["causal_effect_established"] is False
+
+
+def test_ai_correction_is_not_misreported_as_measured_caregiver_harm():
+    impact = assess_product_impact("ai_suggestion_corrected", "companion", 9, 5)
+    assert impact["caregiver_burden_evidence"] == "not_directly_observed"
+    assert impact["measured_caregiver_impact"] is False
