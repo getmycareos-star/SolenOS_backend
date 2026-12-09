@@ -1235,14 +1235,19 @@
         "cross_caregiver_or_cross_workflow_comparison",
         "insufficient_post_change_sample",
         "baseline_version_missing_or_negative",
-        "client_forged_adaptation_version"
+        "client_forged_adaptation_version",
+        "revision_sequence_not_confused_with_preference_version",
+        "legacy_revision_history_not_rewritten_for_measurement",
+        "cross_version_start_completion_pair_excluded"
       ],
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py"
       ],
       "test_nodeids": [
         "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted",
-        "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted",
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped",
+        "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_revision_restore_creates_a_new_version_without_rewriting_history"
       ],
       "failure_mode_coverage": {
         "same_version_events_counted_as_post_change": [
@@ -1261,6 +1266,15 @@
           "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
         ],
         "client_forged_adaptation_version": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
+        ],
+        "revision_sequence_not_confused_with_preference_version": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_adaptation_is_durable_versioned_and_caregiver_scoped"
+        ],
+        "legacy_revision_history_not_rewritten_for_measurement": [
+          "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
+        ],
+        "cross_version_start_completion_pair_excluded": [
           "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted"
         ]
       },
