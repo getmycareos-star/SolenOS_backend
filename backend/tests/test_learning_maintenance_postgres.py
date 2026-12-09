@@ -20,9 +20,10 @@ from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.learning_system import (
     LearningAggregate, LearningImprovement, LearningMaintenanceRun, LearningSignal,
-    ProductFeedback, ProductUsageEvent, LearningReviewerCredential, LearningChangeExecution, LearningDecision,
+    ProductFeedback, ProductUsageEvent, LearningReviewerCredential, LearningChangeExecution,
 )
 from app.models.improvement_training_example import ImprovementTrainingExample
+from app.models.learning_decision import LearningDecision
 from app.models.privacy_delivery import AuditLogEvent
 from app.services import learning_maintenance as maint
 from app.services.learning_deidentification import screen_feedback_detail
