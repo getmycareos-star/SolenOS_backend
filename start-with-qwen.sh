@@ -10,7 +10,13 @@ export OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.5:4b}"
 export OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11434}"
 export OLLAMA_MODELS="${OLLAMA_MODELS:-/root/.ollama/models}"
 export QWEN_INSTALL_STATE_FILE="${QWEN_INSTALL_STATE_FILE:-/tmp/qwen-installation-status.json}"
-export OLLAMA_KEEP_ALIVE="${OLLAMA_KEEP_ALIVE:-30m}"
+# Railway runs the API and model runtime inside one 8 GiB service. Keep the
+# inference scheduler explicitly single-model/single-request and bound its
+# internal queue; the Python gateway has its own per-process semaphore/deadline.
+export OLLAMA_KEEP_ALIVE="${OLLAMA_KEEP_ALIVE:-5m}"
+export OLLAMA_MAX_LOADED_MODELS="${OLLAMA_MAX_LOADED_MODELS:-1}"
+export OLLAMA_NUM_PARALLEL="${OLLAMA_NUM_PARALLEL:-1}"
+export OLLAMA_MAX_QUEUE="${OLLAMA_MAX_QUEUE:-8}"
 export OLLAMA_READINESS_TIMEOUT_SECONDS="${OLLAMA_READINESS_TIMEOUT_SECONDS:-60}"
 
 write_qwen_state() {
