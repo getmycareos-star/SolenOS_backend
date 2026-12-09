@@ -25,10 +25,13 @@ from app.core.caregiver_enums import (
 )
 from app.models.care import Caregiver
 from app.models.time_location import Appointment
+from app.models.open_loop import OpenLoopRecord
+from app.api.open_loops import OPEN_STATES
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
 from app.services.caregiver_permissions import require_caregiver_permission, caregiver_has_permission
+from app.services.companion_caregiver_context import _caregiver_demand_reconciliation
 
 router = APIRouter(tags=["caregiver adaptation"])
 
@@ -1299,6 +1302,14 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         ),
     }
     open_coverage_gap_count = 0
+    responsibility_rows = []
+    handoff_rows = []
+    responsibility_gap_rows = []
+    assigned_open_loops = []
+    responsibility_rows_truncated = False
+    handoffs_truncated = False
+    gaps_truncated = False
+    open_loops_truncated = False
     appointment_coverage = {
         "in_scope": 0, "accepted": 0, "pending": 0, "declined": 0,
         "completed": 0, "withdrawn": 0, "appointments_with_unknown_time": 0,
@@ -1326,7 +1337,8 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             CaregiverResponsibility.effective_start.desc(),
             CaregiverResponsibility.id.desc(),
         ).limit(101).all()
-        responsibility_load["history_truncated"] = len(responsibility_rows) > 100
+        responsibility_rows_truncated = len(responsibility_rows) > 100
+        responsibility_load["history_truncated"] = responsibility_rows_truncated
         for responsibility in responsibility_rows[:100]:
             responsibility_load["in_scope"] += 1
             acceptance = getattr(
@@ -1424,10 +1436,33 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
                 handoff_counts["pending_incoming"] += 1
             if status in {"rejected", "failed"}:
                 handoff_counts["rejected_or_failed"] += 1
-        open_coverage_gap_count = db.query(ResponsibilityGap).filter(
+        gap_query = db.query(ResponsibilityGap).filter(
             ResponsibilityGap.person_id == person_id,
             ResponsibilityGap.status.in_([CoverageGapStatus.OPEN, CoverageGapStatus.PARTIALLY_COVERED]),
-        ).count()
+        )
+        open_coverage_gap_count = gap_query.count()
+        responsibility_gap_rows = gap_query.order_by(
+            ResponsibilityGap.detected_at.desc(), ResponsibilityGap.id.desc(),
+        ).limit(101).all()
+        gaps_truncated = len(responsibility_gap_rows) > 100
+        responsibility_gap_rows = responsibility_gap_rows[:100]
+        assigned_loop_rows = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.status.in_(OPEN_STATES),
+            or_(
+                OpenLoopRecord.assigned_caregiver_id == caregiver_id,
+                and_(
+                    OpenLoopRecord.assigned_caregiver_id.is_(None),
+                    OpenLoopRecord.caregiver_id == caregiver_id,
+                ),
+            ),
+        ).order_by(
+            OpenLoopRecord.deadline_at.is_(None).asc(),
+            OpenLoopRecord.deadline_at.asc(),
+            OpenLoopRecord.updated_at.desc(),
+        ).limit(101).all()
+        open_loops_truncated = len(assigned_loop_rows) > 100
+        assigned_open_loops = assigned_loop_rows[:100]
         upcoming_appointments = db.query(Appointment).filter(
             Appointment.person_id == person_id,
             Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled", "date_unknown"]),
@@ -1462,6 +1497,19 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             if appointment is not None and appointment.scheduled_at is None:
                 unknown_time_appointment_ids.add(appointment.id)
         appointment_coverage["appointments_with_unknown_time"] = len(unknown_time_appointment_ids)
+    assessment["care_demand_reconciliation"] = _caregiver_demand_reconciliation(
+        assessment,
+        responsibility_rows[:100],
+        assigned_open_loops,
+        responsibilities_truncated=responsibility_rows_truncated,
+        open_loops_truncated=open_loops_truncated,
+        handoff_records=handoff_rows[:50],
+        responsibility_gaps=responsibility_gap_rows,
+        handoffs_truncated=handoffs_truncated,
+        gaps_truncated=gaps_truncated,
+        caregiver_profile_id=str(caregiver_profile.id) if caregiver_profile is not None else None,
+        now=now,
+    )
     assessment["care_coordination"] = {
         "responsibilities": dict(family.get("responsibilities") or {}),
         "authenticated_caregiver_responsibilities": responsibility_load,
