@@ -42,6 +42,13 @@ SEVERE_VALUES = {
 }
 MAX_EVENTS = 250
 MAX_AGE_DAYS = 45
+# Confidence and condition-understanding gaps should trigger explanation/support,
+# not be interpreted as evidence that the care arrangement is unsustainable.
+CAPACITY_STRAIN_DIMENSIONS = {
+    "emotional_exhaustion", "stress_overwhelm", "sleep", "available_time",
+    "support_available", "responsibility_difficulty", "respite_need",
+}
+INFORMATION_SUPPORT_DIMENSIONS = {"care_confidence", "condition_understanding"}
 
 
 def _utc(value: Any) -> datetime | None:
@@ -218,14 +225,30 @@ def build_caregiver_capacity_assessment(
             "persistent_pressure_reported": persistent,
         }
 
-    count = len(pressured_dimensions)
+    strain_pressure_dimensions = [
+        name for name in pressured_dimensions if name in CAPACITY_STRAIN_DIMENSIONS
+    ]
+    strain_severe_dimensions = [
+        name for name in severe_dimensions if name in CAPACITY_STRAIN_DIMENSIONS
+    ]
+    strain_persistent_dimensions = [
+        name for name in persistent_dimensions if name in CAPACITY_STRAIN_DIMENSIONS
+    ]
+    information_support_dimensions = [
+        name for name in pressured_dimensions if name in INFORMATION_SUPPORT_DIMENSIONS
+    ]
+    count = len(strain_pressure_dimensions)
     if not grouped:
         state = "insufficient_information"
+    elif count == 0 and information_support_dimensions:
+        state = "support_or_information_need_reported"
     elif count == 0:
         state = "no_current_pressure_reported"
-    elif len(severe_dimensions) >= 2 or (count >= 3 and len(persistent_dimensions) >= 2):
+    elif len(strain_severe_dimensions) >= 2 or (
+        count >= 3 and len(strain_persistent_dimensions) >= 2
+    ):
         state = "sustainability_concern"
-    elif count >= 2 or persistent_dimensions:
+    elif count >= 2 or strain_persistent_dimensions:
         state = "increasing_strain"
     else:
         state = "emerging_pressure"
@@ -270,6 +293,8 @@ def build_caregiver_capacity_assessment(
         "suggested_next_step": (
             "Ask whether practical support would help, without assuming the caregiver wants to discuss more."
             if state in {"emerging_pressure", "increasing_strain", "sustainability_concern"}
+            else "Offer a clear explanation or answer one care question at a time, if wanted."
+            if state == "support_or_information_need_reported"
             else None
         ),
     }
