@@ -916,6 +916,20 @@ class ImprovementImplementationEvidenceInput(BaseModel):
     evidence: VerificationEvidence
 
 
+class ImprovementReleaseRecordInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+    environment: str
+    deployment_ref: str = Field(min_length=4, max_length=180, pattern=r"^[A-Za-z0-9:._/-]+$")
+
+    @field_validator("environment")
+    @classmethod
+    def valid_environment(cls, value):
+        if value != "production":
+            raise ValueError("Only production release records are accepted by this gate")
+        return value
+
+
 class ImprovementRollbackInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str
@@ -994,7 +1008,9 @@ def get_improvement_execution_plan(
         "implementation_recorded_by": row.implementation_recorded_by,
         "implementation_recorded_at": row.implementation_recorded_at,
         "release_status": row.release_status, "release_approved_by": row.release_approved_by,
-        "release_approved_at": row.release_approved_at, "rollback_status": row.rollback_status,
+        "release_approved_at": row.release_approved_at, "release_deployment_ref": row.release_deployment_ref,
+        "release_environment": row.release_environment, "release_recorded_by": row.release_recorded_by,
+        "release_recorded_at": row.release_recorded_at, "rollback_status": row.rollback_status,
         "rollback_note": row.rollback_note, "rollback_recorded_by": row.rollback_recorded_by,
         "rollback_recorded_at": row.rollback_recorded_at,
     }
@@ -1065,6 +1081,37 @@ def authorize_improvement_release(
             "implementation_commit_sha": execution.implementation_commit_sha, "deployment_performed": False}
 
 
+@router.post("/reviewer/improvements/{improvement_id}/release-record")
+def record_improvement_release(
+    improvement_id: str,
+    payload: ImprovementReleaseRecordInput,
+    reviewer_id: str = Depends(_learning_reviewer_writer),
+    db: Session = Depends(get_db),
+):
+    """Record an operator attestation after deployment; this endpoint does not deploy."""
+    execution = db.query(LearningChangeExecution).filter_by(improvement_id=improvement_id).with_for_update().first()
+    if execution is None:
+        raise HTTPException(status_code=404, detail="No execution plan exists for this improvement.")
+    if execution.release_status != "authorized":
+        raise HTTPException(status_code=409, detail="A production release can only be recorded after independent authorization.")
+    if payload.commit_sha != execution.implementation_commit_sha:
+        raise HTTPException(status_code=409, detail="The reported production commit must match the authorized implementation commit.")
+    if reviewer_id in {execution.release_approved_by, execution.implementation_recorded_by}:
+        raise HTTPException(status_code=409, detail="The deployment reporter must differ from the approver and implementation recorder.")
+    execution.release_status = "deployment_reported"
+    execution.release_deployment_ref = payload.deployment_ref
+    execution.release_environment = payload.environment
+    execution.release_recorded_by = reviewer_id
+    execution.release_recorded_at = datetime.now(timezone.utc)
+    _audit_learning_review(db, reviewer_id, "learning.production_deployment_reported", "learning_change_execution", execution.id, {
+        "commit_sha": payload.commit_sha, "deployment_ref": payload.deployment_ref,
+        "environment": payload.environment, "independently_verified": False,
+    })
+    db.commit()
+    return {"id": execution.id, "release_status": execution.release_status,
+            "deployment_reported": True, "deployment_independently_verified": False}
+
+
 @router.patch("/reviewer/improvements/{improvement_id}/rollback")
 def update_improvement_rollback(
     improvement_id: str,
@@ -1079,8 +1126,8 @@ def update_improvement_rollback(
     transitions = {"not_started": {"required"}, "required": {"in_progress"}, "in_progress": {"verified"}}
     if payload.status not in transitions.get(execution.rollback_status, set()):
         raise HTTPException(status_code=409, detail="Invalid rollback state transition.")
-    if payload.status == "required" and execution.release_status != "authorized":
-        raise HTTPException(status_code=409, detail="Rollback can only be required after a release was authorized.")
+    if payload.status == "required" and execution.release_status != "deployment_reported":
+        raise HTTPException(status_code=409, detail="Rollback can only be required after a production deployment was reported.")
     if payload.status == "verified":
         if execution.release_status != "rollback_required":
             raise HTTPException(status_code=409, detail="Rollback must have been required before verification.")
