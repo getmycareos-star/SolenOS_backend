@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from app.services.learning_decision_engine import assess_aggregate, ALGORITHM_VERSION
+from app.services.learning_experiments import success_criteria_failures
 
 
 def _aggregate(event_name, event_count=20, people=8, days_old=1):
@@ -62,3 +63,23 @@ def test_assessment_explicitly_discloses_missing_denominators_and_causality():
     assert "caregiver_outcome_not_directly_measured" in result["evidence_gaps"]
     assert "causal_attribution_not_established" in result["evidence_gaps"]
     assert "population_digest" not in result["evidence_snapshot"]
+
+
+
+def test_success_criteria_require_measured_change_and_fail_closed():
+    criteria = {"failure_rate_reduction_pct": 20}
+    baseline = {"failure_rate_pct": 12}
+    assert success_criteria_failures(criteria, baseline, {"failure_rate_pct": 6}) == []
+    assert success_criteria_failures(criteria, baseline, {"failure_rate_pct": 11}) == ["failure_rate_reduction_pct"]
+    assert success_criteria_failures(criteria, baseline, {}) == ["failure_rate_reduction_pct"]
+    assert success_criteria_failures(criteria, {"failure_rate_pct": 0}, {"failure_rate_pct": 0}) == ["failure_rate_reduction_pct"]
+
+
+def test_absolute_success_criteria_require_present_numeric_metrics():
+    criteria = {"save_failure_rate_pct_at_most": 5, "completion_count_at_least": 10}
+    assert success_criteria_failures(criteria, {}, {
+        "save_failure_rate_pct": 3, "completion_count": 12,
+    }) == []
+    assert success_criteria_failures(criteria, {}, {
+        "save_failure_rate_pct": 7, "completion_count": 8,
+    }) == ["completion_count_at_least", "save_failure_rate_pct_at_most"]
