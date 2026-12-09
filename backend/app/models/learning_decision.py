@@ -33,6 +33,7 @@ class LearningDecision(Base):
     priority_band = Column(String(16), nullable=False)
     weakness_type = Column(String(48), nullable=False)
     evidence_quality = Column(String(24), nullable=False)
+    impact_assessment = Column(JSON, nullable=False, default=dict)
     population_digest = Column(String(64), nullable=True)
     dimensions = Column(JSON, nullable=False, default=dict)
     evidence_snapshot = Column(JSON, nullable=False, default=dict)
