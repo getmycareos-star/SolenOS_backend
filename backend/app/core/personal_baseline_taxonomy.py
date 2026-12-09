@@ -57,7 +57,7 @@ _ALIASES = {
     },
     "daily_function_independence": {
         "daily_function", "daily_function_independence", "independence",
-        "activities_of_daily_living", "adl", "personal_care",
+        "functional", "daily_activity", "activities_of_daily_living", "adl", "personal_care",
         "personal_care_assistance_required", "bathing",
         "bathing_assistance_required", "dressing",
         "dressing_assistance_required", "toileting", "hygiene",
