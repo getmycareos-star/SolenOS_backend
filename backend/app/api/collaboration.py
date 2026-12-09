@@ -31,6 +31,7 @@ from app.services.epistemic_contract import assertion_information_status
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.caregiver_capacity_intelligence import RESPONSIBILITY_TIME_ESTIMATE_MAX_AGE_DAYS
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
 from app.models.care import CareEvent, Caregiver, Correction, Insight, Person
@@ -10177,9 +10178,15 @@ async def companion_message(
             supervision_count = 0
             task_unknown = 0
             supervision_unknown = 0
+            stale_estimates = 0
             for responsibility in active_responsibilities:
                 estimate = estimate_by_responsibility.get(responsibility.id)
                 if estimate is None or estimate.report_action == "withdraw":
+                    task_unknown += 1
+                    supervision_unknown += 1
+                    continue
+                if estimate.effective_from < context_now - timedelta(days=RESPONSIBILITY_TIME_ESTIMATE_MAX_AGE_DAYS):
+                    stale_estimates += 1
                     task_unknown += 1
                     supervision_unknown += 1
                     continue
@@ -10198,7 +10205,7 @@ async def companion_message(
                 else:
                     supervision_unknown += 1
             responsibility_time_summary = {
-                "status": "reported_partial_estimate" if task_count or supervision_count else "not_quantified",
+                "status": "reported_partial_estimate" if task_count or supervision_count else "stale_only" if stale_estimates else "not_quantified",
                 "known_task_weekly_minutes": round(task_minutes, 2) if task_count else None,
                 "known_supervision_hours_weekly": round(supervision_hours, 2) if supervision_count else None,
                 "task_time_estimated_responsibilities": task_count,
