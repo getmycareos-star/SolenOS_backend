@@ -2157,3 +2157,33 @@ def test_caregiver_api_preserves_reporter_attribution_without_exposing_caregiver
     assert record["reporter_attributed"] is True
     assert "reported_by" not in record
     assert "caregiver-private-account-id" not in str(projection)
+
+
+
+def test_person_understanding_reports_source_attribution_without_caregiver_identifier():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [{
+                "record_id": "caregiver-authored-context",
+                "person_id": "person-1",
+                "source_type": "caregiver_perspectives",
+                "caregiver_id": "private-caregiver-id",
+                "field": "person_profile.daily_routines",
+                "content": "Prefers a quiet morning.",
+            }],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    record = projection["personhood"]["daily_routines"][0]
+    assert record["reporter_attributed"] is True
+    assert "reported_by" not in record
+    assert "caregiver_id" not in record
+    assert "private-caregiver-id" not in str(record)
