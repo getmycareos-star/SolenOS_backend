@@ -200,6 +200,35 @@ def test_two_caregivers_sharing_one_record_receive_only_their_own_identity():
     assert first["caregiver_id"] != second["caregiver_id"]
 
 
+def test_demand_reconciliation_distinguishes_handoff_acceptance_and_open_coverage_gaps():
+    from app.services.companion_caregiver_context import _caregiver_demand_reconciliation
+
+    result = _caregiver_demand_reconciliation(
+        {"state": "increasing_strain", "evidence": {"partial": False}},
+        [], [],
+        handoff_records=[
+            SimpleNamespace(acceptance_status="accepted", is_completed=False),
+            SimpleNamespace(acceptance_status="unconfirmed", is_completed=False),
+            SimpleNamespace(acceptance_status="failed", is_completed=False),
+            SimpleNamespace(acceptance_status="executed", is_completed=True),
+        ],
+        responsibility_gaps=[
+            SimpleNamespace(status="open"),
+            SimpleNamespace(status="partially_covered"),
+            SimpleNamespace(status="resolved"),
+        ],
+        handoffs_truncated=True,
+        now=datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc),
+    )
+    assert result["accepted_or_executed_handoffs"] == 2
+    assert result["pending_handoffs"] == 1
+    assert result["rejected_or_failed_handoffs"] == 1
+    assert result["completed_handoffs"] == 1
+    assert result["open_or_partially_covered_responsibility_gaps"] == 2
+    assert result["handoff_history_truncated"] is True
+    assert result["partial"] is True
+
+
 def test_context_serializes_only_supplied_caregiver_operational_records_without_upgrading_status():
     profile = SimpleNamespace(
         participation_category=SimpleNamespace(value="family"),
