@@ -80,6 +80,18 @@ def test_cide_decision_lifecycle_projection_does_not_treat_action_completion_as_
     assert projected["clinical_resolution_established"] is False
 
 
+
+def test_cide_lifecycle_transition_state_machine_rejects_duplicate_close_and_reopen():
+    from app.api.change import _cide_lifecycle_transition_error
+
+    assert _cide_lifecycle_transition_error("open", "decision_partially_resolved") is None
+    assert _cide_lifecycle_transition_error("partially_resolved", "decision_resolved") is None
+    assert _cide_lifecycle_transition_error("resolved", "decision_reopened") is None
+    assert _cide_lifecycle_transition_error("resolved", "decision_resolved") is not None
+    assert _cide_lifecycle_transition_error("open", "decision_reopened") is not None
+    assert _cide_lifecycle_transition_error("reopened", "decision_reopened") is not None
+
+
 def test_emergency_phrase_screen_detects_current_explicit_red_flags():
     assert "new one-sided weakness" in detect_emergency_phrases(
         "Caregiver reports new one-sided weakness that started suddenly."
