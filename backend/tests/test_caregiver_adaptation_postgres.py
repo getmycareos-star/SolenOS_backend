@@ -1,6 +1,7 @@
 """PostgreSQL acceptance for durable, caregiver-isolated adaptation state."""
 import os
 import uuid
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -15,6 +16,9 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated Post
 from app.main import app
 from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile, CaregiverAdaptationRevision
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.care import Caregiver
+from app.models.caregiver_access import CaregiverAccessGrant
+from app.models.anonymous_session import AnonymousSession
 from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
@@ -955,6 +959,49 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert time_estimate.json()["allocation_percent"] == 100
     assert time_estimate.json()["allocated_weekly_minutes"] == 140
 
+    second_joint_token = "joint-caregiver-" + uuid.uuid4().hex
+    second_joint_caregiver_id = str(uuid.uuid4())
+    second_joint_profile_id = str(uuid.uuid4())
+    second_joint_session_id = str(uuid.uuid4())
+    second_joint_db = Session()
+    try:
+        second_joint_db.add(Caregiver(
+            id=second_joint_caregiver_id,
+            name="Second joint caregiver",
+            relationship="Family member",
+            person_id=first_session["person"]["id"],
+        ))
+        second_joint_db.flush()
+        second_joint_db.add(CaregiverProfile(
+            id=second_joint_profile_id,
+            person_id=first_session["person"]["id"],
+            session_caregiver_id=second_joint_caregiver_id,
+            name="Second joint caregiver",
+            relationship="Family member",
+        ))
+        second_joint_db.add(CaregiverAccessGrant(
+            id=str(uuid.uuid4()),
+            person_id=first_session["person"]["id"],
+            caregiver_id=second_joint_caregiver_id,
+            caregiver_profile_id=second_joint_profile_id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            can_manage_members=False,
+            permissions=["view_lcr", "manage_responsibilities"],
+        ))
+        second_joint_db.add(AnonymousSession(
+            id=second_joint_session_id,
+            person_id=first_session["person"]["id"],
+            caregiver_id=second_joint_caregiver_id,
+            token_hash=hashlib.sha256(second_joint_token.encode("utf-8")).hexdigest(),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        ))
+        second_joint_db.commit()
+    finally:
+        second_joint_db.close()
+    second_joint_headers = {"Authorization": f"Bearer {second_joint_token}"}
+
     joint_responsibility = client.post(
         "/api/v1/caregiver-responsibilities",
         headers=first_headers,
@@ -968,6 +1015,7 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
             "acceptance_status": "explicit",
             "assignment_source": "caregiver_self_reported",
             "is_joint": True,
+            "joint_with_caregiver_id": second_joint_profile_id,
         },
     )
     assert joint_responsibility.status_code == 200, joint_responsibility.text
@@ -995,6 +1043,34 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     assert joint_estimate.status_code == 201, joint_estimate.text
     assert joint_estimate.json()["estimated_weekly_minutes"] == 210
     assert joint_estimate.json()["allocated_weekly_minutes"] == 84
+
+    second_joint_estimate = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{joint_id}/time-estimates",
+        headers=second_joint_headers,
+        json={
+            "estimated_minutes_per_occurrence": 30,
+            "estimated_occurrences_per_week": 7,
+            "allocation_percent": 60,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert second_joint_estimate.status_code == 201, second_joint_estimate.text
+    assert second_joint_estimate.json()["allocated_weekly_minutes"] == 126
+    second_joint_items = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=second_joint_headers,
+    )
+    assert second_joint_items.status_code == 200, second_joint_items.text
+    second_joint_item = next(row for row in second_joint_items.json()["items"] if row["responsibility_id"] == joint_id)
+    assert second_joint_item["estimate"]["allocation_percent"] == 60
+    second_joint_capacity = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence",
+        headers=second_joint_headers,
+    )
+    assert second_joint_capacity.status_code == 200, second_joint_capacity.text
+    second_joint_load = second_joint_capacity.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
+    assert second_joint_load["joint_assignments"] == 1
+    assert second_joint_load["known_task_weekly_minutes"] == 126
     itemized = client.get(
         "/api/v1/caregiver/adaptation/responsibility-time-estimates",
         headers=first_headers,
