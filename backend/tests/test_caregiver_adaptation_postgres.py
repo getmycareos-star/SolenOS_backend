@@ -969,6 +969,12 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
         },
     )
     assert cross_scope_estimate.status_code == 404
+    second_caregiver_estimates = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=second_headers,
+    )
+    assert second_caregiver_estimates.status_code == 200, second_caregiver_estimates.text
+    assert second_caregiver_estimates.json()["items"] == []
 
     withdrawn_estimate = client.post(
         f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates/withdraw",
