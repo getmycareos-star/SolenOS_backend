@@ -770,7 +770,10 @@
         "human_correction_is_misclassified_as_proven_ai_failure",
         "release_authorized_without_implementation",
         "release_self_approved_by_proposer_or_implementer",
-        "rollback_marked_verified_without_exact_ci_evidence"
+        "rollback_marked_verified_without_exact_ci_evidence",
+        "rollback_started_before_deployment_reported",
+        "deployment_reported_by_approver_or_implementer",
+        "deployment_commit_differs_from_authorized_commit"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -871,6 +874,15 @@
           "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
         ],
         "rollback_marked_verified_without_exact_ci_evidence": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
+        "rollback_started_before_deployment_reported": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
+        "deployment_reported_by_approver_or_implementer": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
+        "deployment_commit_differs_from_authorized_commit": [
           "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
         ],
         "stale_proposal_survives_withdrawal": [
