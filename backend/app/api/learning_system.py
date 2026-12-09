@@ -10,13 +10,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict, field_validator
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.collaboration import ConsentRecord
+from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationRevision
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.learning_system import ProductUsageEvent, ProductFeedback, LearningSignal, LearningAggregate, LearningImprovement, LearningReviewerCredential, LearningChangeExecution
 from app.services.caregiver_permissions import require_caregiver_permission
@@ -131,6 +132,42 @@ def _properties(value):
         elif isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", item): result[key] = item
         else: raise HTTPException(status_code=422, detail="Usage event property value is invalid.")
     return result
+
+def _adaptation_version_at(db, person_id: str, caregiver_id: str, occurred_at: datetime) -> int:
+    """Resolve the server-recorded adaptation version active at event time."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": str(person_id), "caregiver_id": str(caregiver_id)})
+    revision = db.query(CaregiverAdaptationRevision).filter(
+        CaregiverAdaptationRevision.person_id == person_id,
+        CaregiverAdaptationRevision.caregiver_id == caregiver_id,
+        CaregiverAdaptationRevision.created_at <= occurred_at,
+    ).order_by(
+        CaregiverAdaptationRevision.created_at.desc(),
+        CaregiverAdaptationRevision.version.desc(),
+    ).first()
+    if revision is not None:
+        return int(revision.version)
+    profile = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=person_id, caregiver_id=caregiver_id,
+    ).first()
+    if profile is None:
+        return 0
+    created_at = profile.created_at
+    if created_at is not None:
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if occurred_at < created_at:
+            return 0
+    if int(profile.version or 0) == 1:
+        return 1
+    raise HTTPException(
+        status_code=422,
+        detail="The adaptation version at this task time cannot be verified from saved revision history.",
+    )
+
 
 def _update_signal(db, person_id, caregiver_id, workflow, event_name):
     if event_name not in FAILURES:
@@ -419,11 +456,26 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             if has_task_instance and (
                 not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", str(properties["task_key"]))
                 or not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", str(properties["task_instance_id"]))
-                or isinstance(properties.get("adaptation_version"), bool)
-                or not isinstance(properties.get("adaptation_version"), int)
-                or not 0 <= properties["adaptation_version"] <= 10000
             ):
                 raise HTTPException(status_code=422, detail="The measured task reference is not valid.")
+            if has_task_instance:
+                server_adaptation_version = _adaptation_version_at(
+                    db, person_id, caregiver_id, occurred,
+                )
+                submitted_adaptation_version = properties.get("adaptation_version")
+                if (
+                    submitted_adaptation_version is not None
+                    and (
+                        isinstance(submitted_adaptation_version, bool)
+                        or not isinstance(submitted_adaptation_version, int)
+                        or submitted_adaptation_version != server_adaptation_version
+                    )
+                ):
+                    raise HTTPException(
+                        status_code=422,
+                        detail="The task adaptation version does not match the server-recorded version at that time.",
+                    )
+                properties["adaptation_version"] = server_adaptation_version
             event = ProductUsageEvent(
                 person_id=person_id, caregiver_id=caregiver_id, idempotency_key=item.idempotency_key,
                 event_name=item.event_name, workflow=item.workflow, outcome=item.outcome,
