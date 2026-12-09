@@ -294,6 +294,7 @@ def _caregiver_demand_reconciliation(
     responsibility_gaps=None,
     handoffs_truncated: bool = False,
     gaps_truncated: bool = False,
+    caregiver_profile_id: str | None = None,
     now: datetime | None = None,
 ) -> dict:
     """Compare explicit caregiver reports with records assigned to that caregiver.
@@ -345,6 +346,30 @@ def _caregiver_demand_reconciliation(
     pending_handoffs = sum(status == "unconfirmed" for status in handoff_status)
     rejected_handoffs = sum(status in {"rejected", "failed"} for status in handoff_status)
     completed_handoffs = sum(bool(getattr(row, "is_completed", False)) for row in handoffs)
+    outgoing_handoffs = [
+        row for row in handoffs
+        if caregiver_profile_id and str(getattr(row, "from_caregiver_id", "")) == caregiver_profile_id
+    ]
+    incoming_handoffs = [
+        row for row in handoffs
+        if caregiver_profile_id and str(getattr(row, "to_caregiver_id", "")) == caregiver_profile_id
+    ]
+    accepted_outgoing = sum(
+        _enum_value(getattr(row, "acceptance_status", None)) in {"accepted", "executed"}
+        for row in outgoing_handoffs
+    )
+    accepted_incoming = sum(
+        _enum_value(getattr(row, "acceptance_status", None)) in {"accepted", "executed"}
+        for row in incoming_handoffs
+    )
+    pending_outgoing = sum(
+        _enum_value(getattr(row, "acceptance_status", None)) == "unconfirmed"
+        for row in outgoing_handoffs
+    )
+    pending_incoming = sum(
+        _enum_value(getattr(row, "acceptance_status", None)) == "unconfirmed"
+        for row in incoming_handoffs
+    )
     open_gaps = [
         row for row in gaps_records
         if _enum_value(getattr(row, "status", None)) in {"open", "partially_covered"}
@@ -383,7 +408,11 @@ def _caregiver_demand_reconciliation(
         "past_deadline_open_loops": len(due_loops),
         "handoffs_in_scope": len(handoffs),
         "accepted_or_executed_handoffs": accepted_handoffs,
+        "accepted_outgoing_handoffs": accepted_outgoing,
+        "accepted_incoming_handoffs": accepted_incoming,
         "pending_handoffs": pending_handoffs,
+        "pending_outgoing_handoffs": pending_outgoing,
+        "pending_incoming_handoffs": pending_incoming,
         "rejected_or_failed_handoffs": rejected_handoffs,
         "completed_handoffs": completed_handoffs,
         "open_or_partially_covered_responsibility_gaps": len(open_gaps),
@@ -448,6 +477,7 @@ def build_companion_caregiver_context(
     responsibility_gaps=None,
     handoffs_truncated: bool = False,
     gaps_truncated: bool = False,
+    caregiver_profile_id: str | None = None,
     has_prior_conversation: bool | None = None,
 ) -> dict:
     """Return a JSON-safe context for one authenticated caregiver/person pair.
@@ -569,6 +599,7 @@ def build_companion_caregiver_context(
         responsibility_gaps=responsibility_gaps,
         handoffs_truncated=handoffs_truncated,
         gaps_truncated=gaps_truncated,
+        caregiver_profile_id=caregiver_profile_id,
         now=now,
     )
     return {
