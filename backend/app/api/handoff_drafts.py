@@ -4081,6 +4081,7 @@ def prepare_handoff_draft(
     # evidence verification and not permission to rewrite the source records.
     source_table_types = {
         "care_assertions": "care_assertion",
+        "care_facts": "care_fact",
         "care_events": "care_event",
         "evidence": "evidence",
         "appointments": "appointment",
