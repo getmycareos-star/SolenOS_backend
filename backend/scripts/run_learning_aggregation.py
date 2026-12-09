@@ -1,6 +1,6 @@
-"""One-shot non-destructive learning aggregation.
+"""One-shot aggregation without retention deletion.
 
-This runner never performs retention deletion or feedback-detail scrubbing.
+This runner never performs retention deletion or feedback-detail scrubbing. Aggregation can update aggregate snapshots, remove below-k aggregates and invalidate dependent proposals when evidence changes.
 It requires explicit aggregation enablement and PostgreSQL at the exact current
 Alembic heads. It is safe to schedule independently while retention approval is
 pending. Overlapping replicas are serialized by the PostgreSQL advisory lock.
