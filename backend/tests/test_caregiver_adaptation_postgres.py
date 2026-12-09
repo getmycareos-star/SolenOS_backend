@@ -22,6 +22,7 @@ from app.models.anonymous_session import AnonymousSession
 from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus, HandoffAcceptanceStatus
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
+from app.services.caregiver_intelligence import CaregiverIntelligenceService
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
 Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False) if engine else None
@@ -1615,6 +1616,39 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert care_coordination["respite_support"]["expired_uncompleted"] == 1
     assert care_coordination["handoffs"]["pending_outgoing"] == 0
     assert capacity.json()["care_demand_reconciliation"]["respite_support"]["outgoing_pending"] == 1
+
+    with Session() as db:
+        service = CaregiverIntelligenceService(db)
+        accepted = service.accept_handoff(
+            requested.json()["id"],
+            person_id=session["person"]["id"],
+            accepting_caregiver_id=target_profile_id,
+        )
+        assert accepted is not None
+        assert accepted.acceptance_status == HandoffAcceptanceStatus.ACCEPTED
+        completed = service.complete_handoff(
+            requested.json()["id"],
+            "The assigned caregiver reports the planned respite support was provided.",
+            person_id=session["person"]["id"],
+            completing_caregiver_id=target_profile_id,
+            completing_session_caregiver_id=target_caregiver_id,
+        )
+        assert completed is not None
+        assert completed.is_completed is True
+    completed_coordination = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage/coordination",
+        headers=headers,
+    )
+    completed_respite = next(
+        row for row in completed_coordination.json()["respite_requests"]
+        if row["id"] == requested.json()["id"]
+    )
+    assert completed_respite["is_completed"] is True
+    completed_capacity = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence",
+        headers=headers,
+    )
+    assert completed_capacity.json()["care_coordination"]["respite_support"]["outgoing_completed_reported"] == 1
 
     self_request = client.post(
         "/api/v1/caregiver-handoffs",
