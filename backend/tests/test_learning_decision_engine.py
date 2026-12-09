@@ -207,6 +207,28 @@ def test_matched_attempt_metrics_reports_median_elapsed_time_only_for_k_anonymou
     assert result["elapsed_measurement"] == "client_wall_clock_elapsed_not_active_effort"
 
 
+
+def test_elapsed_time_is_withheld_when_timed_subset_is_below_k_even_if_failure_denominator_is_available():
+    rows = []
+    for index in range(6):
+        task = f"mixed-timing-task-{index}"
+        rows.append((f"person-{index}", f"caregiver-{index}", task, "workflow_started", None))
+        rows.append((
+            f"person-{index}",
+            f"caregiver-{index}",
+            task,
+            "workflow_completed",
+            (index + 1) * 1000 if index < 4 else None,
+        ))
+    result = matched_attempt_metrics(rows, "handoff_action")
+    assert result["available"] is True
+    assert result["terminal_task_count"] == 6
+    assert result["elapsed_distinct_people"] == 4
+    assert result["median_task_elapsed_seconds"] is None
+    assert result["elapsed_task_count"] is None
+    assert result["elapsed_measurement"] is None
+
+
 def test_save_failure_decision_uses_matched_denominator_without_claiming_causality():
     metrics = {
         "available": True,
