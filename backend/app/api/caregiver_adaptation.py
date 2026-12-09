@@ -28,7 +28,7 @@ from app.models.time_location import Appointment
 from app.models.caregiver_availability import CaregiverAvailabilityReport
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
-from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.caregiver_permissions import require_caregiver_permission, caregiver_has_permission
 
 router = APIRouter(tags=["caregiver adaptation"])
 
@@ -794,6 +794,131 @@ def withdraw_appointment_coverage(
     db.add(row)
     db.commit()
     return {"id": row.id, "appointment_id": appointment_id, "coverage_role": row.coverage_role, "status": row.event_action}
+
+
+@router.get("/caregiver/adaptation/appointment-coverage/coordination")
+def get_appointment_coverage_coordination(request: Request, db: Session = Depends(get_db)):
+    """Return upcoming appointments, explicit team coverage and authorised caregiver choices.
+
+    Missing coverage remains an absence of a recorded assignment, not proof that
+    nobody will attend. Pending requests never count as accepted coverage.
+    """
+    person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    now = datetime.now(timezone.utc)
+    appointments = db.query(Appointment).filter(
+        Appointment.person_id == person_id,
+        Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled", "date_unknown"]),
+        or_(
+            Appointment.scheduled_at.is_(None),
+            Appointment.scheduled_at.between(now, now + timedelta(days=90)),
+        ),
+    ).order_by(Appointment.scheduled_at.asc().nullslast(), Appointment.id.asc()).limit(101).all()
+    appointments_truncated = len(appointments) > 100
+    appointments = appointments[:100]
+    appointment_ids = [row.id for row in appointments]
+
+    grants = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).limit(101).all()
+    grants_truncated = len(grants) > 100
+    authorised_session_ids = {
+        str(grant.caregiver_id)
+        for grant in grants[:100]
+        if caregiver_has_permission(grant, "view_lcr")
+    }
+    profiles = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id.in_(authorised_session_ids or ["__none__"]),
+    ).order_by(CaregiverProfile.id.asc()).limit(51).all()
+    profiles_truncated = len(profiles) > 50
+    profiles = profiles[:50]
+    profile_by_session = {str(row.session_caregiver_id): row for row in profiles}
+    caregiver_options = [{
+        "caregiver_profile_id": row.id,
+        "label": (row.name or "Care team member")[:80],
+        "relationship": (row.relationship or "not_recorded")[:60],
+        "is_me": str(row.session_caregiver_id) == str(actor_id),
+    } for row in profiles]
+
+    coverage_rows = db.query(CaregiverAppointmentCoverageEvent).filter(
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids or ["__none__"]),
+        CaregiverAppointmentCoverageEvent.effective_from <= now,
+    ).order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+        CaregiverAppointmentCoverageEvent.id.desc(),
+    ).limit(2001).all()
+    coverage_truncated = len(coverage_rows) > 2000
+    latest = {}
+    for row in coverage_rows[:2000]:
+        latest.setdefault(
+            (row.appointment_id, row.assigned_caregiver_id, row.coverage_role),
+            row,
+        )
+    by_appointment = {}
+    for row in latest.values():
+        profile = profile_by_session.get(str(row.assigned_caregiver_id))
+        if profile is None:
+            # A revoked or no-longer-authorised caregiver is not offered as a
+            # current replacement. Preserve the fact that a record exists.
+            label = "Former or unavailable care-team member"
+            profile_id = None
+        else:
+            label = (profile.name or "Care team member")[:80]
+            profile_id = profile.id
+        by_appointment.setdefault(row.appointment_id, []).append({
+            "coverage_event_id": row.id,
+            "caregiver_profile_id": profile_id,
+            "caregiver_label": label,
+            "is_mine": str(row.assigned_caregiver_id) == str(actor_id),
+            "coverage_role": row.coverage_role,
+            "status": row.event_action,
+            "effective_from": row.effective_from.isoformat(),
+            "timezone": row.timezone,
+            "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
+        })
+
+    items = []
+    for appointment in appointments:
+        records = by_appointment.get(appointment.id, [])
+        statuses = {row["status"] for row in records}
+        if not records:
+            coverage_status = "no_explicit_coverage_record"
+        elif "accepted" in statuses or "completed" in statuses:
+            coverage_status = "some_coverage_accepted"
+        elif "proposed" in statuses:
+            coverage_status = "awaiting_confirmation"
+        elif "declined" in statuses:
+            coverage_status = "coverage_declined"
+        elif "withdrawn" in statuses:
+            coverage_status = "coverage_withdrawn"
+        else:
+            coverage_status = "coverage_status_unknown"
+        items.append({
+            "appointment_id": appointment.id,
+            "title": (appointment.title or "Appointment")[:160],
+            "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+            "scheduled_at_timezone": appointment.scheduled_at_timezone,
+            "status": appointment.status,
+            "date_unknown": appointment.scheduled_at is None,
+            "coverage_status": coverage_status,
+            "coverage_records": records,
+        })
+    return {
+        "items": items,
+        "caregiver_options": caregiver_options,
+        "partial": bool(appointments_truncated or grants_truncated or profiles_truncated or coverage_truncated),
+        "as_of": now.isoformat(),
+        "window_days": 90,
+        "interpretation": (
+            "No explicit coverage record means coverage has not been recorded here; it does not prove no one will attend. "
+            "Accepted coverage means a caregiver accepted a specific role, not that the appointment was attended or the task completed. "
+            "Pending, declined, withdrawn and unknown-time records remain distinct. Caregiver availability alone is not appointment coverage."
+        ),
+    }
 
 
 @router.get("/caregiver/adaptation/appointment-coverage")
