@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
-from typing import Optional, List, Any
+from typing import Optional, List, Any, Literal
 from app.core.caregiver_enums import (
     CaregiverRoleType,
     CaregiverParticipationCategory,
@@ -169,6 +169,12 @@ class CaregiverHandoffBase(BaseModel):
     to_caregiver_id: str
     person_id: str
     responsibility_type: str
+    handoff_kind: Literal["responsibility", "respite"] = "responsibility"
+    support_scope: Optional[Literal[
+        "night_supervision", "daily_care", "personal_care",
+        "medication_support", "transport", "appointment_support", "other",
+    ]] = None
+    planned_duration_hours: Optional[int] = Field(default=None, ge=1, le=168)
     scope: Optional[str] = None
     effective_time: Optional[datetime] = None
     context: Optional[str] = None
@@ -189,6 +195,11 @@ class CaregiverHandoffCreate(CaregiverHandoffBase):
             or self.is_completed
         ):
             raise ValueError("A new caregiver handoff must start unconfirmed and incomplete")
+        if self.handoff_kind == "respite":
+            if self.support_scope is None or self.planned_duration_hours is None:
+                raise ValueError("A respite request requires a support scope and planned duration")
+        elif self.support_scope is not None or self.planned_duration_hours is not None:
+            raise ValueError("Responsibility handoffs cannot include respite-only fields")
         return self
 
 
