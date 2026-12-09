@@ -91,3 +91,7 @@ The projection is person-scoped at both edge and endpoint level. Any edge whose 
 A downstream assessment timestamp after the source correction is not treated as proof that the reviewer considered that correction. Until an assessment stores an explicit dependency snapshot/version vector, every discovered dependent remains in the review queue.
 
 Current limitation: this endpoint covers declared claim-to-claim dependencies only. Appointments, handoffs, care decisions, and generated summaries are not considered covered unless explicit typed dependency links are added and validated. No semantic dependency is inferred from proximity or matching text.
+
+## Workflow duration comparison guard
+
+A caregiver-supplied workflow baseline now records the adaptation version active when the baseline was captured. Outcome reporting compares only task instances from a strictly later adaptation version, with the existing minimum of three matched start/completion pairs for the same caregiver, workflow and task key. Events from the baseline version or earlier are not counted as post-change observations. This prevents same-version activity from being presented as a before/after comparison. Results remain descriptive and non-causal; they do not establish time saved or reduced caregiver burden.
