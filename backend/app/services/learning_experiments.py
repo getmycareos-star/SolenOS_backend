@@ -108,3 +108,50 @@ def stop_condition_hits(row, results: dict) -> list[str]:
 
 def as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def success_criteria_failures(criteria: dict, baseline: dict, results: dict) -> list[str]:
+    """Evaluate numeric success criteria against a frozen baseline and measured results.
+
+    Supported keys are <metric>_reduction_pct, <metric>_improvement_pct,
+    <metric>_at_most and <metric>_at_least. Relative criteria resolve
+    <metric>_pct first, then <metric>. Unsupported or unmeasurable criteria fail closed.
+    """
+    failures = []
+    if not isinstance(criteria, dict) or not criteria:
+        return ["success_criteria_missing"]
+    if not isinstance(baseline, dict) or not isinstance(results, dict):
+        return ["baseline_or_result_metrics_invalid"]
+    for criterion, threshold in criteria.items():
+        if (
+            not isinstance(criterion, str)
+            or not isinstance(threshold, (int, float))
+            or isinstance(threshold, bool)
+            or not math.isfinite(float(threshold))
+            or threshold < 0
+        ):
+            failures.append(str(criterion))
+            continue
+        if criterion.endswith("_reduction_pct") or criterion.endswith("_improvement_pct"):
+            suffix = "_reduction_pct" if criterion.endswith("_reduction_pct") else "_improvement_pct"
+            metric = criterion[:-len(suffix)]
+            metric_key = metric + "_pct" if metric + "_pct" in baseline or metric + "_pct" in results else metric
+            before = _num(baseline, metric_key)
+            after = _num(results, metric_key)
+            if before is None or after is None or before == 0:
+                failures.append(criterion)
+                continue
+            change_pct = ((before - after) / abs(before) * 100.0) if suffix == "_reduction_pct" else ((after - before) / abs(before) * 100.0)
+            if not math.isfinite(change_pct) or change_pct < float(threshold):
+                failures.append(criterion)
+        elif criterion.endswith("_at_most"):
+            value = _num(results, criterion[:-len("_at_most")])
+            if value is None or value > threshold:
+                failures.append(criterion)
+        elif criterion.endswith("_at_least"):
+            value = _num(results, criterion[:-len("_at_least")])
+            if value is None or value < threshold:
+                failures.append(criterion)
+        else:
+            failures.append(criterion)
+    return sorted(set(failures))
