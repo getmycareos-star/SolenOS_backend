@@ -545,6 +545,8 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
         db.add(CaregiverAdaptationRevision(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
             version=row.revision_version,
+            preference_version=row.version,
+            care_profile_version=row.care_profile_version,
             snapshot={"preferences": payload.preferences, "capacity_state": payload.capacity_state or {}, "care_profile_state": None},
             change_source="explicit_preference",
         ))
@@ -561,6 +563,8 @@ def update_caregiver_adaptation(payload: AdaptationProfileUpdate, request: Reque
         db.add(CaregiverAdaptationRevision(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
             version=row.revision_version,
+            preference_version=row.version,
+            care_profile_version=row.care_profile_version,
             snapshot={"preferences": row.preferences or {}, "capacity_state": row.capacity_state or {}, "care_profile_state": row.care_profile_state},
             change_source="explicit_preference",
         ))
@@ -2569,6 +2573,8 @@ def restore_caregiver_adaptation_revision(
     db.add(CaregiverAdaptationRevision(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
         version=row.revision_version,
+        preference_version=row.version,
+        care_profile_version=row.care_profile_version,
         snapshot={"preferences": preferences, "capacity_state": capacity_state, "care_profile_state": row.care_profile_state if row is not None else None},
         change_source="restore",
     ))
@@ -2633,6 +2639,8 @@ def save_persisted_care_profile_state(
         db.add(CaregiverAdaptationRevision(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
             version=row.revision_version,
+            preference_version=row.version,
+            care_profile_version=row.care_profile_version,
             snapshot={
                 "preferences": row.preferences or {},
                 "capacity_state": row.capacity_state or {},
