@@ -1183,14 +1183,18 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             latest_appointment_coverage.setdefault(
                 (coverage.appointment_id, coverage.coverage_role), coverage,
             )
+        unknown_time_appointment_ids = set()
         for coverage in latest_appointment_coverage.values():
             appointment_coverage["in_scope"] += 1
             action = coverage.event_action
-            if action in {"accepted", "proposed", "declined", "completed", "withdrawn"}:
+            if action == "proposed":
+                appointment_coverage["pending"] += 1
+            elif action in {"accepted", "declined", "completed", "withdrawn"}:
                 appointment_coverage[action] += 1
             appointment = next((item for item in upcoming_appointments if item.id == coverage.appointment_id), None)
             if appointment is not None and appointment.scheduled_at is None:
-                appointment_coverage["appointments_with_unknown_time"] += 1
+                unknown_time_appointment_ids.add(appointment.id)
+        appointment_coverage["appointments_with_unknown_time"] = len(unknown_time_appointment_ids)
     assessment["care_coordination"] = {
         "responsibilities": dict(family.get("responsibilities") or {}),
         "authenticated_caregiver_responsibilities": responsibility_load,
