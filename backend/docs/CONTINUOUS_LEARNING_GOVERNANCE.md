@@ -205,3 +205,12 @@ The reviewer endpoint `GET /api/v1/learning/decisions/memory` returns linked pri
 ### Success-criteria enforcement
 
 Before an improvement can become verified, the backend evaluates every declared success criterion against the immutable baseline and submitted result metrics. Supported criteria are relative reduction/improvement percentages and absolute `_at_most` / `_at_least` thresholds. Missing, unsupported, non-numeric, or zero-baseline relative metrics fail closed. Guardrails, stop conditions and exact-commit GitHub Actions verification are still independently required. A passing test run alone cannot satisfy an unmet product outcome.
+
+
+### Strategy alternatives and scheduled decision refresh
+
+The decision engine now attaches multiple deterministic strategy alternatives for recognised weakness classes. Each alternative contains a hypothesis, intervention, trade-offs and validation direction. Options are reversible, require human approval and explicitly carry `production_change_authorized=false`. They are not model-generated instructions and do not mutate the product.
+
+When the opt-in maintenance worker successfully recomputes rolling aggregates, it now runs the decision assessment in the same PostgreSQL transaction. The candidate queue therefore refreshes with scheduled evidence collection; it does not wait for a reviewer to invoke the assessment endpoint. Reviewers still control acceptance, deferral, rejection and proposal creation.
+
+In production, the legacy direct proposal endpoint is blocked. A new improvement proposal must originate from an accepted decision. The direct endpoint remains available only to isolated test-mode fixtures for legacy lifecycle regression tests.
