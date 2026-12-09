@@ -761,11 +761,18 @@
         "unverified_improvement_evidence",
         "experiment_self_approval",
         "stale_proposal_survives_withdrawal",
-        "concurrent_maintenance_double_run"
+        "concurrent_maintenance_double_run",
+        "unsupported_success_event_ranked_as_weakness",
+        "decision_score_is_opaque_or_non_deterministic",
+        "population_change_does_not_invalidate_decision",
+        "unaccepted_decision_creates_proposal",
+        "missing_denominator_is_presented_as_failure_rate",
+        "human_correction_is_misclassified_as_proven_ai_failure"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
-        "backend/tests/test_learning_maintenance_postgres.py"
+        "backend/tests/test_learning_maintenance_postgres.py",
+        "backend/tests/test_learning_decision_engine.py"
       ],
       "test_nodeids": [
         "backend/tests/test_continuous_learning_postgres.py::test_usage_events_are_scoped_idempotent_and_generate_nonclinical_signals",
@@ -792,7 +799,16 @@
         "backend/tests/test_learning_maintenance_postgres.py::test_withdrawal_invalidates_stale_proposal_and_drops_aggregate_below_k",
         "backend/tests/test_learning_maintenance_postgres.py::test_second_replica_skips_while_lock_is_held_and_runs_are_audited",
         "backend/tests/test_learning_maintenance_postgres.py::test_failed_run_fails_closed_and_is_recorded",
-        "backend/tests/test_learning_maintenance_postgres.py::test_k_anonymity_boundary_and_idempotent_recomputation"
+        "backend/tests/test_learning_maintenance_postgres.py::test_k_anonymity_boundary_and_idempotent_recomputation",
+        "backend/tests/test_learning_maintenance_postgres.py::test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposal",
+        "backend/tests/test_learning_maintenance_postgres.py::test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewer_disposition",
+        "backend/tests/test_learning_maintenance_postgres.py::test_decision_proposal_is_blocked_when_population_digest_changes_without_count_change",
+        "backend/tests/test_learning_decision_engine.py::test_decision_assessment_is_deterministic_and_explainable",
+        "backend/tests/test_learning_decision_engine.py::test_more_severe_and_broader_signals_rank_above_low_severity_feedback",
+        "backend/tests/test_learning_decision_engine.py::test_successful_or_unclassified_events_do_not_become_weaknesses",
+        "backend/tests/test_learning_decision_engine.py::test_sub_k_or_stale_evidence_is_not_assessed",
+        "backend/tests/test_learning_decision_engine.py::test_human_correction_is_not_misrepresented_as_proven_ai_failure",
+        "backend/tests/test_learning_decision_engine.py::test_assessment_explicitly_discloses_missing_denominators_and_causality"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -850,6 +866,26 @@
         "concurrent_maintenance_double_run": [
           "backend/tests/test_learning_maintenance_postgres.py::test_second_replica_skips_while_lock_is_held_and_runs_are_audited",
           "backend/tests/test_learning_maintenance_postgres.py::test_failed_run_fails_closed_and_is_recorded"
+        ],
+        "unsupported_success_event_ranked_as_weakness": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewer_disposition",
+          "backend/tests/test_learning_decision_engine.py::test_successful_or_unclassified_events_do_not_become_weaknesses"
+        ],
+        "decision_score_is_opaque_or_non_deterministic": [
+          "backend/tests/test_learning_decision_engine.py::test_decision_assessment_is_deterministic_and_explainable",
+          "backend/tests/test_learning_decision_engine.py::test_more_severe_and_broader_signals_rank_above_low_severity_feedback"
+        ],
+        "population_change_does_not_invalidate_decision": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_decision_proposal_is_blocked_when_population_digest_changes_without_count_change"
+        ],
+        "unaccepted_decision_creates_proposal": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposal"
+        ],
+        "missing_denominator_is_presented_as_failure_rate": [
+          "backend/tests/test_learning_decision_engine.py::test_assessment_explicitly_discloses_missing_denominators_and_causality"
+        ],
+        "human_correction_is_misclassified_as_proven_ai_failure": [
+          "backend/tests/test_learning_decision_engine.py::test_human_correction_is_not_misrepresented_as_proven_ai_failure"
         ]
       },
       "uncovered_failure_modes": [
@@ -859,7 +895,10 @@
         "Browser telemetry failure must remain best-effort, but the full set of UI care-operation non-blocking paths is not certified by backend PostgreSQL tests.",
         "The maintenance worker is opt-in (SOLENOS_LEARNING_MAINTENANCE_ENABLED) and is not claimed to be enabled in any deployed environment.",
         "Feedback free-text screening is heuristic risk reduction, not anonymisation; it can miss indirect identifiers and rare narratives.",
-        "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced, but reviewer IDs are operator-assigned rather than independently identity-proofed; separation of duties depends on correct one-person/one-ID provisioning. Admin and reviewer credentials are both write-capable; admin has no distinct elevated policy surface."
+        "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced, but reviewer IDs are operator-assigned rather than independently identity-proofed; separation of duties depends on correct one-person/one-ID provisioning. Admin and reviewer credentials are both write-capable; admin has no distinct elevated policy surface.",
+        "Attempt denominators are not yet consistently instrumented across every workflow; decision scores are explicitly ordinal prioritization aids, not failure rates or statistical risk.",
+        "Caregiver burden and downstream continuity outcomes are not yet directly measured in a matched cohort, so causal improvement claims remain unavailable.",
+        "Decision assessments currently consume k-anonymous aggregate patterns; they do not expose single-caregiver signals to cross-caregiver prioritization."
       ],
       "verification_state": "partially_mapped"
     },
