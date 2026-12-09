@@ -42,6 +42,7 @@ SEVERE_VALUES = {
 }
 MAX_EVENTS = 250
 MAX_AGE_DAYS = 45
+RESPONSIBILITY_TIME_ESTIMATE_MAX_AGE_DAYS = 45
 # Confidence and condition-understanding gaps should trigger explanation/support,
 # not be interpreted as evidence that the care arrangement is unsustainable.
 CAPACITY_STRAIN_DIMENSIONS = {
