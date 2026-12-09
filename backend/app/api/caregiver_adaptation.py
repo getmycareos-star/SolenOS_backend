@@ -1264,6 +1264,18 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
             "status": status,
             "is_completed": bool(handoff.is_completed),
             "is_expired": is_expired,
+            "outcome": (
+                "recipient_reported_not_delivered"
+                if status == "failed" and handoff.failed_at is not None
+                else "caregiver_reported_completed"
+                if handoff.is_completed
+                else "not_yet_reported"
+            ),
+            "failure_reason": handoff.failure_reason if handoff.failed_at is not None else None,
+            "failed_at": handoff.failed_at.isoformat() if handoff.failed_at else None,
+            "failed_by_current_caregiver": bool(
+                handoff.failed_by_caregiver_id == current_profile.id
+            ),
             "can_respond": handoff.to_caregiver_id == current_profile.id and status == "unconfirmed" and not is_expired,
             "can_complete": (
                 handoff.to_caregiver_id == current_profile.id
