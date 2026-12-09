@@ -790,7 +790,8 @@
         "sub_k_attempt_denominator_is_suppressed",
         "matched_task_failure_rate_requires_real_terminal_outcomes",
         "task_denominator_workflow_registry_is_incomplete_or_cross_mixed",
-        "task_elapsed_time_misrepresented_as_active_effort_or_caregiver_benefit"
+        "task_elapsed_time_misrepresented_as_active_effort_or_caregiver_benefit",
+        "task_elapsed_time_property_missing_or_unbounded_at_ingestion"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -850,7 +851,8 @@
         "backend/tests/test_learning_maintenance_postgres.py::test_save_failure_decision_uses_k_anonymous_matched_daily_update_denominator",
         "backend/tests/test_learning_decision_engine.py::test_task_denominator_registry_is_explicit_and_workflow_scoped",
         "backend/tests/test_learning_maintenance_postgres.py::test_matched_task_denominators_cover_each_instrumented_workflow_family",
-        "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_reports_median_elapsed_time_only_for_k_anonymous_people"
+        "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_reports_median_elapsed_time_only_for_k_anonymous_people",
+        "backend/tests/test_continuous_learning_postgres.py::test_task_elapsed_time_property_is_allowlisted_and_bounded"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -1005,6 +1007,9 @@
         "task_elapsed_time_misrepresented_as_active_effort_or_caregiver_benefit": [
           "backend/tests/test_learning_decision_engine.py::test_matched_attempt_metrics_reports_median_elapsed_time_only_for_k_anonymous_people",
           "backend/tests/test_learning_maintenance_postgres.py::test_matched_task_denominators_cover_each_instrumented_workflow_family"
+        ],
+        "task_elapsed_time_property_missing_or_unbounded_at_ingestion": [
+          "backend/tests/test_continuous_learning_postgres.py::test_task_elapsed_time_property_is_allowlisted_and_bounded"
         ]
       },
       "uncovered_failure_modes": [
