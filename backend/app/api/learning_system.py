@@ -905,7 +905,7 @@ class ImprovementExecutionPlanInput(BaseModel):
     @field_validator("required_test_nodes")
     @classmethod
     def valid_test_nodes(cls, values):
-        pattern = re.compile(r"^backend/tests/[A-Za-z0-9_./-]+\\.py::[A-Za-z0-9_\\[\\]-]+$")
+        pattern = re.compile(r"^backend/tests/[A-Za-z0-9_./-]+[.]py::[^ ]{1,200}$")
         if len(values) != len(set(values)) or any(not pattern.fullmatch(value) for value in values):
             raise ValueError("Required test nodes must be unique backend pytest node IDs")
         return values
