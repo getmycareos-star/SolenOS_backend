@@ -89,6 +89,10 @@ def test_task_elapsed_time_property_is_allowlisted_and_bounded():
             "task_key": "appointment_action",
             "task_instance_id": task_id,
             "task_elapsed_ms": 1800000,
+            "action": "update_lifecycle",
+            "purpose": "family_transition",
+            "decision": "accept",
+            "requested_status": "completed",
         },
     }
     accepted = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
@@ -100,6 +104,10 @@ def test_task_elapsed_time_property_is_allowlisted_and_bounded():
             idempotency_key=event["idempotency_key"],
         ).one()
         assert stored.properties["task_elapsed_ms"] == 1800000
+        assert stored.properties["action"] == "update_lifecycle"
+        assert stored.properties["purpose"] == "family_transition"
+        assert stored.properties["decision"] == "accept"
+        assert stored.properties["requested_status"] == "completed"
 
     invalid = {
         **event,
