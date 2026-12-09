@@ -213,6 +213,7 @@ def build_person_understanding_projection(
     behavioural = behavioral_intelligence if isinstance(behavioral_intelligence, dict) else {}
     functional_input_provided = isinstance(functional_independence, dict)
     functional = functional_independence if functional_input_provided else {}
+    behavioural_input_provided = isinstance(behavioral_intelligence, dict)
     wellbeing = wellbeing_intelligence if isinstance(wellbeing_intelligence, dict) else {
         "status": "unavailable",
         "patterns": [],
@@ -540,13 +541,20 @@ def build_person_understanding_projection(
             and functional.get("history_complete") is True
         )
     )
+    behavioural_retrieval_complete = (
+        not behavioural_input_provided
+        or (
+            behavioural.get("status") not in {"unavailable", "partial", "failed"}
+            and not behavioural_history_truncated
+        )
+    )
     global_status = (
         "available"
         if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
-        and not behavioural_history_truncated and any_dimension_data
+        and behavioural_retrieval_complete and any_dimension_data
         else "unknown"
         if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
-        and not behavioural_history_truncated
+        and behavioural_retrieval_complete
         else "partial"
     )
     return {
@@ -559,7 +567,7 @@ def build_person_understanding_projection(
             "status": (
                 "complete"
                 if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
-                and not behavioural_history_truncated
+                and behavioural_retrieval_complete
                 else "partial"
             ),
             "dependency_snapshot_sha256": dependency_snapshot_sha256,
@@ -796,6 +804,7 @@ def build_person_understanding_projection(
             "retrieval_complete": retrieval_complete,
             "baseline_retrieval_complete": baseline_retrieval_complete,
             "baseline_source_status": baseline_source_status,
+            "behavioural_retrieval_complete": behavioural_retrieval_complete,
             "history_coverage": historical.get("coverage", {}).get("history_coverage") if isinstance(historical.get("coverage"), dict) else None,
             "source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
             "missing_information_count": len(_rows(historical.get("missing_information"))),
