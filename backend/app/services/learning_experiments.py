@@ -10,6 +10,7 @@ digest and requested test outcomes before it can mark a proposal verified.
 """
 import hashlib
 import json
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -62,6 +63,15 @@ def design_gaps(row) -> list[str]:
     for name in ("cohort", "guardrails", "stop_conditions", "evaluation_plan"):
         if not getattr(row, name):
             gaps.append(name)
+    for name in ("guardrails", "stop_conditions"):
+        thresholds = getattr(row, name) or {}
+        if thresholds and any(
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(float(value))
+            for value in thresholds.values()
+        ):
+            gaps.append(f"{name}_numeric")
     return gaps
 
 
@@ -85,7 +95,13 @@ def stop_condition_hits(row, results: dict) -> list[str]:
     hits = []
     for key, limit in (row.stop_conditions or {}).items():
         value = _num(results, key)
-        if value is not None and isinstance(limit, (int, float)) and not isinstance(limit, bool) and value >= limit:
+        if (
+            value is None
+            or not isinstance(limit, (int, float))
+            or isinstance(limit, bool)
+            or not math.isfinite(float(limit))
+            or value >= limit
+        ):
             hits.append(key)
     return sorted(hits)
 
