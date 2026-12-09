@@ -1407,6 +1407,13 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         "pending_outgoing": 0, "pending_incoming": 0,
         "rejected_or_failed": 0, "history_truncated": False,
     }
+    respite_support = {
+        "in_scope": 0, "outgoing_pending": 0, "outgoing_accepted": 0,
+        "outgoing_completed_reported": 0, "incoming_pending": 0,
+        "incoming_accepted": 0, "incoming_completed_reported": 0,
+        "declined": 0, "history_truncated": False,
+        "interpretation": "Respite requests are separate from responsibility transfers. Acceptance is planned support, not delivered care; completion is caregiver-reported and not independently verified. These counts do not automatically reduce workload totals.",
+    }
     # Count this caregiver's current responsibility assignments separately
     # from family-wide totals. Assignment counts are not time estimates.
     responsibility_load = {
@@ -1549,6 +1556,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         })
         handoff_rows = db.query(CaregiverHandoff).filter(
             CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.handoff_kind == "responsibility",
             or_(
                 CaregiverHandoff.from_caregiver_id == caregiver_profile.id,
                 CaregiverHandoff.to_caregiver_id == caregiver_profile.id,
@@ -1572,6 +1580,36 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
                 handoff_counts["pending_incoming"] += 1
             if status in {"rejected", "failed"}:
                 handoff_counts["rejected_or_failed"] += 1
+        respite_rows = db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.handoff_kind == "respite",
+            or_(
+                CaregiverHandoff.from_caregiver_id == caregiver_profile.id,
+                CaregiverHandoff.to_caregiver_id == caregiver_profile.id,
+            ),
+            CaregiverHandoff.timestamp >= now - timedelta(days=90),
+        ).order_by(CaregiverHandoff.timestamp.desc(), CaregiverHandoff.id.desc()).limit(51).all()
+        respite_support["history_truncated"] = len(respite_rows) > 50
+        respite_rows = respite_rows[:50]
+        respite_support["in_scope"] = len(respite_rows)
+        for respite in respite_rows:
+            status = getattr(respite.acceptance_status, "value", respite.acceptance_status)
+            outgoing = str(respite.from_caregiver_id) == str(caregiver_profile.id)
+            incoming = str(respite.to_caregiver_id) == str(caregiver_profile.id)
+            if status == "unconfirmed" and outgoing:
+                respite_support["outgoing_pending"] += 1
+            if status == "unconfirmed" and incoming:
+                respite_support["incoming_pending"] += 1
+            if status in {"accepted", "executed"} and outgoing:
+                respite_support["outgoing_accepted"] += 1
+            if status in {"accepted", "executed"} and incoming:
+                respite_support["incoming_accepted"] += 1
+            if status in {"rejected", "failed"}:
+                respite_support["declined"] += 1
+            if respite.is_completed and outgoing:
+                respite_support["outgoing_completed_reported"] += 1
+            if respite.is_completed and incoming:
+                respite_support["incoming_completed_reported"] += 1
         gap_query = db.query(ResponsibilityGap).filter(
             ResponsibilityGap.person_id == person_id,
             ResponsibilityGap.status.in_([CoverageGapStatus.OPEN, CoverageGapStatus.PARTIALLY_COVERED]),
@@ -1653,6 +1691,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         "availability": dict(family.get("availability") or {}),
         "willingness": dict(family.get("willingness") or {}),
         "handoffs": handoff_counts,
+        "respite_support": respite_support,
         "open_or_partially_covered_responsibility_gaps": open_coverage_gap_count,
         "appointment_coverage": appointment_coverage,
         "responsibility_data_truncated": bool(family.get("responsibilities_truncated")),
