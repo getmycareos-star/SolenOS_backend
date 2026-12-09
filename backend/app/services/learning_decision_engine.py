@@ -51,6 +51,8 @@ _FEEDBACK_PROFILES = {
 }
 
 def _profile(event_name: str):
+    if event_name.startswith("recurrence_"):
+        return _EVENT_PROFILES.get(event_name[len("recurrence_"):])
     if event_name.startswith("feedback_"):
         return _FEEDBACK_PROFILES.get(event_name[len("feedback_"):])
     return _EVENT_PROFILES.get(event_name)
@@ -84,8 +86,10 @@ def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) 
         "causal_attribution_not_established",
         "event_taxonomy_severity_is_a_review_rubric",
     ]
-    if aggregate.event_name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected"}:
+    if aggregate.event_name in {"ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected", "recurrence_ai_suggestion_corrected", "recurrence_ai_suggestion_rejected", "recurrence_document_review_corrected"}:
         gaps.append("human_correction_may_be_appropriate_oversight_not_a_product_defect")
+    if aggregate.event_name.startswith("recurrence_"):
+        gaps.append("derived_from_caregiver_scoped_recurrence_signals_and_may_overlap_usage_event_aggregate")
 
     impact_assessment = assess_product_impact(aggregate.event_name, aggregate.workflow, event_count, people)
     strategy_options = propose_strategy_options(weakness_type)
@@ -111,6 +115,7 @@ def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) 
             "window_start": aggregate.window_start.isoformat(),
             "window_end": aggregate.window_end.isoformat(),
             "population_digest_present": bool(aggregate.subject_population_digest),
+            "source_kind": "caregiver_recurrence_aggregate" if aggregate.event_name.startswith("recurrence_") else "usage_or_feedback_aggregate",
             "attempt_denominator_available": False,
         },
     }
