@@ -1130,3 +1130,83 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
         headers=first_headers,
     )
     assert invalid_filter.status_code == 422
+
+
+
+def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptance():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Appointment coverage recipient", "caregiver_name": "Appointment caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    appointment = client.post(
+        "/api/v1/appointments",
+        headers=headers,
+        json={
+            "person_id": session["person"]["id"],
+            "title": "Specialist visit",
+            "scheduled_at": None,
+            "created_by_caregiver_id": session["caregiver"]["id"],
+        },
+    )
+    assert appointment.status_code == 200, appointment.text
+    appointment_id = appointment.json()["id"]
+    assert appointment.json()["status"] == "date_unknown"
+
+    proposed = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage",
+        headers=headers,
+        json={
+            "caregiver_profile_id": session["caregiver_profile"]["id"],
+            "coverage_role": "attend",
+            "timezone": "America/Chicago",
+        },
+    )
+    assert proposed.status_code == 201, proposed.text
+    assert proposed.json()["status"] == "proposed"
+
+    before_acceptance = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage", headers=headers,
+    )
+    assert before_acceptance.status_code == 200, before_acceptance.text
+    item = next(row for row in before_acceptance.json()["items"] if row["appointment_id"] == appointment_id)
+    assert item["status"] == "proposed"
+    assert item["scheduled_at"] is None
+
+    accepted = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{proposed.json()['id']}/respond",
+        headers=headers,
+        json={"decision": "accepted", "timezone": "America/Chicago"},
+    )
+    assert accepted.status_code == 201, accepted.text
+    capacity = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=headers,
+    )
+    assert capacity.status_code == 200, capacity.text
+    appointment_summary = capacity.json()["care_coordination"]["appointment_coverage"]
+    assert appointment_summary["accepted"] == 1
+    assert appointment_summary["pending"] == 0
+    assert appointment_summary["appointments_with_unknown_time"] == 1
+
+    withdrawn = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/{accepted.json()['id']}/withdraw",
+        headers=headers,
+        json={},
+    )
+    assert withdrawn.status_code == 201, withdrawn.text
+    after_withdrawal = client.get(
+        "/api/v1/caregiver/adaptation/appointment-coverage", headers=headers,
+    )
+    assert after_withdrawal.status_code == 200, after_withdrawal.text
+    withdrawn_item = next(row for row in after_withdrawal.json()["items"] if row["appointment_id"] == appointment_id)
+    assert withdrawn_item["status"] == "withdrawn"
+
+    with pytest.raises(DBAPIError):
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE caregiver_appointment_coverage_events SET provenance = 'tampered' WHERE id = :id"),
+                {"id": proposed.json()["id"]},
+            )
