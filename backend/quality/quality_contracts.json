@@ -588,7 +588,7 @@
         "No labelled messy-care benchmark currently establishes domain-classification recall, false assignment rates, or coverage calibration.",
         "Historical PUE snapshots are not persisted; immutable source revision reconstruction remains incomplete.",
         "Caregiver usability and accessibility of the new progressive-disclosure summary require observed testing.",
-        "Concurrent corrections, withdrawals, and late-arriving evidence need end-to-end regression coverage."
+        "Late-arriving evidence and concurrent source changes still need end-to-end regression coverage; PostgreSQL correction and withdrawal invalidation are now covered."
       ],
       "failure_mode_coverage": {
         "foreign_person_record": [
