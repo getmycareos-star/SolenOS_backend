@@ -47,7 +47,7 @@ Cross-person aggregates use a rolling 30-day window and require at least five di
 2. Reviewers triage, resolve or reject feedback with an audit record.
 3. The reviewer aggregation operation computes k-anonymous product patterns.
 4. A proposed improvement must reference a qualifying aggregate and include a hypothesis, success criteria and baseline metrics.
-5. A proposal can move through proposed, approved, testing and verified, or rejected.
+5. A proposal can move through proposed, approved, testing and verified, or rejected. Approval requires numeric guardrail and stop-condition thresholds; verification fails closed if any declared guardrail or stop-condition metric is missing.
 6. Verification requires measured result metrics, a reviewer note and structured commit, workflow and test evidence (see Experiment framework).
 
 No endpoint in this subsystem automatically trains, fine-tunes, deploys or changes a model. A verified product improvement is not permission to change clinical logic. Any model change needs its own evaluation, safety review, release approval and rollback plan.
