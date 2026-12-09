@@ -938,6 +938,12 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
         "status": "in_progress", "note": "Rollback is being carried out against the recorded implementation commit."
     })
     assert in_progress.status_code == 200, in_progress.text
+    missing_rollback_evidence = client.patch(f"{base}/rollback", headers=reviewer, json={
+        "status": "verified",
+        "note": "Rollback verification evidence confirms the prior behavior is restored.",
+    })
+    assert missing_rollback_evidence.status_code == 422
+
     rollback_evidence = {
         **evidence,
         "commit_sha": "c" * 40,
