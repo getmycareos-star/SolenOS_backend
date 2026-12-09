@@ -133,9 +133,27 @@ def maintenance_enabled() -> bool:
     return enabled and approved
 
 
+def _current_database_name() -> str | None:
+    try:
+        with engine.connect() as connection:
+            return str(connection.execute(text("SELECT current_database()")).scalar_one())
+    except Exception:
+        return None
+
+
+def maintenance_database_name_confirmation() -> tuple[bool, str | None, str | None]:
+    """Require an explicit exact database-name acknowledgement before scheduled jobs run."""
+    expected = os.getenv("SOLENOS_LEARNING_MAINTENANCE_DATABASE_NAME", "").strip()
+    actual = _current_database_name()
+    return bool(expected and actual and actual == expected), actual, expected or None
+
+
 def _database_at_repository_migration_heads() -> bool:
-    """Read-only PostgreSQL schema gate shared by maintenance job entrypoints."""
+    """Read-only PostgreSQL schema and explicit database-identity gate."""
     if engine.dialect.name != "postgresql":
+        return False
+    confirmed, _, _ = maintenance_database_name_confirmation()
+    if not confirmed:
         return False
     try:
         from pathlib import Path
