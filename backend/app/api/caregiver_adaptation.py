@@ -374,6 +374,45 @@ def _validate_event_data(event_type: str, value: dict[str, Any]) -> None:
             raise HTTPException(status_code=422, detail="Please use the available choices for this update.")
 
 
+def _latest_appointment_coverage_events(
+    db: Session, *, person_id: str, appointment_ids: list[str],
+    now: datetime, caregiver_id: str | None = None, limit: int = 1000,
+) -> tuple[list[CaregiverAppointmentCoverageEvent], bool]:
+    """Return one latest effective coverage state per appointment/person/role."""
+    if not appointment_ids:
+        return [], False
+    filters = [
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids),
+        CaregiverAppointmentCoverageEvent.effective_from <= now,
+    ]
+    if caregiver_id is not None:
+        filters.append(CaregiverAppointmentCoverageEvent.assigned_caregiver_id == caregiver_id)
+    ranked = db.query(
+        CaregiverAppointmentCoverageEvent.id.label("coverage_event_id"),
+        func.row_number().over(
+            partition_by=(
+                CaregiverAppointmentCoverageEvent.appointment_id,
+                CaregiverAppointmentCoverageEvent.assigned_caregiver_id,
+                CaregiverAppointmentCoverageEvent.coverage_role,
+            ),
+            order_by=(
+                CaregiverAppointmentCoverageEvent.effective_from.desc(),
+                CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+                CaregiverAppointmentCoverageEvent.id.desc(),
+            ),
+        ).label("position"),
+    ).filter(*filters).subquery()
+    rows = db.query(CaregiverAppointmentCoverageEvent).join(
+        ranked, CaregiverAppointmentCoverageEvent.id == ranked.c.coverage_event_id,
+    ).filter(ranked.c.position == 1).order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.desc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+        CaregiverAppointmentCoverageEvent.id.desc(),
+    ).limit(limit + 1).all()
+    return rows[:limit], len(rows) > limit
+
+
 def _latest_responsibility_time_estimates(
     db: Session, *, person_id: str, caregiver_id: str,
     responsibility_ids: list[str], now: datetime,
@@ -874,22 +913,14 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         and caregiver_has_permission(actor_grant, "manage_responsibilities")
     )
 
-    coverage_rows = db.query(CaregiverAppointmentCoverageEvent).filter(
-        CaregiverAppointmentCoverageEvent.person_id == person_id,
-        CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids or ["__none__"]),
-        CaregiverAppointmentCoverageEvent.effective_from <= now,
-    ).order_by(
-        CaregiverAppointmentCoverageEvent.effective_from.desc(),
-        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
-        CaregiverAppointmentCoverageEvent.id.desc(),
-    ).limit(2001).all()
-    coverage_truncated = len(coverage_rows) > 2000
-    latest = {}
-    for row in coverage_rows[:2000]:
-        latest.setdefault(
-            (row.appointment_id, row.assigned_caregiver_id, row.coverage_role),
-            row,
-        )
+    coverage_rows, coverage_truncated = _latest_appointment_coverage_events(
+        db, person_id=person_id, appointment_ids=appointment_ids,
+        now=now, limit=2000,
+    )
+    latest = {
+        (row.appointment_id, row.assigned_caregiver_id, row.coverage_role): row
+        for row in coverage_rows
+    }
     by_appointment = {}
     for row in latest.values():
         profile = profile_by_session.get(str(row.assigned_caregiver_id))
@@ -969,20 +1000,12 @@ def list_appointment_coverage(request: Request, db: Session = Depends(get_db)):
     partial = len(appointments) > 100
     appointments = appointments[:100]
     appointment_ids = [item.id for item in appointments]
-    rows = db.query(CaregiverAppointmentCoverageEvent).filter(
-        CaregiverAppointmentCoverageEvent.person_id == person_id,
-        CaregiverAppointmentCoverageEvent.assigned_caregiver_id == actor_id,
-        CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids or ["__none__"]),
-        CaregiverAppointmentCoverageEvent.effective_from <= now,
-    ).order_by(
-        CaregiverAppointmentCoverageEvent.effective_from.desc(),
-        CaregiverAppointmentCoverageEvent.recorded_at.desc(),
-        CaregiverAppointmentCoverageEvent.id.desc(),
-    ).limit(501).all()
-    partial = partial or len(rows) > 500
-    latest = {}
-    for row in rows[:500]:
-        latest.setdefault((row.appointment_id, row.coverage_role), row)
+    rows, coverage_truncated = _latest_appointment_coverage_events(
+        db, person_id=person_id, appointment_ids=appointment_ids,
+        now=now, caregiver_id=actor_id, limit=500,
+    )
+    partial = partial or coverage_truncated
+    latest = {(row.appointment_id, row.coverage_role): row for row in rows}
     appointment_map = {item.id: item for item in appointments}
     items = []
     for row in latest.values():
@@ -1416,24 +1439,17 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         appointment_coverage["history_truncated"] = len(upcoming_appointments) > 100
         upcoming_appointments = upcoming_appointments[:100]
         appointment_ids = [item.id for item in upcoming_appointments]
-        appointment_coverage_rows = db.query(CaregiverAppointmentCoverageEvent).filter(
-            CaregiverAppointmentCoverageEvent.person_id == person_id,
-            CaregiverAppointmentCoverageEvent.assigned_caregiver_id == caregiver_id,
-            CaregiverAppointmentCoverageEvent.appointment_id.in_(appointment_ids or ["__none__"]),
-            CaregiverAppointmentCoverageEvent.effective_from <= now,
-        ).order_by(
-            CaregiverAppointmentCoverageEvent.effective_from.desc(),
-            CaregiverAppointmentCoverageEvent.recorded_at.desc(),
-            CaregiverAppointmentCoverageEvent.id.desc(),
-        ).limit(501).all()
-        appointment_coverage["history_truncated"] = (
-            appointment_coverage["history_truncated"] or len(appointment_coverage_rows) > 500
+        appointment_coverage_rows, coverage_history_truncated = _latest_appointment_coverage_events(
+            db, person_id=person_id, appointment_ids=appointment_ids,
+            now=now, caregiver_id=caregiver_id, limit=500,
         )
-        latest_appointment_coverage = {}
-        for coverage in appointment_coverage_rows[:500]:
-            latest_appointment_coverage.setdefault(
-                (coverage.appointment_id, coverage.coverage_role), coverage,
-            )
+        appointment_coverage["history_truncated"] = (
+            appointment_coverage["history_truncated"] or coverage_history_truncated
+        )
+        latest_appointment_coverage = {
+            (coverage.appointment_id, coverage.coverage_role): coverage
+            for coverage in appointment_coverage_rows
+        }
         unknown_time_appointment_ids = set()
         for coverage in latest_appointment_coverage.values():
             appointment_coverage["in_scope"] += 1
