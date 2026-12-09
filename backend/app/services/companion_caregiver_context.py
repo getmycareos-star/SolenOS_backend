@@ -295,6 +295,7 @@ def _caregiver_demand_reconciliation(
     handoffs_truncated: bool = False,
     gaps_truncated: bool = False,
     caregiver_profile_id: str | None = None,
+    appointment_coverage_summary: dict | None = None,
     now: datetime | None = None,
 ) -> dict:
     """Compare explicit caregiver reports with records assigned to that caregiver.
@@ -379,11 +380,20 @@ def _caregiver_demand_reconciliation(
         if isinstance(capacity_assessment, dict) else "insufficient_information"
     )
     pressure = capacity_state in {"emerging_pressure", "increasing_strain", "sustainability_concern"}
+    appointment_summary = appointment_coverage_summary if isinstance(appointment_coverage_summary, dict) else {}
+    pending_appointment_coverage = int(appointment_summary.get("pending") or 0)
+    accepted_appointment_coverage = int(appointment_summary.get("accepted") or 0)
+    declined_appointment_coverage = int(appointment_summary.get("declined") or 0)
+    withdrawn_appointment_coverage = int(appointment_summary.get("withdrawn") or 0)
+    unknown_time_appointments = int(appointment_summary.get("appointments_with_unknown_time") or 0)
     demand_count = (
         len(accepted) + len(unconfirmed) + len(gaps) + len(unresolved_loops)
-        + accepted_incoming
+        + accepted_incoming + accepted_appointment_coverage
     )
-    unresolved_coverage = bool(open_gaps or pending_outgoing)
+    unresolved_coverage = bool(
+        open_gaps or pending_outgoing or pending_appointment_coverage
+        or declined_appointment_coverage or withdrawn_appointment_coverage
+    )
     if capacity_state == "insufficient_information":
         state = "insufficient_capacity_information"
     elif pressure and unresolved_coverage:
@@ -403,12 +413,18 @@ def _caregiver_demand_reconciliation(
         responsibilities_truncated
         or open_loops_truncated
         or (isinstance(capacity_assessment, dict) and capacity_assessment.get("evidence", {}).get("partial"))
+        or bool(appointment_summary.get("history_truncated"))
     )
     return {
         "state": state,
         "potential_mismatch": bool(pressure and (demand_count or unresolved_coverage)),
         "unresolved_coverage_signal": unresolved_coverage,
         "accepted_incoming_handoffs_count_as_demand": accepted_incoming,
+        "accepted_appointment_coverage_count_as_demand": accepted_appointment_coverage,
+        "pending_appointment_coverage": pending_appointment_coverage,
+        "declined_appointment_coverage": declined_appointment_coverage,
+        "withdrawn_appointment_coverage": withdrawn_appointment_coverage,
+        "appointments_with_unknown_time": unknown_time_appointments,
         "capacity_state": capacity_state,
         "explicitly_accepted_responsibilities": len(accepted),
         "unconfirmed_or_inferred_responsibilities": len(unconfirmed),
@@ -431,7 +447,7 @@ def _caregiver_demand_reconciliation(
         "responsibility_history_truncated": bool(responsibilities_truncated),
         "open_loop_history_truncated": bool(open_loops_truncated),
         "partial": partial or bool(handoffs_truncated) or bool(gaps_truncated),
-        "scope": "authenticated_caregiver_only",
+        "scope": "caregiver_scoped_reports_plus_person_level_coordination",
         "limitations": [
             "Assignment records do not prove that a task was performed or measure its time or complexity.",
             "No rows returned does not prove that no caregiving work exists.",
