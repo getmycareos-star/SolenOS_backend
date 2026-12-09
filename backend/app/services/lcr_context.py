@@ -3785,7 +3785,8 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                         for nested_key, nested_value in field.items()
                         if nested_key in {
                             "category", "source_kind", "contributor_label",
-                            "communication_method", "support_used", "record_kind",
+                            "communication_method", "communication_certainty",
+                            "currentness", "wording_status", "support_used", "record_kind",
                             "decision_under_consideration", "decision_context",
                             "participation", "person_expression", "outcome",
                             "relationship_to_wishes", "rationale",
