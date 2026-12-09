@@ -2569,7 +2569,12 @@ def test_companion_worker_logs_request_correlated_inference_timing(monkeypatch, 
     import logging
     from app.api import collaboration
 
-    monkeypatch.setattr(collaboration, "_ollama_chat", lambda *args, **kwargs: "synthetic reply")
+    captured = {}
+    def fake_ollama_chat(*args, **kwargs):
+        captured.update(kwargs)
+        return "synthetic reply"
+
+    monkeypatch.setattr(collaboration, "_ollama_chat", fake_ollama_chat)
     caplog.set_level(logging.INFO, logger=collaboration.__name__)
 
     reply = collaboration._run_companion_inference_with_metrics(
@@ -2578,9 +2583,13 @@ def test_companion_worker_logs_request_correlated_inference_timing(monkeypatch, 
         [{"role": "user", "content": "synthetic prompt"}],
         {"num_predict": 32},
         123.45,
+        timeout_seconds=7.0,
+        queue_timeout_seconds=0.5,
     )
 
     assert reply == "synthetic reply"
+    assert captured["timeout_seconds"] == 7.0
+    assert captured["queue_timeout_seconds"] == 0.5
     output = "\\n".join(record.getMessage() for record in caplog.records)
     assert '"event":"companion_inference_worker_complete"' in output
     assert '"request_id":"request-correlation-test"' in output
