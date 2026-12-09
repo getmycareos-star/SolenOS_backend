@@ -34,6 +34,7 @@ class LearningDecision(Base):
     weakness_type = Column(String(48), nullable=False)
     evidence_quality = Column(String(24), nullable=False)
     impact_assessment = Column(JSON, nullable=False, default=dict)
+    strategy_options = Column(JSON, nullable=False, default=list)
     population_digest = Column(String(64), nullable=True)
     dimensions = Column(JSON, nullable=False, default=dict)
     evidence_snapshot = Column(JSON, nullable=False, default=dict)
