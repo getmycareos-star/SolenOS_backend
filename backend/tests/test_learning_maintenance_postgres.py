@@ -140,7 +140,7 @@ def test_run_all_maintenance_blocks_aggregation_until_retention_succeeds(monkeyp
 def test_run_all_maintenance_runs_aggregation_after_successful_retention(monkeypatch):
     calls = []
 
-    def fake_run(job, *, trigger="scheduler", policy=None):
+    def fake_run(job, *, trigger="scheduler", policy=None, enforce_activation=False):
         calls.append(job)
         return {"job": job, "status": "succeeded", "counts": {}}
 
