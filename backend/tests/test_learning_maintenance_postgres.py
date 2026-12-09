@@ -936,7 +936,15 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
     })
     assert premature_rollback.status_code == 409
 
+    same_actor_release_record = client.post(f"{base}/release-record", headers=reviewer, json={
+        "commit_sha": SHA, "environment": "production", "deployment_ref": "railway:deployment-same-actor"
+    })
+    assert same_actor_release_record.status_code == 409
     monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "independent-deployment-operator")
+    wrong_commit_release_record = client.post(f"{base}/release-record", headers=reviewer, json={
+        "commit_sha": "d" * 40, "environment": "production", "deployment_ref": "railway:deployment-wrong-sha"
+    })
+    assert wrong_commit_release_record.status_code == 409
     release_record = client.post(f"{base}/release-record", headers=reviewer, json={
         "commit_sha": SHA, "environment": "production", "deployment_ref": "railway:deployment-12345"
     })
