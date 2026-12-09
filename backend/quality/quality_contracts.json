@@ -780,7 +780,9 @@
         "decision_assessment_race_creates_duplicate_decisions",
         "execution_plan_references_unknown_component_or_quality_contract",
         "rollback_verifier_is_not_independent",
-        "execution_plan_created_without_persisted_exact_commit_evidence"
+        "execution_plan_created_without_persisted_exact_commit_evidence",
+        "production_proposal_bypasses_decision_acceptance",
+        "strategy_option_authorizes_automatic_production_change"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -828,7 +830,9 @@
         "backend/tests/test_learning_decision_engine.py::test_absolute_success_criteria_require_present_numeric_metrics",
         "backend/tests/test_learning_decision_engine.py::test_impact_assessment_separates_potential_continuity_consequence_from_observed_outcome",
         "backend/tests/test_learning_decision_engine.py::test_impact_assessment_labels_caregiver_reported_burden_without_claiming_causality",
-        "backend/tests/test_learning_decision_engine.py::test_ai_correction_is_not_misreported_as_measured_caregiver_harm"
+        "backend/tests/test_learning_decision_engine.py::test_ai_correction_is_not_misreported_as_measured_caregiver_harm",
+        "backend/tests/test_learning_maintenance_postgres.py::test_production_direct_proposal_path_requires_accepted_decision_route",
+        "backend/tests/test_learning_decision_engine.py::test_strategy_engine_returns_multiple_reversible_hypotheses_without_authorizing_changes"
       ],
       "failure_mode_coverage": {
         "event_without_opt_in": [
@@ -950,6 +954,12 @@
         ],
         "execution_plan_created_without_persisted_exact_commit_evidence": [
           "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
+        ],
+        "production_proposal_bypasses_decision_acceptance": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_production_direct_proposal_path_requires_accepted_decision_route"
+        ],
+        "strategy_option_authorizes_automatic_production_change": [
+          "backend/tests/test_learning_decision_engine.py::test_strategy_engine_returns_multiple_reversible_hypotheses_without_authorizing_changes"
         ]
       },
       "uncovered_failure_modes": [
