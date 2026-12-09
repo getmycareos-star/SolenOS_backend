@@ -1136,7 +1136,12 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
             "is_completed": bool(handoff.is_completed),
             "is_expired": is_expired,
             "can_respond": handoff.to_caregiver_id == current_profile.id and status == "unconfirmed" and not is_expired,
-            "can_complete": handoff.to_caregiver_id == current_profile.id and status == "accepted" and not handoff.is_completed,
+            "can_complete": (
+                handoff.to_caregiver_id == current_profile.id
+                and status == "accepted"
+                and not handoff.is_completed
+                and (handoff.effective_time is None or handoff.effective_time <= now + timedelta(minutes=15))
+            ),
         })
     items = []
     for appointment in appointments:
