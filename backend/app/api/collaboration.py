@@ -3153,14 +3153,21 @@ def _ollama_url() -> tuple[str, str]:
 
 
 def _companion_inference_timeout_seconds() -> float:
-    """Allow a cold CPU model to load while keeping the request below the UI timeout."""
+    """Keep synchronous Companion inference inside the production gateway budget.
+
+    Companion currently uses a synchronous HTTP contract. Long-running work must
+    fail over to its source-grounded deterministic response rather than occupy a
+    Netlify request until the gateway closes the connection. Durable asynchronous
+    Companion turns require a separate job contract and are intentionally not
+    simulated by leaving an inference thread running after the caller disconnects.
+    """
     try:
-        configured = float(os.getenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "120"))
+        configured = float(os.getenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "16"))
     except (TypeError, ValueError):
-        configured = 120.0
+        configured = 16.0
     if not math.isfinite(configured):
-        configured = 120.0
-    return max(5.0, min(configured, 180.0))
+        configured = 16.0
+    return max(5.0, min(configured, 16.0))
 
 
 def _ollama_chat(
@@ -3176,6 +3183,10 @@ def _ollama_chat(
     return qwen_chat(
         messages,
         timeout=_companion_inference_timeout_seconds(),
+        # Companion shares one CPU-bound model with background workflows. Do
+        # not let a chat request wait behind a long document/analysis inference;
+        # return the existing safe fallback while preserving queue capacity.
+        queue_timeout=2.5,
         options=options,
         audit_context=audit_context,
     )
