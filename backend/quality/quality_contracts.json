@@ -855,7 +855,7 @@
         "Browser telemetry failure must remain best-effort, but the full set of UI care-operation non-blocking paths is not certified by backend PostgreSQL tests.",
         "The maintenance worker is opt-in (SOLENOS_LEARNING_MAINTENANCE_ENABLED) and is not claimed to be enabled in any deployed environment.",
         "Feedback free-text screening is heuristic risk reduction, not anonymisation; it can miss indirect identifiers and rare narratives.",
-        "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced; the approving reviewer may also verify the experiment.",
+        "The reviewer console is implemented but disabled by default in production; it does not provide SSO/MFA, reviewer credential administration UI or a production telemetry dashboard. Two-person proposal approval is enforced; the approving reviewer may also verify the experiment."
       ],
       "verification_state": "partially_mapped"
     },
