@@ -16,7 +16,7 @@ from app.core.personal_baseline_taxonomy import (
     monitoring_dimensions_for_subject,
 )
 
-ENGINE_VERSION = "person-understanding.v5-domain-coverage-provenance"
+ENGINE_VERSION = "person-understanding.v6-personhood-provenance-fingerprints"
 POLICY_VERSION = "person-understanding-policy.v1"
 
 
