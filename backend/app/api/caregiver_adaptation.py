@@ -669,6 +669,11 @@ def propose_appointment_coverage(
     request: Request, db: Session = Depends(get_db),
 ):
     person_id, actor_id = _adaptation_scope(request, db, required_permission="manage_responsibilities")
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+            {"lock_key": f"appointment-coverage:{person_id}:{appointment_id}:{payload.caregiver_profile_id}:{payload.coverage_role}"},
+        )
     appointment = db.query(Appointment).filter(
         Appointment.id == appointment_id, Appointment.person_id == person_id,
     ).first()
@@ -727,6 +732,11 @@ def respond_to_appointment_coverage(
     request: Request, db: Session = Depends(get_db),
 ):
     person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+            {"lock_key": f"appointment-coverage:{person_id}:{appointment_id}:{actor_id}:{coverage_event_id}"},
+        )
     source = db.query(CaregiverAppointmentCoverageEvent).filter(
         CaregiverAppointmentCoverageEvent.id == coverage_event_id,
         CaregiverAppointmentCoverageEvent.person_id == person_id,
@@ -769,6 +779,11 @@ def withdraw_appointment_coverage(
     appointment_id: str, coverage_event_id: str, request: Request, db: Session = Depends(get_db),
 ):
     person_id, actor_id = _adaptation_scope(request, db, required_permission="view_lcr")
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+            {"lock_key": f"appointment-coverage:{person_id}:{appointment_id}:{actor_id}:{coverage_event_id}"},
+        )
     source = db.query(CaregiverAppointmentCoverageEvent).filter(
         CaregiverAppointmentCoverageEvent.id == coverage_event_id,
         CaregiverAppointmentCoverageEvent.person_id == person_id,
@@ -1105,6 +1120,11 @@ def report_responsibility_time_estimate(
         ZoneInfo(payload.timezone)
     except Exception:
         raise HTTPException(status_code=422, detail="The time zone is not recognised.")
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+            {"lock_key": f"caregiver-time-estimate:{person_id}:{session_caregiver_id}:{responsibility.id}"},
+        )
     row = CaregiverResponsibilityTimeEstimate(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=session_caregiver_id,
         responsibility_id=responsibility.id, report_action="report",
