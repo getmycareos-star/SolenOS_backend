@@ -124,6 +124,20 @@ def _person_voice_attribution(row: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
+    voice_attribution = _person_voice_attribution(row)
+    content_value = str(
+        row.get("content") or row.get("value") or row.get("state_value")
+        or row.get("description") or row.get("decision_text")
+        or row.get("outcome_text") or row.get("reason")
+        or row.get("caregiver_action") or row.get("title") or ""
+    )[:500]
+    if (
+        isinstance(voice_attribution, dict)
+        and voice_attribution.get("source_kind") == "ai_interpretation"
+    ):
+        # Do not let an AI inference re-enter the projection through the
+        # generic evidence/content field after person_expression was suppressed.
+        content_value = ""
     return {
         "record_id": str(
             row.get("record_id") or row.get("baseline_id")
@@ -180,13 +194,8 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "information_status": row.get("information_status"),
         "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
         "person_voice_category": row.get("person_voice_category"),
-        "person_voice_attribution": _person_voice_attribution(row),
-        "content": str(
-            row.get("content") or row.get("value") or row.get("state_value")
-            or row.get("description") or row.get("decision_text")
-            or row.get("outcome_text") or row.get("reason")
-            or row.get("caregiver_action") or row.get("title") or ""
-        )[:500],
+        "person_voice_attribution": voice_attribution,
+        "content": content_value,
         "interpretation_limit": row.get("interpretation_limit"),
     }
 
