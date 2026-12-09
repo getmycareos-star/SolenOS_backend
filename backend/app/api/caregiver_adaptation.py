@@ -84,6 +84,11 @@ class AdaptationEventCreate(BaseModel):
     occurred_at: datetime | None = None
 
 
+class RespiteNonDeliveryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=3, max_length=2000)
+
+
 class WorkflowDurationBaselineInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workflow: Literal["daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"]
@@ -1057,6 +1062,67 @@ def create_respite_support_request(
         "effective_time": row.effective_time.isoformat() if row.effective_time else None,
         "acceptance_status": row.acceptance_status.value,
         "is_completed": row.is_completed,
+    }
+
+
+@router.post("/caregiver/adaptation/respite-requests/{handoff_id}/not-delivered", status_code=201)
+def report_respite_not_delivered(
+    handoff_id: str,
+    payload: RespiteNonDeliveryInput,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Record recipient-reported non-delivery; never convert it into completed care."""
+    person_id, session_caregiver_id = _adaptation_scope(
+        request, db, required_permission="manage_handoffs"
+    )
+    current_profile = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id == session_caregiver_id,
+    ).first()
+    if current_profile is None:
+        raise HTTPException(status_code=404, detail="Caregiver profile not found")
+    handoff = db.query(CaregiverHandoff).filter(
+        CaregiverHandoff.id == handoff_id,
+        CaregiverHandoff.person_id == person_id,
+        CaregiverHandoff.handoff_kind == "respite",
+        CaregiverHandoff.to_caregiver_id == current_profile.id,
+    ).with_for_update().first()
+    if handoff is None:
+        raise HTTPException(status_code=404, detail="Respite request not found")
+    if handoff.acceptance_status == HandoffAcceptanceStatus.FAILED:
+        if handoff.failed_by_caregiver_id == current_profile.id and handoff.failure_reason == payload.reason.strip():
+            return {
+                "id": handoff.id,
+                "acceptance_status": "failed",
+                "outcome": "recipient_reported_not_delivered",
+                "failed_at": handoff.failed_at.isoformat() if handoff.failed_at else None,
+                "is_completed": False,
+                "idempotent_replay": True,
+            }
+        raise HTTPException(status_code=409, detail="A non-delivery outcome has already been recorded.")
+    if handoff.acceptance_status != HandoffAcceptanceStatus.ACCEPTED:
+        raise HTTPException(status_code=409, detail="Only accepted respite support can be reported as not delivered.")
+    if handoff.is_completed or handoff.acceptance_status == HandoffAcceptanceStatus.EXECUTED:
+        raise HTTPException(status_code=409, detail="Completed respite support cannot be changed to non-delivery; submit a correction through the care record review process.")
+    if handoff.effective_time is None or handoff.effective_time > datetime.now(timezone.utc):
+        raise HTTPException(status_code=409, detail="Non-delivery can only be recorded after the planned support start.")
+    now = datetime.now(timezone.utc)
+    handoff.acceptance_status = HandoffAcceptanceStatus.FAILED
+    handoff.failure_reason = payload.reason.strip()
+    handoff.failed_by_caregiver_id = current_profile.id
+    handoff.failed_at = now
+    handoff.updated_by_caregiver_id = current_profile.id
+    db.commit()
+    return {
+        "id": handoff.id,
+        "acceptance_status": "failed",
+        "outcome": "recipient_reported_not_delivered",
+        "failure_reason": handoff.failure_reason,
+        "failed_at": now.isoformat(),
+        "is_completed": False,
+        "epistemic_status": "recipient_reported",
+        "idempotent_replay": False,
     }
 
 
