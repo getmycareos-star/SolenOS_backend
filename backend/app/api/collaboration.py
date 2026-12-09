@@ -3198,21 +3198,40 @@ def _ollama_url() -> tuple[str, str]:
 
 
 def _companion_inference_timeout_seconds() -> float:
-    """Keep synchronous Companion inference inside the production gateway budget.
-
-    Companion currently uses a synchronous HTTP contract. Long-running work must
-    fail over to its source-grounded deterministic response rather than occupy a
-    Netlify request until the gateway closes the connection. Durable asynchronous
-    Companion turns require a separate job contract and are intentionally not
-    simulated by leaving an inference thread running after the caller disconnects.
-    """
+    """Keep one Companion model attempt inside the shared gateway budget."""
     try:
         configured = float(os.getenv("SOLENOS_COMPANION_TIMEOUT_SECONDS", "16"))
     except (TypeError, ValueError):
         configured = 16.0
     if not math.isfinite(configured):
         configured = 16.0
-    return max(5.0, min(configured, 16.0))
+    return max(1.0, min(configured, 16.0))
+
+
+def _companion_request_budget_seconds() -> float:
+    """Stay below the Netlify-to-Railway synchronous request ceiling."""
+    try:
+        configured = float(os.getenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", "22"))
+    except (TypeError, ValueError):
+        configured = 22.0
+    if not math.isfinite(configured):
+        configured = 22.0
+    return max(10.0, min(configured, 22.0))
+
+
+def _companion_inference_deadlines(request_started: float) -> tuple[float, float] | None:
+    """Reserve time for retrieval, deterministic fallback and response persistence."""
+    elapsed = max(0.0, _time.perf_counter() - request_started)
+    remaining = _companion_request_budget_seconds() - elapsed - 4.0
+    # Below two seconds, starting a model call is more likely to produce a
+    # disconnected request than a useful caregiver response. Use safe fallback.
+    if remaining < 2.0:
+        return None
+    queue_timeout = min(2.5, remaining * 0.15)
+    inference_timeout = min(_companion_inference_timeout_seconds(), remaining - queue_timeout)
+    if inference_timeout < 1.0:
+        return None
+    return inference_timeout, queue_timeout
 
 
 def _ollama_chat(
@@ -3221,17 +3240,24 @@ def _ollama_chat(
     messages: list[dict],
     options: dict | None = None,
     audit_context: dict | None = None,
+    timeout_seconds: float | None = None,
+    queue_timeout_seconds: float | None = None,
 ) -> str:
     # Companion must not block a caregiver for the much longer background
     # extraction timeout. If the model is slow or unavailable, the route uses
     # its bounded, source-grounded deterministic response instead.
     return qwen_chat(
         messages,
-        timeout=_companion_inference_timeout_seconds(),
+        timeout=(
+            _companion_inference_timeout_seconds()
+            if timeout_seconds is None else timeout_seconds
+        ),
         # Companion shares one CPU-bound model with background workflows. Do
         # not let a chat request wait behind a long document/analysis inference;
         # return the existing safe fallback while preserving queue capacity.
-        queue_timeout=2.5,
+        queue_timeout=(
+            2.5 if queue_timeout_seconds is None else queue_timeout_seconds
+        ),
         options=options,
         audit_context=audit_context,
     )
@@ -3244,11 +3270,21 @@ def _run_companion_inference_with_metrics(
     options: dict,
     retrieval_duration_ms: float,
     audit_context: dict | None = None,
+    timeout_seconds: float | None = None,
+    queue_timeout_seconds: float | None = None,
 ) -> str:
     """Log model-stage duration from the worker, even if the HTTP client disconnects."""
     started = _time.perf_counter()
     try:
-        reply = _ollama_chat("", model, messages, options, audit_context=audit_context)
+        reply = _ollama_chat(
+            "",
+            model,
+            messages,
+            options,
+            audit_context=audit_context,
+            timeout_seconds=timeout_seconds,
+            queue_timeout_seconds=queue_timeout_seconds,
+        )
     except BaseException as exc:
         logger.warning(
             "solenos_companion_stage %s",
@@ -12435,6 +12471,16 @@ async def companion_message(
                     }, separators=(",", ":")),
                 )
             else:
+                inference_deadlines = _companion_inference_deadlines(companion_request_started)
+                if inference_deadlines is None:
+                    raise HTTPException(
+                        status_code=503,
+                        detail={
+                            "code": "companion_request_budget_exhausted",
+                            "message": "The care record took too long to prepare a safe response. No care information was changed. Please try again.",
+                        },
+                    )
+                inference_timeout, inference_queue_timeout = inference_deadlines
                 base, model = _ollama_url()
                 reply = await asyncio.to_thread(
                     _run_companion_inference_with_metrics,
@@ -12444,6 +12490,8 @@ async def companion_message(
                     {"temperature": 0.25, "num_predict": response_token_budget},
                     retrieval_duration_ms,
                     companion_audit_context,
+                    timeout_seconds=inference_timeout,
+                    queue_timeout_seconds=inference_queue_timeout,
                 )
                 logger.info(
                     "solenos_companion_stage %s",
