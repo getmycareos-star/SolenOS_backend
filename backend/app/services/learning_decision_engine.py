@@ -211,7 +211,7 @@ def assess_learning_decisions(db: Session, now: datetime | None = None) -> dict[
     stale_rows = db.query(LearningDecision).filter(
         LearningDecision.status.in_(("candidate", "accepted", "deferred")),
         LearningDecision.improvement_id.is_(None),
-    ).all()
+    ).with_for_update().all()
     for row in stale_rows:
         if row.evidence_snapshot.get("window_end"):
             try:
