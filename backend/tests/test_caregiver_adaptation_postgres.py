@@ -596,7 +596,7 @@ def test_adaptation_outcomes_report_caregiver_feedback_without_claiming_causalit
         json={
             "event_type": "adaptation_feedback",
             "source": "caregiver_report",
-            "event_data": {"usefulness": "helpful", "effort_change": "a_little_less", "workflow": "daily_care", "adaptation_version": 2},
+            "event_data": {"usefulness": "helpful", "effort_change": "a_little_less", "workflow": "daily_care", "adaptation_version": 1},
         },
     )
     assert feedback.status_code == 201, feedback.text
@@ -870,6 +870,17 @@ def test_duration_baseline_is_opt_in_and_persisted():
     assert pre_change_outcome.status_code == 200, pre_change_outcome.text
     assert pre_change_outcome.json()["duration_comparisons"] == []
 
+    adapted = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={
+            "expected_version": 0,
+            "preferences": {"communication_style": "concise"},
+        },
+    )
+    assert adapted.status_code == 200, adapted.text
+    assert adapted.json()["version"] == 1
+    now = datetime.now(timezone.utc)
     measured_events = []
     for index, seconds in enumerate((120, 100, 110)):
         task_instance = "baseline-instance-" + str(index).zfill(4)
@@ -896,7 +907,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
     assert outcome.status_code == 200, outcome.text
     comparison = outcome.json()["duration_comparisons"][0]
     assert comparison["observed_median_seconds"] == 110
-    assert comparison["adaptation_version"] == 2
+    assert comparison["adaptation_version"] == 1
     assert comparison["baseline_adaptation_version"] == 0
     assert comparison["difference_seconds"] == 70
     listed = client.get("/api/v1/caregiver/adaptation/duration-baselines", headers=headers)
