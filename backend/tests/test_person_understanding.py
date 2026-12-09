@@ -669,6 +669,8 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
                     "content": "x" * 1000,
                     "information_visibility": "private" if index == 0 else "shared",
                     "is_promoted_to_shared": index > 0,
+                    "reported_by": "caregiver-secret-id" if index == 0 else None,
+                    "reporter_attributed": index == 0,
                 }
                 for index in range(8)
             ],
@@ -711,6 +713,9 @@ def test_caregiver_person_understanding_response_is_bounded_and_preserves_unknow
     assert len(projection["personhood"]["identity_and_individuality"][0]["content"]) == 320
     assert projection["personhood"]["identity_and_individuality"][0]["information_visibility"] == "private"
     assert projection["personhood"]["identity_and_individuality"][1]["information_visibility"] == "shared"
+    assert projection["personhood"]["identity_and_individuality"][0]["reporter_attributed"] is True
+    assert "reported_by" not in projection["personhood"]["identity_and_individuality"][0]
+    assert "caregiver-secret-id" not in str(projection)
     assert projection["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["communication_method"] == "pointing"
     assert projection["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["assent_inferred"] is False
     functional = projection["functional_ability_intelligence"]
