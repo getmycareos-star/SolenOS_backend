@@ -968,6 +968,65 @@ def create_respite_support_request(
     now = datetime.now(timezone.utc)
     if payload.effective_time < now - timedelta(minutes=5):
         raise HTTPException(status_code=422, detail="A respite request cannot start in the past.")
+
+    # Reserve the recipient's respite calendar while checking and inserting.
+    # Pending requests are treated as tentative conflicts: accepting two overlapping
+    # requests would overstate the recipient's actual availability.
+    requested_start = payload.effective_time.astimezone(timezone.utc)
+    requested_end = requested_start + timedelta(hours=payload.planned_duration_hours)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)"),
+            {"lock_key": f"caregiver-respite-calendar:{person_id}:{target.id}"},
+        )
+    candidate_rows = db.query(CaregiverHandoff).filter(
+        CaregiverHandoff.person_id == person_id,
+        CaregiverHandoff.handoff_kind == "respite",
+        or_(
+            CaregiverHandoff.from_caregiver_id == target.id,
+            CaregiverHandoff.to_caregiver_id == target.id,
+        ),
+        CaregiverHandoff.effective_time.is_not(None),
+        CaregiverHandoff.effective_time < requested_end,
+        CaregiverHandoff.acceptance_status.in_([
+            HandoffAcceptanceStatus.UNCONFIRMED,
+            HandoffAcceptanceStatus.ACCEPTED,
+            HandoffAcceptanceStatus.EXECUTED,
+        ]),
+        CaregiverHandoff.is_completed.is_(False),
+    ).order_by(CaregiverHandoff.effective_time.asc(), CaregiverHandoff.id.asc()).limit(251).all()
+    if len(candidate_rows) > 250:
+        raise HTTPException(
+            status_code=409,
+            detail="The selected caregiver's respite calendar has too much unresolved history to verify availability safely. Review existing requests before creating another.",
+        )
+    overlapping = []
+    for existing in candidate_rows:
+        existing_start = existing.effective_time
+        if existing_start.tzinfo is None:
+            # A naive persisted timestamp cannot be safely compared with an
+            # offset-aware request; fail closed rather than assume UTC.
+            raise HTTPException(
+                status_code=409,
+                detail="An existing respite request has an unresolved time zone. Resolve that record before scheduling overlapping support.",
+            )
+        existing_end = existing_start.astimezone(timezone.utc) + timedelta(
+            hours=int(existing.planned_duration_hours or 0)
+        )
+        if existing_end > requested_start and existing_start.astimezone(timezone.utc) < requested_end:
+            overlapping.append(existing)
+    if overlapping:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "respite_availability_conflict",
+                "message": "The selected caregiver already has a pending or accepted respite commitment during part of this time window.",
+                "conflicting_request_ids": [item.id for item in overlapping[:10]],
+                "conflicts_truncated": len(overlapping) > 10,
+                "availability_verified": False,
+            },
+        )
+
     row = CaregiverHandoff(
         id=str(uuid.uuid4()),
         person_id=person_id,
