@@ -95,3 +95,5 @@ Current limitation: this endpoint covers declared claim-to-claim dependencies on
 ## Workflow duration comparison guard
 
 A caregiver-supplied workflow baseline now records the adaptation version active when the baseline was captured. Outcome reporting compares only task instances from a strictly later adaptation version, with the existing minimum of three matched start/completion pairs for the same caregiver, workflow and task key. Events from the baseline version or earlier are not counted as post-change observations. This prevents same-version activity from being presented as a before/after comparison. Results remain descriptive and non-causal; they do not establish time saved or reduced caregiver burden.
+
+Adaptation revision sequence numbers are not treated as preference versions. The immutable revision now stores separate preference and care-profile version counters. Legacy rows are interpreted from their ordered change-source history at read time; the migration does not rewrite append-only caregiver history or bypass forced row-level security.
