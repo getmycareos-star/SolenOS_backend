@@ -1557,6 +1557,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
         handoffs_truncated=handoffs_truncated,
         gaps_truncated=gaps_truncated,
         caregiver_profile_id=str(caregiver_profile.id) if caregiver_profile is not None else None,
+        appointment_coverage_summary=appointment_coverage,
         now=now,
     )
     assessment["care_coordination"] = {
