@@ -851,6 +851,7 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
             CaregiverResponsibilityTimeEstimate.responsibility_id.in_(active_responsibility_ids or ["__none__"]),
             CaregiverResponsibilityTimeEstimate.effective_from <= now,
         ).order_by(
+            CaregiverResponsibilityTimeEstimate.effective_from.desc(),
             CaregiverResponsibilityTimeEstimate.recorded_at.desc(),
             CaregiverResponsibilityTimeEstimate.id.desc(),
         ).limit(501).all()
