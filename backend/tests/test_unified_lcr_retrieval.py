@@ -4069,6 +4069,22 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
                 assertion("impact-foreign-dependent", foreign_person.id),
             ])
             db.flush()
+            db.add(AppointmentWorkspaceRecord(
+                id="impact-workspace", person_id=person.id,
+                created_by_caregiver_id=caregiver.id,
+                status="preparation", version_number=1,
+                payload={"summary": "Synthetic appointment preparation"},
+            ))
+            db.add(CareRecordRelationship(
+                id="impact-typed-workspace-edge", person_id=person.id,
+                source_type="appointment_workspace_record",
+                source_id="impact-workspace",
+                relationship_type="prepared_from",
+                target_type="care_assertion",
+                target_id="impact-root",
+                provenance="Synthetic explicit dependency for PostgreSQL integration test",
+                created_by_caregiver_id=caregiver.id,
+            ))
             db.add_all([
                 EvidenceClaimDependency(
                     id="impact-edge-before", person_id=person.id,
@@ -4142,6 +4158,12 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
             assert queue["impact-dependent-after"]["review_reason"] == "impact_projection_incomplete"
             assert queue["impact-dependent-after"]["assessment_after_source_change"] is True
             assert result["review_required_count"] == 2
+            typed = result["typed_record_impact"]
+            assert typed["impact_complete"] is True
+            assert typed["impacted_record_count"] == 1
+            assert typed["impacted_records"][0]["record_type"] == "appointment_workspace_record"
+            assert typed["impacted_records"][0]["record_id"] == "impact-workspace"
+            assert typed["review_queue"][0]["review_required"] is True
 
             # A later assessment timestamp alone is still insufficient to
             # prove the changed prerequisite was considered. Verify this on a
