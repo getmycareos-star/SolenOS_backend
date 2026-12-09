@@ -2192,6 +2192,18 @@ def _validate_cide_outcome(classification: str | None, event_type: str, outcome_
     return None
 
 
+def _cide_ineligible_outcome_evidence_ids(
+    evidence_ids: list[str], source_lookup: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Return outcome evidence that is missing, retired, disputed, or inference-blocked."""
+    return sorted({
+        str(evidence_id)
+        for evidence_id in evidence_ids
+        if not isinstance(source_lookup.get(str(evidence_id)), dict)
+        or source_lookup[str(evidence_id)].get("eligible") is not True
+    })
+
+
 def _cide_lifecycle_transition_error(current_state: str, event_type: str) -> str | None:
     """Reject duplicate or backwards lifecycle transitions without rewriting history."""
     allowed_from = {
@@ -2381,6 +2393,23 @@ def record_cide_outcome(
         }
         if valid != set(evidence_ids):
             raise HTTPException(status_code=422, detail="Outcome evidence must belong to this care record and remain eligible")
+        # A source can become unusable after the decision was created (for
+        # example, a later reliability review or an epistemic correction).
+        # Do not let that source close or update a decision as if it were still
+        # trustworthy. Reuse CIDE's canonical same-person eligibility rules.
+        from app.services.cide_decision_engine import _load_source_record_lookup
+        outcome_source_lookup = _load_source_record_lookup(db, person_id, evidence_ids)
+        ineligible_outcome_evidence = _cide_ineligible_outcome_evidence_ids(
+            evidence_ids, outcome_source_lookup,
+        )
+        if ineligible_outcome_evidence:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Some linked notes can no longer support this update. "
+                    "Review the latest care record and use currently eligible evidence."
+                ),
+            )
     if event_ids:
         valid_events = {
             str(row[0]) for row in db.query(CareEvent.id).filter(
