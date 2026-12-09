@@ -1,0 +1,72 @@
+# Controlled improvement execution
+
+## Boundary
+
+Product-learning and care-record governance are separate systems.
+
+- Product-learning telemetry is consent-gated and contains bounded operational metadata, not care notes or LCR facts.
+- The Living Care Record remains the only source of care information.
+- A correction to an accepted care record follows the care correction/reconciliation lifecycle. It is not a product-improvement proposal and cannot be authorized by a learning reviewer.
+- A verified product experiment does not authorize a software release. A release authorization does not deploy code or alter the LCR.
+
+## Existing evidence and decision pipeline
+
+1. Caregiver-scoped, consent-gated usage events and screened product feedback are collected.
+2. Recurrence signals and k-anonymous aggregates are generated with explicit minimum population thresholds.
+3. `app/services/learning_decision_engine.py` assesses eligible aggregates with a deterministic, versioned ordinal rubric.
+4. The decision API exposes the evidence snapshot, missing denominators, evidence gaps, severity rubric and recommendation. The score is not a probability, failure rate, clinical risk score or causal claim.
+5. A reviewer may accept, defer or reject a current decision. The source population digest and aggregate counts are rechecked before disposition or proposal conversion.
+6. Only an accepted decision can create a normal improvement proposal.
+7. Proposals have immutable baseline hashes, bounded test windows, owner, cohort, evaluation plan, numeric guardrails and stop conditions.
+8. Approval is separated from proposal authorship. Verification requires measured results and GitHub verification of the canonical main-branch workflow, exact commit, trusted workflow/reporting components, artifact and named test outcomes.
+
+## Separate software execution and release gate
+
+Migration `20261209_01_learning_execution` adds `learning_change_executions`, one execution plan per verified improvement.
+
+The execution plan records:
+
+- Change class: retrieval, workflow, software, governance or observability.
+- Screened root-cause summary.
+- Affected repository components.
+- Implementation specification.
+- Affected quality-contract identifiers.
+- Mandatory regression test node IDs, each required to exist in the verified experiment evidence.
+- A written rollback plan.
+
+The implementation endpoint requires structured evidence for the exact canonical repository and main-branch GitHub Actions workflow. It verifies the submitted required tests before recording the implementation commit SHA and actor.
+
+Release approval is a separate reviewer action. The approver must differ from both the original proposal author and the implementation evidence recorder. Authorization is recorded and audited; it does not deploy, migrate a production database, change a model, or mutate a care record.
+
+Rollback has its own state machine: `not_started -> required -> in_progress -> verified`. Requiring rollback is only permitted after release authorization. Marking rollback verified requires exact-commit GitHub Actions evidence containing all mandatory regression tests. The API records evidence; it does not execute a Git revert or claim that a deployment was rolled back.
+
+## Care correction and retrieval safety
+
+Care correction, claim dependency impact, temporal currentness and source lineage remain governed by the care-continuity services. Their output is used to identify affected downstream claims and require reassessment. Product-learning reviewers cannot promote, rewrite or withdraw LCR assertions.
+
+Retrieval and workflow proposals must identify the relevant source components and quality contracts, and their required tests must be included in exact-commit evidence. The execution record is a governance and traceability layer; it is not an automatic code generator, retrieval ranker, workflow optimizer or deployment orchestrator.
+
+## Operational gates and limitations
+
+- Learning maintenance and retention remain disabled unless their explicit environment approval, database identity and current Alembic-head gates pass.
+- The current decision rubric has missing attempt denominators across workflows. It therefore reports limited evidence and does not calculate failure rates.
+- Caregiver burden and downstream continuity outcomes are not yet established by matched-cohort measurement. No causal improvement claim is permitted.
+- A successful test artifact does not prove a production deployment or a live production outcome.
+- The release authorization endpoint is intentionally not a deployment endpoint.
+- A rollback evidence record is not itself proof that an external platform deployment was reverted; the external rollback action and environment state must be independently confirmed.
+- Exact-main CI and PostgreSQL migration results must be checked for the final commit before this subsystem is described as verified.
+
+## Verification expectations
+
+PostgreSQL tests must cover:
+
+- One execution plan per verified proposal.
+- No execution plan for an unverified proposal.
+- Required tests are a subset of verified experiment tests.
+- Implementation cannot be recorded without canonical exact-commit CI verification.
+- Release cannot be authorized before implementation evidence.
+- Proposal author and implementation recorder cannot approve release.
+- Rollback cannot be required before release authorization.
+- Rollback cannot be marked verified without exact-commit test evidence.
+- All lifecycle transitions produce audit records.
+- Product-learning withdrawal and maintenance never mutate care-record tables.
