@@ -31,7 +31,7 @@ from app.models.time_location import Appointment
 from app.models.care import CareEvent, Correction, Evidence
 from app.models.collaboration import EvidenceUpload
 from app.models.capture_analysis import CaptureAnalysis
-from app.models.care_continuity import EvidenceSourceRelationship, EvidenceFreshnessAssessment, EvidenceFreshnessPolicy, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceCompletenessAssessment, CareAssertion, CareStateRevision
+from app.models.care_continuity import EvidenceSourceRelationship, EvidenceFreshnessAssessment, EvidenceFreshnessPolicy, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceCompletenessAssessment, CareAssertion, CareStateRevision, CareRecordRelationship
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDecision
 from app.models.uncertainty import Contradiction, OpenQuestion
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
@@ -224,6 +224,49 @@ def _iso(value):
     if value is None:
         return None
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+def _persist_workspace_dependency_links(
+    db: Session, *, person_id: str, caregiver_id: str,
+    workspace_id: str, appointment_id: str | None, payload: dict,
+) -> int:
+    """Append explicit workspace-to-source lineage edges without promoting notes."""
+    candidates = []
+    if appointment_id:
+        candidates.append(("appointment", str(appointment_id), "depends_on"))
+    raw_evidence_ids = payload.get("attachedEvidenceIds", payload.get("attached_evidence_ids", []))
+    if isinstance(raw_evidence_ids, list):
+        candidates.extend(
+            ("evidence", str(value), "uses_as_evidence")
+            for value in raw_evidence_ids if value
+        )
+    added = 0
+    for target_type, target_id, relationship_type in candidates:
+        existing = db.query(CareRecordRelationship.id).filter(
+            CareRecordRelationship.person_id == person_id,
+            CareRecordRelationship.source_type == "appointment_workspace_record",
+            CareRecordRelationship.source_id == workspace_id,
+            CareRecordRelationship.relationship_type == relationship_type,
+            CareRecordRelationship.target_type == target_type,
+            CareRecordRelationship.target_id == target_id,
+        ).first()
+        if existing is not None:
+            continue
+        db.add(CareRecordRelationship(
+            person_id=person_id,
+            source_type="appointment_workspace_record",
+            source_id=workspace_id,
+            relationship_type=relationship_type,
+            target_type=target_type,
+            target_id=target_id,
+            provenance=(
+                "Appointment workspace explicitly references this appointment/evidence record. "
+                "This is lineage only and does not promote caregiver notes to verified facts."
+            ),
+            created_by_caregiver_id=caregiver_id,
+        ))
+        added += 1
+    return added
+
 
 def _evidence_ids_from_row(row) -> list[str]:
     """Read only explicit evidence references; malformed values remain unlinked."""
@@ -431,6 +474,11 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
     )
     db.add(revision)
     try:
+        _persist_workspace_dependency_links(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=row.id, appointment_id=row.appointment_id,
+            payload=payload.payload,
+        )
         _sync_appointment_document_links(
             db, person_id=person_id, caregiver_id=caregiver_id, appointment_id=row.appointment_id, payload=payload.payload,
         )
@@ -2726,6 +2774,11 @@ def update_appointment_workspace(record_id: str, payload: AppointmentWorkspaceUp
     )
     db.add(revision)
     try:
+        _persist_workspace_dependency_links(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            workspace_id=row.id, appointment_id=row.appointment_id,
+            payload=payload.payload,
+        )
         _sync_appointment_document_links(
             db, person_id=person_id, caregiver_id=caregiver_id, appointment_id=row.appointment_id, payload=payload.payload,
         )
