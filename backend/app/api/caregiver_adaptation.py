@@ -1038,7 +1038,7 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
             "status": status,
             "is_completed": bool(handoff.is_completed),
             "can_respond": handoff.to_caregiver_id == current_profile.id and status == "unconfirmed",
-            "can_complete": handoff.to_caregiver_id == current_profile.id and status in {"accepted", "executed"} and not handoff.is_completed,
+            "can_complete": handoff.to_caregiver_id == current_profile.id and status == "accepted" and not handoff.is_completed,
         })
     items = []
     for appointment in appointments:
