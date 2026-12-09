@@ -79,29 +79,40 @@ def test_task_elapsed_time_property_is_allowlisted_and_bounded():
     _enable_improvement_consent(client, created, headers)
     task_id = uuid.uuid4().hex
     now = datetime.now(timezone.utc).isoformat()
-    event = {
+    started = {
         "idempotency_key": uuid.uuid4().hex,
-        "event_name": "workflow_completed",
+        "event_name": "workflow_started",
         "workflow": "appointments",
-        "outcome": "success",
+        "outcome": "neutral",
         "occurred_at": now,
         "properties": {
             "task_key": "appointment_action",
             "task_instance_id": task_id,
-            "task_elapsed_ms": 1800000,
             "action": "update_lifecycle",
             "purpose": "family_transition",
             "decision": "accept",
             "requested_status": "completed",
         },
     }
-    accepted = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [event]})
+    terminal = {
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "save_failed",
+        "workflow": "appointments",
+        "outcome": "partial",
+        "occurred_at": now,
+        "properties": {
+            **started["properties"],
+            "task_elapsed_ms": 1800000,
+        },
+    }
+    accepted = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [started, terminal]})
     assert accepted.status_code == 200, accepted.text
+    assert accepted.json() == {"accepted": 2, "duplicates": 0}
     with SessionLocal() as db:
         stored = db.query(ProductUsageEvent).filter_by(
             person_id=created["person"]["id"],
             caregiver_id=created["caregiver"]["id"],
-            idempotency_key=event["idempotency_key"],
+            idempotency_key=terminal["idempotency_key"],
         ).one()
         assert stored.properties["task_elapsed_ms"] == 1800000
         assert stored.properties["action"] == "update_lifecycle"
@@ -110,13 +121,12 @@ def test_task_elapsed_time_property_is_allowlisted_and_bounded():
         assert stored.properties["requested_status"] == "completed"
 
     invalid = {
-        **event,
+        **terminal,
         "idempotency_key": uuid.uuid4().hex,
-        "properties": {**event["properties"], "task_elapsed_ms": 1800001},
+        "properties": {**terminal["properties"], "task_elapsed_ms": 1800001},
     }
     rejected = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [invalid]})
     assert rejected.status_code == 422
-
 
 def test_feedback_is_caregiver_scoped_and_withdrawable():
     client = TestClient(app)
