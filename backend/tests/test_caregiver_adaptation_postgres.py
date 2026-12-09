@@ -1554,24 +1554,19 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
 
     effective_time = datetime.now(timezone.utc) + timedelta(days=2)
     request_payload = {
-        "from_caregiver_id": session["caregiver"]["profile_id"],
-        "to_caregiver_id": target_profile_id,
-        "person_id": session["person"]["id"],
-        "responsibility_type": "respite_support",
-        "handoff_kind": "respite",
+        "caregiver_profile_id": target_profile_id,
         "support_scope": "night_supervision",
         "planned_duration_hours": 8,
-        "scope": "night_supervision",
         "effective_time": effective_time.isoformat(),
-        "provenance": "caregiver_capacity_respite_request",
     }
-    requested = client.post("/api/v1/caregiver-handoffs", headers=headers, json=request_payload)
+    requested = client.post("/api/v1/caregiver/adaptation/respite-requests", headers=headers, json=request_payload)
     assert requested.status_code == 200, requested.text
     assert requested.json()["handoff_kind"] == "respite"
     assert requested.json()["support_scope"] == "night_supervision"
     assert requested.json()["planned_duration_hours"] == 8
     assert requested.json()["acceptance_status"] == "unconfirmed"
-    assert requested.json()["context"].startswith("Caregiver-requested temporary respite support.")
+    assert "person_id" not in requested.json()
+    assert "from_caregiver_id" not in requested.json()
     expired_handoff_id = str(uuid.uuid4())
     with Session() as db:
         db.add(CaregiverHandoff(
@@ -1651,11 +1646,11 @@ def test_respite_request_is_structured_private_and_unconfirmed_until_recipient_a
     assert completed_capacity.json()["care_coordination"]["respite_support"]["outgoing_completed_reported"] == 1
 
     self_request = client.post(
-        "/api/v1/caregiver-handoffs",
+        "/api/v1/caregiver/adaptation/respite-requests",
         headers=headers,
         json={
             **request_payload,
-            "to_caregiver_id": session["caregiver"]["profile_id"],
+            "caregiver_profile_id": session["caregiver"]["profile_id"],
         },
     )
     assert self_request.status_code == 422
