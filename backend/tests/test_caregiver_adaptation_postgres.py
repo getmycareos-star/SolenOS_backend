@@ -27,6 +27,7 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert inspector.has_table("caregiver_adaptation_revisions")
     assert inspector.has_table("caregiver_availability_reports")
     assert inspector.has_table("caregiver_workflow_baselines")
+    assert inspector.has_table("caregiver_responsibility_time_estimates")
     assert {"person_id", "caregiver_id", "version", "preferences", "capacity_state", "adaptation_state", "care_profile_state"} <= {
         item["name"] for item in inspector.get_columns("caregiver_adaptation_profiles")
     }
@@ -863,6 +864,71 @@ def test_caregiver_capacity_reports_are_private_correctable_and_withdrawable():
     )
     assert report.status_code == 201, report.text
     report_id = report.json()["id"]
+
+    first_session = first_created.json()
+    responsibility = client.post(
+        "/api/v1/caregiver-responsibilities",
+        headers=first_headers,
+        json={
+            "person_id": first_session["person"]["id"],
+            "caregiver_id": first_session["caregiver"]["id"],
+            "responsibility_type": "Daily medication support",
+            "scope": "Caregiver-reported schedule",
+            "effective_start": datetime.now(timezone.utc).isoformat(),
+            "status": "active",
+            "acceptance_status": "explicit",
+            "assignment_source": "caregiver_self_reported",
+            "is_joint": False,
+        },
+    )
+    assert responsibility.status_code == 200, responsibility.text
+    responsibility_id = responsibility.json()["id"]
+    time_estimate = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates",
+        headers=first_headers,
+        json={
+            "estimated_minutes_per_occurrence": 20,
+            "estimated_occurrences_per_week": 7,
+            "supervision_hours_per_week": 4,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert time_estimate.status_code == 201, time_estimate.text
+    assert time_estimate.json()["estimated_weekly_minutes"] == 140
+    assert time_estimate.json()["supervision_hours_per_week"] == 4
+    estimate_assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
+    )
+    assert estimate_assessment.status_code == 200, estimate_assessment.text
+    estimate_load = estimate_assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
+    assert estimate_load["estimated_responsibilities"] == 1
+    assert estimate_load["known_task_weekly_minutes"] == 140
+    assert estimate_load["known_supervision_hours_weekly"] == 4
+
+    cross_scope_estimate = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates",
+        headers=second_headers,
+        json={
+            "estimated_minutes_per_occurrence": 30,
+            "estimated_occurrences_per_week": 5,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert cross_scope_estimate.status_code == 404
+
+    withdrawn_estimate = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates/withdraw",
+        headers=first_headers,
+        json={},
+    )
+    assert withdrawn_estimate.status_code == 201, withdrawn_estimate.text
+    withdrawn_assessment = client.get(
+        "/api/v1/caregiver/adaptation/capacity-intelligence", headers=first_headers,
+    )
+    assert withdrawn_assessment.status_code == 200
+    withdrawn_load = withdrawn_assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
+    assert withdrawn_load["estimated_responsibilities"] == 0
+    assert withdrawn_load["unquantified_responsibilities"] == 1
 
     non_caregiver_marker = client.post(
         "/api/v1/caregiver/adaptation/events",
