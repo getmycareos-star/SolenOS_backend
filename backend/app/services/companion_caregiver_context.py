@@ -296,6 +296,7 @@ def _caregiver_demand_reconciliation(
     gaps_truncated: bool = False,
     caregiver_profile_id: str | None = None,
     appointment_coverage_summary: dict | None = None,
+    respite_support_summary: dict | None = None,
     now: datetime | None = None,
 ) -> dict:
     """Compare explicit caregiver reports with records assigned to that caregiver.
@@ -424,6 +425,15 @@ def _caregiver_demand_reconciliation(
         "accepted_appointment_coverage_count_as_demand": accepted_appointment_coverage,
         "completed_appointment_coverage_reported": completed_appointment_coverage,
         "pending_appointment_coverage": pending_appointment_coverage,
+        "respite_support": (
+            respite_support_summary if isinstance(respite_support_summary, dict) else {
+                "status": "not_available", "outgoing_pending": 0,
+                "outgoing_accepted": 0, "outgoing_completed_reported": 0,
+                "incoming_pending": 0, "incoming_accepted": 0,
+                "incoming_completed_reported": 0, "declined": 0,
+                "history_truncated": True,
+            }
+        ),
         "declined_appointment_coverage": declined_appointment_coverage,
         "withdrawn_appointment_coverage": withdrawn_appointment_coverage,
         "appointments_with_unknown_time": unknown_time_appointments,
@@ -508,6 +518,7 @@ def build_companion_caregiver_context(
     caregiver_profile_id: str | None = None,
     responsibility_time_summary: dict | None = None,
     appointment_coverage_summary: dict | None = None,
+    respite_support_summary: dict | None = None,
     has_prior_conversation: bool | None = None,
 ) -> dict:
     """Return a JSON-safe context for one authenticated caregiver/person pair.
@@ -631,6 +642,7 @@ def build_companion_caregiver_context(
         gaps_truncated=gaps_truncated,
         caregiver_profile_id=caregiver_profile_id,
         appointment_coverage_summary=appointment_coverage_summary,
+        respite_support_summary=respite_support_summary,
         now=now,
     )
     return {
@@ -672,6 +684,15 @@ def build_companion_caregiver_context(
                 "status": "not_available", "pending": 0, "accepted": 0,
                 "declined": 0, "withdrawn": 0, "completed": 0,
                 "appointments_with_unknown_time": 0, "history_truncated": True,
+            }
+        ),
+        "caregiver_respite_support_summary": (
+            respite_support_summary if isinstance(respite_support_summary, dict) else {
+                "status": "not_available", "outgoing_pending": 0,
+                "outgoing_accepted": 0, "outgoing_completed_reported": 0,
+                "incoming_pending": 0, "incoming_accepted": 0,
+                "incoming_completed_reported": 0, "declined": 0,
+                "history_truncated": True,
             }
         ),
         "caregiver_responsibility_time_summary": (
@@ -781,6 +802,7 @@ def build_companion_prompt_identity_context(
     result["caregiver_capacity_assessment"] = context.get("caregiver_capacity_assessment")
     result["caregiver_demand_reconciliation"] = context.get("caregiver_demand_reconciliation")
     result["caregiver_appointment_coverage_summary"] = context.get("caregiver_appointment_coverage_summary")
+    result["caregiver_respite_support_summary"] = context.get("caregiver_respite_support_summary")
     result["caregiver_responsibility_time_summary"] = context.get("caregiver_responsibility_time_summary")
     result["notification_preferences"] = context.get("notification_preferences")
     result["caregiver_profile"] = context.get("caregiver_profile")
