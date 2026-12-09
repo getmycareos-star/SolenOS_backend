@@ -158,7 +158,10 @@ def evaluate_retrieval_case(
             raise ValueError("must_not_be_current entries must be objects")
         key = _record_key(row.get("source"), row.get("id"))
         item = next((item for found, item in ranked if found == key), None)
-        if item is not None and str(item.get("information_status") or "").casefold() in _CURRENT_STATES:
+        if item is not None and (
+            str(item.get("information_status") or "").casefold() in _CURRENT_STATES
+            or str(item.get("dependency_currentness") or "").casefold() in _CURRENT_STATES
+        ):
             current_leaks.append({"source": key[0], "id": key[1]})
 
     minimums = case.get("minimums") or {}
