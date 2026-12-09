@@ -14,6 +14,8 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated Post
 
 from app.main import app
 from app.models.caregiver_adaptation import CaregiverAdaptationEvent, CaregiverAdaptationProfile, CaregiverAdaptationRevision
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 
@@ -1298,6 +1300,81 @@ def test_joint_responsibility_time_is_allocated_only_from_explicit_personal_shar
     workload = assessment.json()["care_coordination"]["authenticated_caregiver_responsibilities"]
     assert workload["known_task_weekly_minutes"] == 140
     assert workload["task_time_estimated_responsibilities"] == 1
+
+
+def test_joint_responsibility_partner_can_report_and_withdraw_own_share():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Joint partner recipient", "caregiver_name": "Joint partner caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    owner_profile_id = str(uuid.uuid4())
+    responsibility_id = str(uuid.uuid4())
+    with Session() as db:
+        db.add(CaregiverProfile(
+            id=owner_profile_id,
+            person_id=session["person"]["id"],
+            session_caregiver_id=None,
+            name="Other family caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        db.add(CaregiverResponsibility(
+            id=responsibility_id,
+            person_id=session["person"]["id"],
+            caregiver_id=owner_profile_id,
+            responsibility_type="Shared evening supervision",
+            scope="Shared evening supervision",
+            effective_start=datetime.now(timezone.utc),
+            status=ResponsibilityStatus.JOINT,
+            acceptance_status=ResponsibilityAcceptanceStatus.EXPLICIT,
+            assignment_source="caregiver_self_reported",
+            is_joint=True,
+            joint_with_caregiver_id=session["caregiver"]["profile_id"],
+        ))
+        db.commit()
+
+    endpoint = f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates"
+    saved = client.post(
+        endpoint,
+        headers=headers,
+        json={
+            "estimated_minutes_per_occurrence": 60,
+            "estimated_occurrences_per_week": 5,
+            "allocation_percent": 35,
+            "timezone": "America/Chicago",
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["allocated_weekly_minutes"] == 105
+
+    listed = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=headers,
+    )
+    assert listed.status_code == 200, listed.text
+    item = next(row for row in listed.json()["items"] if row["responsibility_id"] == responsibility_id)
+    assert item["joint_allocation"] == "reported"
+    assert item["estimate"]["allocation_percent"] == 35
+
+    withdrawn = client.post(
+        endpoint + "/withdraw",
+        headers=headers,
+        json={},
+    )
+    assert withdrawn.status_code == 201, withdrawn.text
+    listed_after_withdrawal = client.get(
+        "/api/v1/caregiver/adaptation/responsibility-time-estimates",
+        headers=headers,
+    )
+    item_after_withdrawal = next(
+        row for row in listed_after_withdrawal.json()["items"]
+        if row["responsibility_id"] == responsibility_id
+    )
+    assert item_after_withdrawal["estimate_status"] == "withdrawn"
 
 
 def test_appointment_coverage_requires_explicit_proposal_and_caregiver_acceptance():
