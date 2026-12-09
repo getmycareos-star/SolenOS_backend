@@ -100,6 +100,21 @@ class CaregiverResponsibilityTimeEstimate(Base):
     provenance = Column(Text, nullable=False)
 
 
+class CaregiverAppointmentCoverageEvent(Base):
+    __tablename__ = "caregiver_appointment_coverage_events"
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
+    appointment_id = Column(String, ForeignKey("appointments.id", ondelete="CASCADE"), nullable=False, index=True)
+    assigned_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False, index=True)
+    actor_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
+    event_action = Column(String(16), nullable=False)
+    coverage_role = Column(String(32), nullable=False)
+    effective_from = Column(DateTime(timezone=True), nullable=False)
+    recorded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    timezone = Column(String(64), nullable=False)
+    provenance = Column(Text, nullable=False)
+
+
 class CaregiverObservation(Base):
     __tablename__ = "caregiver_observations"
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
