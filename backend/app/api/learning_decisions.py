@@ -231,3 +231,58 @@ def create_proposal_from_decision(
         "baseline_sha256": improvement.baseline_sha256,
         "design_gaps": design_gaps(improvement),
     }
+
+
+
+@router.get("/memory")
+def list_improvement_memory(
+    weakness_type: str | None = None,
+    limit: int = 50,
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    """Return prior interventions and measured outcomes for future human decisions."""
+    limit = max(1, min(int(limit), 100))
+    query = db.query(LearningDecision, LearningImprovement).join(
+        LearningImprovement,
+        LearningDecision.improvement_id == LearningImprovement.id,
+    )
+    if weakness_type:
+        if not weakness_type.replace("_", "").isalnum() or len(weakness_type) > 48:
+            raise HTTPException(status_code=422, detail="Invalid weakness type filter.")
+        query = query.filter(LearningDecision.weakness_type == weakness_type)
+    rows = query.order_by(LearningImprovement.updated_at.desc()).limit(limit).all()
+    memory = []
+    for decision, improvement in rows:
+        if improvement.status == "verified":
+            outcome = "verified_success_criteria_and_exact_ci_evidence"
+        elif improvement.status == "rejected":
+            outcome = "rejected_or_stopped_not_a_verified_failure"
+        else:
+            outcome = "not_yet_verified"
+        memory.append({
+            "decision_id": decision.id,
+            "weakness_type": decision.weakness_type,
+            "priority_score": decision.priority_score,
+            "recommendation": decision.recommendation,
+            "decision_note": decision.decision_note,
+            "intervention": {
+                "title": improvement.title,
+                "hypothesis": improvement.hypothesis,
+                "status": improvement.status,
+                "success_criteria": improvement.success_criteria,
+                "baseline_metrics": improvement.baseline_metrics,
+                "result_metrics": improvement.result_metrics,
+                "verification_note": improvement.verification_note,
+                "verified_at": improvement.verified_at,
+            },
+            "outcome_classification": outcome,
+            "evidence_gaps": decision.evidence_gaps,
+            "evidence_quality": decision.evidence_quality,
+        })
+    _audit_learning_review(
+        db, reviewer_id, "learning.improvement_memory_accessed", "learning_decision", "memory",
+        {"returned": len(memory), "weakness_type_filter": weakness_type or "all"},
+    )
+    db.commit()
+    return {"reviewer_id": reviewer_id, "memory": memory}
