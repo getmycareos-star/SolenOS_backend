@@ -615,13 +615,18 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
 @router.get("/caregiver/adaptation/events")
 def list_caregiver_adaptation_events(
     request: Request, limit: int = 50, before: datetime | None = None,
+    event_type: str | None = None,
     db: Session = Depends(get_db),
 ):
     person_id, caregiver_id = _adaptation_scope(request, db, required_permission="view_lcr")
-    limit = max(1, min(limit, 100))
+    limit = max(1, min(limit, 250))
     query = db.query(CaregiverAdaptationEvent).filter_by(
         person_id=person_id, caregiver_id=caregiver_id
     )
+    if event_type is not None:
+        if event_type not in ALLOWED_EVENT_TYPES:
+            raise HTTPException(status_code=422, detail="This update type is not supported.")
+        query = query.filter(CaregiverAdaptationEvent.event_type == event_type)
     if before is not None:
         if before.tzinfo is None:
             raise HTTPException(status_code=422, detail="Please include the time zone for this date.")
