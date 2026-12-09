@@ -402,6 +402,14 @@ def run_maintenance_job(
                     with SessionLocal() as db:
                         try:
                             counts = recompute_learning_aggregates(db)
+                            # Generate/update reviewer decision candidates from the
+                            # refreshed k-anonymous aggregates in the same transaction.
+                            # This does not approve proposals or mutate product behavior.
+                            from app.services.learning_decision_engine import assess_learning_decisions
+                            decision_counts = assess_learning_decisions(db)
+                            counts["decisions_created"] = decision_counts["created"]
+                            counts["decisions_refreshed"] = decision_counts["refreshed"]
+                            counts["decisions_skipped"] = decision_counts["skipped"]
                             db.commit()
                         except Exception:
                             db.rollback()  # fail closed: no partial aggregate set is committed
