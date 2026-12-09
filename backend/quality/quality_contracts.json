@@ -1323,14 +1323,16 @@
         "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_external_integrity_failure_fails_closed",
         "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges",
         "backend/tests/test_appointment_workspace_postgres.py::test_postgres_appointment_workspace_create_update_retry_and_isolation",
-        "backend/tests/test_handoff_drafts.py::test_handoff_draft_idempotency_review_and_share"
+        "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[generated]",
+        "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[source_only_fallback]"
       ],
       "failure_mode_coverage": {
         "transitive_appointment_handoff_or_workspace_dependency_omitted": [
           "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order",
           "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges",
           "backend/tests/test_appointment_workspace_postgres.py::test_postgres_appointment_workspace_create_update_retry_and_isolation",
-          "backend/tests/test_handoff_drafts.py::test_handoff_draft_idempotency_review_and_share"
+          "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[generated]",
+          "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[source_only_fallback]"
         ],
         "descriptive_relationship_mistaken_for_dependency": [
           "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order"
