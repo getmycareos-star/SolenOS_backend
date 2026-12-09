@@ -473,7 +473,7 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             has_task_instance = "task_instance_id" in properties
             if has_task_key != has_task_instance:
                 raise HTTPException(status_code=422, detail="Measured task events need both a task type and task reference.")
-            if has_task_instance and item.event_name not in {"workflow_started", "workflow_completed"}:
+            if has_task_instance and item.event_name not in {"workflow_started", "workflow_completed", "save_failed"}:
                 raise HTTPException(status_code=422, detail="Task timing references are only valid on workflow start and completion.")
             if has_task_instance and (
                 not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", str(properties["task_key"]))
