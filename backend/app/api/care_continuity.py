@@ -214,6 +214,7 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
     functional_interpretation = functional_interpretation if isinstance(functional_interpretation, dict) else {}
     return {
         "engine_version": value.get("engine_version"),
+        "policy_version": value.get("policy_version"),
         "person_id": str(value.get("person_id") or ""),
         "status": value.get("status", "unknown"),
         "dimensions": dimensions,
