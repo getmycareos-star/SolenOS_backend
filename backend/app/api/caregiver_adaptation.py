@@ -745,7 +745,7 @@ def propose_appointment_coverage(
         CaregiverAccessGrant.revoked_at.is_(None),
     ).first()
     if grant is None:
-        raise HTTPException(status_code=403, detail="The assigned caregiver is not authorised for this care record.")
+        raise HTTPException(status_code=403, detail="The assigned caregiver is not authorized for this care record.")
     require_caregiver_permission(db, person_id, target.session_caregiver_id, "view_lcr")
     try:
         from zoneinfo import ZoneInfo
@@ -950,7 +950,7 @@ def create_respite_support_request(
     if target is None or target.session_caregiver_id is None:
         raise HTTPException(status_code=404, detail="The selected caregiver is not available in this care team.")
     if target.id == current_profile.id or str(target.session_caregiver_id) == str(actor_id):
-        raise HTTPException(status_code=422, detail="Respite support must be requested from another authorised caregiver.")
+        raise HTTPException(status_code=422, detail="Respite support must be requested from another authorized caregiver.")
     target_grant = db.query(CaregiverAccessGrant).filter(
         CaregiverAccessGrant.person_id == person_id,
         CaregiverAccessGrant.caregiver_id == target.session_caregiver_id,
@@ -962,7 +962,7 @@ def create_respite_support_request(
         or not caregiver_has_permission(target_grant, "view_lcr")
         or not caregiver_has_permission(target_grant, "manage_handoffs")
     ):
-        raise HTTPException(status_code=404, detail="The selected caregiver is not currently authorised to receive respite requests.")
+        raise HTTPException(status_code=404, detail="The selected caregiver is not currently authorized to receive respite requests.")
     if payload.effective_time.tzinfo is None:
         raise HTTPException(status_code=422, detail="Include a time zone for the planned respite start.")
     now = datetime.now(timezone.utc)
@@ -1000,7 +1000,7 @@ def create_respite_support_request(
 
 @router.get("/caregiver/adaptation/appointment-coverage/coordination")
 def get_appointment_coverage_coordination(request: Request, db: Session = Depends(get_db)):
-    """Return upcoming appointments, explicit team coverage and authorised caregiver choices.
+    """Return upcoming appointments, explicit team coverage and authorized caregiver choices.
 
     Missing coverage remains an absence of a recorded assignment, not proof that
     nobody will attend. Pending requests never count as accepted coverage.
@@ -1031,16 +1031,16 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
         CaregiverAccessGrant.status == "active",
         CaregiverAccessGrant.revoked_at.is_(None),
     ).first()
-    authorised_session_ids = {
+    authorized_session_ids = {
         str(grant.caregiver_id)
         for grant in grants[:100]
         if caregiver_has_permission(grant, "view_lcr")
     }
     if actor_grant is not None and caregiver_has_permission(actor_grant, "view_lcr"):
-        authorised_session_ids.add(str(actor_id))
+        authorized_session_ids.add(str(actor_id))
     profiles = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id,
-        CaregiverProfile.session_caregiver_id.in_(authorised_session_ids or ["__none__"]),
+        CaregiverProfile.session_caregiver_id.in_(authorized_session_ids or ["__none__"]),
     ).order_by(CaregiverProfile.id.asc()).limit(51).all()
     profiles_truncated = len(profiles) > 50
     profiles = profiles[:50]
@@ -1080,7 +1080,7 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
     for row in latest.values():
         profile = profile_by_session.get(str(row.assigned_caregiver_id))
         if profile is None:
-            # A revoked or no-longer-authorised caregiver is not offered as a
+            # A revoked or no-longer-authorized caregiver is not offered as a
             # current replacement. Preserve the fact that a record exists.
             label = "Former or unavailable care-team member"
             profile_id = None
