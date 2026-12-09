@@ -4167,6 +4167,31 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
             assert typed["impacted_records"][0]["record_id"] == "impact-workspace"
             assert typed["review_queue"][0]["review_required"] is True
 
+            db.add(AppointmentWorkspaceRecord(
+                id="impact-foreign-workspace", person_id=foreign_person.id,
+                created_by_caregiver_id=caregiver.id,
+                status="preparation", version_number=1,
+                payload={"summary": "Must never leak"},
+            ))
+            db.add(CareRecordRelationship(
+                id="impact-cross-person-typed-edge", person_id=person.id,
+                source_type="appointment_workspace_record",
+                source_id="impact-foreign-workspace",
+                relationship_type="prepared_from",
+                target_type="care_assertion",
+                target_id="impact-root",
+                provenance="Synthetic cross-person typed dependency",
+                created_by_caregiver_id=caregiver.id,
+            ))
+            db.commit()
+            typed_after_foreign_edge = care_continuity_api.get_claim_downstream_impact(
+                "impact-root", None, db,
+            )["typed_record_impact"]
+            assert typed_after_foreign_edge["impact_complete"] is False
+            assert typed_after_foreign_edge["invalid_or_cross_person_edge_count"] == 1
+            assert "impact-foreign-workspace" not in str(typed_after_foreign_edge)
+            assert typed_after_foreign_edge["impacted_record_count"] == 1
+
             # A later assessment timestamp alone is still insufficient to
             # prove the changed prerequisite was considered. Verify this on a
             # separate clean person graph with no invalid edges.
