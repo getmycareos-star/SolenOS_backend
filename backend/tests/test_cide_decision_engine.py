@@ -66,6 +66,33 @@ def test_cide_decision_lifecycle_projection_preserves_partial_resolution_and_reo
     assert projected["clinical_resolution_established"] is False
 
 
+
+def test_cide_lifecycle_resets_for_a_new_superseding_decision_but_keeps_prior_history():
+    from app.services.cide_decision_engine import project_cide_decision_lifecycle
+
+    outcomes = [
+        {
+            "id": "old-resolution", "decision_id": "decision-old",
+            "cide_event_type": "decision_resolved", "outcome_status": "resolved",
+            "description": "Earlier concern was addressed.",
+            "created_at": datetime(2026, 12, 8, 10, tzinfo=timezone.utc),
+            "observed_at": None, "evidence_ids": ["evidence-old"],
+            "source_event_ids": [],
+        },
+    ]
+    historical = project_cide_decision_lifecycle(
+        outcomes, current_decision_id="decision-old",
+    )
+    current = project_cide_decision_lifecycle(
+        outcomes, current_decision_id="decision-new",
+    )
+    assert historical["status"] == "resolved"
+    assert len(historical["history"]) == 1
+    assert current["status"] == "open"
+    assert current["history"] == []
+
+
+
 def test_cide_decision_lifecycle_projection_does_not_treat_action_completion_as_resolution():
     from app.services.cide_decision_engine import project_cide_decision_lifecycle
 
