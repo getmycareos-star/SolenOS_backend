@@ -1997,3 +1997,38 @@ def test_behavioural_findings_are_assigned_to_their_actual_personal_domains():
     assert "unknown" in {
         row["record_id"] for row in projection["unclassified_records"]
     }
+
+
+
+def test_personhood_only_evidence_is_not_reported_as_no_understanding():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "history_coverage": "complete",
+            },
+            "personal_baseline_understanding": {
+                "status": "unknown",
+                "source_coverage": {"baseline_records": "available"},
+            },
+            "evidence": [{
+                "record_id": "identity-only",
+                "source_type": "assertions",
+                "assertion_kind": "identity_individuality",
+                "field": "person_profile.identity_individuality",
+                "content": "Enjoys gardening and jazz.",
+            }],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert projection["status"] == "available"
+    assert projection["quality"]["personhood_record_count"] == 1
+    assert projection["personhood"]["identity_and_individuality"][0]["record_id"] == "identity-only"
+    assert all(
+        dimension["status"] == "unknown"
+        for dimension in projection["dimensions"].values()
+    )
