@@ -39,8 +39,15 @@ def test_adaptation_is_durable_versioned_and_caregiver_scoped():
     assert inspector.has_table("caregiver_appointment_coverage_events")
     handoff_columns = {item["name"] for item in inspector.get_columns("caregiver_handoffs")}
     assert {"handoff_kind", "support_scope", "planned_duration_hours"} <= handoff_columns
-    handoff_checks = {item["name"] for item in inspector.get_check_constraints("caregiver_handoffs")}
+    handoff_check_definitions = {
+        item["name"]: item.get("sqltext", "")
+        for item in inspector.get_check_constraints("caregiver_handoffs")
+    }
+    handoff_checks = set(handoff_check_definitions)
     assert {"ck_caregiver_handoff_kind", "ck_caregiver_handoff_respite_fields"} <= handoff_checks
+    respite_check_sql = handoff_check_definitions["ck_caregiver_handoff_respite_fields"].replace('"', "").lower()
+    assert "support_scope is not null" in respite_check_sql
+    assert "planned_duration_hours is not null" in respite_check_sql
     appointment_coverage_checks = {
         item["name"] for item in inspector.get_check_constraints("caregiver_appointment_coverage_events")
     }
