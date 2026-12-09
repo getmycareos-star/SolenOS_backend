@@ -55,8 +55,8 @@ class RetentionPolicy:
     max_batches: int = 20
 
     def validate(self) -> "RetentionPolicy":
-        # Usage events must outlive the aggregation window, or recomputation would
-        # silently undercount; rows must outlive their scrubbed detail.
+        # Usage events must outlive both the recurrence signal and its evidence
+        # window; rows must outlive their scrubbed detail.
         if not 1 <= self.signals_days <= 365:
             raise ValueError("signal retention must be 1-365 days")
         minimum_event_retention = max(
