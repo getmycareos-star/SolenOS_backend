@@ -1296,6 +1296,53 @@ def load_current_cide_decision_context(
         }
 
 
+
+CIDE_LIFECYCLE_EVENT_STATES = {
+    "decision_partially_resolved": "partially_resolved",
+    "decision_resolved": "resolved",
+    "decision_reopened": "reopened",
+}
+
+
+def project_cide_decision_lifecycle(outcomes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Project append-only caregiver updates into a visible decision lifecycle.
+
+    The original decision and every outcome remain immutable. This projection
+    only describes the latest caregiver-recorded state; it does not infer that
+    a concern is clinically resolved or that an action caused an outcome.
+    """
+    lifecycle_events = [
+        item for item in outcomes
+        if isinstance(item, dict) and item.get("cide_event_type") in CIDE_LIFECYCLE_EVENT_STATES
+    ]
+    lifecycle_events.sort(key=lambda item: (
+        item.get("created_at") or datetime.min.replace(tzinfo=timezone.utc),
+        str(item.get("id") or ""),
+    ))
+    state = "open"
+    history: list[dict[str, Any]] = []
+    for item in lifecycle_events:
+        next_state = CIDE_LIFECYCLE_EVENT_STATES[item["cide_event_type"]]
+        history.append({
+            "from": state,
+            "to": next_state,
+            "event_type": item["cide_event_type"],
+            "outcome_status": item.get("outcome_status"),
+            "description": str(item.get("description") or "")[:4000],
+            "observed_at": _iso(item.get("observed_at")),
+            "recorded_at": _iso(item.get("created_at")),
+            "evidence_count": len(item.get("evidence_ids") or []),
+            "source_event_count": len(item.get("source_event_ids") or []),
+        })
+        state = next_state
+    return {
+        "status": state,
+        "history": history,
+        "last_updated_at": history[-1]["recorded_at"] if history else None,
+        "is_caregiver_recorded": bool(history),
+        "clinical_resolution_established": False,
+    }
+
 def _functional_independence_candidates_legacy(
     intelligence: dict[str, Any], now: datetime,
 ) -> list[dict[str, Any]]:
