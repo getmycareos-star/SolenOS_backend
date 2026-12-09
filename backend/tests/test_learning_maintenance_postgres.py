@@ -1221,7 +1221,11 @@ def test_k_anonymous_recurrence_signals_feed_decision_assessment():
         ).one()
         assert aggregate.distinct_people == 5
         assert aggregate.event_count == 15
-        decision = db.query(LearningDecision).filter_by(aggregate_id=aggregate.id).one()
+        base_aggregate = db.query(LearningAggregate).filter_by(
+            workflow="documents", event_name="api_write_failed",
+        ).one()
+        decision = db.query(LearningDecision).filter_by(aggregate_id=base_aggregate.id).one()
         assert decision.weakness_type == "write_reliability"
-        assert decision.evidence_snapshot["source_kind"] == "caregiver_recurrence_aggregate"
+        assert decision.evidence_snapshot["source_kind"] == "usage_or_feedback_aggregate"
         assert decision.impact_assessment["measured_caregiver_impact"] is False
+        assert db.query(LearningDecision).filter_by(aggregate_id=aggregate.id).count() == 0
