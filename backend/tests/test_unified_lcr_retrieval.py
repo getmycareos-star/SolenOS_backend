@@ -22,6 +22,7 @@ from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDeci
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
 from app.services.lcr_context import _document_extraction_metadata, _apply_text_search_filter, _expanded_search_terms, _information_status, _load_source_schema, _query_search_terms, _retrieval_score, build_lcr_context, format_lcr_context_for_prompt, _temporal_window_predicate
 from app.api.collaboration import _lcr_retrieval_incomplete_notice
+import app.api.care_continuity as care_continuity_api
 from app.services.retrieval_quality_evaluation import evaluate_retrieval_case
 from app.services.unified_lcr_retrieval import (
     _conversation_context,
@@ -4030,6 +4031,116 @@ def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_
         assert assessments["claim-derived"]["dependency_currentness"] == "blocked"
         assert assessments["claim-derived"]["information_status"] == "claim_assessment_dependency_blocked"
         assert assessments["claim-replacement"]["dependency_currentness"] == "current"
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
+
+
+def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges(monkeypatch):
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        with Session(bind=connection) as db:
+            base = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+            person = Person(id="impact-person", name="Impact person")
+            foreign_person = Person(id="impact-foreign-person", name="Foreign person")
+            db.add_all([person, foreign_person])
+            db.flush()
+            caregiver = Caregiver(
+                id="impact-caregiver", name="Reviewer",
+                relationship="family", person_id=person.id,
+            )
+            db.add(caregiver)
+            db.flush()
+
+            def assertion(identifier, owner_id):
+                return CareAssertion(
+                    id=identifier, person_id=owner_id,
+                    subject_type="person", subject_id=owner_id,
+                    field=identifier, assertion_kind="current_state",
+                    asserted_value="synthetic", source_label="Synthetic test",
+                    assertion_status="accepted", epistemic_state="reported",
+                    evidence_ids=[], created_by_caregiver_id=caregiver.id,
+                    recorded_at=base,
+                )
+
+            db.add_all([
+                assertion("impact-root", person.id),
+                assertion("impact-dependent-before", person.id),
+                assertion("impact-dependent-after", person.id),
+                assertion("impact-foreign-dependent", foreign_person.id),
+            ])
+            db.flush()
+            db.add_all([
+                EvidenceClaimDependency(
+                    id="impact-edge-before", person_id=person.id,
+                    claim_id="impact-dependent-before", depends_on_claim_id="impact-root",
+                    dependency_type="derived_from", rationale="Synthetic dependent",
+                    created_by_caregiver_id=caregiver.id,
+                ),
+                EvidenceClaimDependency(
+                    id="impact-edge-after", person_id=person.id,
+                    claim_id="impact-dependent-after", depends_on_claim_id="impact-dependent-before",
+                    dependency_type="requires", rationale="Synthetic transitive dependent",
+                    created_by_caregiver_id=caregiver.id,
+                ),
+                EvidenceClaimDependency(
+                    id="impact-edge-cross-person", person_id=person.id,
+                    claim_id="impact-foreign-dependent", depends_on_claim_id="impact-root",
+                    dependency_type="derived_from", rationale="Must be excluded",
+                    created_by_caregiver_id=caregiver.id,
+                ),
+            ])
+            db.add(CareStateRevision(
+                id="impact-root-revision", person_id=person.id,
+                target_type="care_assertions", target_id="impact-root",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"before"}',
+                after_state='{"asserted_value":"corrected"}',
+                changed_at=base + timedelta(hours=4),
+                changed_by_caregiver_id=caregiver.id,
+            ))
+            db.add_all([
+                EvidenceClaimAssessment(
+                    id="impact-assessment-before", person_id=person.id,
+                    claim_id="impact-dependent-before", claim_version=1,
+                    status="supported", rationale="Predates source correction",
+                    policy_version="test-v1", evidence_links=[],
+                    reviewed_by_caregiver_id=caregiver.id,
+                    created_at=base + timedelta(hours=3),
+                ),
+                EvidenceClaimAssessment(
+                    id="impact-assessment-after", person_id=person.id,
+                    claim_id="impact-dependent-after", claim_version=1,
+                    status="supported", rationale="Postdates source correction",
+                    policy_version="test-v1", evidence_links=[],
+                    reviewed_by_caregiver_id=caregiver.id,
+                    created_at=base + timedelta(hours=5),
+                ),
+            ])
+            db.commit()
+            monkeypatch.setattr(
+                care_continuity_api,
+                "_scoped_identity",
+                lambda request, session: (person.id, caregiver.id),
+            )
+            monkeypatch.setattr(
+                care_continuity_api,
+                "require_caregiver_permission",
+                lambda *args, **kwargs: None,
+            )
+
+            result = care_continuity_api.get_claim_downstream_impact(
+                "impact-root", None, db,
+            )
+            queue = {item["claim_id"]: item for item in result["review_queue"]}
+            assert result["impact_complete"] is False
+            assert result["invalid_or_cross_person_edge_count"] == 1
+            assert "impact-foreign-dependent" not in str(result)
+            assert set(queue) == {"impact-dependent-before", "impact-dependent-after"}
+            assert queue["impact-dependent-before"]["review_required"] is True
+            assert queue["impact-dependent-before"]["review_reason"] == "assessment_predates_source_change"
+            assert queue["impact-dependent-after"]["review_required"] is False
+            assert queue["impact-dependent-after"]["assessment_after_source_change"] is True
+            assert result["review_required_count"] == 2
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
