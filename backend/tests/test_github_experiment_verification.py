@@ -152,6 +152,22 @@ def test_github_evidence_rejects_report_built_from_different_registry():
             )
 
 
+@pytest.mark.parametrize("response_index", [4, 5, 6])
+def test_github_evidence_rejects_unpinned_test_execution_components(response_index):
+    evidence = _evidence()
+    responses = _api_responses()
+    responses[response_index] = {"sha": "b" * 40}
+    with patch(
+        "app.services.github_experiment_verification._api_json",
+        side_effect=responses,
+    ):
+        with pytest.raises(GitHubEvidenceError, match="not the pinned trusted version"):
+            verify_github_actions_evidence(
+                evidence,
+                ["backend/tests/test_learning_maintenance_postgres.py::test_retention"],
+            )
+
+
 def test_github_evidence_rejects_test_not_present_or_not_passed():
     evidence = _evidence()
     report = _report()
