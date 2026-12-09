@@ -1183,6 +1183,12 @@ def update_improvement_rollback(
             raise HTTPException(status_code=409, detail="Rollback verification must reference a distinct rollback commit, not the released implementation.")
         if not set(execution.required_test_nodes).issubset({test.test_id for test in payload.evidence.tests}):
             raise HTTPException(status_code=422, detail="Rollback evidence omits one or more required regression tests.")
+        if reviewer_id in {
+            execution.implementation_recorded_by,
+            execution.release_approved_by,
+            execution.release_recorded_by,
+        }:
+            raise HTTPException(status_code=409, detail="Rollback verification must be independent of implementation, release approval and deployment reporting.")
         try:
             rollback_verification = verify_github_actions_evidence(
                 payload.evidence, [test.test_id for test in payload.evidence.tests],
