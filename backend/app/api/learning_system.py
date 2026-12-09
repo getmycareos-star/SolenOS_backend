@@ -41,7 +41,7 @@ EVENTS = {
     "appointment_created", "handoff_shared", "navigation_repeated", "api_write_succeeded", "api_write_failed",
 }
 FAILURES = {"validation_failed", "save_failed", "retrieval_empty", "document_extraction_failed", "document_review_corrected", "ai_suggestion_corrected", "ai_suggestion_rejected", "api_write_failed"}
-PROPERTIES = {"stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id", "adaptation_version", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point"}
+PROPERTIES = {"stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id", "task_elapsed_ms", "adaptation_version", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point"}
 
 class UsageEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -128,7 +128,10 @@ def _properties(value):
     for key, item in value.items():
         if key not in PROPERTIES: raise HTTPException(status_code=422, detail="Unsupported usage event property.")
         if isinstance(item, bool): result[key] = item
-        elif isinstance(item, int) and -100000 <= item <= 100000: result[key] = item
+        elif isinstance(item, int) and (
+            (-100000 <= item <= 100000 and key != "task_elapsed_ms")
+            or (key == "task_elapsed_ms" and 0 <= item <= 1800000)
+        ): result[key] = item
         elif isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", item): result[key] = item
         else: raise HTTPException(status_code=422, detail="Usage event property value is invalid.")
     return result
