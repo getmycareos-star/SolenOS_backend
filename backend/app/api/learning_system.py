@@ -27,7 +27,7 @@ from app.services.learning_experiments import (
 from app.services.github_experiment_verification import (
     GitHubEvidenceError, GitHubEvidenceUnavailable, verify_github_actions_evidence,
 )
-from app.services.learning_maintenance import recompute_learning_aggregates, AGGREGATION_WINDOW_DAYS
+from app.services.learning_maintenance import recompute_learning_aggregates, AGGREGATION_WINDOW_DAYS, RECURRENCE_WINDOW_DAYS
 
 router = APIRouter(prefix="/learning", tags=["continuous-learning"])
 WORKFLOWS = {"daily_care", "documents", "companion", "lcr", "appointments", "handoffs", "onboarding", "settings"}
@@ -133,7 +133,7 @@ def _properties(value):
 def _update_signal(db, person_id, caregiver_id, workflow, event_name):
     if event_name not in FAILURES:
         return
-    since = datetime.now(timezone.utc) - timedelta(days=30)
+    since = datetime.now(timezone.utc) - timedelta(days=RECURRENCE_WINDOW_DAYS)
     rows = db.query(ProductUsageEvent).filter(
         ProductUsageEvent.person_id == person_id,
         ProductUsageEvent.caregiver_id == caregiver_id,
