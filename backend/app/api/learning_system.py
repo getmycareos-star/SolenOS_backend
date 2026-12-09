@@ -731,7 +731,11 @@ def create_learning_improvement(
 ):
     # Preserve the legacy direct path for isolated historical tests only.
     # Production proposals must originate from an accepted, evidence-ranked decision.
-    if os.getenv("APP_ENV", "").strip().lower() != "test":
+    isolated_test_mode = (
+        os.getenv("APP_ENV", "").strip().lower() == "test"
+        and bool(os.getenv("PYTEST_CURRENT_TEST"))
+    )
+    if not isolated_test_mode:
         raise HTTPException(
             status_code=409,
             detail="Create improvement proposals from an accepted Improvement Decision.",
