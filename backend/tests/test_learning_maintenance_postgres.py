@@ -1122,6 +1122,13 @@ def test_decision_layer_rejects_unsupported_success_events_and_preserves_reviewe
         json={"status": "deferred", "decision_note": "Need denominator instrumentation first."},
     )
     assert deferred.status_code == 200
+    # Maintenance refreshes exact timestamps within the same daily aggregate bucket;
+    # that must not invalidate a reviewer disposition when population and date are stable.
+    with SessionLocal() as db:
+        aggregate = db.query(LearningAggregate).filter_by(event_name="api_write_failed").one()
+        aggregate.window_start = aggregate.window_start + timedelta(minutes=1)
+        aggregate.window_end = aggregate.window_end + timedelta(minutes=1)
+        db.commit()
     refreshed = client.post("/api/v1/learning/decisions/assess", headers=reviewer)
     assert refreshed.status_code == 200
     current = client.get("/api/v1/learning/decisions", headers=reviewer).json()["decisions"][0]
