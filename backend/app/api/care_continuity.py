@@ -8858,6 +8858,43 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
 
         result = db.execute(insert(table).values(**data).returning(table))
         row = result.mappings().one()
+        # Preserve typed decision lineage in the same transaction as the
+        # decision/outcome write. These edges record explicit references only;
+        # they do not infer that the evidence proves the decision.
+        normalized_row = _jsonable(dict(row))
+        decision_dependency_edges = []
+        if resource == "decisions":
+            decision_dependency_edges.extend(
+                ("care_decision", str(row["id"]), "uses_as_evidence", "evidence", str(evidence_id))
+                for evidence_id in (normalized_row.get("evidence_ids") or [])
+                if evidence_id
+            )
+        elif resource == "decision-outcomes":
+            decision_dependency_edges.append((
+                "decision_outcome", str(row["id"]), "depends_on",
+                "care_decision", str(normalized_row.get("decision_id") or ""),
+            ))
+            decision_dependency_edges.extend(
+                ("decision_outcome", str(row["id"]), "uses_as_evidence", "evidence", str(evidence_id))
+                for evidence_id in (normalized_row.get("evidence_ids") or [])
+                if evidence_id
+            )
+        for source_type, source_id, relationship_type, target_type, target_id in decision_dependency_edges:
+            if not target_id:
+                raise HTTPException(status_code=422, detail="Decision dependency reference is required")
+            db.add(CareRecordRelationship(
+                person_id=person_id,
+                source_type=source_type,
+                source_id=source_id,
+                relationship_type=relationship_type,
+                target_type=target_type,
+                target_id=target_id,
+                provenance=(
+                    "Persisted from the decision/outcome's explicit same-person evidence or decision reference. "
+                    "Lineage only; no clinical truth or decision correctness is inferred."
+                ),
+                created_by_caregiver_id=caregiver_id,
+            ))
         if resource == "record-change-items":
             _append_revision_for_change_item(db, person_id, caregiver_id, revision_payload)
         # These source records are inserted with SQLAlchemy Core, so the ORM
