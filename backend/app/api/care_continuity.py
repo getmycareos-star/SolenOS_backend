@@ -92,6 +92,9 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
             "information_visibility", "is_promoted_to_shared",
             "reported_by", "event_time", "recorded_at", "baseline_state",
             "state_value", "coverage_status", "history_completeness",
+            "confidence", "observation_density", "analysis_version", "is_active",
+            "window_start", "window_end", "event_count", "frequency_per_period",
+            "source_record_ids", "superseded_by_baseline_id",
             "interpretation_limit",
         }
         output = []
@@ -243,6 +246,8 @@ def _caregiver_person_understanding_projection(value: Any) -> dict[str, Any]:
         },
         "quality": {
             "retrieval_complete": quality.get("retrieval_complete", False),
+            "baseline_retrieval_complete": quality.get("baseline_retrieval_complete", False),
+            "baseline_source_status": quality.get("baseline_source_status"),
             "history_coverage": quality.get("history_coverage"),
             "missing_information_count": quality.get("missing_information_count", 0),
             "conflict_count": quality.get("conflict_count", 0),
