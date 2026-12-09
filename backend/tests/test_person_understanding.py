@@ -779,6 +779,26 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
         }
         for index in range(2)
     ]
+    personhood["voice_and_choice"] = [{
+        "record_id": "ai-voice",
+        "content": "AI-GENERATED PERSON WISH THAT MUST NOT BE PASSED TO COMPANION " * 20,
+        "person_voice_attribution": {
+            "source_kind": "ai_interpretation",
+            "person_expression": None,
+            "currentness": "not_established",
+            "wording_status": "ai_generated_inference_not_person_expression",
+        },
+    }]
+    personhood["decision_participation"] = [{
+        "record_id": "historical-voice",
+        "content": "HISTORICAL WORDS THAT MUST BE LABELLED " * 20,
+        "person_voice_attribution": {
+            "source_kind": "historical_person_statement",
+            "person_expression": "I wanted to stay at home.",
+            "currentness": "historical_not_current",
+            "wording_status": "historical_person_words_not_independently_verified",
+        },
+    }]
     dimensions = {
         name: {
             "status": "available",
@@ -832,6 +852,15 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
         for rows in compacted["personhood"].values()
         for row in rows
     )
+    ai_voice = compacted["personhood"]["voice_and_choice"][0]
+    assert ai_voice["content"] is None
+    assert ai_voice["person_voice_attribution"]["person_expression"] is None
+    assert ai_voice["person_voice_attribution"]["wording_status"] == "ai_generated_inference_not_person_expression"
+    assert "AI-GENERATED PERSON WISH" not in str(compacted["personhood"])
+    historical_voice = compacted["personhood"]["decision_participation"][0]
+    assert historical_voice["content"] is None
+    assert historical_voice["person_voice_attribution"]["currentness"] == "historical_not_current"
+    assert historical_voice["person_voice_attribution"]["person_expression"] == "I wanted to stay at home."
     assert compacted["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["communication_method"] == "pointing"
     assert compacted["personhood"]["voice_and_choice"][0]["person_voice_attribution"]["assent_inferred"] is False
 
