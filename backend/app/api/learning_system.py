@@ -954,12 +954,21 @@ class ImprovementRollbackInput(BaseModel):
 
 def _validate_execution_plan_references(payload: ImprovementExecutionPlanInput) -> None:
     """Fail closed when a proposal references nonexistent source files or quality gates."""
-    repository_root = Path(__file__).resolve().parents[3]
+    backend_root = next(
+        (candidate for candidate in Path(__file__).resolve().parents
+         if (candidate / "quality" / "quality_contracts.json").is_file()),
+        None,
+    )
+    if backend_root is None:
+        raise HTTPException(status_code=503, detail="The backend quality-contract registry cannot be located; execution planning is blocked.")
     for component in payload.affected_components:
-        candidate = (repository_root / component).resolve()
-        if repository_root not in candidate.parents or not candidate.is_file():
+        relative = Path(component)
+        if relative.parts and relative.parts[0] == "backend":
+            relative = Path(*relative.parts[1:])
+        candidate = (backend_root / relative).resolve()
+        if backend_root not in candidate.parents or not candidate.is_file():
             raise HTTPException(status_code=422, detail=f"Unknown affected repository component: {component}.")
-    registry_path = repository_root / "backend" / "quality" / "quality_contracts.json"
+    registry_path = backend_root / "quality" / "quality_contracts.json"
     try:
         registry = json.loads(registry_path.read_text(encoding="utf-8"))
         known_contracts = {
