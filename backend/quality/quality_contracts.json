@@ -537,7 +537,8 @@
         "source_withdrawal_does_not_invalidate_pue_dependency",
         "late_arriving_evidence_does_not_refresh_pue_dependency",
         "retrieval_clock_noise_invalidates_dependency_fingerprint",
-        "foreign_top_level_projection_leak"
+        "foreign_top_level_projection_leak",
+        "ai_interpretation_reappears_as_generic_evidence_content"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -697,6 +698,9 @@
         ],
         "foreign_top_level_projection_leak": [
           "backend/tests/test_person_understanding.py::test_person_understanding_rejects_foreign_top_level_source_projections"
+        ],
+        "ai_interpretation_reappears_as_generic_evidence_content": [
+          "backend/tests/test_person_understanding.py::test_person_voice_preserves_historical_words_but_never_treats_them_as_current_wishes"
         ]
       },
       "uncovered_failure_modes": []
