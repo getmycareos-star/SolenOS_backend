@@ -76,7 +76,7 @@ def assess_aggregate(aggregate: LearningAggregate, now: datetime | None = None) 
     breadth_points = min(20.0, math.log2(people + 1) * 4.0)
     severity_points = float(severity * 12)
     score = int(round(min(100.0, severity_points + recurrence_points + breadth_points)))
-    band = "critical" if score >= 80 else "high" if score >= 60 else "medium" if score >= 40 else "low"
+    band = "critical" if score >= 90 else "high" if score >= 70 else "medium" if score >= 45 else "low"
 
     gaps = [
         "attempt_denominator_missing",
