@@ -26,7 +26,7 @@ def main() -> int:
             "counts": {},
         }, sort_keys=True))
         return 2
-    result = run_maintenance_job("aggregation", trigger="aggregation_one_shot")
+    result = run_maintenance_job("aggregation", trigger="aggregation_one_shot", enforce_activation=True)
     print(json.dumps(result, sort_keys=True, default=str))
     return 0 if result["status"] in {"succeeded", "skipped_locked"} else 1
 
