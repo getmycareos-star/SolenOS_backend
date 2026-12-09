@@ -545,16 +545,14 @@ def build_person_understanding_projection(
         str(row.get("record_id") or row.get("id") or "")
         for row in _rows_for_person(historical.get("evidence"), person_id)
         if (
-            _personhood_category(row) in personhood_categories
-            or (
-                isinstance(row.get("person_voice_attribution"), dict)
-                and not _is_ai_person_voice_interpretation(row)
+            not _is_ai_person_voice_interpretation(row)
+            and (
+                _personhood_category(row) in personhood_categories
+                or isinstance(row.get("person_voice_attribution"), dict)
+                or row.get("source_type") in personhood_source_types
             )
-            or row.get("source_type") in personhood_source_types
+            and (row.get("record_id") or row.get("id"))
         )
-        and not _is_ai_person_voice_interpretation(row)
-        )
-        and (row.get("record_id") or row.get("id"))
     }
     personhood_record_count = len(personhood_record_ids)
     any_dimension_data = any_dimension_data or personhood_record_count > 0
