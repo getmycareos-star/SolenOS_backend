@@ -32,6 +32,7 @@ _EVENT_PROFILES = {
     "retrieval_empty": (4, "information_retrieval", "Inspect retrieval coverage, indexing freshness and missing-context handling."),
     "workflow_abandoned": (3, "workflow_completion", "Inspect the last successful stage and identify avoidable friction."),
     "validation_failed": (3, "input_quality", "Inspect validation messages, input constraints and correction burden."),
+    "navigation_repeated": (2, "usability", "Inspect repeated navigation and backtracking before assuming the caregiver is stuck."),
     "ai_suggestion_rejected": (2, "human_ai_review", "Review why suggestions are rejected; do not treat rejection alone as model failure."),
     "ai_suggestion_corrected": (2, "human_ai_review", "Review correction patterns; preserve caregiver authority and avoid assuming model error."),
     "document_review_corrected": (2, "document_review", "Inspect correction categories and review effort without reading document content."),
