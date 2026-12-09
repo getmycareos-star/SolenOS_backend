@@ -125,9 +125,9 @@ def maintenance_enabled() -> bool:
     return enabled and approved
 
 
-def maintenance_runtime_ready() -> bool:
-    """Require PostgreSQL at the exact repository migration heads before purge can run."""
-    if not maintenance_enabled() or engine.dialect.name != "postgresql":
+def _database_at_repository_migration_heads() -> bool:
+    """Read-only PostgreSQL schema gate shared by maintenance job entrypoints."""
+    if engine.dialect.name != "postgresql":
         return False
     try:
         from pathlib import Path
@@ -145,6 +145,23 @@ def maintenance_runtime_ready() -> bool:
         # Missing migration table, stale schema, unavailable database or invalid
         # migration graph must never be interpreted as permission to delete.
         return False
+
+
+def maintenance_runtime_ready() -> bool:
+    """Require retention sign-off, explicit enablement and the exact migration head."""
+    return maintenance_enabled() and _database_at_repository_migration_heads()
+
+
+def aggregation_enabled() -> bool:
+    """Aggregation has a separate opt-in; it is not gated on legal retention sign-off."""
+    return os.getenv("SOLENOS_LEARNING_AGGREGATION_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def aggregation_runtime_ready() -> bool:
+    """Allow bounded aggregation independently while destructive retention stays disabled."""
+    return aggregation_enabled() and _database_at_repository_migration_heads()
 
 
 def maintenance_interval_seconds() -> int:
