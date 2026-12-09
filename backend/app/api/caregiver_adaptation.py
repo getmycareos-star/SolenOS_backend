@@ -1097,7 +1097,13 @@ def list_responsibility_time_estimates(request: Request, db: Session = Depends(g
     responsibilities = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
         or_(
+            or_(
             CaregiverResponsibility.caregiver_id == profile.id,
+            and_(
+                CaregiverResponsibility.is_joint.is_(True),
+                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
+            ),
+        ),
             and_(
                 CaregiverResponsibility.is_joint.is_(True),
                 CaregiverResponsibility.joint_with_caregiver_id == profile.id,
@@ -1185,7 +1191,13 @@ def report_responsibility_time_estimate(
         CaregiverResponsibility.id == responsibility_id,
         CaregiverResponsibility.person_id == person_id,
         or_(
+            or_(
             CaregiverResponsibility.caregiver_id == profile.id,
+            and_(
+                CaregiverResponsibility.is_joint.is_(True),
+                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
+            ),
+        ),
             and_(
                 CaregiverResponsibility.is_joint.is_(True),
                 CaregiverResponsibility.joint_with_caregiver_id == profile.id,
@@ -1282,7 +1294,13 @@ def withdraw_responsibility_time_estimate(
         CaregiverResponsibility.id == responsibility_id,
         CaregiverResponsibility.person_id == person_id,
         or_(
+            or_(
             CaregiverResponsibility.caregiver_id == profile.id,
+            and_(
+                CaregiverResponsibility.is_joint.is_(True),
+                CaregiverResponsibility.joint_with_caregiver_id == profile.id,
+            ),
+        ),
             and_(
                 CaregiverResponsibility.is_joint.is_(True),
                 CaregiverResponsibility.joint_with_caregiver_id == profile.id,
@@ -1392,7 +1410,13 @@ def get_caregiver_capacity_intelligence(request: Request, db: Session = Depends(
     if caregiver_profile is not None:
         responsibility_rows = db.query(CaregiverResponsibility).filter(
             CaregiverResponsibility.person_id == person_id,
-            CaregiverResponsibility.caregiver_id == caregiver_profile.id,
+            or_(
+                CaregiverResponsibility.caregiver_id == caregiver_profile.id,
+                and_(
+                    CaregiverResponsibility.is_joint.is_(True),
+                    CaregiverResponsibility.joint_with_caregiver_id == caregiver_profile.id,
+                ),
+            ),
             CaregiverResponsibility.status.in_([
                 ResponsibilityStatus.ACTIVE,
                 ResponsibilityStatus.JOINT,
