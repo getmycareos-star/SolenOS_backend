@@ -119,3 +119,11 @@ def test_strategy_engine_returns_multiple_reversible_hypotheses_without_authoriz
     assert all(item["reversible"] is True for item in options)
     assert all(item["production_change_authorized"] is False for item in options)
     assert all(item["tradeoffs"] and item["validation"] for item in options)
+
+
+
+def test_sparse_high_severity_signal_is_not_automatically_critical():
+    sparse = assess_aggregate(_aggregate("api_write_failed", event_count=5, people=5))
+    broad = assess_aggregate(_aggregate("api_write_failed", event_count=40, people=20))
+    assert sparse["priority_band"] == "high"
+    assert broad["priority_band"] == "critical"
