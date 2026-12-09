@@ -24,6 +24,7 @@ from app.services.lcr_context import _document_extraction_metadata, _apply_text_
 from app.api.collaboration import _lcr_retrieval_incomplete_notice
 import app.api.care_continuity as care_continuity_api
 from app.services.retrieval_quality_evaluation import evaluate_retrieval_case
+from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot, dependency_snapshot_covers_source
 from app.services.unified_lcr_retrieval import (
     _conversation_context,
     _temporal_window,
@@ -4234,6 +4235,96 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
             assert second_item["assessment_after_source_change"] is True
             assert second_item["review_required"] is True
             assert second_item["review_reason"] == "dependency_review_not_proven_by_timestamp"
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
+
+
+def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        with Session(bind=connection) as db:
+            base = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+            person = Person(id="snapshot-person", name="Snapshot person")
+            foreign_person = Person(id="snapshot-foreign-person", name="Foreign snapshot person")
+            db.add_all([person, foreign_person])
+            db.flush()
+            caregiver = Caregiver(
+                id="snapshot-caregiver", name="Snapshot reviewer",
+                relationship="family", person_id=person.id,
+            )
+            db.add(caregiver)
+            db.flush()
+            root = CareAssertion(
+                id="snapshot-root", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="source",
+                asserted_value="initial", source_label="Synthetic",
+                assertion_status="accepted", epistemic_state="reported",
+                evidence_ids=[], created_by_caregiver_id=caregiver.id, recorded_at=base,
+            )
+            dependent = CareAssertion(
+                id="snapshot-dependent", person_id=person.id,
+                subject_type="person", subject_id=person.id, field="derived",
+                asserted_value="derived", source_label="Synthetic",
+                assertion_status="accepted", epistemic_state="inferred",
+                evidence_ids=[], created_by_caregiver_id=caregiver.id, recorded_at=base,
+            )
+            foreign = CareAssertion(
+                id="snapshot-foreign-dependent", person_id=foreign_person.id,
+                subject_type="person", subject_id=foreign_person.id, field="foreign",
+                asserted_value="foreign", source_label="Synthetic",
+                assertion_status="accepted", epistemic_state="reported",
+                evidence_ids=[], created_by_caregiver_id=caregiver.id, recorded_at=base,
+            )
+            db.add_all([root, dependent, foreign])
+            db.flush()
+            db.add(EvidenceClaimDependency(
+                id="snapshot-edge", person_id=person.id,
+                claim_id=dependent.id, depends_on_claim_id=root.id,
+                dependency_type="derived_from", rationale="Synthetic dependency",
+                created_by_caregiver_id=caregiver.id,
+            ))
+            db.flush()
+            first = build_claim_dependency_snapshot(db, person.id, dependent.id)
+            assert first["complete"] is True
+            assert first["dependency_count"] == 1
+            assert first["dependencies"][0]["claim_id"] == root.id
+            root_revision = first["dependencies"][0]["revision_number"]
+            assert dependency_snapshot_covers_source(
+                first, root.id, root_revision, root.assertion_status,
+            ) is True
+
+            db.add(CareStateRevision(
+                id="snapshot-root-revision-2", person_id=person.id,
+                target_type="care_assertions", target_id=root.id,
+                revision_number=root_revision + 1, change_kind="updated",
+                before_state='{"asserted_value":"initial"}',
+                after_state='{"asserted_value":"corrected"}',
+                changed_at=base + timedelta(hours=4),
+                changed_by_caregiver_id=caregiver.id,
+            ))
+            db.flush()
+            assert dependency_snapshot_covers_source(
+                first, root.id, root_revision + 1, root.assertion_status,
+            ) is False
+            second = build_claim_dependency_snapshot(db, person.id, dependent.id)
+            assert second["complete"] is True
+            assert dependency_snapshot_covers_source(
+                second, root.id, root_revision + 1, root.assertion_status,
+            ) is True
+
+            db.add(EvidenceClaimDependency(
+                id="snapshot-cross-person-edge", person_id=person.id,
+                claim_id=foreign.id, depends_on_claim_id=root.id,
+                dependency_type="derived_from", rationale="Must invalidate snapshot",
+                created_by_caregiver_id=caregiver.id,
+            ))
+            db.flush()
+            invalid = build_claim_dependency_snapshot(db, person.id, dependent.id)
+            assert invalid["complete"] is False
+            assert invalid["invalid_or_cross_person_edge_count"] == 1
+            assert dependency_snapshot_covers_source(
+                invalid, root.id, root_revision + 1, root.assertion_status,
+            ) is False
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
