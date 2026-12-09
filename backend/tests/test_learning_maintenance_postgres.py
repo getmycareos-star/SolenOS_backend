@@ -885,9 +885,9 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
     plan = {
         "change_class": "software",
         "root_cause_summary": "The save retry boundary loses the original idempotency context.",
-        "affected_components": ["backend/app/services/document_lifecycle.py"],
+        "affected_components": ["backend/app/api/document_lifecycle.py"],
         "implementation_spec": "Preserve the idempotency context across bounded retry attempts and surface terminal failures.",
-        "affected_quality_contracts": ["QG-DOCUMENT-LIFECYCLE-001"],
+        "affected_quality_contracts": ["QG-DOCUMENT-001"],
         "required_test_nodes": [test_node],
         "rollback_plan": "Revert the exact implementation commit and verify document save and retry regression tests.",
     }
