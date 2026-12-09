@@ -54,12 +54,16 @@ class CaregiverAdaptationRevision(Base):
         UniqueConstraint("person_id", "caregiver_id", "version", name="uq_caregiver_adaptation_revision_version"),
         Index("ix_caregiver_adaptation_revisions_scope_time", "person_id", "caregiver_id", "created_at"),
         CheckConstraint("version >= 1", name="ck_caregiver_adaptation_revision_version"),
+        CheckConstraint("preference_version >= 0", name="ck_caregiver_adaptation_revision_preference_version"),
+        CheckConstraint("care_profile_version >= 0", name="ck_caregiver_adaptation_revision_care_profile_version"),
         CheckConstraint("change_source IN ('explicit_preference', 'care_profile_update', 'restore')", name="ck_caregiver_adaptation_revision_source"),
     )
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
     version = Column(Integer, nullable=False)
+    preference_version = Column(Integer, nullable=False, default=0, server_default="0")
+    care_profile_version = Column(Integer, nullable=False, default=0, server_default="0")
     snapshot = Column(JSON, nullable=False)
     change_source = Column(String(32), nullable=False, default="explicit_preference")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
