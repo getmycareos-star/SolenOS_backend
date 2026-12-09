@@ -1900,3 +1900,56 @@ def test_companion_person_understanding_does_not_expose_raw_caregiver_identifier
     assert record["reporter_attributed"] is True
     assert "reported_by" not in record
     assert "caregiver-secret-id" not in str(safe)
+
+
+
+def test_labelled_person_understanding_domain_assignment_benchmark():
+    """Small deterministic contract corpus; not a substitute for caregiver-labelled field data."""
+    cases = [
+        ("physical", {"subject_type": "sleep"}, {"physical_condition"}),
+        ("cognitive", {"field": "cognitive_memory"}, {"cognitive_memory"}),
+        ("behaviour", {"claim_type": "agitation"}, {"mood_behaviour"}),
+        ("mobility", {"event_type": "fall"}, {"mobility"}),
+        ("daily_function", {"assertion_kind": "bathing"}, {"daily_function_independence"}),
+        ("treatment", {"attribute": "medication_refusal"}, {"treatment_health"}),
+        ("lived_experience", {"claim_type": "hobby"}, {"lived_experience"}),
+        ("multi_domain", {"subject_type": "mobility_assistance_required"}, {"mobility", "daily_function_independence"}),
+        ("unknown", {"subject_type": "unmapped_future_category", "subject_id": "sleep"}, set()),
+    ]
+    expected = {record_id: dimensions for record_id, _row, dimensions in cases}
+    evidence = [
+        {"record_id": record_id, **row}
+        for record_id, row, _dimensions in cases
+    ]
+    projection = build_person_understanding_projection(
+        person_id="person-benchmark",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": evidence,
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    actual = {
+        record_id: {
+            dimension
+            for dimension, data in projection["dimensions"].items()
+            for record in data["evidence"]
+            if record["record_id"] == record_id
+        }
+        for record_id, _row, _dimensions in cases
+    }
+    for record_id, expected_dimensions in expected.items():
+        assert actual[record_id] == expected_dimensions, record_id
+    unclassified_ids = {
+        row["record_id"] for row in projection["unclassified_records"]
+    }
+    assert unclassified_ids == {"unknown"}
+    mapped_expected = sum(len(value) for value in expected.values())
+    mapped_actual = sum(len(value) for value in actual.values())
+    assert mapped_actual == mapped_expected
