@@ -1104,8 +1104,22 @@ def report_responsibility_time_estimate(
     ).first()
     if responsibility is None:
         raise HTTPException(status_code=404, detail="The responsibility was not found for this caregiver.")
+    now = datetime.now(timezone.utc)
+    responsibility_status = getattr(responsibility.status, "value", responsibility.status)
+    if responsibility_status not in {
+        ResponsibilityStatus.ACTIVE.value,
+        ResponsibilityStatus.JOINT.value,
+        ResponsibilityStatus.TEMPORARY.value,
+    }:
+        raise HTTPException(status_code=409, detail="Only a current responsibility can receive a time estimate.")
+    if responsibility.effective_start > now or (
+        responsibility.effective_end is not None and responsibility.effective_end <= now
+    ):
+        raise HTTPException(status_code=409, detail="This responsibility is not currently effective.")
     if payload.effective_from is not None and payload.effective_from.tzinfo is None:
         raise HTTPException(status_code=422, detail="Include a time zone for the effective date.")
+    if payload.effective_from is not None and payload.effective_from.astimezone(timezone.utc) < responsibility.effective_start:
+        raise HTTPException(status_code=422, detail="The estimate cannot start before this responsibility began.")
     if payload.effective_from is not None and payload.effective_from > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise HTTPException(status_code=422, detail="A workload estimate cannot be dated in the future.")
     if payload.estimated_minutes_per_occurrence is None and payload.supervision_hours_per_week is None:
