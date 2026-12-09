@@ -167,6 +167,7 @@ The current `improvement-decision-v1` score is an ordinal review-priority aid:
 - Recurrence: `min(20, log2(event_count + 1) × 4)`.
 - Breadth: `min(20, log2(distinct_people + 1) × 4)`.
 - Total is bounded to 0–100 and mapped to low, medium, high or critical review bands.
+- Bands are conservative: low <45, medium 45–69, high 70–89, critical ≥90. A sparse high-severity signal is not automatically called critical.
 
 This is not a failure rate, statistical probability, calibrated risk score, estimate of caregiver harm or proof of product causation. The event denominator is not consistently captured across every workflow. Every assessment therefore records `evidence_quality=limited` and explicitly reports missing attempt denominators, unmeasured caregiver outcomes and unavailable causal attribution. Human corrections/rejections are explicitly flagged as potentially appropriate oversight rather than automatically treated as AI defects.
 
