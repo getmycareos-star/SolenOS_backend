@@ -1330,7 +1330,8 @@
         "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges",
         "backend/tests/test_appointment_workspace_postgres.py::test_postgres_appointment_workspace_create_update_retry_and_isolation",
         "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[generated]",
-        "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[source_only_fallback]"
+        "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[source_only_fallback]",
+        "backend/tests/test_decision_outcome_continuity_postgres.py::test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation"
       ],
       "failure_mode_coverage": {
         "transitive_appointment_handoff_or_workspace_dependency_omitted": [
@@ -1338,7 +1339,8 @@
           "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges",
           "backend/tests/test_appointment_workspace_postgres.py::test_postgres_appointment_workspace_create_update_retry_and_isolation",
           "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[generated]",
-          "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[source_only_fallback]"
+          "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[source_only_fallback]",
+          "backend/tests/test_decision_outcome_continuity_postgres.py::test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation"
         ],
         "descriptive_relationship_mistaken_for_dependency": [
           "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order"
@@ -1365,7 +1367,8 @@
         "A separate governed reviewer action is still required to persist and version downstream reassessment.",
         "The PostgreSQL route integration test and service unit tests have not yet been observed passing in CI.",
         "Appointment workspace create/update now appends explicit appointment and attached-evidence lineage links; PostgreSQL CI must verify the write path.",
-        "Generated handoff source lineage is now persisted for registered source tables; the existing handoff draft integration test asserts a care-fact link."
+        "Generated handoff source lineage is now persisted for registered source tables; the existing handoff draft integration test asserts a care-fact link.",
+        "Decision outcomes now persist a dependency edge to their parent decision in the same transaction; CI must verify the PostgreSQL write path."
       ]
     },
     {
