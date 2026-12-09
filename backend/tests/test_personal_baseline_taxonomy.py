@@ -48,3 +48,11 @@ def test_physical_wellbeing_attributes_are_available_for_personal_baselines():
         "sleep_duration", "night_waking",
     ):
         assert monitoring_dimension_for_subject(attribute) == "physical_condition"
+
+
+
+def test_namespaced_multiword_fields_match_exact_semantic_suffixes():
+    assert monitoring_dimension_for_subject("care_plan.medication_refusal") == "treatment_health"
+    assert monitoring_dimension_for_subject("person_profile.identity_individuality") == "lived_experience"
+    assert monitoring_dimension_for_subject("persons_voice.choice_and_expression") == "lived_experience"
+    assert monitoring_dimensions_for_subject("custom.inactivity") == []
