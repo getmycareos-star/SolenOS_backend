@@ -891,6 +891,15 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
         "required_test_nodes": [test_node],
         "rollback_plan": "Revert the exact implementation commit and verify document save and retry regression tests.",
     }
+    unknown_component = client.post(f"{base}/execution-plan", headers=reviewer, json={
+        **plan, "affected_components": ["backend/app/services/not_a_real_component.py"]
+    })
+    assert unknown_component.status_code == 422
+    unknown_contract = client.post(f"{base}/execution-plan", headers=reviewer, json={
+        **plan, "affected_quality_contracts": ["QG-NOT-A-REAL-CONTRACT"]
+    })
+    assert unknown_contract.status_code == 422
+
     created = client.post(f"{base}/execution-plan", headers=reviewer, json=plan)
     assert created.status_code == 201, created.text
     execution_id = created.json()["id"]
