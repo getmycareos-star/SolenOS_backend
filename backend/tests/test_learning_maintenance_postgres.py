@@ -892,6 +892,18 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
         "required_test_nodes": [test_node],
         "rollback_plan": "Revert the exact implementation commit and verify document save and retry regression tests.",
     }
+    with SessionLocal() as db:
+        stored = db.query(LearningImprovement).filter_by(id=improvement_id).one()
+        original_evidence = stored.verification_evidence
+        stored.verification_evidence = {}
+        db.commit()
+    missing_verified_evidence = client.post(f"{base}/execution-plan", headers=reviewer, json=plan)
+    assert missing_verified_evidence.status_code == 409
+    with SessionLocal() as db:
+        stored = db.query(LearningImprovement).filter_by(id=improvement_id).one()
+        stored.verification_evidence = original_evidence
+        db.commit()
+
     unknown_component = client.post(f"{base}/execution-plan", headers=reviewer, json={
         **plan, "affected_components": ["backend/app/services/not_a_real_component.py"]
     })
