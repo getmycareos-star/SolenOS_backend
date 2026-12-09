@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import and_, or_, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models.learning_system import LearningAggregate, ProductUsageEvent
@@ -151,8 +151,16 @@ def _matched_attempt_metrics(db: Session, aggregate: LearningAggregate) -> dict 
         elapsed_ms,
     ).filter(
         ProductUsageEvent.workflow == aggregate.workflow,
-        ProductUsageEvent.event_name.in_(("workflow_started", "workflow_completed", "save_failed")),
-        ProductUsageEvent.occurred_at >= aggregate.window_start,
+        or_(
+            and_(
+                ProductUsageEvent.event_name == "workflow_started",
+                ProductUsageEvent.occurred_at >= aggregate.window_start - timedelta(minutes=30),
+            ),
+            and_(
+                ProductUsageEvent.event_name.in_(("workflow_completed", "save_failed")),
+                ProductUsageEvent.occurred_at >= aggregate.window_start,
+            ),
+        ),
         ProductUsageEvent.occurred_at <= aggregate.window_end,
         task_name == task_key,
         task_instance.isnot(None),
