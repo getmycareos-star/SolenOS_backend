@@ -2021,6 +2021,12 @@ def test_joint_responsibility_requires_explicit_personal_time_allocation():
         json=base_payload,
     )
     assert missing_allocation.status_code == 422
+    invalid_intensity = client.post(
+        f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates",
+        headers=headers,
+        json={**base_payload, "allocation_percent": 25, "intensity_level": "extreme"},
+    )
+    assert invalid_intensity.status_code == 422
     invalid_allocation = client.post(
         f"/api/v1/caregiver/adaptation/responsibilities/{responsibility_id}/time-estimates",
         headers=headers,
