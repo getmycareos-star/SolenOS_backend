@@ -4142,6 +4142,76 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
             assert queue["impact-dependent-after"]["review_reason"] == "impact_projection_incomplete"
             assert queue["impact-dependent-after"]["assessment_after_source_change"] is True
             assert result["review_required_count"] == 2
+
+            # A later assessment timestamp alone is still insufficient to
+            # prove the changed prerequisite was considered. Verify this on a
+            # separate clean person graph with no invalid edges.
+            second_person = Person(id="impact-second-person", name="Second impact person")
+            db.add(second_person)
+            db.flush()
+            second_caregiver = Caregiver(
+                id="impact-second-caregiver", name="Second reviewer",
+                relationship="family", person_id=second_person.id,
+            )
+            db.add(second_caregiver)
+            db.flush()
+            db.add_all([
+                CareAssertion(
+                    id="impact-second-root", person_id=second_person.id,
+                    subject_type="person", subject_id=second_person.id,
+                    field="source", asserted_value="corrected source",
+                    source_label="Synthetic test", assertion_status="accepted",
+                    epistemic_state="reported", evidence_ids=[],
+                    created_by_caregiver_id=second_caregiver.id, recorded_at=base,
+                ),
+                CareAssertion(
+                    id="impact-second-dependent", person_id=second_person.id,
+                    subject_type="person", subject_id=second_person.id,
+                    field="derived", asserted_value="derived result",
+                    source_label="Synthetic test", assertion_status="accepted",
+                    epistemic_state="inferred", evidence_ids=[],
+                    created_by_caregiver_id=second_caregiver.id, recorded_at=base,
+                ),
+            ])
+            db.flush()
+            db.add(EvidenceClaimDependency(
+                id="impact-second-edge", person_id=second_person.id,
+                claim_id="impact-second-dependent",
+                depends_on_claim_id="impact-second-root",
+                dependency_type="derived_from", rationale="Synthetic prerequisite",
+                created_by_caregiver_id=second_caregiver.id,
+            ))
+            db.add(CareStateRevision(
+                id="impact-second-root-revision", person_id=second_person.id,
+                target_type="care_assertions", target_id="impact-second-root",
+                revision_number=2, change_kind="updated",
+                before_state='{"asserted_value":"before"}',
+                after_state='{"asserted_value":"after"}',
+                changed_at=base + timedelta(hours=4),
+                changed_by_caregiver_id=second_caregiver.id,
+            ))
+            db.add(EvidenceClaimAssessment(
+                id="impact-second-assessment", person_id=second_person.id,
+                claim_id="impact-second-dependent", claim_version=1,
+                status="supported", rationale="Timestamp is after source change only",
+                policy_version="test-v1", evidence_links=[],
+                reviewed_by_caregiver_id=second_caregiver.id,
+                created_at=base + timedelta(hours=5),
+            ))
+            db.commit()
+            monkeypatch.setattr(
+                care_continuity_api,
+                "_scoped_identity",
+                lambda request, session: (second_person.id, second_caregiver.id),
+            )
+            complete_projection = care_continuity_api.get_claim_downstream_impact(
+                "impact-second-root", None, db,
+            )
+            second_item = complete_projection["review_queue"][0]
+            assert complete_projection["impact_complete"] is True
+            assert second_item["assessment_after_source_change"] is True
+            assert second_item["review_required"] is True
+            assert second_item["review_reason"] == "dependency_review_not_proven_by_timestamp"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
