@@ -80,4 +80,14 @@ The retrieval evaluator in `app.services.retrieval_quality_evaluation` scores an
 
 A case can require complete candidate scans for specified source families and declare records that must never be represented as current. A partial, failed or unsearchable required source fails the coverage gate; a declared blocked/superseded record marked current fails the currentness gate. The evaluator returns metrics and failure codes only; callers should not persist raw caregiver queries or care payloads in benchmark reports.
 
-This is an evaluation primitive, not proof of better retrieval. The benchmark corpus, PostgreSQL execution against the real `build_lcr_context` service, exact-main automation and a measured baseline are still required before a retrieval improvement can be claimed.
+This is an evaluation primitive, not proof of better retrieval. Two PostgreSQL-backed retrieval scenarios now invoke it against actual `build_lcr_context` output; a larger adversarial golden corpus and measured before/after baseline are still required before a retrieval improvement can be claimed.
+
+## Downstream correction impact
+
+The read-only endpoint `GET /care-continuity/claims/{claim_id}/downstream-impact` builds a bounded reverse traversal of declared `EvidenceClaimDependency` edges. It returns the transitive dependent-claim review queue, the latest persisted assessment metadata, and explicit reasons for review. It does not change accepted claims or append an assessment automatically.
+
+The projection is person-scoped at both edge and endpoint level. Any edge whose endpoints do not both resolve inside the authenticated person's claims is excluded, counted as an integrity failure, and makes the impact set incomplete. Cycles, edge limits, node limits, and depth limits likewise prevent a complete-impact claim. When impact is incomplete, every discovered dependent is queued.
+
+A downstream assessment timestamp after the source correction is not treated as proof that the reviewer considered that correction. Until an assessment stores an explicit dependency snapshot/version vector, every discovered dependent remains in the review queue.
+
+Current limitation: this endpoint covers declared claim-to-claim dependencies only. Appointments, handoffs, care decisions, and generated summaries are not considered covered unless explicit typed dependency links are added and validated. No semantic dependency is inferred from proximity or matching text.
