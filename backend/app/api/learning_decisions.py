@@ -177,8 +177,8 @@ def create_proposal_from_decision(
     if (
         int(snapshot.get("event_count", -1)) != aggregate.event_count
         or int(snapshot.get("distinct_people", -1)) != aggregate.distinct_people
-        or snapshot.get("window_start") != aggregate.window_start.isoformat()
-        or snapshot.get("window_end") != aggregate.window_end.isoformat()
+        or snapshot.get("window_start") != aggregate.window_start.date().isoformat()
+        or snapshot.get("window_end") != aggregate.window_end.date().isoformat()
         or decision.population_digest != aggregate.subject_population_digest
     ):
         raise HTTPException(status_code=409, detail="The evidence population changed; reassess before proposing an intervention.")
