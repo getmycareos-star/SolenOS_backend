@@ -151,6 +151,19 @@ def test_run_all_maintenance_runs_aggregation_after_successful_retention(monkeyp
     assert [result["status"] for result in results] == ["succeeded", "succeeded"]
 
 
+@pytest.mark.parametrize("job", ["retention", "aggregation"])
+def test_job_rechecks_activation_under_lock_before_writing_a_run(monkeypatch, job):
+    monkeypatch.setattr(maint, "maintenance_runtime_ready", lambda: False)
+    monkeypatch.setattr(maint, "aggregation_runtime_ready", lambda: False)
+    with SessionLocal() as db:
+        before = db.query(LearningMaintenanceRun).count()
+    result = maint.run_maintenance_job(job, trigger="activation-race-regression", enforce_activation=True)
+    with SessionLocal() as db:
+        after = db.query(LearningMaintenanceRun).count()
+    assert result["status"] == "blocked_not_ready"
+    assert before == after
+
+
 # ---------------- retention ----------------
 
 def test_retention_boundaries_are_exact_and_rerun_is_idempotent():
