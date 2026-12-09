@@ -533,7 +533,9 @@
         "canonical_dimension_mapping_regression",
         "personhood_only_evidence_misreported_as_no_understanding",
         "namespaced_semantic_fields_left_unclassified_or_substring_false_positive",
-        "companion_loses_person_voice_currentness_and_wording_status"
+        "companion_loses_person_voice_currentness_and_wording_status",
+        "source_withdrawal_does_not_invalidate_pue_dependency",
+        "late_arriving_evidence_does_not_refresh_pue_dependency"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -677,6 +679,12 @@
         ],
         "companion_loses_person_voice_currentness_and_wording_status": [
           "backend/tests/test_person_understanding.py::test_companion_safe_person_voice_keeps_historical_and_ai_interpretation_labels"
+        ],
+        "source_withdrawal_does_not_invalidate_pue_dependency": [
+          "backend/tests/test_functional_independence_postgres.py::test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr_slice"
+        ],
+        "late_arriving_evidence_does_not_refresh_pue_dependency": [
+          "backend/tests/test_functional_independence_postgres.py::test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr_slice"
         ]
       },
       "uncovered_failure_modes": []
