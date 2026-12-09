@@ -161,7 +161,10 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         "is_promoted_to_shared": row.get("is_promoted_to_shared"),
         "promoted_at": row.get("promoted_at"),
         "promoted_by_caregiver_id": row.get("promoted_by_caregiver_id"),
+        # Keep reporter identity internal for distinct-source counting. The
+        # caregiver API exposes attribution presence, never raw caregiver IDs.
         "reported_by": row.get("reported_by") or row.get("recorded_by"),
+        "reporter_attributed": bool(row.get("reported_by") or row.get("recorded_by")),
         "event_time": (
             row.get("event_time") or row.get("first_observed_at")
             or row.get("decided_at") or row.get("observed_at")
