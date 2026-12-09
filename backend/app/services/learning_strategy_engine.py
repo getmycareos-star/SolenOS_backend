@@ -42,6 +42,15 @@ _STRATEGIES = {
         ("language_clarity", "Clarify the confusing interaction", "Caregiver-language changes improve comprehension.", "Test one label or explanation with caregivers before broader redesign.", "Language preferences vary; avoid assuming one wording works for everyone.", "Measure comprehension and task completion, not clicks alone."),
         ("navigation_simplification", "Simplify the affected navigation path", "Reducing navigation ambiguity lowers time and backtracking.", "Remove or rename only the observed confusing step.", "Navigation changes can disrupt learned behavior.", "Measure successful task completion and backtracking."),
     ],
+    "input_quality": [
+        ("validation_clarity", "Clarify the failing validation boundary", "Specific, actionable validation reduces repeated correction.", "Align field rules, error copy and preserved input state.", "Looser validation can admit invalid or ambiguous data.", "Measure correction loops and invalid-write prevention together."),
+    ],
+    "document_review": [
+        ("source_linked_review", "Make document corrections source-linked", "Showing the exact source passage reduces review ambiguity.", "Keep original document text authoritative and require caregiver approval.", "More source detail can increase review time.", "Measure correction accuracy and review time."),
+    ],
+    "human_validation": [
+        ("review_step_audit", "Audit whether the human review step is necessary and usable", "A clearer review boundary improves oversight without assuming review is a defect.", "Map what the reviewer sees, what they decide and what remains uncertain.", "Removing review can reduce safety; preserve approval authority.", "Validate review comprehension and error interception."),
+    ],
     "capability_gap": [
         ("workflow_validation", "Validate the unmet workflow before building a feature", "A small workflow study prevents building a feature for an incorrectly framed need.", "Interview or observe consented caregivers and map the current workaround.", "Research takes time and may not generalize beyond the pilot.", "Require repeated, specific evidence before feature commitment."),
     ],
