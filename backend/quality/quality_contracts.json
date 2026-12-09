@@ -777,7 +777,8 @@
         "unmet_success_criteria_marked_verified",
         "missing_success_metric_marked_verified",
         "potential_impact_claimed_as_observed_harm",
-        "decision_assessment_race_creates_duplicate_decisions"
+        "decision_assessment_race_creates_duplicate_decisions",
+        "execution_plan_references_unknown_component_or_quality_contract"
       ],
       "test_files": [
         "backend/tests/test_continuous_learning_postgres.py",
@@ -938,6 +939,9 @@
         ],
         "decision_assessment_race_creates_duplicate_decisions": [
           "backend/tests/test_learning_maintenance_postgres.py::test_concurrent_decision_assessments_are_serialized_and_idempotent"
+        ],
+        "execution_plan_references_unknown_component_or_quality_contract": [
+          "backend/tests/test_learning_maintenance_postgres.py::test_verified_improvement_requires_separate_execution_and_release_governance"
         ]
       },
       "uncovered_failure_modes": [
