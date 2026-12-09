@@ -975,6 +975,14 @@ def test_verified_improvement_requires_separate_execution_and_release_governance
         "note": "Rollback verification evidence confirms the prior behavior is restored.",
     })
     assert missing_rollback_evidence.status_code == 422
+    same_actor_rollback = client.patch(f"{base}/rollback", headers=reviewer, json={
+        "status": "verified",
+        "note": "Rollback verification evidence confirms the prior behavior is restored.",
+        "evidence": {**evidence, "commit_sha": "c" * 40, "workflow_run_id": 123456790},
+    })
+    assert same_actor_rollback.status_code == 409
+
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "independent-rollback-verifier")
     same_commit_rollback = client.patch(f"{base}/rollback", headers=reviewer, json={
         "status": "verified",
         "note": "Rollback verification evidence confirms the prior behavior is restored.",
