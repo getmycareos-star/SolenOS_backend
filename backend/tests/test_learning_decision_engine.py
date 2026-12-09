@@ -107,3 +107,15 @@ def test_ai_correction_is_not_misreported_as_measured_caregiver_harm():
     impact = assess_product_impact("ai_suggestion_corrected", "companion", 9, 5)
     assert impact["caregiver_burden_evidence"] == "not_directly_observed"
     assert impact["measured_caregiver_impact"] is False
+
+
+
+def test_strategy_engine_returns_multiple_reversible_hypotheses_without_authorizing_changes():
+    result = assess_aggregate(_aggregate("api_write_failed"))
+    options = result["strategy_options"]
+    assert len(options) >= 2
+    assert len({item["strategy_id"] for item in options}) == len(options)
+    assert all(item["requires_human_approval"] is True for item in options)
+    assert all(item["reversible"] is True for item in options)
+    assert all(item["production_change_authorized"] is False for item in options)
+    assert all(item["tradeoffs"] and item["validation"] for item in options)
