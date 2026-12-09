@@ -1140,7 +1140,7 @@ def get_appointment_coverage_coordination(request: Request, db: Session = Depend
                 handoff.to_caregiver_id == current_profile.id
                 and status == "accepted"
                 and not handoff.is_completed
-                and (handoff.effective_time is None or handoff.effective_time <= now + timedelta(minutes=15))
+                and (handoff.effective_time is None or handoff.effective_time <= now + timedelta(minutes=5))
             ),
         })
     items = []
