@@ -616,11 +616,12 @@
         ],
         "truncated_behavioural_history_misrepresented_as_complete": [
           "backend/tests/test_person_understanding.py::test_behavioral_source_truncation_makes_mood_dimension_and_projection_partial"
+        ],
+        "pending_baseline_promoted_without_review": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_composes_seven_dimensions_without_guessing_unknown_subjects"
         ]
       },
-      "uncovered_failure_modes": [
-        "pending_baseline_promoted_without_review"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-QUALITY-GATE-001",
