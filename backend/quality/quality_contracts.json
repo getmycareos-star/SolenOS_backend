@@ -539,7 +539,8 @@
         "retrieval_clock_noise_invalidates_dependency_fingerprint",
         "foreign_top_level_projection_leak",
         "ai_interpretation_reappears_as_generic_evidence_content",
-        "unreviewed_ai_voice_inference_counts_as_accepted_personhood"
+        "unreviewed_ai_voice_inference_counts_as_accepted_personhood",
+        "evidence_bounded_behavioural_source_without_coverage_treated_as_complete"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -706,6 +707,9 @@
         ],
         "unreviewed_ai_voice_inference_counts_as_accepted_personhood": [
           "backend/tests/test_person_understanding.py::test_ai_person_voice_interpretation_alone_does_not_establish_person_understanding"
+        ],
+        "evidence_bounded_behavioural_source_without_coverage_treated_as_complete": [
+          "backend/tests/test_person_understanding.py::test_unavailable_behavioural_source_prevents_available_person_understanding"
         ]
       },
       "uncovered_failure_modes": []
