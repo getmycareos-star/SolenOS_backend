@@ -27,6 +27,7 @@ from app.models.improvement_training_example import ImprovementTrainingExample
 from app.models.learning_decision import LearningDecision
 from app.models.privacy_delivery import AuditLogEvent
 from app.services import learning_maintenance as maint
+from app.services.learning_maintenance import recompute_learning_aggregates
 from app.services.learning_decision_engine import assess_learning_decisions
 from app.services.learning_deidentification import screen_feedback_detail
 
@@ -1023,7 +1024,7 @@ def test_decision_layer_assesses_ranks_and_converts_accepted_decision_to_proposa
 
     assessed = client.post("/api/v1/learning/decisions/assess", headers=reviewer)
     assert assessed.status_code == 200, assessed.text
-    assert assessed.json()["created"] == 1
+    assert assessed.json()["created"] == 0  # scheduled aggregation already created the candidate
     listed = client.get("/api/v1/learning/decisions", headers=reviewer)
     assert listed.status_code == 200, listed.text
     decision = listed.json()["decisions"][0]
@@ -1125,7 +1126,9 @@ def test_decision_proposal_is_blocked_when_population_digest_changes_without_cou
 def test_concurrent_decision_assessments_are_serialized_and_idempotent():
     client = TestClient(app)
     _seed_people(client, 6, workflow="documents", name="api_write_failed")
-    assert maint.run_maintenance_job("aggregation", trigger="test")["status"] == "succeeded"
+    with SessionLocal() as db:
+        recompute_learning_aggregates(db)
+        db.commit()
 
     def assess_once():
         with SessionLocal() as db:
