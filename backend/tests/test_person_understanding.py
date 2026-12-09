@@ -2031,9 +2031,11 @@ def test_personhood_only_evidence_is_not_reported_as_no_understanding():
     assert projection["status"] == "available"
     assert projection["quality"]["personhood_record_count"] == 1
     assert projection["personhood"]["identity_and_individuality"][0]["record_id"] == "identity-only"
+    assert projection["dimensions"]["lived_experience"]["status"] == "available"
     assert all(
         dimension["status"] == "unknown"
-        for dimension in projection["dimensions"].values()
+        for name, dimension in projection["dimensions"].items()
+        if name != "lived_experience"
     )
 
 
