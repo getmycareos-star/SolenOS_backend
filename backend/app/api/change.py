@@ -2316,7 +2316,7 @@ def record_cide_outcome(
     session = _require_person_scope(request, db, person_id)
     decisions, outcomes = _cide_tables(db)
     decision_row = db.execute(select(
-        decisions.c.id, decisions.c.classification,
+        decisions.c.id, decisions.c.classification, decisions.c.evidence_ids,
     ).where(
         decisions.c.id == decision_id,
         decisions.c.person_id == person_id,
@@ -2406,10 +2406,18 @@ def record_cide_outcome(
                 status_code=422,
                 detail="Add a short explanation for this decision update.",
             )
-        if payload.event_type in {"decision_partially_resolved", "decision_resolved"} and not (evidence_ids or event_ids):
+        if payload.event_type in {"decision_partially_resolved", "decision_resolved"} and not evidence_ids:
             raise HTTPException(
                 status_code=422,
-                detail="Link at least one saved care record before marking a decision resolved or partly resolved.",
+                detail="Link at least one saved supporting note or document before marking a decision resolved or partly resolved.",
+            )
+        decision_evidence_ids = {
+            str(value) for value in (decision_row.evidence_ids or []) if value
+        }
+        if set(evidence_ids) - decision_evidence_ids:
+            raise HTTPException(
+                status_code=422,
+                detail="A decision update can only use evidence already linked to that decision. Reconcile new care information first.",
             )
         lifecycle_rows = db.execute(select(
             outcomes.c.cide_event_type, outcomes.c.outcome_status,
