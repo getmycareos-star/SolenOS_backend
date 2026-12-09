@@ -128,6 +128,26 @@ def test_task_elapsed_time_property_is_allowlisted_and_bounded():
     rejected = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": [invalid]})
     assert rejected.status_code == 422
 
+    boolean_duration = {
+        **terminal,
+        "idempotency_key": uuid.uuid4().hex,
+        "properties": {**terminal["properties"], "task_elapsed_ms": True},
+    }
+    rejected_boolean = client.post(
+        "/api/v1/learning/usage-events", headers=headers, json={"events": [boolean_duration]},
+    )
+    assert rejected_boolean.status_code == 422
+
+    duration_on_start = {
+        **started,
+        "idempotency_key": uuid.uuid4().hex,
+        "properties": {**started["properties"], "task_elapsed_ms": 1000},
+    }
+    rejected_start = client.post(
+        "/api/v1/learning/usage-events", headers=headers, json={"events": [duration_on_start]},
+    )
+    assert rejected_start.status_code == 422
+
 def test_feedback_is_caregiver_scoped_and_withdrawable():
     client = TestClient(app)
     created = _session(client, "Feedback test " + uuid.uuid4().hex[:8])
