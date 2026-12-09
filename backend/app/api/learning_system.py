@@ -4,6 +4,8 @@ import os
 import math
 import re
 import uuid
+import json
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -950,6 +952,28 @@ class ImprovementRollbackInput(BaseModel):
         return value
 
 
+def _validate_execution_plan_references(payload: ImprovementExecutionPlanInput) -> None:
+    """Fail closed when a proposal references nonexistent source files or quality gates."""
+    repository_root = Path(__file__).resolve().parents[3]
+    for component in payload.affected_components:
+        candidate = (repository_root / component).resolve()
+        if repository_root not in candidate.parents or not candidate.is_file():
+            raise HTTPException(status_code=422, detail=f"Unknown affected repository component: {component}.")
+    registry_path = repository_root / "backend" / "quality" / "quality_contracts.json"
+    try:
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        known_contracts = {
+            item.get("id")
+            for item in registry.get("contracts", [])
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail="The quality-contract registry is unavailable; execution planning is blocked.") from exc
+    unknown = sorted(set(payload.affected_quality_contracts) - known_contracts)
+    if unknown:
+        raise HTTPException(status_code=422, detail="Unknown quality-contract identifiers: " + ", ".join(unknown) + ".")
+
+
 @router.post("/reviewer/improvements/{improvement_id}/execution-plan", status_code=201)
 def create_improvement_execution_plan(
     improvement_id: str,
@@ -974,6 +998,7 @@ def create_improvement_execution_plan(
     }
     if not set(payload.required_test_nodes).issubset(verified_tests):
         raise HTTPException(status_code=422, detail="Every required test node must be included in the verified experiment evidence.")
+    _validate_execution_plan_references(payload)
     values = payload.model_dump()
     values["root_cause_summary"] = _safe_learning_text(values["root_cause_summary"], "Root-cause summary")
     values["implementation_spec"] = _safe_learning_text(values["implementation_spec"], "Implementation specification")
