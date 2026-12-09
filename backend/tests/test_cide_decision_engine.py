@@ -108,6 +108,21 @@ def test_cide_decision_lifecycle_projection_does_not_treat_action_completion_as_
 
 
 
+def test_cide_outcome_evidence_must_remain_eligible_after_decision_creation():
+    from app.api.change import _cide_ineligible_outcome_evidence_ids
+
+    lookup = {
+        "eligible": {"eligible": True},
+        "retired": {"eligible": False, "retired": True},
+        "review_blocked": {"eligible": False, "review_blocked": True},
+        "inference_blocked": {"eligible": False, "epistemic_blocked": True},
+    }
+    assert _cide_ineligible_outcome_evidence_ids(
+        ["eligible", "retired", "review_blocked", "inference_blocked"], lookup,
+    ) == ["inference_blocked", "retired", "review_blocked"]
+    assert _cide_ineligible_outcome_evidence_ids(["missing"], lookup) == ["missing"]
+
+
 def test_cide_lifecycle_transition_state_machine_rejects_duplicate_close_and_reopen():
     from app.api.change import _cide_lifecycle_transition_error
 
