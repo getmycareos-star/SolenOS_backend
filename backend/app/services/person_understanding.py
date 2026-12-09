@@ -6,6 +6,8 @@ evidence of stability.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from app.core.personal_baseline_taxonomy import (
@@ -147,6 +149,14 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         )[:500],
         "interpretation_limit": row.get("interpretation_limit"),
     }
+
+
+def _component_sha256(value: Any) -> str:
+    """Fingerprint a retrieved component without copying its care content."""
+    encoded = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def build_person_understanding_projection(
@@ -401,6 +411,33 @@ def build_person_understanding_projection(
     source_snapshot = historical.get("reproducibility")
     if not isinstance(source_snapshot, dict):
         source_snapshot = {}
+    historical_source_manifest = source_snapshot.get("source_manifest")
+    if not isinstance(historical_source_manifest, dict):
+        historical_source_manifest = {}
+    # This is an ephemeral version vector for this exact retrieval, not a
+    # persisted immutable history snapshot. Hashes let consumers compare runs
+    # without exposing source text or pretending omitted history was captured.
+    dependency_sources = {
+        str(source_name): {
+            "status": source.get("status"),
+            "record_count": source.get("record_count"),
+            "sha256": source.get("sha256"),
+        }
+        for source_name, source in sorted(historical_source_manifest.items())
+        if isinstance(source, dict)
+    }
+    dependency_version_vector = {
+        "person_understanding_engine": ENGINE_VERSION,
+        "historical_algorithm": source_snapshot.get("algorithm_version"),
+        "historical_source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
+        "functional_algorithm": functional.get("version"),
+        "functional_input_sha256": _component_sha256(functional),
+        "wellbeing_algorithm": wellbeing.get("version"),
+        "wellbeing_input_sha256": _component_sha256(wellbeing),
+        "behavioural_algorithm": behavioural.get("version"),
+        "behavioural_input_sha256": _component_sha256(behavioural),
+    }
+    dependency_snapshot_sha256 = _component_sha256(dependency_version_vector)
     wellbeing_retrieval_complete = (
         wellbeing.get("status") == "available"
         and wellbeing.get("history_complete") is True
@@ -422,6 +459,20 @@ def build_person_understanding_projection(
         "person_id": str(person_id),
         "status": global_status,
         "source_snapshot_sha256": source_snapshot.get("source_snapshot_sha256"),
+        "dependency_manifest": {
+            "snapshot_kind": "ephemeral_retrieval_version_vector",
+            "status": (
+                "complete" if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+                else "partial"
+            ),
+            "dependency_snapshot_sha256": dependency_snapshot_sha256,
+            "version_vector": dependency_version_vector,
+            "historical_sources": dependency_sources,
+            "interpretation_limit": (
+                "This fingerprint identifies the inputs used for this projection run. "
+                "It is not a persisted historical snapshot and cannot reconstruct omitted source history."
+            ),
+        },
         "historical_understanding_status": historical.get("retrieval_status", "unavailable"),
         "behavioural_understanding_status": behavioural.get("status", "unavailable"),
         "dimensions": dimensions,
