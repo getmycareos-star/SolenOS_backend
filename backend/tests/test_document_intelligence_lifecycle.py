@@ -202,6 +202,13 @@ def test_exact_duplicate_documents_reuse_one_accepted_lcr_assertion(monkeypatch)
             for item in before_review_situation.json()["active_care_situation"]["observations"]
         )
 
+        unconfirmed_review = client.post(
+            f"/api/v1/documents/intelligence/{analysis_ids[0]}/review",
+            headers=auth,
+            json={**review_payload(analysis_ids[0], 0, "accept"), "understanding_confirmed": False},
+        )
+        assert unconfirmed_review.status_code == 409, unconfirmed_review.text
+
         first_review = client.post(
             f"/api/v1/documents/intelligence/{analysis_ids[0]}/review",
             headers=auth,
