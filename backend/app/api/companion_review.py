@@ -20,7 +20,11 @@ from app.models.care import CareEvent, Evidence
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput, QwenSafetyEvaluation
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion
-from app.models.cuaf import CuafInteraction, CuafAuditEvent
+from app.models.cuaf import CuafInteraction, CuafAuditEvent, CuafInterpretation, CuafActionProposal
+from app.services.cuaf import (
+    CUAF_POLICY_VERSION, create_action_proposal, decide_action,
+    execute_approved_action,
+)
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
@@ -328,6 +332,19 @@ def create_companion_care_update_from_message(
             detail="Confirm that SolenOS understood the original message before saving it as a care report.",
         )
 
+    cuaf_action = create_action_proposal(
+        db, interaction=cuaf_interaction, person_id=person_id, caregiver_id=caregiver_id,
+        operation="lcr.assertion.create",
+        payload={
+            "target": "care_assertion",
+            "source_message_id": str(source_message.id),
+            "source_text": exact_text,
+            "asserted_value": exact_text,
+            "information_status": "caregiver_reported_pending_review",
+        },
+        idempotency_key="companion-care-report:" + str(source_message.id),
+    )
+
     existing = db.query(AIOutputLCRProposal).filter(
         AIOutputLCRProposal.person_id == person_id,
         AIOutputLCRProposal.caregiver_id == caregiver_id,
@@ -337,6 +354,14 @@ def create_companion_care_update_from_message(
         AIOutputLCRProposal.proposal_version == 1,
     ).first()
     if existing is not None:
+        existing_change = dict(existing.proposed_change_json or {})
+        if not existing_change.get("cuaf_interaction_id") or not existing_change.get("cuaf_action_proposal_id"):
+            existing_change["cuaf_interaction_id"] = cuaf_interaction.id
+            existing_change["cuaf_action_proposal_id"] = cuaf_action.id
+            existing.proposed_change_json = existing_change
+            db.add(existing)
+            db.commit()
+            db.refresh(existing)
         return {"proposal": _proposal_json(existing), "idempotent_replay": True}
 
     proposal = AIOutputLCRProposal(
@@ -355,6 +380,7 @@ def create_companion_care_update_from_message(
             "source_message_id": str(source_message.id),
             "source_conversation_id": str(session.id),
             "cuaf_interaction_id": cuaf_interaction.id,
+            "cuaf_action_proposal_id": cuaf_action.id,
             "information_status": "caregiver_reported_pending_review",
             "model_generated_paraphrase_used": False,
         },
@@ -544,6 +570,38 @@ def review_companion_care_update(
     if not isinstance(source_quote, str) or source_quote not in source_message.content:
         raise HTTPException(status_code=409, detail="The proposal no longer has valid source grounding")
 
+    cuaf_interaction_id = original.get("cuaf_interaction_id")
+    cuaf_interaction_row = None
+    if cuaf_interaction_id:
+        cuaf_interaction_row = db.query(CuafInteraction).filter(
+            CuafInteraction.id == cuaf_interaction_id,
+            CuafInteraction.person_id == person_id,
+            CuafInteraction.caregiver_id == caregiver_id,
+        ).with_for_update().first()
+        if cuaf_interaction_row is None or cuaf_interaction_row.state != "understood_confirmed":
+            raise HTTPException(status_code=409, detail="The caregiver understanding confirmation is no longer valid.")
+    cuaf_action_id = original.get("cuaf_action_proposal_id")
+    cuaf_action_row = None
+    if cuaf_action_id:
+        cuaf_action_row = db.query(CuafActionProposal).filter(
+            CuafActionProposal.id == cuaf_action_id,
+            CuafActionProposal.person_id == person_id,
+            CuafActionProposal.caregiver_id == caregiver_id,
+        ).with_for_update().first()
+        if cuaf_action_row is None:
+            raise HTTPException(status_code=409, detail="The governed action proposal is unavailable.")
+        expected_value = (original.get("asserted_value") or "").strip()
+        action_payload = cuaf_action_row.payload if isinstance(cuaf_action_row.payload, dict) else {}
+        if action_payload.get("asserted_value") != expected_value:
+            raise HTTPException(status_code=409, detail="The action no longer matches the caregiver-reviewed wording.")
+        decide_action(
+            db, proposal=cuaf_action_row, person_id=person_id, caregiver_id=caregiver_id,
+            decision="approved" if decision == "accept" else "rejected",
+            approved_payload_sha256=cuaf_action_row.payload_sha256,
+            reason="Caregiver approved the exact reviewed report" if decision == "accept"
+                else "Caregiver rejected, withdrew, or replaced the pending report",
+        )
+
     now = datetime.now(timezone.utc)
     assertion_id = None
     corrected_proposal = None
@@ -592,11 +650,61 @@ def review_companion_care_update(
                 "idempotent_replay": True,
             }
         proposal.status = "corrected"
+        # A caregiver-authored correction is a new interpretation revision.
+        # It is separately confirmed as caregiver-authored, then receives its
+        # own action proposal and approval fingerprint.
+        corrected_interaction = CuafInteraction(
+            person_id=person_id, caregiver_id=caregiver_id, channel="companion",
+            source_text=source_message.content, intent="correct_care_report",
+            subject_id=person_id, understanding_status="confirmed",
+            state="understood_confirmed", confirmed_at=now, version=1,
+        )
+        db.add(corrected_interaction)
+        db.flush()
+        corrected_interpretation = CuafInterpretation(
+            interaction_id=corrected_interaction.id, person_id=person_id,
+            caregiver_id=caregiver_id, revision=1,
+            interpretation={
+                "summary": "The caregiver corrected the proposed report to this exact wording.",
+                "original_statement": source_message.content,
+                "corrected_statement": corrected,
+                "correction_context": context or None,
+                "source": "caregiver_authored_correction",
+            },
+            understanding_status="understood", ambiguity_items=[],
+            missing_context=[], conflicts=[], origin="caregiver_corrected",
+        )
+        db.add(corrected_interpretation)
+        db.flush()
+        corrected_interaction.current_interpretation_id = corrected_interpretation.id
+        corrected_action = create_action_proposal(
+            db, interaction=corrected_interaction, person_id=person_id, caregiver_id=caregiver_id,
+            operation="lcr.assertion.create",
+            payload={
+                "target": "care_assertion",
+                "source_message_id": str(source_message.id),
+                "source_text": source_message.content,
+                "asserted_value": corrected,
+                "correction_context": context or None,
+                "information_status": "caregiver_corrected_pending_review",
+            },
+            idempotency_key="companion-care-report-correction:" + str(source_message.id) + ":" + str(int(proposal.proposal_version or 1) + 1),
+        )
+        db.add(CuafAuditEvent(
+            person_id=person_id, caregiver_id=caregiver_id,
+            interaction_id=corrected_interaction.id,
+            event_type="understanding.caregiver_authored_correction",
+            outcome="understood_confirmed",
+            policy_version=CUAF_POLICY_VERSION,
+            details={"supersedes_companion_proposal_id": proposal.id, "interpretation_revision": 1},
+        ))
         corrected_proposal = AIOutputLCRProposal(
             id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
             proposal_type="companion_care_observation",
             proposed_change_json={
                 **original,
+                "cuaf_interaction_id": corrected_interaction.id,
+                "cuaf_action_proposal_id": corrected_action.id,
                 "asserted_value": corrected,
                 "correction_text": corrected,
                 "correction_context": context or None,
@@ -734,6 +842,27 @@ def review_companion_care_update(
                 status_code=503,
                 detail="Care-continuity reconciliation failed; the Companion review was not committed. Retry the review.",
             ) from exc
+    if decision == "accept" and cuaf_action_row is not None:
+        db.flush()
+        persisted_assertion = db.query(CareAssertion.id).filter(
+            CareAssertion.id == assertion_id,
+            CareAssertion.person_id == person_id,
+        ).first()
+        if persisted_assertion is None:
+            raise HTTPException(status_code=503, detail="The approved care report could not be verified in the Care Record.")
+        cuaf_execution = execute_approved_action(
+            db, proposal=cuaf_action_row,
+            authorization=db.query(__import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization).filter(
+                __import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization.proposal_id == cuaf_action_row.id,
+                __import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization.decision == "approved",
+            ).order_by(__import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization.decision_version.desc()).first(),
+            person_id=person_id, caregiver_id=caregiver_id,
+            idempotency_key="companion-care-report-execution:" + str(source_message.id) + ":" + str(proposal.proposal_version),
+            handler=lambda _payload: {"assertion_id": assertion_id, "verified": True},
+        )
+        if cuaf_execution.status != "verified":
+            raise HTTPException(status_code=503, detail="The approved action did not reach verified completion.")
+
     try:
         db.commit()
     except Exception as exc:
