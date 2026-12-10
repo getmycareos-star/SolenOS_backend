@@ -1628,6 +1628,22 @@ def approve_handoff_draft(
             "model_context_omitted_source_count": len(omitted_model_sources),
         },
     ))
+    db.add(CuafAuditEvent(
+        person_id=person_id, caregiver_id=caregiver_id,
+        event_type="handoff.share_authorization",
+        outcome="approved_for_sharing",
+        policy_version=CUAF_POLICY_VERSION,
+        details={
+            "draft_id": draft.id,
+            "revision_number": draft.revision_number,
+            "content_sha256": content_hash,
+            "audience": draft.audience,
+            "recipient_count": len(recipients),
+            "scope": sorted(scope),
+            "reviewed_source_count": len(reviewed_source_refs),
+            "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
+        },
+    ))
     try:
         db.commit()
         db.refresh(draft)
