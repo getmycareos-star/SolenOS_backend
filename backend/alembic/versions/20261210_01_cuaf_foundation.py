@@ -169,6 +169,149 @@ def upgrade():
         if name not in existing:
             op.create_index(name, table, columns)
 
+    # Defense in depth: every CUAF row is scoped to the verified transaction
+    # identity. API filters and SCAL checks remain mandatory as well.
+    scoped_tables = (
+        "cuaf_interactions", "cuaf_interpretations", "cuaf_clarifications",
+        "cuaf_action_proposals", "cuaf_authorizations", "cuaf_permission_grants",
+        "cuaf_execution_records",
+    )
+    for table in scoped_tables:
+        bind.execute(sa.text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
+        bind.execute(sa.text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
+        policy = table + "_scope_policy"
+        bind.execute(sa.text(f"DROP POLICY IF EXISTS {policy} ON {table}"))
+        bind.execute(sa.text(f"""
+            CREATE POLICY {policy} ON {table}
+            USING (
+                person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+            WITH CHECK (
+                person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+        """))
+
+    # Audit events may be attributed to a caregiver or to a system actor.
+    # Caregiver-attributed events remain private to that caregiver session.
+    bind.execute(sa.text("ALTER TABLE cuaf_audit_events ENABLE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("ALTER TABLE cuaf_audit_events FORCE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("DROP POLICY IF EXISTS cuaf_audit_events_scope_policy ON cuaf_audit_events"))
+    bind.execute(sa.text("""
+        CREATE POLICY cuaf_audit_events_scope_policy ON cuaf_audit_events
+        USING (
+            person_id = NULLIF(current_setting('app.current_person_id', true), '')
+            AND (
+                caregiver_id IS NULL
+                OR caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+        )
+        WITH CHECK (
+            person_id = NULLIF(current_setting('app.current_person_id', true), '')
+            AND (
+                caregiver_id IS NULL
+                OR caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+        )
+    """))
+
+    # Protect immutable source, interpretation, authorization and execution
+    # evidence even if a future route bypasses the ORM's append-only listener.
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION reject_cuaf_immutable_update()
+        RETURNS trigger AS $cuaf$
+        BEGIN
+            RAISE EXCEPTION 'CUAF table % is append-only', TG_TABLE_NAME;
+        END;
+        $cuaf$ LANGUAGE plpgsql
+    """))
+    for table in (
+        "cuaf_interpretations", "cuaf_authorizations",
+        "cuaf_execution_records", "cuaf_audit_events",
+    ):
+        trigger = "trg_" + table + "_no_update"
+        bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {trigger} ON {table}"))
+        bind.execute(sa.text(f"""
+            CREATE TRIGGER {trigger}
+            BEFORE UPDATE ON {table}
+            FOR EACH ROW EXECUTE FUNCTION reject_cuaf_immutable_update()
+        """))
+
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION protect_cuaf_interaction_source()
+        RETURNS trigger AS $cuaf$
+        BEGIN
+            IF NEW.person_id IS DISTINCT FROM OLD.person_id
+               OR NEW.caregiver_id IS DISTINCT FROM OLD.caregiver_id
+               OR NEW.channel IS DISTINCT FROM OLD.channel
+               OR NEW.source_text IS DISTINCT FROM OLD.source_text
+               OR NEW.intent IS DISTINCT FROM OLD.intent
+               OR NEW.subject_id IS DISTINCT FROM OLD.subject_id THEN
+                RAISE EXCEPTION 'CUAF original interaction source is immutable';
+            END IF;
+            RETURN NEW;
+        END;
+        $cuaf$ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_interactions_source_immutable ON cuaf_interactions"))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_cuaf_interactions_source_immutable
+        BEFORE UPDATE ON cuaf_interactions
+        FOR EACH ROW EXECUTE FUNCTION protect_cuaf_interaction_source()
+    """))
+
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION protect_cuaf_action_payload()
+        RETURNS trigger AS $cuaf$
+        BEGIN
+            IF NEW.person_id IS DISTINCT FROM OLD.person_id
+               OR NEW.caregiver_id IS DISTINCT FROM OLD.caregiver_id
+               OR NEW.interaction_id IS DISTINCT FROM OLD.interaction_id
+               OR NEW.operation IS DISTINCT FROM OLD.operation
+               OR NEW.payload IS DISTINCT FROM OLD.payload
+               OR NEW.payload_sha256 IS DISTINCT FROM OLD.payload_sha256
+               OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
+               OR NEW.policy_version IS DISTINCT FROM OLD.policy_version THEN
+                RAISE EXCEPTION 'CUAF approved action payload is immutable';
+            END IF;
+            RETURN NEW;
+        END;
+        $cuaf$ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_action_payload_immutable ON cuaf_action_proposals"))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_cuaf_action_payload_immutable
+        BEFORE UPDATE ON cuaf_action_proposals
+        FOR EACH ROW EXECUTE FUNCTION protect_cuaf_action_payload()
+    """))
+
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION protect_cuaf_permission_scope()
+        RETURNS trigger AS $cuaf$
+        BEGIN
+            IF NEW.person_id IS DISTINCT FROM OLD.person_id
+               OR NEW.caregiver_id IS DISTINCT FROM OLD.caregiver_id
+               OR NEW.integration IS DISTINCT FROM OLD.integration
+               OR NEW.capability IS DISTINCT FROM OLD.capability
+               OR NEW.resource_scope IS DISTINCT FROM OLD.resource_scope
+               OR NEW.granted_by_caregiver_id IS DISTINCT FROM OLD.granted_by_caregiver_id
+               OR NEW.granted_at IS DISTINCT FROM OLD.granted_at
+               OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
+               OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL) THEN
+                RAISE EXCEPTION 'CUAF permission scope cannot be changed or reactivated';
+            END IF;
+            RETURN NEW;
+        END;
+        $cuaf$ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_permission_scope_immutable ON cuaf_permission_grants"))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_cuaf_permission_scope_immutable
+        BEFORE UPDATE ON cuaf_permission_grants
+        FOR EACH ROW EXECUTE FUNCTION protect_cuaf_permission_scope()
+    """))
+
 
 def downgrade():
     raise RuntimeError("CUAF authorization and audit history is retained; destructive downgrade is prohibited.")
