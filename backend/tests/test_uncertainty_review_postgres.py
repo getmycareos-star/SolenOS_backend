@@ -105,10 +105,17 @@ def test_accepted_clarification_review_persists_immutable_receipt_on_postgres():
         )
         assert answered.status_code == 200, answered.text
 
-        accepted = client.post(
+        unconfirmed = client.post(
             f"/api/v1/uncertainty/questions/{question_id}/reviews",
             headers=headers,
             json={"decision": "accepted"},
+        )
+        assert unconfirmed.status_code == 409, unconfirmed.text
+
+        accepted = client.post(
+            f"/api/v1/uncertainty/questions/{question_id}/reviews",
+            headers=headers,
+            json={"decision": "accepted", "understanding_confirmed": True},
         )
         assert accepted.status_code == 200, accepted.text
         review = accepted.json()
