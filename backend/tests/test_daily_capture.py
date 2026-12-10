@@ -2210,6 +2210,13 @@ def test_natural_language_daily_entry_projects_only_source_grounded_observations
         # The source-grounded report remains visible as a caregiver report, but
         # an extracted detail becomes a reviewed LCR assertion only after an
         # explicit caregiver decision.
+        unconfirmed = client.post(
+            f"/api/v1/capture/analyses/{analysis.id}/review",
+            headers=headers,
+            json={"candidate_index": 0, "decision": "accept", "expected_source_quote": original_report, "expected_subject": "Mum", "expected_observation": "slept poorly last night"},
+        )
+        assert unconfirmed.status_code == 409, unconfirmed.text
+
         accepted = client.post(
             f"/api/v1/capture/analyses/{analysis.id}/review",
             headers=headers,
