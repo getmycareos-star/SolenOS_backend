@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.cuaf import (
     CuafActionProposal, CuafAuditEvent, CuafAuthorization, CuafClarification,
-    CuafExecutionRecord, CuafInteraction, CuafInterpretation,
+    CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
 )
 
 CUAF_POLICY_VERSION = "cuaf.v1"
@@ -195,7 +195,10 @@ def create_action_proposal(
         if existing.payload_sha256 != fingerprint or existing.operation != operation:
             raise HTTPException(status_code=409, detail="This action key was already used for a different proposal")
         return existing
-    status = "awaiting_approval" if policy["approval"] == "explicit" else "standing_permission_required"
+    status = "awaiting_approval" if policy["approval"] == "explicit" else (
+        "authorized_by_user_action" if policy["approval"] == "user_initiated"
+        else "standing_permission_required"
+    )
     row = CuafActionProposal(
         interaction_id=interaction.id, person_id=person_id, caregiver_id=caregiver_id,
         operation=operation, risk_level=policy["risk"], payload=payload,
@@ -205,6 +208,38 @@ def create_action_proposal(
     )
     db.add(row)
     db.flush()
+
+    if policy["approval"] == "standing_permission":
+        integration = str(payload.get("integration") or "")
+        resource_id = str(payload.get("calendar_id") or "")
+        grant = db.query(CuafPermissionGrant).filter(
+            CuafPermissionGrant.person_id == person_id,
+            CuafPermissionGrant.caregiver_id == caregiver_id,
+            CuafPermissionGrant.integration == integration,
+            CuafPermissionGrant.capability == operation,
+            CuafPermissionGrant.revoked_at.is_(None),
+        ).with_for_update(read=True).order_by(CuafPermissionGrant.granted_at.desc()).first()
+        scope = grant.resource_scope if grant and isinstance(grant.resource_scope, dict) else {}
+        allowed_ids = scope.get("calendar_ids") if isinstance(scope.get("calendar_ids"), list) else []
+        allowed = bool(
+            grant
+            and (grant.expires_at is None or grant.expires_at > utcnow())
+            and resource_id
+            and (scope.get("calendar_id") == resource_id or resource_id in allowed_ids)
+        )
+        if allowed:
+            authorization = CuafAuthorization(
+                proposal_id=row.id, person_id=person_id, caregiver_id=caregiver_id,
+                decision="approved", approved_payload_sha256=fingerprint,
+                decision_version=1, authorization_source="standing_permission",
+                reason=grant.id, expires_at=grant.expires_at,
+            )
+            db.add(authorization)
+            row.status = "approved"
+            status = "approved"
+        else:
+            status = "standing_permission_required"
+
     audit(db, person_id=person_id, caregiver_id=caregiver_id,
           interaction_id=interaction.id, proposal_id=row.id,
           event_type="action.proposed", outcome=status,
@@ -223,8 +258,7 @@ def decide_action(
     if proposal.status != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting explicit approval")
     if proposal.expires_at and proposal.expires_at <= utcnow():
-        proposal.status = "expired"
-        raise HTTPException(status_code=409, detail="This approval request has expired")
+        raise HTTPException(status_code=409, detail="This approval request has expired. Create a fresh proposal before approving it.")
     current_fingerprint = payload_fingerprint(proposal.payload or {})
     if current_fingerprint != proposal.payload_sha256 or approved_payload_sha256 != current_fingerprint:
         raise HTTPException(status_code=409, detail="The proposed action changed. Review the latest version before approving")
@@ -237,6 +271,7 @@ def decide_action(
         decision=decision, approved_payload_sha256=current_fingerprint,
         decision_version=version, authorization_source="explicit",
         reason=reason,
+        expires_at=proposal.expires_at,
     )
     db.add(authorization)
     proposal.status = decision
@@ -260,6 +295,16 @@ def execute_approved_action(
         raise HTTPException(status_code=403, detail="Authorization does not belong to this action")
     if authorization.decision != "approved":
         raise HTTPException(status_code=403, detail="Explicit approval is required")
+    if authorization.expires_at and authorization.expires_at <= utcnow():
+        raise HTTPException(status_code=403, detail="The authorization has expired")
+    if authorization.authorization_source == "standing_permission":
+        grant = db.query(CuafPermissionGrant).filter(
+            CuafPermissionGrant.id == authorization.reason,
+            CuafPermissionGrant.person_id == person_id,
+            CuafPermissionGrant.caregiver_id == caregiver_id,
+        ).with_for_update().first()
+        if grant is None or grant.revoked_at is not None or (grant.expires_at and grant.expires_at <= utcnow()):
+            raise HTTPException(status_code=403, detail="The standing permission is no longer active")
     current_fingerprint = payload_fingerprint(proposal.payload or {})
     if current_fingerprint != proposal.payload_sha256 or current_fingerprint != authorization.approved_payload_sha256:
         raise HTTPException(status_code=409, detail="The approved action has changed")
