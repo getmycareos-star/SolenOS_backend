@@ -33,6 +33,12 @@ OPERATION_POLICIES: dict[str, dict[str, Any]] = {
     "calendar.read": {"risk": "low", "approval": "standing_permission", "standing": True},
     "calendar.import": {"risk": "medium", "approval": "standing_permission", "standing": True},
     "document.upload": {"risk": "low", "approval": "user_initiated", "standing": False},
+    "daily.capture": {"risk": "low", "approval": "user_initiated", "standing": False},
+    "care_event.create": {"risk": "low", "approval": "user_initiated", "standing": False},
+    "document.candidate.accept": {"risk": "high", "approval": "explicit", "standing": False},
+    "handoff.approve": {"risk": "high", "approval": "explicit", "standing": False},
+    "appointment.workspace.save": {"risk": "medium", "approval": "user_initiated", "standing": False},
+    "plugin.execute": {"risk": "high", "approval": "explicit", "standing": False},
 }
 
 UNDERSTANDING_STATES = {
@@ -114,6 +120,10 @@ def confirm_understanding(
         raise HTTPException(status_code=404, detail="Interaction not found")
     if interaction.state in {"rejected", "expired"}:
         raise HTTPException(status_code=409, detail="This interaction can no longer be confirmed")
+    if interaction.state == "understood_confirmed" and confirmed and corrected_interpretation is None:
+        return interaction
+    if interaction.state == "understood_confirmed" and not confirmed and corrected_interpretation is None:
+        raise HTTPException(status_code=409, detail="A confirmed understanding cannot be silently withdrawn; create a correction instead")
     current = db.query(CuafInterpretation).filter(
         CuafInterpretation.id == interaction.current_interpretation_id,
         CuafInterpretation.interaction_id == interaction.id,
@@ -291,8 +301,14 @@ def execute_approved_action(
     """Execute only a registered server handler; caller owns the DB transaction."""
     if proposal.person_id != person_id or proposal.caregiver_id != caregiver_id:
         raise HTTPException(status_code=404, detail="Action proposal not found")
-    if authorization.proposal_id != proposal.id or authorization.person_id != person_id:
+    if (
+        authorization.proposal_id != proposal.id
+        or authorization.person_id != person_id
+        or authorization.caregiver_id != caregiver_id
+    ):
         raise HTTPException(status_code=403, detail="Authorization does not belong to this action")
+    if proposal.status not in {"approved", "authorized_by_user_action"}:
+        raise HTTPException(status_code=409, detail="This action is not in an executable state")
     if authorization.decision != "approved":
         raise HTTPException(status_code=403, detail="Explicit approval is required")
     if authorization.expires_at and authorization.expires_at <= utcnow():
