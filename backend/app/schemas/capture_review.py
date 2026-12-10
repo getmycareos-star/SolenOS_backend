@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 class CaptureCandidateReview(BaseModel):
     candidate_index: int = Field(ge=0)
     decision: Literal["accept", "correct", "reject"]
+    understanding_confirmed: bool = False
     corrected_subject: Optional[str] = Field(default=None, max_length=160)
     corrected_observation: Optional[str] = Field(default=None, max_length=500)
     expected_source_quote: str = Field(max_length=20000)
