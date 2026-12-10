@@ -455,6 +455,7 @@ def test_daily_capture_correction_then_acceptance_creates_source_linked_lcr_asse
         json={
             "candidate_index": 0,
             "decision": "accept",
+            "understanding_confirmed": True,
             "expected_source_quote": "Mum slept badly last night.",
             "expected_subject": "sleep",
             "expected_observation": "Mum slept badly last night.",
