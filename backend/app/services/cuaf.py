@@ -216,6 +216,13 @@ def verify_interaction_context(
                 return ""
             return " ".join(value.casefold().split())
 
+        def safe_time(value: Any) -> str | None:
+            if value is None:
+                return None
+            if hasattr(value, "isoformat"):
+                return value.isoformat()
+            return str(value)[:80]
+
         original = normalize(interaction.source_text)
         exact_matches: list[dict[str, Any]] = []
         potential_conflicts: list[dict[str, Any]] = []
@@ -239,7 +246,7 @@ def verify_interaction_context(
                         exact_matches.append({
                             "source": str(source_name), "record_id": str(record_id) if record_id else None,
                             "matched_field": field_name, "epistemic_status": item.get("epistemic_state") or item.get("epistemic_status"),
-                            "recorded_at": item.get("recorded_at"), "occurred_at": item.get("occurred_at") or item.get("observed_at"),
+                            "recorded_at": safe_time(item.get("recorded_at")), "occurred_at": safe_time(item.get("occurred_at") or item.get("observed_at")),
                         })
                         break
                 if proposed_field and proposed_value is not None:
@@ -254,8 +261,8 @@ def verify_interaction_context(
                     ):
                         potential_conflicts.append({
                             "source": str(source_name), "record_id": str(record_id) if record_id else None,
-                            "field": str(proposed_field), "recorded_at": item.get("recorded_at"),
-                            "occurred_at": item.get("occurred_at") or item.get("observed_at"),
+                            "field": str(proposed_field), "recorded_at": safe_time(item.get("recorded_at")),
+                            "occurred_at": safe_time(item.get("occurred_at") or item.get("observed_at")),
                             "existing_value_sha256": hashlib.sha256(str(existing_value).encode("utf-8")).hexdigest(),
                             "proposed_value_sha256": hashlib.sha256(str(proposed_value).encode("utf-8")).hexdigest(),
                             "interpretation": "potentially_different_value_requires_caregiver_review",
