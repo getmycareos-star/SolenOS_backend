@@ -172,6 +172,10 @@ def confirm_understanding(
         return interaction
     if current.understanding_status != "understood" or current.ambiguity_items or current.missing_context or current.conflicts:
         raise HTTPException(status_code=409, detail="Clarification is required before confirming this interpretation")
+    if interaction.intent in {"save_as_care_note", "correct_care_report"} and interaction.subject_id is None:
+        if not subject_confirmed:
+            raise HTTPException(status_code=409, detail="Confirm that this report concerns the current care recipient before continuing")
+        interaction.subject_id = person_id
     interaction.understanding_status = "confirmed"
     interaction.state = "understood_confirmed"
     interaction.confirmed_at = utcnow()
@@ -329,6 +333,8 @@ def create_action_proposal(
         raise HTTPException(status_code=404, detail="Interaction not found")
     if interaction.state != "understood_confirmed":
         raise HTTPException(status_code=409, detail="Confirm the caregiver's understanding before proposing an action")
+    if operation == "lcr.assertion.create" and not interaction.subject_id:
+        raise HTTPException(status_code=409, detail="The care-record subject must be explicitly confirmed")
     if interaction.context_status not in {"retrieved_complete", "retrieved_partial"}:
         raise HTTPException(status_code=409, detail="Verify the relevant Living Care Record context before proposing this action")
     if not idempotency_key or len(idempotency_key) < 16 or len(idempotency_key) > 128:
