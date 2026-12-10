@@ -74,6 +74,7 @@ def _correction_payload():
         "event_time_text": "2026-12-05",
         "review_after_days": 90,
         "correction_reason": "The earlier preference was recorded incorrectly.",
+        "understanding_confirmed": True,
         "expected_assertion_status": "reported",
         "expected_asserted_value": "She prefers breakfast before getting dressed.",
     }
@@ -632,7 +633,7 @@ def test_postgres_person_voice_historical_statement_preserves_original_time_and_
     assert response.json()["assertion"]["event_time_text"] == "A conversation in spring 2024"
 
 
-def test_postgres_ai_person_voice_interpretation_is_inferred_and_review_required():
+def test_postgres_ai_person_voice_interpretation_cannot_write_directly_to_lcr():
     client = TestClient(app)
     _session, headers = _create_session(client, "Person Voice AI interpretation")
     response = client.post(
@@ -649,39 +650,8 @@ def test_postgres_ai_person_voice_interpretation_is_inferred_and_review_required
             "rationale": "This is an unconfirmed interpretation requiring caregiver review.",
         },
     )
-    assert response.status_code == 201, response.text
-    assertion = response.json()["assertion"]
-    assert assertion["assertion_status"] == "review_required"
-    assert assertion["epistemic_state"] == "inferred"
-    assert assertion["source_context"]["source_kind"] == "ai_interpretation"
-    assert assertion["source_context"]["person_expression"] is None
-    assert assertion["source_context"]["assent_inferred"] is False
-
-    accepted = client.patch(
-        f"/api/v1/care-continuity/assertions/{assertion['id']}/status",
-        headers=headers,
-        json={
-            "person_id": _session["person"]["id"],
-            "assertion_status": "accepted",
-            "expected_assertion_status": "review_required",
-            "expected_asserted_value": assertion["asserted_value"],
-            "review_after_days": 90,
-        },
-    )
-    assert accepted.status_code == 422, accepted.text
-    withdrawn = client.patch(
-        f"/api/v1/care-continuity/assertions/{assertion['id']}/status",
-        headers=headers,
-        json={
-            "person_id": _session["person"]["id"],
-            "assertion_status": "withdrawn",
-            "expected_assertion_status": "review_required",
-            "expected_asserted_value": assertion["asserted_value"],
-            "reason": "This AI interpretation is not supported by the person's own words.",
-        },
-    )
-    assert withdrawn.status_code == 200, withdrawn.text
-    assert withdrawn.json()["assertion_status"] == "withdrawn"
+    assert response.status_code == 409, response.text
+    assert "cannot be written directly" in response.json()["detail"]
 
 
 def test_postgres_person_voice_observable_expression_requires_explicit_certainty():
