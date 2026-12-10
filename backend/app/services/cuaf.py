@@ -46,6 +46,14 @@ UNDERSTANDING_STATES = {
     "conflicting", "missing_context",
 }
 
+CONTEXT_REQUIRED_OPERATIONS = {
+    "lcr.assertion.create", "lcr.assertion.correct", "lcr.assertion.withdraw",
+    "lcr.record.delete", "document.candidate.accept", "document.share",
+    "handoff.send", "provider.message.send", "medication.change",
+    "appointment.create", "appointment.update", "appointment.cancel",
+    "plugin.execute",
+}
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -335,7 +343,7 @@ def create_action_proposal(
         raise HTTPException(status_code=409, detail="Confirm the caregiver's understanding before proposing an action")
     if operation == "lcr.assertion.create" and not interaction.subject_id:
         raise HTTPException(status_code=409, detail="The care-record subject must be explicitly confirmed")
-    if interaction.context_status not in {"retrieved_complete", "retrieved_partial"}:
+    if operation in CONTEXT_REQUIRED_OPERATIONS and interaction.context_status not in {"retrieved_complete", "retrieved_partial"}:
         raise HTTPException(status_code=409, detail="Verify the relevant Living Care Record context before proposing this action")
     if not idempotency_key or len(idempotency_key) < 16 or len(idempotency_key) > 128:
         raise HTTPException(status_code=422, detail="A 16–128 character idempotency key is required")
@@ -446,6 +454,113 @@ def decide_action(
           event_type="action.authorization_decided", outcome=decision,
           details={"decision_version": version, "payload_sha256": current_fingerprint})
     return authorization
+
+
+def record_caregiver_authored_operation(
+    db: Session, *, person_id: str, caregiver_id: str, channel: str,
+    intent: str, operation: str, source_text: str,
+    payload: dict[str, Any], idempotency_key: str,
+    result: dict[str, Any] | None = None,
+    context_status: str = "not_required",
+    execute_now: bool = True,
+) -> dict[str, Any]:
+    """Persist the user's explicit module action through the shared CUAF gateway."""
+    policy = OPERATION_POLICIES.get(operation)
+    if policy is None:
+        raise HTTPException(status_code=422, detail="This operation is not registered with CUAF")
+    fingerprint = payload_fingerprint(payload)
+    existing = db.query(CuafActionProposal).filter(
+        CuafActionProposal.person_id == person_id,
+        CuafActionProposal.idempotency_key == idempotency_key,
+    ).with_for_update().first()
+    if existing:
+        if existing.operation != operation or existing.payload_sha256 != fingerprint:
+            raise HTTPException(status_code=409, detail="The action key is already bound to a different operation")
+        authorization = db.query(CuafAuthorization).filter(
+            CuafAuthorization.proposal_id == existing.id,
+            CuafAuthorization.person_id == person_id,
+            CuafAuthorization.decision == "approved",
+        ).order_by(CuafAuthorization.decision_version.desc()).first()
+        execution = db.query(CuafExecutionRecord).filter(
+            CuafExecutionRecord.proposal_id == existing.id,
+            CuafExecutionRecord.person_id == person_id,
+        ).order_by(CuafExecutionRecord.created_at.desc()).first()
+        if execute_now and existing.status in {"approved", "authorized_by_user_action"} and authorization:
+            execution = execute_approved_action(
+                db, proposal=existing, authorization=authorization,
+                person_id=person_id, caregiver_id=caregiver_id,
+                idempotency_key="cuaf-execution:" + idempotency_key,
+                handler=lambda _payload: {**(result or {}), "verified": True},
+            )
+        return {"proposal": existing, "authorization": authorization, "execution": execution}
+
+    if not source_text.strip():
+        raise HTTPException(status_code=422, detail="A caregiver-authored action statement is required")
+    if len(source_text) > 12000:
+        raise HTTPException(status_code=413, detail="The caregiver-authored action statement is too large")
+
+    interaction = CuafInteraction(
+        person_id=person_id, caregiver_id=caregiver_id, channel=channel,
+        source_text=source_text, intent=intent, subject_id=person_id,
+        understanding_status="confirmed", context_status=context_status,
+        state="understood_confirmed", confirmed_at=utcnow(),
+    )
+    db.add(interaction)
+    db.flush()
+    interpretation = CuafInterpretation(
+        interaction_id=interaction.id, person_id=person_id, caregiver_id=caregiver_id,
+        revision=1,
+        interpretation={
+            "summary": source_text,
+            "original_statement": source_text,
+            "source": "caregiver_authored_explicit_module_action",
+            "interpretation_mode": "caregiver_authored",
+        },
+        understanding_status="understood", ambiguity_items=[],
+        missing_context=[], conflicts=[], context_verification={},
+        origin="caregiver_authored",
+    )
+    db.add(interpretation)
+    db.flush()
+    interaction.current_interpretation_id = interpretation.id
+
+    proposal = create_action_proposal(
+        db, interaction=interaction, person_id=person_id, caregiver_id=caregiver_id,
+        operation=operation, payload=payload, idempotency_key=idempotency_key,
+    )
+    authorization = None
+    if policy["approval"] == "explicit":
+        authorization = decide_action(
+            db, proposal=proposal, person_id=person_id, caregiver_id=caregiver_id,
+            decision="approved", approved_payload_sha256=proposal.payload_sha256,
+            reason="Caregiver explicitly approved this module action after its module-specific review.",
+        )
+    elif policy["approval"] == "user_initiated":
+        authorization = db.query(CuafAuthorization).filter(
+            CuafAuthorization.proposal_id == proposal.id,
+            CuafAuthorization.person_id == person_id,
+            CuafAuthorization.caregiver_id == caregiver_id,
+            CuafAuthorization.decision == "approved",
+        ).order_by(CuafAuthorization.decision_version.desc()).first()
+
+    execution = None
+    if execute_now:
+        if authorization is None:
+            raise HTTPException(status_code=403, detail="No applicable authorization exists for this operation")
+        execution = execute_approved_action(
+            db, proposal=proposal, authorization=authorization,
+            person_id=person_id, caregiver_id=caregiver_id,
+            idempotency_key="cuaf-execution:" + idempotency_key,
+            handler=lambda _payload: {**(result or {}), "verified": True},
+        )
+    audit(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        interaction_id=interaction.id, proposal_id=proposal.id,
+        event_type="module.operation_governed",
+        outcome=execution.status if execution else proposal.status,
+        details={"operation": operation, "channel": channel, "payload_sha256": proposal.payload_sha256},
+    )
+    return {"interaction": interaction, "proposal": proposal, "authorization": authorization, "execution": execution}
 
 
 def execute_approved_action(
