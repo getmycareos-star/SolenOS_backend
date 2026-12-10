@@ -118,6 +118,9 @@ def require_caregiver_permission(db: Session, person_id: str, caregiver_id: str,
         )
         raise HTTPException(status_code=403, detail="This caregiver is not authorized to perform this operation.")
     _set_transaction_identity(db, str(person_id), str(caregiver_id))
+    # Any LCR assertion write in this request-bound care space must carry a
+    # one-use CUAF authorization permit created by an approved action.
+    db.info["cuaf_enforcement_enabled"] = True
     return grant
 
 
