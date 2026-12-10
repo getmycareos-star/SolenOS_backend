@@ -21,6 +21,7 @@ CUAF_POLICY_VERSION = "cuaf.v1"
 OPERATION_POLICIES: dict[str, dict[str, Any]] = {
     "lcr.assertion.create": {"risk": "high", "approval": "explicit", "standing": False},
     "lcr.assertion.correct": {"risk": "high", "approval": "explicit", "standing": False},
+    "care_event.correct": {"risk": "high", "approval": "explicit", "standing": False},
     "lcr.assertion.withdraw": {"risk": "high", "approval": "explicit", "standing": False},
     "lcr.record.delete": {"risk": "critical", "approval": "explicit", "standing": False},
     "document.share": {"risk": "high", "approval": "explicit", "standing": False},
@@ -48,7 +49,7 @@ UNDERSTANDING_STATES = {
 
 CONTEXT_REQUIRED_OPERATIONS = {
     "lcr.assertion.create", "lcr.assertion.correct", "lcr.assertion.withdraw",
-    "lcr.record.delete", "document.candidate.accept", "document.share",
+    "lcr.record.delete", "care_event.correct", "document.candidate.accept", "document.share",
     "handoff.send", "provider.message.send", "medication.change",
     "appointment.create", "appointment.update", "appointment.cancel",
     "plugin.execute",
