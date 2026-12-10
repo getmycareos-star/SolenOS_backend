@@ -1,7 +1,9 @@
 """Session-scoped CUAF APIs for understanding, proposals and standing permissions."""
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -16,6 +18,7 @@ from app.models.cuaf import (
     CuafPermissionGrant,
 )
 from app.services.caregiver_permissions import require_request_caregiver_permission
+from app.services.qwen_gateway import qwen_chat
 from app.services.cuaf import (
     CUAF_POLICY_VERSION, OPERATION_POLICIES, confirm_understanding,
     create_action_proposal, create_interaction, decide_action,
@@ -39,8 +42,8 @@ class InteractionCreate(BaseModel):
     source_text: str = Field(min_length=1, max_length=12000)
     intent: str = Field(min_length=1, max_length=80)
     subject_id: str | None = Field(default=None, max_length=160)
-    interpretation: dict[str, Any]
-    understanding_status: Literal["understood", "partially_understood", "uncertain", "ambiguous", "conflicting", "missing_context"] = "understood"
+    interpretation: dict[str, Any] | None = None
+    understanding_status: Literal["understood", "partially_understood", "uncertain", "ambiguous", "conflicting", "missing_context"] | None = None
     ambiguity_items: list[str] = Field(default_factory=list, max_length=20)
     missing_context: list[str] = Field(default_factory=list, max_length=20)
     conflicts: list[str] = Field(default_factory=list, max_length=20)
@@ -71,6 +74,121 @@ class PermissionGrantCreate(BaseModel):
     capability: Literal["calendar.read", "calendar.import"]
     resource_scope: dict[str, Any] = Field(default_factory=dict)
     expires_at: datetime | None = None
+
+
+async def _propose_caregiver_understanding(
+    source_text: str, *, person_id: str, caregiver_id: str, request_id: str | None,
+) -> tuple[dict[str, Any], str, list[str], list[str]]:
+    """Use the existing care-understanding workflow for a reviewable interpretation."""
+    system_prompt = """
+SolenOS_workflow_id: care_understanding
+
+TASK: Interpret one caregiver-authored statement so the caregiver can confirm or correct what SolenOS understood.
+
+Return one JSON object only, with exactly these fields:
+{
+  "summary": "short plain-language interpretation",
+  "subject_reference": "the person or thing explicitly referred to, or null",
+  "subject_is_explicit": true,
+  "observations": [{"statement": "explicit observation", "duration": "verbatim or normalized duration, or null", "event_time": "verbatim time wording, or null"}],
+  "intent": "report_observation",
+  "ambiguities": [],
+  "missing_context": [],
+  "uncertainties": [],
+  "needs_clarification": false
+}
+
+Rules:
+- Interpret only what the caregiver wrote. Preserve negation, uncertainty, approximate time and reporter attribution.
+- Do not diagnose, infer a cause, prescribe, recommend treatment, or add a fact.
+- Do not turn "not eating properly" into "not eating at all" or a diagnosis.
+- Do not infer who a pronoun refers to. If the subject is unclear, mark subject_is_explicit false and add an ambiguity.
+- Do not claim that a report is verified or corroborated.
+- Separate the caregiver's intent from the content of the report. The caregiver has asked to preserve the statement as a report; this does not authorize any other action.
+- If meaning is ambiguous, say exactly what is ambiguous and ask one focused clarification in the ambiguities array.
+- If the statement is a question, possibility, guess, or hypothetical rather than a report, do not convert it into an observation.
+- Keep the summary concise and in plain American English.
+""".strip()
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": json.dumps({"caregiver_statement": source_text}, ensure_ascii=False)},
+    ]
+    try:
+        raw = await asyncio.to_thread(
+            qwen_chat,
+            messages,
+            response_format={"type": "json_object"},
+            options={"temperature": 0.1, "num_predict": 384},
+            audit_context={
+                "workflow_id": "care_understanding",
+                "request_id": request_id,
+                "person_id": person_id,
+                "caregiver_id": caregiver_id,
+                "purpose": "caregiver_understanding_proposal",
+            },
+        )
+        candidate = json.loads(str(raw))
+        if not isinstance(candidate, dict):
+            raise ValueError("understanding_output_not_object")
+        summary = candidate.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            raise ValueError("understanding_summary_missing")
+        observations = candidate.get("observations") if isinstance(candidate.get("observations"), list) else []
+        cleaned_observations = []
+        for item in observations[:8]:
+            if not isinstance(item, dict) or not isinstance(item.get("statement"), str):
+                continue
+            cleaned_observations.append({
+                "statement": item["statement"][:500],
+                "duration": str(item.get("duration"))[:160] if item.get("duration") is not None else None,
+                "event_time": str(item.get("event_time"))[:160] if item.get("event_time") is not None else None,
+                "epistemic_status": "reported",
+                "source": "caregiver",
+            })
+        ambiguities = [str(item)[:400] for item in candidate.get("ambiguities", [])[:8] if str(item).strip()] if isinstance(candidate.get("ambiguities"), list) else []
+        missing = [str(item)[:400] for item in candidate.get("missing_context", [])[:8] if str(item).strip()] if isinstance(candidate.get("missing_context"), list) else []
+        uncertainties = [str(item)[:400] for item in candidate.get("uncertainties", [])[:8] if str(item).strip()] if isinstance(candidate.get("uncertainties"), list) else []
+        subject_is_explicit = candidate.get("subject_is_explicit") is True
+        if not subject_is_explicit and not ambiguities:
+            ambiguities.append("The person or thing this statement concerns is not clear.")
+        interpretation = {
+            "summary": summary.strip()[:1000],
+            "original_statement": source_text,
+            "subject_reference": str(candidate.get("subject_reference"))[:160] if candidate.get("subject_reference") is not None else None,
+            "subject_is_explicit": subject_is_explicit,
+            "observations": cleaned_observations,
+            "intent": "report_observation",
+            "uncertainties": uncertainties,
+            "interpretation_source": "qwen_care_understanding_proposal",
+        }
+        if ambiguities:
+            status = "ambiguous"
+        elif missing:
+            status = "missing_context"
+        elif uncertainties or candidate.get("needs_clarification") is True:
+            status = "uncertain"
+        else:
+            status = "understood"
+        return interpretation, status, ambiguities, missing
+    except Exception as exc:
+        # A model outage or malformed response is uncertainty, never a silent
+        # fallback to a confident interpretation.
+        return (
+            {
+                "summary": "SolenOS could not confidently interpret this statement. The original wording is preserved without adding meaning.",
+                "original_statement": source_text,
+                "subject_reference": None,
+                "subject_is_explicit": False,
+                "observations": [],
+                "intent": "report_observation",
+                "uncertainties": ["A structured interpretation was not available."],
+                "interpretation_source": "verbatim_fallback_after_interpretation_failure",
+                "interpretation_failure_type": type(exc).__name__,
+            },
+            "uncertain",
+            ["SolenOS could not confidently interpret the statement. Please correct or clarify it before proceeding."],
+            [],
+        )
 
 
 def _interaction_out(row: CuafInteraction, interpretation: CuafInterpretation | None = None) -> dict[str, Any]:
@@ -116,16 +234,20 @@ def cuaf_policy(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/interactions", status_code=201)
-def create_cuaf_interaction(payload: InteractionCreate, request: Request, db: Session = Depends(get_db)):
+async def create_cuaf_interaction(payload: InteractionCreate, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _identity(request, db, "view_lcr")
+    interpretation, understanding_status, ambiguity_items, missing_context = await _propose_caregiver_understanding(
+        payload.source_text, person_id=person_id, caregiver_id=caregiver_id,
+        request_id=getattr(request.state, "request_id", None),
+    )
     row = create_interaction(
         db, person_id=person_id, caregiver_id=caregiver_id,
         channel=payload.channel, source_text=payload.source_text,
         intent=payload.intent, subject_id=payload.subject_id,
-        interpretation=payload.interpretation,
-        understanding_status=payload.understanding_status,
-        ambiguity_items=payload.ambiguity_items,
-        missing_context=payload.missing_context, conflicts=payload.conflicts,
+        interpretation=interpretation,
+        understanding_status=understanding_status,
+        ambiguity_items=ambiguity_items,
+        missing_context=missing_context, conflicts=[],
     )
     db.commit()
     db.refresh(row)
