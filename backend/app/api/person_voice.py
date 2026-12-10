@@ -5,6 +5,7 @@ transaction. The original report remains in the append-only revision history.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Literal
 
@@ -20,6 +21,7 @@ from app.models.care_continuity import CareAssertion, CareContinuityExecutionRec
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.care_continuity import create_assertion, _append_assertion_revision
+from app.services.cuaf import record_caregiver_authored_operation
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation, _execution_fingerprint
 
 logger = logging.getLogger(__name__)
@@ -284,6 +286,11 @@ def create_person_voice_decision_record(
     """Persist the person's participation in a care decision as an attributed LCR assertion."""
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    if payload.source_kind == "ai_interpretation":
+        raise HTTPException(
+            status_code=409,
+            detail="AI interpretations cannot be written directly to the Care Record. They must be presented as a proposal for caregiver understanding and approval.",
+        )
     workflow = "person_voice_decision"
     request_fingerprint = _execution_fingerprint({
         "person_id": str(person_id),
@@ -393,6 +400,26 @@ def create_person_voice_decision_record(
                 f"Unresolved: {payload.unresolved_questions.strip()}" if payload.unresolved_questions and payload.unresolved_questions.strip() else "",
             ) if value
         )
+        cuaf_person_voice_payload = {
+            "field": "persons_voice.decision_participation",
+            "source_kind": payload.source_kind,
+            "decision_summary_sha256": hashlib.sha256(decision_summary.encode("utf-8")).hexdigest(),
+            "source_text_sha256": hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            "participation": payload.participation,
+            "outcome": payload.outcome,
+            "relationship_to_wishes": payload.relationship_to_wishes,
+            "request_fingerprint": request_fingerprint,
+        }
+        cuaf_person_voice_key = "person-voice:" + (execution_idempotency_key or request_fingerprint[:64])
+        record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="person_voice", intent="save_person_voice_decision",
+            operation="lcr.assertion.create",
+            source_text="Caregiver submitted a structured record of the person's decision participation.",
+            payload=cuaf_person_voice_payload,
+            idempotency_key=cuaf_person_voice_key,
+            context_status="retrieved_partial", execute_now=False,
+        )
         assertion = create_assertion(
             db,
             CareAssertionCreate(
@@ -430,6 +457,25 @@ def create_person_voice_decision_record(
             source_assertion_id=str(assertion.id),
             idempotency_key=execution_idempotency_key,
         )
+        db.flush()
+        persisted_assertion = db.query(CareAssertion.id).filter(
+            CareAssertion.id == assertion.id,
+            CareAssertion.person_id == person_id,
+        ).first()
+        if persisted_assertion is None:
+            raise HTTPException(status_code=503, detail="The person's voice report could not be verified in the Care Record.")
+        governed_person_voice = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="person_voice", intent="save_person_voice_decision",
+            operation="lcr.assertion.create",
+            source_text="Caregiver submitted a structured record of the person's decision participation.",
+            payload=cuaf_person_voice_payload,
+            idempotency_key=cuaf_person_voice_key,
+            result={"assertion_id": assertion.id},
+            context_status="retrieved_partial", execute_now=True,
+        )
+        if not governed_person_voice.get("execution") or governed_person_voice["execution"].status != "verified":
+            raise HTTPException(status_code=503, detail="CUAF could not verify the person's voice report.")
         db.commit()
         db.refresh(assertion)
         return {
