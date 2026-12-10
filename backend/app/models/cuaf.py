@@ -106,7 +106,7 @@ class CuafActionProposal(Base):
 class CuafAuthorization(Base):
     __tablename__ = "cuaf_authorizations"
     __table_args__ = (
-        Index("ix_cuaf_authorizations_person_created", "person_id", "created_at"),
+        Index("ix_cuaf_authorizations_person_decided", "person_id", "decided_at"),
         UniqueConstraint("proposal_id", "decision_version", name="uq_cuaf_authorization_proposal_version"),
     )
 
