@@ -116,6 +116,26 @@ class LearningEngine:
             ).with_for_update().first()
             if original is None:
                 raise ValueError("Correction target event was not found for this care recipient")
+            require_caregiver_permission(
+                self.db, person_id, str(correction.caregiver_id), "correct_records",
+            )
+            cuaf_event_correction_payload = {
+                "correction_id": str(correction.id),
+                "target_event_id": str(original.id),
+                "original_description_sha256": hashlib.sha256(str(original.description or "").encode("utf-8")).hexdigest(),
+                "corrected_text_sha256": hashlib.sha256(str(corrected_text).encode("utf-8")).hexdigest(),
+                "reason_sha256": hashlib.sha256(str(reason or "").encode("utf-8")).hexdigest(),
+            }
+            cuaf_event_correction_key = "care-event-correction:" + str(correction.id)
+            record_caregiver_authored_operation(
+                self.db, person_id=person_id, caregiver_id=str(correction.caregiver_id),
+                channel="corrections", intent="correct_existing_care_event",
+                operation="care_event.correct",
+                source_text="Caregiver submitted a correction to an existing Daily Care source event.",
+                payload=cuaf_event_correction_payload,
+                idempotency_key=cuaf_event_correction_key,
+                context_status="retrieved_partial", execute_now=False,
+            )
 
             # The correction is an append-only relationship. Never rewrite or
             # delete the original caregiver event.
@@ -147,6 +167,28 @@ class LearningEngine:
             # dependent findings in the same caller-owned transaction.
             original.status = "superseded"
             self.db.flush()
+            persisted_correction_link = self.db.query(CareRecordRelationship.id).filter(
+                CareRecordRelationship.person_id == person_id,
+                CareRecordRelationship.source_type == "correction",
+                CareRecordRelationship.source_id == correction.id,
+                CareRecordRelationship.relationship_type == "corrects",
+                CareRecordRelationship.target_type == "care_event",
+                CareRecordRelationship.target_id == target_id,
+            ).first()
+            if original.status != "superseded" or persisted_correction_link is None:
+                raise RuntimeError("The caregiver source-event correction could not be verified")
+            governed_event_correction = record_caregiver_authored_operation(
+                self.db, person_id=person_id, caregiver_id=str(correction.caregiver_id),
+                channel="corrections", intent="correct_existing_care_event",
+                operation="care_event.correct",
+                source_text="Caregiver submitted a correction to an existing Daily Care source event.",
+                payload=cuaf_event_correction_payload,
+                idempotency_key=cuaf_event_correction_key,
+                result={"target_event_id": str(target_id), "correction_id": str(correction.id)},
+                context_status="retrieved_partial", execute_now=True,
+            )
+            if not governed_event_correction.get("execution") or governed_event_correction["execution"].status != "verified":
+                raise RuntimeError("CUAF could not verify the caregiver source-event correction")
             from app.services.care_continuity_execution import execute_care_continuity_reconciliation
             execute_care_continuity_reconciliation(
                 self.db,
