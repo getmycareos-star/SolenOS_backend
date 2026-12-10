@@ -35,6 +35,7 @@ class CuafInteraction(Base):
     intent = Column(String(80), nullable=False)
     subject_id = Column(String, nullable=True)
     understanding_status = Column(String(40), nullable=False, default="awaiting_confirmation")
+    context_status = Column(String(32), nullable=False, default="not_checked", server_default="not_checked")
     state = Column(String(48), nullable=False, default="awaiting_understanding_confirmation")
     current_interpretation_id = Column(String(36), nullable=True)
     version = Column(Integer, nullable=False, default=1, server_default="1")
@@ -61,6 +62,7 @@ class CuafInterpretation(Base):
     ambiguity_items = Column(JSON, nullable=False, default=list)
     missing_context = Column(JSON, nullable=False, default=list)
     conflicts = Column(JSON, nullable=False, default=list)
+    context_verification = Column(JSON, nullable=False, default=dict)
     origin = Column(String(32), nullable=False, default="system_proposed")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
