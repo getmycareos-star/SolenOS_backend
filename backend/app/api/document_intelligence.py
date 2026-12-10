@@ -2655,6 +2655,20 @@ def review_document_candidate(
                 status_code=503,
                 detail="The accepted document assertion was not retained by reconciliation. Retry the review.",
             )
+    db.add(CuafAuditEvent(
+        person_id=person_id, caregiver_id=caregiver_id,
+        event_type="documents.candidate_review",
+        outcome="accepted" if payload.decision == "accept" else str(payload.decision),
+        policy_version=CUAF_POLICY_VERSION,
+        details={
+            "analysis_id": analysis_id,
+            "source_evidence_id": evidence_id,
+            "candidate_index": payload.candidate_index,
+            "assertion_id": assertion_id,
+            "written_to_lcr": bool(assertion_id),
+            "authorization_basis": "explicit_caregiver_candidate_review",
+        },
+    ))
     db.commit()
     longitudinal_retrieval_status = "not_applicable"
     delta_reconciliation_status = "not_applicable"
