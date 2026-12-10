@@ -249,10 +249,23 @@ def grant_cuaf_permission(payload: PermissionGrantCreate, request: Request, db: 
         raise HTTPException(status_code=422, detail="This operation cannot receive standing permission")
     if payload.expires_at and (payload.expires_at.tzinfo is None or payload.expires_at.utcoffset() is None):
         raise HTTPException(status_code=422, detail="Permission expiry must include a timezone offset")
+    if payload.expires_at and (payload.expires_at.tzinfo is None or payload.expires_at.utcoffset() is None):
+        raise HTTPException(status_code=422, detail="Permission expiry must include a timezone offset")
     if len(json.dumps(payload.resource_scope, ensure_ascii=False, default=str)) > 4000:
         raise HTTPException(status_code=413, detail="Permission scope is too large")
-    if not payload.resource_scope or any(str(key).strip() in {"*", "all", "all_resources"} for key in payload.resource_scope):
-        raise HTTPException(status_code=422, detail="A narrow, explicit resource scope is required")
+    allowed_scope_keys = {"calendar_id", "calendar_ids"}
+    if not payload.resource_scope or set(payload.resource_scope) - allowed_scope_keys:
+        raise HTTPException(status_code=422, detail="Only explicit calendar identifiers can be granted")
+    calendar_id = payload.resource_scope.get("calendar_id")
+    calendar_ids = payload.resource_scope.get("calendar_ids")
+    if not (
+        (isinstance(calendar_id, str) and calendar_id.strip() and len(calendar_id) <= 240)
+        or (
+            isinstance(calendar_ids, list) and 1 <= len(calendar_ids) <= 10
+            and all(isinstance(item, str) and item.strip() and len(item) <= 240 for item in calendar_ids)
+        )
+    ):
+        raise HTTPException(status_code=422, detail="Select one to ten specific calendars")
     row = CuafPermissionGrant(
         person_id=person_id, caregiver_id=caregiver_id,
         integration=payload.integration, capability=payload.capability,
