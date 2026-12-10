@@ -21,6 +21,7 @@ CUAF_POLICY_VERSION = "cuaf.v1"
 OPERATION_POLICIES: dict[str, dict[str, Any]] = {
     "lcr.assertion.create": {"risk": "high", "approval": "explicit", "standing": False},
     "lcr.assertion.correct": {"risk": "high", "approval": "explicit", "standing": False},
+    "lcr.assertion.review": {"risk": "medium", "approval": "explicit", "standing": False},
     "care_event.correct": {"risk": "high", "approval": "explicit", "standing": False},
     "lcr.assertion.withdraw": {"risk": "high", "approval": "explicit", "standing": False},
     "lcr.record.delete": {"risk": "critical", "approval": "explicit", "standing": False},
@@ -466,7 +467,10 @@ def decide_action(
     db.add(authorization)
     proposal.status = decision
     db.flush()
-    if decision == "approved" and proposal.operation in {"lcr.assertion.create", "lcr.assertion.correct"}:
+    if decision == "approved" and proposal.operation in {
+        "lcr.assertion.create", "lcr.assertion.correct", "lcr.assertion.review",
+        "lcr.assertion.withdraw", "lcr.record.delete",
+    }:
         permits = list(db.info.get("cuaf_authorized_actions") or [])
         permits.append({
             "proposal_id": proposal.id,
@@ -474,6 +478,7 @@ def decide_action(
             "person_id": person_id,
             "caregiver_id": caregiver_id,
             "payload_sha256": current_fingerprint,
+            "remaining_uses": 2 if proposal.operation == "lcr.assertion.correct" else 1,
         })
         db.info["cuaf_authorized_actions"] = permits
     audit(db, person_id=person_id, caregiver_id=caregiver_id,
