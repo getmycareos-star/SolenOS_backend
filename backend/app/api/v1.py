@@ -1363,6 +1363,21 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
     db.flush()
     if evidence is not None:
         event.evidence_ids = linked_evidence_ids
+    # A submitted Daily Care form is the caregiver's explicit instruction to
+    # preserve their original report. This audit does not promote AI extraction
+    # or a derived assertion into the LCR.
+    db.add(CuafAuditEvent(
+        person_id=person_id, caregiver_id=caregiver_id,
+        event_type="daily_care.capture", outcome="saved_as_caregiver_report",
+        policy_version=CUAF_POLICY_VERSION,
+        details={
+            "source_record_type": "care_event",
+            "source_record_id": event.id,
+            "event_type": event_type,
+            "evidence_ids": linked_evidence_ids,
+            "authorization_basis": "caregiver_submitted_save_action",
+        },
+    ))
     db.commit()
     db.refresh(event)
     try:
