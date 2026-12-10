@@ -48,6 +48,7 @@ class InteractionCreate(BaseModel):
 
 class UnderstandingDecision(BaseModel):
     confirmed: bool
+    subject_confirmed: bool = False
     corrected_interpretation: dict[str, Any] | None = None
     clarification_response: str | None = Field(default=None, max_length=4000)
 
@@ -167,6 +168,7 @@ def confirm_cuaf_understanding(
         confirmed=payload.confirmed,
         corrected_interpretation=payload.corrected_interpretation,
         clarification_response=payload.clarification_response,
+        subject_confirmed=payload.subject_confirmed,
     )
     db.commit()
     db.refresh(updated)
