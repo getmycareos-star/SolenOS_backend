@@ -465,6 +465,16 @@ def decide_action(
     db.add(authorization)
     proposal.status = decision
     db.flush()
+    if decision == "approved" and proposal.operation in {"lcr.assertion.create", "lcr.assertion.correct"}:
+        permits = list(db.info.get("cuaf_authorized_actions") or [])
+        permits.append({
+            "proposal_id": proposal.id,
+            "operation": proposal.operation,
+            "person_id": person_id,
+            "caregiver_id": caregiver_id,
+            "payload_sha256": current_fingerprint,
+        })
+        db.info["cuaf_authorized_actions"] = permits
     audit(db, person_id=person_id, caregiver_id=caregiver_id,
           interaction_id=proposal.interaction_id, proposal_id=proposal.id,
           event_type="action.authorization_decided", outcome=decision,
