@@ -265,7 +265,7 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                     analysis_id,
                     CaptureCandidateReview(
                         candidate_index=0,
-                        decision="correct",
+                        decision="correct", understanding_confirmed=True,
                         expected_source_quote="A stale Daily Care quotation.",
                         expected_subject="sleep",
                         expected_observation=original_observation,
@@ -284,7 +284,7 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                     analysis_id,
                     CaptureCandidateReview(
                         candidate_index=0,
-                        decision="correct",
+                        decision="correct", understanding_confirmed=True,
                         expected_source_quote=original_text,
                         expected_subject="sleep",
                         expected_observation="An older interpretation of the same source quote.",
@@ -302,7 +302,7 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
             corrected = review_capture_candidate(
                 analysis_id,
                 CaptureCandidateReview(
-                    candidate_index=0, decision="correct",
+                    candidate_index=0, decision="correct", understanding_confirmed=True,
                     expected_source_quote=original_text, expected_subject="sleep",
                     expected_observation=original_observation,
                     corrected_observation=corrected_observation,
