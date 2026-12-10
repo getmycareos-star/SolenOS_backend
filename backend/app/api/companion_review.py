@@ -26,7 +26,7 @@ from app.models.cuaf import (
 )
 from app.services.cuaf import (
     CUAF_POLICY_VERSION, create_action_proposal, decide_action,
-    execute_approved_action,
+    execute_approved_action, verify_interaction_context,
 )
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
@@ -334,6 +334,23 @@ def create_companion_care_update_from_message(
             status_code=409,
             detail="Confirm that SolenOS understood the original message before saving it as a care report.",
         )
+    can_view_documents = True
+    try:
+        require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        can_view_documents = False
+    context_verification = verify_interaction_context(
+        db, interaction=cuaf_interaction, person_id=person_id,
+        caregiver_id=caregiver_id, can_view_documents=can_view_documents,
+    )
+    if context_verification.get("status") == "unavailable":
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="SolenOS could not verify the relevant Care Record context. No care-report proposal was created; retry after refreshing.",
+        )
 
     cuaf_action = create_action_proposal(
         db, interaction=cuaf_interaction, person_id=person_id, caregiver_id=caregiver_id,
@@ -365,7 +382,7 @@ def create_companion_care_update_from_message(
             db.add(existing)
             db.commit()
             db.refresh(existing)
-        return {"proposal": _proposal_json(existing), "idempotent_replay": True}
+        return {"proposal": _proposal_json(existing), "context_verification": context_verification, "idempotent_replay": True}
 
     proposal = AIOutputLCRProposal(
         id=str(uuid.uuid4()),
@@ -417,7 +434,11 @@ def create_companion_care_update_from_message(
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=503, detail="The care report could not be saved for review. Please try again.") from exc
-    return {"proposal": _proposal_json(proposal), "idempotent_replay": False}
+    return {
+        "proposal": _proposal_json(proposal),
+        "context_verification": context_verification,
+        "idempotent_replay": False,
+    }
 
 
 @router.get("")
