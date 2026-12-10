@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.database import get_db
 from app.models.cuaf import CuafAuditEvent
-from app.services.cuaf import CUAF_POLICY_VERSION
+from app.services.cuaf import CUAF_POLICY_VERSION, record_caregiver_authored_operation
 from app.core.uncertainty_enums import Priority
 from app.api.document_intelligence import (
     _is_paginated_pdf,
@@ -496,6 +496,33 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
             source_appointment_workspace_id=row.id,
             source_appointment_workspace_revision_id=revision.id,
         )
+        db.flush()
+        persisted_workspace = db.query(type(row).id).filter(
+            type(row).id == row.id,
+            type(row).person_id == person_id,
+        ).first()
+        persisted_revision = db.query(type(revision).id).filter(
+            type(revision).id == revision.id,
+        ).first()
+        if persisted_workspace is None or persisted_revision is None:
+            raise HTTPException(status_code=503, detail="The appointment workspace revision could not be verified.")
+        governed_workspace_save = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="appointments", intent="save_appointment_workspace",
+            operation="appointment.workspace.save",
+            source_text="Caregiver explicitly saved an appointment workspace revision.",
+            payload={
+                "workspace_id": row.id,
+                "revision_id": revision.id,
+                "revision_number": revision.revision_number,
+                "status": row.status,
+            },
+            idempotency_key="appointment-workspace-save:" + str(revision.id),
+            result={"workspace_id": row.id, "revision_id": revision.id},
+            context_status="not_required", execute_now=True,
+        )
+        if not governed_workspace_save.get("execution") or governed_workspace_save["execution"].status != "verified":
+            raise HTTPException(status_code=503, detail="CUAF could not verify the appointment workspace save.")
         db.add(CuafAuditEvent(
             person_id=person_id, caregiver_id=caregiver_id,
             event_type="appointments.workspace_save",
@@ -2809,6 +2836,33 @@ def update_appointment_workspace(record_id: str, payload: AppointmentWorkspaceUp
             source_appointment_workspace_id=row.id,
             source_appointment_workspace_revision_id=revision.id,
         )
+        db.flush()
+        persisted_workspace = db.query(type(row).id).filter(
+            type(row).id == row.id,
+            type(row).person_id == person_id,
+        ).first()
+        persisted_revision = db.query(type(revision).id).filter(
+            type(revision).id == revision.id,
+        ).first()
+        if persisted_workspace is None or persisted_revision is None:
+            raise HTTPException(status_code=503, detail="The appointment workspace revision could not be verified.")
+        governed_workspace_save = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="appointments", intent="save_appointment_workspace",
+            operation="appointment.workspace.save",
+            source_text="Caregiver explicitly saved an appointment workspace revision.",
+            payload={
+                "workspace_id": row.id,
+                "revision_id": revision.id,
+                "revision_number": revision.revision_number,
+                "status": row.status,
+            },
+            idempotency_key="appointment-workspace-save:" + str(revision.id),
+            result={"workspace_id": row.id, "revision_id": revision.id},
+            context_status="not_required", execute_now=True,
+        )
+        if not governed_workspace_save.get("execution") or governed_workspace_save["execution"].status != "verified":
+            raise HTTPException(status_code=503, detail="CUAF could not verify the appointment workspace save.")
         db.add(CuafAuditEvent(
             person_id=person_id, caregiver_id=caregiver_id,
             event_type="appointments.workspace_save",
