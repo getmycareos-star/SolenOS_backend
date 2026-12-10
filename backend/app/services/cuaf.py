@@ -239,8 +239,21 @@ def verify_interaction_context(
         exact_matches: list[dict[str, Any]] = []
         potential_conflicts: list[dict[str, Any]] = []
         proposed = current.interpretation if isinstance(current.interpretation, dict) else {}
-        proposed_field = proposed.get("field") or proposed.get("attribute")
-        proposed_value = proposed.get("asserted_value") or proposed.get("value")
+        proposed_observations = proposed.get("observations") if isinstance(proposed.get("observations"), list) else []
+        proposed_claims = [
+            {
+                "field": item.get("field"),
+                "value": item.get("asserted_value") or item.get("statement"),
+                "subject_id": interaction.subject_id,
+            }
+            for item in proposed_observations if isinstance(item, dict)
+        ]
+        if proposed.get("field") or proposed.get("attribute"):
+            proposed_claims.append({
+                "field": proposed.get("field") or proposed.get("attribute"),
+                "value": proposed.get("asserted_value") or proposed.get("value"),
+                "subject_id": interaction.subject_id,
+            })
         for source_name, source in sources.items():
             if not isinstance(source, dict) or not isinstance(source.get("items"), list):
                 continue
@@ -261,12 +274,15 @@ def verify_interaction_context(
                             "recorded_at": safe_time(item.get("recorded_at")), "occurred_at": safe_time(item.get("occurred_at") or item.get("observed_at")),
                         })
                         break
-                if proposed_field and proposed_value is not None:
-                    existing_field = item.get("field") or item.get("attribute")
-                    existing_value = item.get("asserted_value") or item.get("value_text") or item.get("content")
-                    same_subject = not proposed.get("subject_id") or not item.get("subject_id") or str(proposed.get("subject_id")) == str(item.get("subject_id"))
+                existing_field = item.get("field") or item.get("attribute")
+                existing_value = item.get("asserted_value") or item.get("value_text") or item.get("content")
+                for claim in proposed_claims:
+                    proposed_field = claim.get("field")
+                    proposed_value = claim.get("value")
+                    same_subject = not claim.get("subject_id") or not item.get("subject_id") or str(claim.get("subject_id")) == str(item.get("subject_id"))
                     if (
-                        str(existing_field or "").casefold() == str(proposed_field).casefold()
+                        proposed_field and proposed_value is not None
+                        and str(existing_field or "").casefold() == str(proposed_field).casefold()
                         and same_subject
                         and normalize(str(existing_value or "")) != normalize(str(proposed_value))
                         and existing_value is not None
