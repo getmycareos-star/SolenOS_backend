@@ -346,6 +346,7 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
                 json={
                     "candidate_index": 0,
                     "decision": "accept",
+                    "understanding_confirmed": True,
                     "expected_source_quote": analysis_response.json()["candidates"]["observations"][0].get("source_quote") or "",
                     "expected_subject": analysis_response.json()["candidates"]["observations"][0].get("subject") or "",
                     "expected_observation": analysis_response.json()["candidates"]["observations"][0].get("observation") or "",
