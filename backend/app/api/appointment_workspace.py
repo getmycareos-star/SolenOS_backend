@@ -2153,6 +2153,7 @@ def get_appointment_outcome_draft(record_id: str, request: Request, db: Session 
 
 class AppointmentOutcomeReview(BaseModel):
     decision: str
+    understanding_confirmed: bool = False
     corrected_text: Optional[str] = Field(default=None, min_length=1, max_length=4000)
     correction_context: Optional[str] = Field(default=None, max_length=4000)
 
@@ -2386,6 +2387,8 @@ def review_appointment_outcome_proposal(
     decision = (payload.decision or "").strip().lower()
     if decision not in {"accept", "correct", "reject"}:
         raise HTTPException(status_code=422, detail="Decision must be accept, correct, or reject")
+    if decision in {"accept", "correct"} and payload.understanding_confirmed is not True:
+        raise HTTPException(status_code=409, detail="Review and confirm the appointment outcome interpretation before accepting or correcting it.")
 
     record = db.query(AppointmentWorkspaceRecord).filter(
         AppointmentWorkspaceRecord.id == record_id,
@@ -2417,6 +2420,20 @@ def review_appointment_outcome_proposal(
     )
     if not isinstance(source_quote, str) or not actual_source or source_quote != actual_source:
         raise HTTPException(status_code=409, detail="The proposal no longer matches its persisted appointment source revision")
+    if decision in {"accept", "correct"}:
+        db.add(CuafAuditEvent(
+            person_id=person_id, caregiver_id=caregiver_id,
+            event_type="appointments.outcome_understanding",
+            outcome="confirmed",
+            policy_version=CUAF_POLICY_VERSION,
+            details={
+                "workspace_id": record_id,
+                "workspace_revision_id": revision.id,
+                "proposal_id": proposal.id,
+                "source_quote_sha256": hashlib.sha256(source_quote.encode("utf-8")).hexdigest(),
+                "decision": decision,
+            },
+        ))
 
     terminal = {"accept": "accepted", "correct": "corrected", "reject": "rejected"}[decision]
     if proposal.status != "pending_authorization":
@@ -2555,6 +2572,29 @@ def review_appointment_outcome_proposal(
                 )
                 db.add(source_evidence)
                 db.flush()
+            cuaf_appointment_payload = {
+                "workspace_id": record_id,
+                "workspace_revision_id": revision.id,
+                "proposal_id": proposal.id,
+                "source_evidence_id": source_evidence.id,
+                "source_quote_sha256": hashlib.sha256(source_quote.encode("utf-8")).hexdigest(),
+                "asserted_value_sha256": hashlib.sha256(accepted_value.encode("utf-8")).hexdigest(),
+                "field": str(original.get("field") or "appointment_observation"),
+                "epistemic_status": "reported",
+            }
+            cuaf_appointment_idempotency = (
+                "appointment-outcome-accept:" + str(proposal.id) + ":"
+                + hashlib.sha256(accepted_value.encode("utf-8")).hexdigest()[:16]
+            )
+            record_caregiver_authored_operation(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                channel="appointments", intent="approve_appointment_outcome_report",
+                operation="lcr.assertion.create",
+                source_text="Caregiver reviewed and approved this appointment outcome report for the Care Record.",
+                payload=cuaf_appointment_payload,
+                idempotency_key=cuaf_appointment_idempotency,
+                context_status="retrieved_partial", execute_now=False,
+            )
             assertion = create_assertion(
                 db,
                 CareAssertionCreate(
@@ -2715,6 +2755,18 @@ def review_appointment_outcome_proposal(
             ).first()
             if persisted_assertion is None:
                 raise RuntimeError("Accepted appointment assertion was not retained by reconciliation")
+            governed_appointment_acceptance = record_caregiver_authored_operation(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                channel="appointments", intent="approve_appointment_outcome_report",
+                operation="lcr.assertion.create",
+                source_text="Caregiver reviewed and approved this appointment outcome report for the Care Record.",
+                payload=cuaf_appointment_payload,
+                idempotency_key=cuaf_appointment_idempotency,
+                result={"assertion_id": assertion_id, "source_evidence_id": cuaf_appointment_payload["source_evidence_id"]},
+                context_status="retrieved_partial", execute_now=True,
+            )
+            if not governed_appointment_acceptance.get("execution") or governed_appointment_acceptance["execution"].status != "verified":
+                raise RuntimeError("CUAF did not verify the accepted appointment outcome assertion")
         db.add(proposal)
         db.commit()
     except Exception as exc:
