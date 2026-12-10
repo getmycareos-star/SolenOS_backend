@@ -1591,6 +1591,29 @@ def approve_handoff_draft(
             and draft.approval_parameters == approval_parameters
         )
         if same_approval:
+            source_complete = source_snapshot.get("retrieval_complete") is True and not omitted_model_sources
+            governed_handoff = record_caregiver_authored_operation(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                channel="handoffs", intent="approve_handoff_for_sharing",
+                operation="handoff.send",
+                source_text=f"Caregiver reviewed and approved handoff draft {draft.id} revision {draft.revision_number} for sharing.",
+                payload={
+                    "draft_id": draft.id,
+                    "revision_number": draft.revision_number,
+                    "content_sha256": content_hash,
+                    "recipient_caregiver_ids": sorted(recipients),
+                    "scope": sorted(scope),
+                    "expires_at": expires_at.isoformat() if expires_at else None,
+                    "reviewed_source_refs": sorted(reviewed_source_refs),
+                    "incomplete_sources_acknowledged": payload.incomplete_sources_acknowledged is True,
+                    "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
+                },
+                idempotency_key="handoff-share:" + str(draft.id) + ":" + str(draft.revision_number) + ":" + content_hash[:16],
+                context_status="retrieved_complete" if source_complete else "retrieved_partial",
+                execute_now=False,
+            )
+            db.commit()
+            db.refresh(draft)
             return _draft_response(draft)
         if draft.review_status == "shared":
             raise HTTPException(status_code=409, detail="A shared draft cannot be re-approved with different recipients or scope; prepare a new draft")
@@ -1600,6 +1623,27 @@ def approve_handoff_draft(
     draft.approval_content_sha256 = content_hash
     draft.approval_parameters = approval_parameters
     draft.review_status = "approved_for_sharing"
+    source_complete = source_snapshot.get("retrieval_complete") is True and not omitted_model_sources
+    governed_handoff = record_caregiver_authored_operation(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        channel="handoffs", intent="approve_handoff_for_sharing",
+        operation="handoff.send",
+        source_text=f"Caregiver reviewed and approved handoff draft {draft.id} revision {draft.revision_number} for sharing.",
+        payload={
+            "draft_id": draft.id,
+            "revision_number": draft.revision_number,
+            "content_sha256": content_hash,
+            "recipient_caregiver_ids": sorted(recipients),
+            "scope": sorted(scope),
+            "expires_at": expires_at.isoformat() if expires_at else None,
+            "reviewed_source_refs": sorted(reviewed_source_refs),
+            "incomplete_sources_acknowledged": payload.incomplete_sources_acknowledged is True,
+            "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
+        },
+        idempotency_key="handoff-share:" + str(draft.id) + ":" + str(draft.revision_number) + ":" + content_hash[:16],
+        context_status="retrieved_complete" if source_complete else "retrieved_partial",
+        execute_now=False,
+    )
     execution = execute_care_continuity_reconciliation(
         db,
         person_id,
@@ -1642,6 +1686,8 @@ def approve_handoff_draft(
             "scope": sorted(scope),
             "reviewed_source_count": len(reviewed_source_refs),
             "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
+            "cuaf_action_proposal_id": governed_handoff["proposal"].id,
+            "cuaf_authorization_id": governed_handoff["authorization"].id if governed_handoff.get("authorization") else None,
         },
     ))
     try:
