@@ -1,0 +1,303 @@
+"""Deterministic CUAF policy, state transitions and execution primitives."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.models.cuaf import (
+    CuafActionProposal, CuafAuditEvent, CuafAuthorization, CuafClarification,
+    CuafExecutionRecord, CuafInteraction, CuafInterpretation,
+)
+
+CUAF_POLICY_VERSION = "cuaf.v1"
+
+# Risk is assigned by this server-owned registry. Callers and model output
+# cannot downgrade an operation's authorization requirements.
+OPERATION_POLICIES: dict[str, dict[str, Any]] = {
+    "lcr.assertion.create": {"risk": "high", "approval": "explicit", "standing": False},
+    "lcr.assertion.correct": {"risk": "high", "approval": "explicit", "standing": False},
+    "lcr.assertion.withdraw": {"risk": "high", "approval": "explicit", "standing": False},
+    "lcr.record.delete": {"risk": "critical", "approval": "explicit", "standing": False},
+    "document.share": {"risk": "high", "approval": "explicit", "standing": False},
+    "handoff.send": {"risk": "high", "approval": "explicit", "standing": False},
+    "provider.message.send": {"risk": "high", "approval": "explicit", "standing": False},
+    "medication.change": {"risk": "critical", "approval": "explicit", "standing": False},
+    "appointment.create": {"risk": "medium", "approval": "explicit", "standing": False},
+    "appointment.update": {"risk": "medium", "approval": "explicit", "standing": False},
+    "appointment.cancel": {"risk": "high", "approval": "explicit", "standing": False},
+    "calendar.read": {"risk": "low", "approval": "standing_permission", "standing": True},
+    "calendar.import": {"risk": "medium", "approval": "standing_permission", "standing": True},
+    "document.upload": {"risk": "low", "approval": "user_initiated", "standing": False},
+}
+
+UNDERSTANDING_STATES = {
+    "understood", "partially_understood", "uncertain", "ambiguous",
+    "conflicting", "missing_context",
+}
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def payload_fingerprint(payload: dict[str, Any]) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def audit(
+    db: Session, *, person_id: str, caregiver_id: str | None, event_type: str,
+    outcome: str, interaction_id: str | None = None, proposal_id: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> None:
+    db.add(CuafAuditEvent(
+        person_id=person_id, caregiver_id=caregiver_id,
+        interaction_id=interaction_id, proposal_id=proposal_id,
+        event_type=event_type, outcome=outcome,
+        policy_version=CUAF_POLICY_VERSION, details=details or {},
+    ))
+
+
+def create_interaction(
+    db: Session, *, person_id: str, caregiver_id: str, channel: str,
+    source_text: str, intent: str, interpretation: dict[str, Any],
+    subject_id: str | None = None, understanding_status: str = "understood",
+    ambiguity_items: list[str] | None = None,
+    missing_context: list[str] | None = None, conflicts: list[str] | None = None,
+) -> CuafInteraction:
+    if understanding_status not in UNDERSTANDING_STATES:
+        raise HTTPException(status_code=422, detail="Unsupported understanding status")
+    if not source_text.strip() or len(source_text) > 12000:
+        raise HTTPException(status_code=422, detail="The original caregiver statement is required and must be under 12,000 characters")
+    if not isinstance(interpretation, dict) or not interpretation:
+        raise HTTPException(status_code=422, detail="A structured interpretation is required")
+    unresolved = understanding_status != "understood" or bool(ambiguity_items or missing_context or conflicts)
+    row = CuafInteraction(
+        person_id=person_id, caregiver_id=caregiver_id, channel=channel,
+        source_text=source_text, intent=intent, subject_id=subject_id,
+        understanding_status="awaiting_confirmation" if not unresolved else understanding_status,
+        state="clarification_required" if unresolved else "awaiting_understanding_confirmation",
+    )
+    db.add(row)
+    db.flush()
+    revision = CuafInterpretation(
+        interaction_id=row.id, person_id=person_id, caregiver_id=caregiver_id,
+        revision=1, interpretation=interpretation,
+        understanding_status=understanding_status,
+        ambiguity_items=ambiguity_items or [],
+        missing_context=missing_context or [], conflicts=conflicts or [],
+        origin="system_proposed",
+    )
+    db.add(revision)
+    db.flush()
+    row.current_interpretation_id = revision.id
+    audit(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        interaction_id=row.id, event_type="understanding.proposed",
+        outcome="clarification_required" if unresolved else "awaiting_confirmation",
+        details={"channel": channel, "intent": intent, "interpretation_revision": 1},
+    )
+    return row
+
+
+def confirm_understanding(
+    db: Session, *, interaction: CuafInteraction, person_id: str, caregiver_id: str,
+    confirmed: bool, corrected_interpretation: dict[str, Any] | None = None,
+    clarification_response: str | None = None,
+) -> CuafInteraction:
+    if interaction.person_id != person_id or interaction.caregiver_id != caregiver_id:
+        raise HTTPException(status_code=404, detail="Interaction not found")
+    if interaction.state in {"rejected", "expired"}:
+        raise HTTPException(status_code=409, detail="This interaction can no longer be confirmed")
+    current = db.query(CuafInterpretation).filter(
+        CuafInterpretation.id == interaction.current_interpretation_id,
+        CuafInterpretation.interaction_id == interaction.id,
+        CuafInterpretation.person_id == person_id,
+    ).first()
+    if current is None:
+        raise HTTPException(status_code=409, detail="The current interpretation is unavailable")
+    if corrected_interpretation is not None:
+        if not corrected_interpretation:
+            raise HTTPException(status_code=422, detail="A corrected interpretation cannot be empty")
+        if len(json.dumps(corrected_interpretation, ensure_ascii=False, default=str)) > 12000:
+            raise HTTPException(status_code=413, detail="The corrected interpretation is too large")
+        next_revision = int(current.revision) + 1
+        revised = CuafInterpretation(
+            interaction_id=interaction.id, person_id=person_id, caregiver_id=caregiver_id,
+            revision=next_revision, interpretation=corrected_interpretation,
+            understanding_status="understood", ambiguity_items=[],
+            missing_context=[], conflicts=[], origin="caregiver_corrected",
+        )
+        db.add(revised)
+        db.flush()
+        interaction.current_interpretation_id = revised.id
+        interaction.understanding_status = "awaiting_confirmation"
+        interaction.state = "awaiting_understanding_confirmation"
+        interaction.confirmed_at = None
+        interaction.version += 1
+        if clarification_response:
+            db.add(CuafClarification(
+                interaction_id=interaction.id, person_id=person_id,
+                caregiver_id=caregiver_id, question="Caregiver correction to the proposed interpretation",
+                response=clarification_response, response_kind="corrected",
+                responded_at=utcnow(),
+            ))
+        audit(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            interaction_id=interaction.id, event_type="understanding.corrected",
+            outcome="awaiting_reconfirmation",
+            details={"interpretation_revision": next_revision},
+        )
+        return interaction
+    if not confirmed:
+        interaction.state = "rejected"
+        interaction.rejected_at = utcnow()
+        audit(db, person_id=person_id, caregiver_id=caregiver_id,
+              interaction_id=interaction.id, event_type="understanding.rejected", outcome="rejected")
+        return interaction
+    if current.understanding_status != "understood" or current.ambiguity_items or current.missing_context or current.conflicts:
+        raise HTTPException(status_code=409, detail="Clarification is required before confirming this interpretation")
+    interaction.understanding_status = "confirmed"
+    interaction.state = "understood_confirmed"
+    interaction.confirmed_at = utcnow()
+    audit(db, person_id=person_id, caregiver_id=caregiver_id,
+          interaction_id=interaction.id, event_type="understanding.confirmed", outcome="confirmed",
+          details={"interpretation_revision": current.revision})
+    return interaction
+
+
+def create_action_proposal(
+    db: Session, *, interaction: CuafInteraction, person_id: str, caregiver_id: str,
+    operation: str, payload: dict[str, Any], idempotency_key: str,
+) -> CuafActionProposal:
+    policy = OPERATION_POLICIES.get(operation)
+    if policy is None:
+        raise HTTPException(status_code=422, detail="This operation is not registered with SolenOS authorization policy")
+    if interaction.person_id != person_id or interaction.caregiver_id != caregiver_id:
+        raise HTTPException(status_code=404, detail="Interaction not found")
+    if interaction.state != "understood_confirmed":
+        raise HTTPException(status_code=409, detail="Confirm the caregiver's understanding before proposing an action")
+    if not idempotency_key or len(idempotency_key) < 16 or len(idempotency_key) > 128:
+        raise HTTPException(status_code=422, detail="A 16–128 character idempotency key is required")
+    if len(json.dumps(payload, ensure_ascii=False, default=str)) > 50000:
+        raise HTTPException(status_code=413, detail="The proposed action is too large")
+    fingerprint = payload_fingerprint(payload)
+    existing = db.query(CuafActionProposal).filter(
+        CuafActionProposal.person_id == person_id,
+        CuafActionProposal.idempotency_key == idempotency_key,
+    ).with_for_update().first()
+    if existing:
+        if existing.payload_sha256 != fingerprint or existing.operation != operation:
+            raise HTTPException(status_code=409, detail="This action key was already used for a different proposal")
+        return existing
+    status = "awaiting_approval" if policy["approval"] == "explicit" else "standing_permission_required"
+    row = CuafActionProposal(
+        interaction_id=interaction.id, person_id=person_id, caregiver_id=caregiver_id,
+        operation=operation, risk_level=policy["risk"], payload=payload,
+        payload_sha256=fingerprint, policy_version=CUAF_POLICY_VERSION,
+        status=status, idempotency_key=idempotency_key,
+        expires_at=utcnow() + timedelta(minutes=15),
+    )
+    db.add(row)
+    db.flush()
+    audit(db, person_id=person_id, caregiver_id=caregiver_id,
+          interaction_id=interaction.id, proposal_id=row.id,
+          event_type="action.proposed", outcome=status,
+          details={"operation": operation, "risk_level": policy["risk"], "payload_sha256": fingerprint})
+    return row
+
+
+def decide_action(
+    db: Session, *, proposal: CuafActionProposal, person_id: str, caregiver_id: str,
+    decision: str, approved_payload_sha256: str, reason: str | None = None,
+) -> CuafAuthorization:
+    if proposal.person_id != person_id or proposal.caregiver_id != caregiver_id:
+        raise HTTPException(status_code=404, detail="Action proposal not found")
+    if decision not in {"approved", "rejected"}:
+        raise HTTPException(status_code=422, detail="Decision must be approved or rejected")
+    if proposal.status != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="This action is not awaiting explicit approval")
+    if proposal.expires_at and proposal.expires_at <= utcnow():
+        proposal.status = "expired"
+        raise HTTPException(status_code=409, detail="This approval request has expired")
+    current_fingerprint = payload_fingerprint(proposal.payload or {})
+    if current_fingerprint != proposal.payload_sha256 or approved_payload_sha256 != current_fingerprint:
+        raise HTTPException(status_code=409, detail="The proposed action changed. Review the latest version before approving")
+    previous = db.query(CuafAuthorization).filter(
+        CuafAuthorization.proposal_id == proposal.id,
+    ).order_by(CuafAuthorization.decision_version.desc()).first()
+    version = int(previous.decision_version if previous else 0) + 1
+    authorization = CuafAuthorization(
+        proposal_id=proposal.id, person_id=person_id, caregiver_id=caregiver_id,
+        decision=decision, approved_payload_sha256=current_fingerprint,
+        decision_version=version, authorization_source="explicit",
+        reason=reason,
+    )
+    db.add(authorization)
+    proposal.status = decision
+    db.flush()
+    audit(db, person_id=person_id, caregiver_id=caregiver_id,
+          interaction_id=proposal.interaction_id, proposal_id=proposal.id,
+          event_type="action.authorization_decided", outcome=decision,
+          details={"decision_version": version, "payload_sha256": current_fingerprint})
+    return authorization
+
+
+def execute_approved_action(
+    db: Session, *, proposal: CuafActionProposal, authorization: CuafAuthorization,
+    person_id: str, caregiver_id: str, idempotency_key: str,
+    handler: Callable[[dict[str, Any]], dict[str, Any]],
+) -> CuafExecutionRecord:
+    """Execute only a registered server handler; caller owns the DB transaction."""
+    if proposal.person_id != person_id or proposal.caregiver_id != caregiver_id:
+        raise HTTPException(status_code=404, detail="Action proposal not found")
+    if authorization.proposal_id != proposal.id or authorization.person_id != person_id:
+        raise HTTPException(status_code=403, detail="Authorization does not belong to this action")
+    if authorization.decision != "approved":
+        raise HTTPException(status_code=403, detail="Explicit approval is required")
+    current_fingerprint = payload_fingerprint(proposal.payload or {})
+    if current_fingerprint != proposal.payload_sha256 or current_fingerprint != authorization.approved_payload_sha256:
+        raise HTTPException(status_code=409, detail="The approved action has changed")
+    existing = db.query(CuafExecutionRecord).filter(
+        CuafExecutionRecord.person_id == person_id,
+        CuafExecutionRecord.idempotency_key == idempotency_key,
+    ).with_for_update().first()
+    if existing:
+        if existing.payload_sha256 != current_fingerprint:
+            raise HTTPException(status_code=409, detail="Execution key was already used for a different action")
+        return existing
+    savepoint = db.begin_nested()
+    try:
+        result = handler(dict(proposal.payload or {}))
+        if not isinstance(result, dict):
+            raise TypeError("CUAF operation handlers must return a result object")
+        savepoint.commit()
+        verified = result.get("verified") is True
+        record = CuafExecutionRecord(
+            proposal_id=proposal.id, authorization_id=authorization.id,
+            person_id=person_id, caregiver_id=caregiver_id,
+            idempotency_key=idempotency_key, payload_sha256=current_fingerprint,
+            status="verified" if verified else "executed",
+            result=result, executed_at=utcnow(),
+            verified_at=utcnow() if verified else None,
+        )
+    except Exception:
+        savepoint.rollback()
+        record = CuafExecutionRecord(
+            proposal_id=proposal.id, authorization_id=authorization.id,
+            person_id=person_id, caregiver_id=caregiver_id,
+            idempotency_key=idempotency_key, payload_sha256=current_fingerprint,
+            status="failed", result={}, failure_code="handler_failed",
+        )
+    db.add(record)
+    proposal.status = record.status
+    audit(db, person_id=person_id, caregiver_id=caregiver_id,
+          interaction_id=proposal.interaction_id, proposal_id=proposal.id,
+          event_type="action.execution_completed", outcome=record.status,
+          details={"execution_id": record.id, "payload_sha256": current_fingerprint})
+    return record
