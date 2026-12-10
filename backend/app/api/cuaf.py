@@ -249,8 +249,6 @@ def grant_cuaf_permission(payload: PermissionGrantCreate, request: Request, db: 
         raise HTTPException(status_code=422, detail="This operation cannot receive standing permission")
     if payload.expires_at and (payload.expires_at.tzinfo is None or payload.expires_at.utcoffset() is None):
         raise HTTPException(status_code=422, detail="Permission expiry must include a timezone offset")
-    if payload.expires_at and (payload.expires_at.tzinfo is None or payload.expires_at.utcoffset() is None):
-        raise HTTPException(status_code=422, detail="Permission expiry must include a timezone offset")
     if len(json.dumps(payload.resource_scope, ensure_ascii=False, default=str)) > 4000:
         raise HTTPException(status_code=413, detail="Permission scope is too large")
     allowed_scope_keys = {"calendar_id", "calendar_ids"}
