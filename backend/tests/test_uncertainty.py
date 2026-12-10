@@ -3171,7 +3171,7 @@ def test_clarification_review_accepts_report_without_marking_it_verified():
 
         # Routine review does not require an invented follow-up interval or free-text rationale.
         accepted = client.post(f"/api/v1/uncertainty/questions/{question_id}/reviews", json={
-            "decision": "accepted",
+            "decision": "accepted", "understanding_confirmed": True,
         })
         assert accepted.status_code == 200, accepted.text
         review = accepted.json()
@@ -3183,7 +3183,7 @@ def test_clarification_review_accepts_report_without_marking_it_verified():
 
         assert review["rationale"] == "Accepted as a caregiver-reported account after review; not independently verified."
         repeated = client.post(f"/api/v1/uncertainty/questions/{question_id}/reviews", json={
-            "decision": "accepted",
+            "decision": "accepted", "understanding_confirmed": True,
         })
         assert repeated.status_code == 200
         assert repeated.json()["id"] == review["id"]
