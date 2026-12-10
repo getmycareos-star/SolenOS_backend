@@ -218,7 +218,7 @@ def test_qwen_answer_proposes_review_only_lcr_assertion_and_preserves_source(mon
     corrected = client.post(
         f"/api/v1/daily-care/intelligence/proposals/{result['proposal_analysis_id']}/0/review",
         headers=auth,
-        json={"decision": "correct", "corrected_value": "Caregiver reported that sleep was poor last night."},
+        json={"decision": "correct", "understanding_confirmed": True, "corrected_value": "Caregiver reported that sleep was poor last night."},
     )
     assert corrected.status_code == 200, corrected.text
     assert corrected.json()["written_to_lcr"] is False
@@ -228,7 +228,7 @@ def test_qwen_answer_proposes_review_only_lcr_assertion_and_preserves_source(mon
     approved = client.post(
         f"/api/v1/daily-care/intelligence/proposals/{result['proposal_analysis_id']}/0/review",
         headers=auth,
-        json={"decision": "accept", "reason": "Reviewed against the original daily entry."},
+        json={"decision": "accept", "understanding_confirmed": True, "reason": "Reviewed against the original daily entry."},
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["written_to_lcr"] is True
@@ -555,7 +555,7 @@ def test_daily_care_acceptance_rolls_back_when_shared_reconciliation_fails(monke
     accepted = client.post(
         f"/api/v1/daily-care/intelligence/proposals/{analysis_id}/0/review",
         headers=auth,
-        json={"decision": "accept", "reason": "Reviewed against the original daily entry."},
+        json={"decision": "accept", "understanding_confirmed": True, "reason": "Reviewed against the original daily entry."},
     )
     assert accepted.status_code == 503, accepted.text
 
