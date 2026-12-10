@@ -31,6 +31,7 @@ from app.api.care_delta import _scoped_identity
 from app.models.care_continuity import EvidenceClaimDependency, EvidenceClaimAssessment, CareAssertion
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
+from app.services.cuaf import record_caregiver_authored_operation
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.claim_dependency_impact import build_claim_dependency_impact
 
@@ -308,6 +309,8 @@ def review_question_answer(
         raise HTTPException(status_code=404, detail="Clarification question not found")
     if question.status != "answered":
         raise HTTPException(status_code=409, detail="Only a submitted answer can be reviewed")
+    if review.decision == "accepted" and review.understanding_confirmed is not True:
+        raise HTTPException(status_code=409, detail="Review and confirm the clarification answer before accepting it into the Care Record.")
 
     answer_event = (
         engine.db.query(OpenQuestionAnswerEventModel)
@@ -372,6 +375,25 @@ def review_question_answer(
 
         # Acceptance means the submitted report is admitted to the LCR as a
         # source-attributed assertion. It does NOT mean the reported value is verified.
+        cuaf_uncertainty_payload = {
+            "question_id": question.id,
+            "source_claim_id": source_claim.id,
+            "answer_event_id": answer_event.id,
+            "answer_version": answer_event.answer_version,
+            "answer_sha256": hashlib.sha256(answer_event.answer.encode("utf-8")).hexdigest(),
+            "answer_provenance_sha256": hashlib.sha256(str(answer_event.answer_provenance or "").encode("utf-8")).hexdigest(),
+            "evidence_ids": sorted(evidence_ids),
+        }
+        cuaf_uncertainty_key = "uncertainty-answer-accept:" + str(question.id) + ":" + str(answer_event.answer_version)
+        record_caregiver_authored_operation(
+            engine.db, person_id=engine.person_id, caregiver_id=engine.caregiver_id,
+            channel="uncertainty", intent="accept_clarification_as_report",
+            operation="lcr.assertion.create",
+            source_text="Caregiver reviewed and accepted this clarification answer as a reported care statement.",
+            payload=cuaf_uncertainty_payload,
+            idempotency_key=cuaf_uncertainty_key,
+            context_status="retrieved_partial", execute_now=False,
+        )
         resulting_claim = create_assertion(
             engine.db,
             CareAssertionCreate(
@@ -446,6 +468,25 @@ def review_question_answer(
             question.closed_reason = None
         if review.decision == "accepted":
             try:
+                engine.db.flush()
+                persisted_claim = engine.db.query(CareAssertion.id).filter(
+                    CareAssertion.id == resulting_claim.id,
+                    CareAssertion.person_id == engine.person_id,
+                ).first()
+                if persisted_claim is None:
+                    raise RuntimeError("Accepted clarification assertion was not retained")
+                governed_uncertainty = record_caregiver_authored_operation(
+                    engine.db, person_id=engine.person_id, caregiver_id=engine.caregiver_id,
+                    channel="uncertainty", intent="accept_clarification_as_report",
+                    operation="lcr.assertion.create",
+                    source_text="Caregiver reviewed and accepted this clarification answer as a reported care statement.",
+                    payload=cuaf_uncertainty_payload,
+                    idempotency_key=cuaf_uncertainty_key,
+                    result={"assertion_id": resulting_claim.id},
+                    context_status="retrieved_partial", execute_now=True,
+                )
+                if not governed_uncertainty.get("execution") or governed_uncertainty["execution"].status != "verified":
+                    raise RuntimeError("CUAF did not verify the accepted clarification assertion")
                 execution = execute_care_continuity_reconciliation(
                     engine.db,
                     engine.person_id,
