@@ -442,6 +442,19 @@ def _assertion_is_qualified_document_context(assertion: CareAssertion) -> bool:
 
 def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool = True, source_context: dict | None = None, assertion_status: str = "reported") -> CareAssertion:
     """Store every report; create/update unresolved conflict metadata without selecting a winner."""
+    cuaf_permit = None
+    if getattr(db, "info", {}).get("cuaf_enforcement_enabled"):
+        permits = list(db.info.get("cuaf_authorized_actions") or [])
+        cuaf_permit = next((
+            item for item in permits
+            if item.get("person_id") == payload.person_id
+            and item.get("operation") in {"lcr.assertion.create", "lcr.assertion.correct"}
+        ), None)
+        if cuaf_permit is None:
+            raise HTTPException(
+                status_code=403,
+                detail="CUAF authorization is required before changing the Living Care Record.",
+            )
     if payload.epistemic_state == "verified":
         raise HTTPException(status_code=422, detail="Verified assertions require a persisted verification review; direct assertion creation cannot self-certify")
     if payload.epistemic_state in {"conflicting", "missing"}:
@@ -691,6 +704,12 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
             )
     db.add(assertion)
     db.flush()
+    if cuaf_permit is not None:
+        remaining = [
+            item for item in (db.info.get("cuaf_authorized_actions") or [])
+            if item is not cuaf_permit
+        ]
+        db.info["cuaf_authorized_actions"] = remaining
 
     peers = (
         db.query(CareAssertion)
