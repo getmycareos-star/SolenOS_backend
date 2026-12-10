@@ -91,6 +91,7 @@ def review_payload(analysis_id, candidate_index, decision, **extra):
             "expected_subject": candidate.get("subject") or "",
             "expected_observation": candidate.get("observation") or "",
             "expected_review_status": review_status,
+            "understanding_confirmed": decision in {"accept", "correct"},
             **extra,
         }
 
