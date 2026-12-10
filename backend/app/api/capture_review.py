@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import hashlib
 import logging
 from datetime import datetime, timezone
 
@@ -13,6 +14,7 @@ from app.models.care import CareEvent, Evidence as EvidenceModel
 from app.schemas.capture_review import CaptureCandidateReview
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
+from app.services.cuaf import record_caregiver_authored_operation
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
 from app.services.lcr_context import build_lcr_context
 from app.services.epistemic_contract import assertion_is_current_for_intelligence
@@ -135,6 +137,8 @@ def review_capture_candidate(
             detail="This Daily Care suggestion changed after it was displayed. Refresh the saved care entry before deciding.",
         )
 
+    if payload.decision in {"accept", "correct"} and payload.understanding_confirmed is not True:
+        raise HTTPException(status_code=409, detail="Review and confirm the extracted Daily Care interpretation before accepting or correcting it.")
     prior_status = candidate.get("review_status", "pending_review")
     reviewable_statuses = {"pending_review", "corrected_pending_approval", "corrected_by_caregiver"}
     if prior_status not in reviewable_statuses:
@@ -229,6 +233,30 @@ def review_capture_candidate(
                 "correction_approved_at": reviewed_at,
             }
         asserted_value = f"{subject}: {observation}" if subject else observation
+        cuaf_capture_payload = {
+            "analysis_id": analysis.id,
+            "source_event_id": source_event.id,
+            "source_evidence_id": source_evidence.id,
+            "candidate_index": payload.candidate_index,
+            "source_quote_sha256": hashlib.sha256(source_quote.encode("utf-8")).hexdigest(),
+            "asserted_value_sha256": hashlib.sha256(asserted_value.encode("utf-8")).hexdigest(),
+            "subject": subject,
+            "epistemic_status": "reported",
+        }
+        cuaf_capture_key = (
+            "daily-capture-review:" + str(analysis.id) + ":"
+            + str(payload.candidate_index) + ":"
+            + hashlib.sha256(asserted_value.encode("utf-8")).hexdigest()[:16]
+        )
+        record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="daily_care", intent="approve_extracted_daily_care_observation",
+            operation="lcr.assertion.create",
+            source_text="Caregiver reviewed and approved this extracted Daily Care observation for the Care Record.",
+            payload=cuaf_capture_payload,
+            idempotency_key=cuaf_capture_key,
+            context_status="retrieved_partial", execute_now=False,
+        )
         assertion = create_assertion(
             db,
             CareAssertionCreate(
@@ -254,6 +282,25 @@ def review_capture_candidate(
         candidate["accepted_at"] = reviewed_at
         candidate["accepted_by_caregiver_id"] = caregiver_id
         assertion_id = assertion.id
+        db.flush()
+        persisted_assertion = db.query(CareAssertion.id).filter(
+            CareAssertion.id == assertion.id,
+            CareAssertion.person_id == person_id,
+        ).first()
+        if persisted_assertion is None:
+            raise HTTPException(status_code=503, detail="The accepted Daily Care assertion could not be verified.")
+        governed_capture_acceptance = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="daily_care", intent="approve_extracted_daily_care_observation",
+            operation="lcr.assertion.create",
+            source_text="Caregiver reviewed and approved this extracted Daily Care observation for the Care Record.",
+            payload=cuaf_capture_payload,
+            idempotency_key=cuaf_capture_key,
+            result={"assertion_id": assertion.id, "source_event_id": source_event.id},
+            context_status="retrieved_partial", execute_now=True,
+        )
+        if not governed_capture_acceptance.get("execution") or governed_capture_acceptance["execution"].status != "verified":
+            raise HTTPException(status_code=503, detail="CUAF could not verify the accepted Daily Care observation.")
 
     candidate["reviewed_at"] = reviewed_at
     candidate["reviewed_by_caregiver_id"] = caregiver_id
