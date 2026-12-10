@@ -479,6 +479,7 @@ def record_caregiver_authored_operation(
         authorization = db.query(CuafAuthorization).filter(
             CuafAuthorization.proposal_id == existing.id,
             CuafAuthorization.person_id == person_id,
+            CuafAuthorization.caregiver_id == caregiver_id,
             CuafAuthorization.decision == "approved",
         ).order_by(CuafAuthorization.decision_version.desc()).first()
         execution = db.query(CuafExecutionRecord).filter(
