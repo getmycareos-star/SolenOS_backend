@@ -85,7 +85,7 @@ Return one JSON object only, with exactly these fields:
   "summary": "short plain-language interpretation",
   "subject_reference": "the person or thing explicitly referred to, or null",
   "subject_is_explicit": true,
-  "observations": [{"statement": "explicit observation", "duration": "verbatim or normalized duration, or null", "event_time": "verbatim time wording, or null"}],
+  "observations": [{"field": "plain non-diagnostic attribute or null", "asserted_value": "reported value/change or null", "statement": "explicit observation", "duration": "verbatim or normalized duration, or null", "event_time": "verbatim time wording, or null"}],
   "intent": "report_observation",
   "ambiguities": [],
   "missing_context": [],
@@ -96,6 +96,7 @@ Return one JSON object only, with exactly these fields:
 Rules:
 - Interpret only what the caregiver wrote. Preserve negation, uncertainty, approximate time and reporter attribution.
 - Do not diagnose, infer a cause, prescribe, recommend treatment, or add a fact.
+- Only provide field and asserted_value when the attribute and reported value are directly supported by the caregiver's words. Use null rather than guessing a field.
 - Do not turn "not eating properly" into "not eating at all" or a diagnosis.
 - Do not infer who a pronoun refers to. If the subject is unclear, mark subject_is_explicit false and add an ambiguity.
 - Do not claim that a report is verified or corroborated.
@@ -135,6 +136,8 @@ Rules:
                 continue
             cleaned_observations.append({
                 "statement": item["statement"][:500],
+                "field": str(item.get("field"))[:80] if item.get("field") is not None else None,
+                "asserted_value": str(item.get("asserted_value"))[:500] if item.get("asserted_value") is not None else None,
                 "duration": str(item.get("duration"))[:160] if item.get("duration") is not None else None,
                 "event_time": str(item.get("event_time"))[:160] if item.get("event_time") is not None else None,
                 "epistemic_status": "reported",
