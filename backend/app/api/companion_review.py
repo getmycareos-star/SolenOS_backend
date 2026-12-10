@@ -20,6 +20,7 @@ from app.models.care import CareEvent, Evidence
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput, QwenSafetyEvaluation
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion
+from app.models.cuaf import CuafInteraction, CuafAuditEvent
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
@@ -29,6 +30,7 @@ router = APIRouter(prefix="/companion/care-updates", tags=["companion care updat
 
 class CompanionCareUpdateCreate(BaseModel):
     confirm_care_report: bool
+    cuaf_interaction_id: str = Field(min_length=1, max_length=36)
     event_time_text: str | None = Field(default=None, max_length=240)
 
 
@@ -310,6 +312,22 @@ def create_companion_care_update_from_message(
     if len(exact_text) < 3 or len(exact_text) > 4000:
         raise HTTPException(status_code=422, detail="This message is not suitable for a care report")
 
+    # CUAF Gate 01 is mandatory before this source can become a care-report
+    # proposal. The interaction must belong to this caregiver/person and bind
+    # to the exact original message; a different or edited message cannot reuse it.
+    cuaf_interaction = db.query(CuafInteraction).filter(
+        CuafInteraction.id == payload.cuaf_interaction_id,
+        CuafInteraction.person_id == person_id,
+        CuafInteraction.caregiver_id == caregiver_id,
+        CuafInteraction.channel == "companion",
+        CuafInteraction.source_text == exact_text,
+    ).with_for_update().first()
+    if cuaf_interaction is None or cuaf_interaction.state != "understood_confirmed":
+        raise HTTPException(
+            status_code=409,
+            detail="Confirm that SolenOS understood the original message before saving it as a care report.",
+        )
+
     existing = db.query(AIOutputLCRProposal).filter(
         AIOutputLCRProposal.person_id == person_id,
         AIOutputLCRProposal.caregiver_id == caregiver_id,
@@ -336,6 +354,7 @@ def create_companion_care_update_from_message(
             "event_time_text": payload.event_time_text.strip() if payload.event_time_text and payload.event_time_text.strip() else None,
             "source_message_id": str(source_message.id),
             "source_conversation_id": str(session.id),
+            "cuaf_interaction_id": cuaf_interaction.id,
             "information_status": "caregiver_reported_pending_review",
             "model_generated_paraphrase_used": False,
         },
@@ -674,6 +693,23 @@ def review_companion_care_update(
         ))
 
     db.add(proposal)
+    cuaf_interaction_id = original.get("cuaf_interaction_id")
+    if cuaf_interaction_id:
+        cuaf_interaction_row = db.query(CuafInteraction).filter(
+            CuafInteraction.id == cuaf_interaction_id,
+            CuafInteraction.person_id == person_id,
+            CuafInteraction.caregiver_id == caregiver_id,
+        ).with_for_update().first()
+        if cuaf_interaction_row is None or cuaf_interaction_row.state != "understood_confirmed":
+            raise HTTPException(status_code=409, detail="The caregiver understanding confirmation is no longer valid.")
+        db.add(CuafAuditEvent(
+            person_id=person_id, caregiver_id=caregiver_id,
+            interaction_id=cuaf_interaction_id,
+            event_type="companion.care_report_authorization",
+            outcome={"accept": "approved", "reject": "rejected", "withdraw": "withdrawn", "correct": "correction_requested"}[decision],
+            policy_version="cuaf.v1",
+            details={"companion_proposal_id": proposal.id, "decision": decision},
+        ))
     change_intelligence_status = "not_required"
     execution = None
     if decision == "accept":
