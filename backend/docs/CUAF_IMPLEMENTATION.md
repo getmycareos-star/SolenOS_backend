@@ -19,7 +19,7 @@
 
 The backend implementation is divided into:
 
-- `app.services.cuaf`: deterministic operation registry, canonical payload fingerprints, state transitions, authorization checks, standing-permission checks, and the internal execution primitive.
+- `app.services.cuaf`: deterministic operation registry, canonical payload fingerprints, understanding transitions, scoped `build_lcr_context` retrieval, potential-conflict surfacing, authorization checks, standing-permission checks, and the internal execution primitive.
 - `app.models.cuaf`: durable interactions, interpretation revisions, clarifications, action proposals, authorizations, permission grants, execution records, and append-only audit events.
 - `app.api.cuaf`: session-scoped API for interaction confirmation, proposals, decisions, and standing-permission management.
 - Existing module routes: module-specific source validation and review remain authoritative for the underlying care operation. CUAF is integrated at the applicable boundary; it does not replace existing LCR lifecycle services.
@@ -37,7 +37,7 @@ The backend implementation is divided into:
 | `cuaf_execution_records` | Idempotent execution outcome and verified-completion timestamp |
 | `cuaf_audit_events` | Append-only governance events |
 
-The migration intentionally refuses a destructive downgrade because it would erase authorization and audit history.
+The migration applies FORCE ROW LEVEL SECURITY using the existing transaction-local `app.current_person_id` and `app.current_caregiver_id` scope. It also prevents mutation of original interaction sources, interpretation revisions, authorization decisions, execution receipts, audit events, approved action payloads and granted permission scopes. The migration intentionally refuses a destructive downgrade because it would erase authorization and audit history.
 
 ## State transitions
 
@@ -59,7 +59,7 @@ Low-risk user-initiated operations such as saving a caregiver-authored Daily Car
 
 | Module | Implemented governance boundary |
 |---|---|
-| Companion | Separate understanding confirmation before creating a care-report proposal; exact original message and confirmed interaction are bound to the proposal. Accept/reject/withdraw/correct decisions are recorded. Acceptance creates a payload-bound CUAF authorization and a verified execution receipt after the LCR assertion is found in the caller transaction. |
+| Companion | Separate understanding confirmation before creating a care-report proposal; exact original message and confirmed interaction are bound to the proposal. Scoped `build_lcr_context` retrieval records source coverage, exact text matches and potentially different values without resolving them. Accept/reject/withdraw/correct decisions are recorded. Acceptance creates a payload-bound CUAF authorization and a verified execution receipt after the LCR assertion is found in the caller transaction. |
 | Daily Care | Explicit form submission is recorded as a caregiver-authored source capture. It is not labelled as independent clinical verification. |
 | Documents | Caregiver candidate review decisions are recorded with analysis, source evidence, candidate index, decision and resulting assertion reference. Existing extraction/source validation and explicit review remain in force. |
 | Appointments | Explicit appointment-workspace saves and revisions are recorded. Existing appointment outcome proposals remain separately reviewed before LCR assertion creation. |
@@ -73,6 +73,7 @@ Low-risk user-initiated operations such as saving a caregiver-authored Daily Car
 - `POST /api/v1/cuaf/interactions`
 - `GET /api/v1/cuaf/interactions/{interaction_id}`
 - `POST /api/v1/cuaf/interactions/{interaction_id}/confirm`
+- `POST /api/v1/cuaf/interactions/{interaction_id}/verify-context`
 - `POST /api/v1/cuaf/actions`
 - `POST /api/v1/cuaf/actions/{proposal_id}/decision`
 - `GET /api/v1/cuaf/permissions`
