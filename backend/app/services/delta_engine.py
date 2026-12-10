@@ -2344,11 +2344,11 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
     canonical_change_reconciliation = {"status": "not_run", "reason": "persistence_disabled"}
 
     if persist:
-        created_assertion_ids: list[str] = []
+        proposed_assertions: list[dict[str, Any]] = []
         # Model inference runs without holding source-row locks. Reacquire and
-        # verify the exact event/evidence snapshot immediately before any
-        # derived assertions are written, so a correction or deletion during
-        # inference cannot produce a stale persisted comparison.
+        # verify the exact event/evidence snapshot before preserving derived
+        # candidates. Delta output is never promoted into the LCR without CUAF
+        # understanding confirmation and an explicit caregiver authorization.
         if source_event_id:
             current_source_event = db.query(CareEvent).filter(
                 CareEvent.id == source_event_id,
@@ -2616,18 +2616,20 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
                         ).first()
                         if same_event_assertion:
                             continue
-                    created_assertion = create_assertion(db, CareAssertionCreate(
-                        person_id=person_id, subject_type=domain.rstrip("s"), subject_id=subject_id,
-                        field=field, assertion_kind=assertion_kind,
-                        epistemic_state="reported" if assertion_kind == "time_bound_observation" else "inferred",
-                        asserted_value=str(current), source_event_id=source_event_id, source_label=source,
-                        source_text=str(item.get("evidence_excerpt") or content[:500]),
-                        evidence_ids=finding_evidence_ids, observed_at=effective_event_date,
-                        created_by_caregiver_id=created_by_caregiver_id,
-                        review_after_days=30 if domain != "symptoms" else None,
-                    ), commit=False)
-                    if created_assertion is not None:
-                        created_assertion_ids.append(str(created_assertion.id))
+                    proposed_assertions.append({
+                        "subject_type": domain.rstrip("s"),
+                        "subject_id": str(subject_id),
+                        "field": field,
+                        "assertion_kind": assertion_kind,
+                        "epistemic_state": "reported" if assertion_kind == "time_bound_observation" else "inferred",
+                        "asserted_value": str(current),
+                        "source_event_id": str(source_event_id) if source_event_id else None,
+                        "source_label": source,
+                        "source_text_excerpt": str(item.get("evidence_excerpt") or content[:500]),
+                        "evidence_ids": finding_evidence_ids,
+                        "observed_at": effective_event_date.isoformat() if effective_event_date else None,
+                        "review_status": "awaiting_cuaf_understanding_and_authorization",
+                    })
 
             def add_internal_gap_candidate(
                 subject_type: str,
@@ -2853,26 +2855,12 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
                     "analysis": analysis,
                 })
             db.flush()
-            if created_assertion_ids:
-                from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-                execute_care_continuity_reconciliation(
-                    db,
-                    person_id,
-                    workflow="delta_engine_assertions_persisted",
-                    reference_time=event_date,
-                    source_assertion_ids=[str(value) for value in created_assertion_ids],
-                )
-                db.flush()
-                canonical_change_reconciliation = {
-                    "status": "completed",
-                    "engine": "persisted_change_intelligence_reconciliation",
-                    "protected_assertion_count": len(created_assertion_ids),
-                }
-            else:
-                canonical_change_reconciliation = {
-                    "status": "not_run",
-                    "reason": "no_new_assertions_created",
-                }
+            result["proposed_assertions"] = proposed_assertions
+            canonical_change_reconciliation = {
+                "status": "not_run",
+                "reason": "awaiting_cuaf_understanding_and_authorization" if proposed_assertions else "no_new_assertion_candidates",
+                "proposal_count": len(proposed_assertions),
+            }
         except Exception as exc:
             # Keep the API response generic, but retain the original database or
             # validation exception in server logs so persistence regressions are
