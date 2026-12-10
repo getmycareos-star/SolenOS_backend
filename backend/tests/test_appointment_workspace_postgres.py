@@ -305,7 +305,7 @@ def test_postgres_appointment_outcome_review_retrieves_only_accepted_assertions_
             accepted = client.post(
                 f"/api/v1/appointment-workspaces/{record_id}/outcome-proposals/{proposals[0]['id']}/review",
                 headers=headers,
-                json={"decision": "accept"},
+                json={"decision": "accept", "understanding_confirmed": True},
             )
             assert accepted.status_code == 200, accepted.text
             accepted_assertion_id = accepted.json()["assertion_id"]
@@ -901,7 +901,7 @@ def test_postgres_appointment_continuity_is_shared_and_linked_across_authorised_
             reviewed = client.post(
                 f"/api/v1/appointment-workspaces/{workspace_id}/outcome-proposals/{proposal_id}/review",
                 headers=shared_headers,
-                json={"decision": "accept"},
+                json={"decision": "accept", "understanding_confirmed": True},
             )
             assert reviewed.status_code == 200, reviewed.text
             assert reviewed.json()["written_to_lcr"] is True
