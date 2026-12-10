@@ -395,7 +395,7 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
             try:
                 review_capture_candidate(
                     analysis_id,
-                    CaptureCandidateReview(candidate_index=1, decision="accept", expected_source_quote=original_text, expected_subject="mood", expected_observation="Unconfirmed generated suggestion"),
+                    CaptureCandidateReview(candidate_index=1, decision="accept", understanding_confirmed=True, expected_source_quote=original_text, expected_subject="mood", expected_observation="Unconfirmed generated suggestion"),
                     _request(person_id, caregiver_id),
                     db,
                 )
