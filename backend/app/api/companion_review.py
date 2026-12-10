@@ -20,7 +20,10 @@ from app.models.care import CareEvent, Evidence
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput, QwenSafetyEvaluation
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion
-from app.models.cuaf import CuafInteraction, CuafAuditEvent, CuafInterpretation, CuafActionProposal
+from app.models.cuaf import (
+    CuafInteraction, CuafAuditEvent, CuafInterpretation,
+    CuafActionProposal, CuafAuthorization,
+)
 from app.services.cuaf import (
     CUAF_POLICY_VERSION, create_action_proposal, decide_action,
     execute_approved_action,
@@ -850,12 +853,17 @@ def review_companion_care_update(
         ).first()
         if persisted_assertion is None:
             raise HTTPException(status_code=503, detail="The approved care report could not be verified in the Care Record.")
+        approved_authorization = db.query(CuafAuthorization).filter(
+            CuafAuthorization.proposal_id == cuaf_action_row.id,
+            CuafAuthorization.person_id == person_id,
+            CuafAuthorization.caregiver_id == caregiver_id,
+            CuafAuthorization.decision == "approved",
+        ).order_by(CuafAuthorization.decision_version.desc()).first()
+        if approved_authorization is None:
+            raise HTTPException(status_code=403, detail="The action has no matching explicit authorization.")
         cuaf_execution = execute_approved_action(
             db, proposal=cuaf_action_row,
-            authorization=db.query(__import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization).filter(
-                __import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization.proposal_id == cuaf_action_row.id,
-                __import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization.decision == "approved",
-            ).order_by(__import__("app.models.cuaf", fromlist=["CuafAuthorization"]).CuafAuthorization.decision_version.desc()).first(),
+            authorization=approved_authorization,
             person_id=person_id, caregiver_id=caregiver_id,
             idempotency_key="companion-care-report-execution:" + str(source_message.id) + ":" + str(proposal.proposal_version),
             handler=lambda _payload: {"assertion_id": assertion_id, "verified": True},
