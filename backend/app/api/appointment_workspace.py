@@ -2572,29 +2572,6 @@ def review_appointment_outcome_proposal(
                 )
                 db.add(source_evidence)
                 db.flush()
-            cuaf_appointment_payload = {
-                "workspace_id": record_id,
-                "workspace_revision_id": revision.id,
-                "proposal_id": proposal.id,
-                "source_evidence_id": source_evidence.id,
-                "source_quote_sha256": hashlib.sha256(source_quote.encode("utf-8")).hexdigest(),
-                "asserted_value_sha256": hashlib.sha256(accepted_value.encode("utf-8")).hexdigest(),
-                "field": str(original.get("field") or "appointment_observation"),
-                "epistemic_status": "reported",
-            }
-            cuaf_appointment_idempotency = (
-                "appointment-outcome-accept:" + str(proposal.id) + ":"
-                + hashlib.sha256(accepted_value.encode("utf-8")).hexdigest()[:16]
-            )
-            record_caregiver_authored_operation(
-                db, person_id=person_id, caregiver_id=caregiver_id,
-                channel="appointments", intent="approve_appointment_outcome_report",
-                operation="lcr.assertion.create",
-                source_text="Caregiver reviewed and approved this appointment outcome report for the Care Record.",
-                payload=cuaf_appointment_payload,
-                idempotency_key=cuaf_appointment_idempotency,
-                context_status="retrieved_partial", execute_now=False,
-            )
             assertion = create_assertion(
                 db,
                 CareAssertionCreate(
@@ -2626,6 +2603,36 @@ def review_appointment_outcome_proposal(
                 or assertion.source_proposal_id != proposal.id
             ):
                 raise HTTPException(status_code=409, detail="An existing care-record assertion differs from this appointment proposal; it was not overwritten")
+        source_evidence_id = next((str(value) for value in (assertion.evidence_ids or []) if value), None)
+        source_evidence = db.query(Evidence).filter(
+            Evidence.id == source_evidence_id,
+            Evidence.person_id == person_id,
+        ).first() if source_evidence_id else None
+        if source_evidence is None:
+            raise HTTPException(status_code=409, detail="The appointment outcome source evidence is unavailable.")
+        cuaf_appointment_payload = {
+            "workspace_id": record_id,
+            "workspace_revision_id": revision.id,
+            "proposal_id": proposal.id,
+            "source_evidence_id": source_evidence.id,
+            "source_quote_sha256": hashlib.sha256(source_quote.encode("utf-8")).hexdigest(),
+            "asserted_value_sha256": hashlib.sha256(accepted_value.encode("utf-8")).hexdigest(),
+            "field": str(original.get("field") or "appointment_observation"),
+            "epistemic_status": "reported",
+        }
+        cuaf_appointment_idempotency = (
+            "appointment-outcome-accept:" + str(proposal.id) + ":"
+            + hashlib.sha256(accepted_value.encode("utf-8")).hexdigest()[:16]
+        )
+        record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="appointments", intent="approve_appointment_outcome_report",
+            operation="lcr.assertion.create",
+            source_text="Caregiver reviewed and approved this appointment outcome report for the Care Record.",
+            payload=cuaf_appointment_payload,
+            idempotency_key=cuaf_appointment_idempotency,
+            context_status="retrieved_partial", execute_now=False,
+        )
         # The caregiver has explicitly reviewed this appointment report.
         # Keep it as a reported observation; proposal lineage does not make the
         # accepted report an AI inference or an independently verified fact.
