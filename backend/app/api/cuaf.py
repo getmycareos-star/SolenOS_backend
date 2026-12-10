@@ -19,6 +19,7 @@ from app.services.caregiver_permissions import require_request_caregiver_permiss
 from app.services.cuaf import (
     CUAF_POLICY_VERSION, OPERATION_POLICIES, confirm_understanding,
     create_action_proposal, create_interaction, decide_action,
+    verify_interaction_context,
 )
 
 router = APIRouter(prefix="/cuaf", tags=["caregiver understanding and authorization"])
@@ -80,6 +81,8 @@ def _interaction_out(row: CuafInteraction, interpretation: CuafInterpretation | 
         "subject_id": row.subject_id,
         "understanding_status": row.understanding_status,
         "state": row.state,
+        "context_status": row.context_status,
+        "context_verification": interpretation.context_verification if interpretation and isinstance(interpretation.context_verification, dict) else {},
         "version": row.version,
         "confirmed_at": row.confirmed_at.isoformat() if row.confirmed_at else None,
         "interpretation": interpretation.interpretation if interpretation else None,
@@ -169,6 +172,36 @@ def confirm_cuaf_understanding(
     db.refresh(updated)
     current = db.query(CuafInterpretation).filter(CuafInterpretation.id == updated.current_interpretation_id).first()
     return _interaction_out(updated, current)
+
+
+@router.post("/interactions/{interaction_id}/verify-context")
+def verify_cuaf_context(interaction_id: str, request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _identity(request, db, "view_lcr")
+    can_view_documents = True
+    try:
+        require_request_caregiver_permission(request, db, "view_documents")
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        can_view_documents = False
+    interaction = db.query(CuafInteraction).filter(
+        CuafInteraction.id == interaction_id,
+        CuafInteraction.person_id == person_id,
+        CuafInteraction.caregiver_id == caregiver_id,
+    ).with_for_update().first()
+    if interaction is None:
+        raise HTTPException(status_code=404, detail="Interaction not found")
+    verification = verify_interaction_context(
+        db, interaction=interaction, person_id=person_id,
+        caregiver_id=caregiver_id, can_view_documents=can_view_documents,
+    )
+    db.commit()
+    return {
+        "interaction_id": interaction.id,
+        "context_status": interaction.context_status,
+        "verification": verification,
+        "can_propose_action": interaction.context_status in {"retrieved_complete", "retrieved_partial"},
+    }
 
 
 @router.post("/actions", status_code=201)
