@@ -2445,6 +2445,31 @@ def review_document_candidate(
             subject_id=assertion_subject_id,
             assertion_kind=assertion_kind,
         )
+        cuaf_document_payload = {
+            "analysis_id": analysis_id,
+            "source_evidence_id": evidence_id,
+            "candidate_index": payload.candidate_index,
+            "candidate_id": payload.expected_candidate_id,
+            "source_quote_sha256": hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+            "asserted_value_sha256": hashlib.sha256(asserted_value.encode("utf-8")).hexdigest(),
+            "subject": subject,
+            "field": document_field,
+            "assertion_kind": assertion_kind,
+        }
+        cuaf_document_idempotency = (
+            "document-candidate-accept:" + str(analysis_id) + ":"
+            + str(payload.candidate_index) + ":"
+            + hashlib.sha256(asserted_value.encode("utf-8")).hexdigest()[:16]
+        )
+        cuaf_document_governance = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="documents", intent="approve_document_candidate_for_lcr",
+            operation="document.candidate.accept",
+            source_text="Caregiver reviewed the extracted document passage and explicitly approved this proposed care-record detail.",
+            payload=cuaf_document_payload,
+            idempotency_key=cuaf_document_idempotency,
+            context_status="retrieved_partial", execute_now=False,
+        )
         # Use ORM writes on this path so the CareStateRevision listener and
         # the document review event share the same database transaction. The
         # generic care-continuity helper commits independently in other routes;
@@ -2661,6 +2686,18 @@ def review_document_candidate(
                 status_code=503,
                 detail="The accepted document assertion was not retained by reconciliation. Retry the review.",
             )
+        governed_document_acceptance = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="documents", intent="approve_document_candidate_for_lcr",
+            operation="document.candidate.accept",
+            source_text="Caregiver reviewed the extracted document passage and explicitly approved this proposed care-record detail.",
+            payload=cuaf_document_payload,
+            idempotency_key=cuaf_document_idempotency,
+            result={"assertion_id": assertion_id, "source_evidence_id": evidence_id},
+            context_status="retrieved_partial", execute_now=True,
+        )
+        if not governed_document_acceptance.get("execution") or governed_document_acceptance["execution"].status != "verified":
+            raise HTTPException(status_code=503, detail="CUAF could not verify the approved document assertion.")
     if payload.decision in {"accept", "correct"}:
         db.add(CuafAuditEvent(
             person_id=person_id, caregiver_id=caregiver_id,
