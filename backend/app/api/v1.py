@@ -1363,6 +1363,27 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
     db.flush()
     if evidence is not None:
         event.evidence_ids = linked_evidence_ids
+    # Verify the source event exists in this transaction, then record the
+    # caregiver-authored save through the shared CUAF execution gateway.
+    db.flush()
+    persisted_event = db.query(event.__class__.id).filter(
+        event.__class__.id == event.id,
+        event.__class__.person_id == person_id,
+    ).first()
+    if persisted_event is None:
+        raise HTTPException(status_code=503, detail="The Daily Care capture could not be verified.")
+    governed_capture = record_caregiver_authored_operation(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        channel="daily_care", intent="save_caregiver_report",
+        operation="daily.capture",
+        source_text=f"Caregiver explicitly submitted a Daily Care capture ({event_type}).",
+        payload={"event_id": event.id, "event_type": event_type, "evidence_ids": linked_evidence_ids},
+        idempotency_key="daily-care-capture:" + str(event.id),
+        result={"care_event_id": event.id},
+        context_status="not_required", execute_now=True,
+    )
+    if not governed_capture.get("execution") or governed_capture["execution"].status != "verified":
+        raise HTTPException(status_code=503, detail="CUAF could not verify the Daily Care save.")
     # A submitted Daily Care form is the caregiver's explicit instruction to
     # preserve their original report. This audit does not promote AI extraction
     # or a derived assertion into the LCR.
