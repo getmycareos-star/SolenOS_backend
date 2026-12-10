@@ -42,11 +42,6 @@ class InteractionCreate(BaseModel):
     source_text: str = Field(min_length=1, max_length=12000)
     intent: str = Field(min_length=1, max_length=80)
     subject_id: str | None = Field(default=None, max_length=160)
-    interpretation: dict[str, Any] | None = None
-    understanding_status: Literal["understood", "partially_understood", "uncertain", "ambiguous", "conflicting", "missing_context"] | None = None
-    ambiguity_items: list[str] = Field(default_factory=list, max_length=20)
-    missing_context: list[str] = Field(default_factory=list, max_length=20)
-    conflicts: list[str] = Field(default_factory=list, max_length=20)
 
 
 class UnderstandingDecision(BaseModel):
@@ -199,6 +194,7 @@ def _interaction_out(row: CuafInteraction, interpretation: CuafInterpretation | 
         "intent": row.intent,
         "subject_id": row.subject_id,
         "understanding_status": row.understanding_status,
+        "interpretation_status": interpretation.understanding_status if interpretation else None,
         "state": row.state,
         "context_status": row.context_status,
         "context_verification": interpretation.context_verification if interpretation and isinstance(interpretation.context_verification, dict) else {},
