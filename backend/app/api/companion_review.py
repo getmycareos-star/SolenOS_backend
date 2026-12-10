@@ -294,7 +294,7 @@ def create_companion_care_update_from_message(
     """Create a review-only care report from an exact caregiver message after explicit confirmation."""
     person_id, caregiver_id = _companion_scope(request, db)
     _lock_caregiver_permissions(
-        db, person_id, caregiver_id, "view_conversations", "add_evidence",
+        db, person_id, caregiver_id, "view_conversations", "view_lcr", "add_evidence",
         request_id=getattr(request.state, "request_id", None),
     )
     if payload.confirm_care_report is not True:
@@ -677,9 +677,13 @@ def review_companion_care_update(
         # A caregiver-authored correction is a new interpretation revision.
         # It is separately confirmed as caregiver-authored, then receives its
         # own action proposal and approval fingerprint.
+        _lock_caregiver_permissions(
+            db, person_id, caregiver_id, "view_lcr", "add_evidence",
+            request_id=getattr(request.state, "request_id", None),
+        )
         corrected_interaction = CuafInteraction(
             person_id=person_id, caregiver_id=caregiver_id, channel="companion",
-            source_text=source_message.content, intent="correct_care_report",
+            source_text=corrected, intent="correct_care_report",
             subject_id=person_id, understanding_status="confirmed",
             state="understood_confirmed", confirmed_at=now, version=1,
         )
@@ -701,6 +705,19 @@ def review_companion_care_update(
         db.add(corrected_interpretation)
         db.flush()
         corrected_interaction.current_interpretation_id = corrected_interpretation.id
+        can_view_documents = True
+        try:
+            require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+            can_view_documents = False
+        corrected_context = verify_interaction_context(
+            db, interaction=corrected_interaction, person_id=person_id,
+            caregiver_id=caregiver_id, can_view_documents=can_view_documents,
+        )
+        if corrected_context.get("status") == "unavailable":
+            raise HTTPException(status_code=503, detail="The corrected report could not be checked against the Care Record. No corrected proposal was created.")
         corrected_action = create_action_proposal(
             db, interaction=corrected_interaction, person_id=person_id, caregiver_id=caregiver_id,
             operation="lcr.assertion.create",
