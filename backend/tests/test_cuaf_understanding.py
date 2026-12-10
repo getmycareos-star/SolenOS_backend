@@ -16,6 +16,8 @@ def test_understanding_proposal_preserves_source_and_separates_report_from_diagn
             "subject_is_explicit": True,
             "observations": [{
                 "statement": "Eating less than usual",
+                "field": "appetite",
+                "asserted_value": "eating less than usual",
                 "duration": "three days",
                 "event_time": None,
             }],
@@ -40,6 +42,8 @@ def test_understanding_proposal_preserves_source_and_separates_report_from_diagn
     assert missing == []
     assert interpretation["original_statement"] == original
     assert interpretation["observations"][0]["epistemic_status"] == "reported"
+    assert interpretation["observations"][0]["field"] == "appetite"
+    assert interpretation["observations"][0]["asserted_value"] == "eating less than usual"
     assert "diagnosis" not in interpretation["summary"].casefold()
     assert "SolenOS_workflow_id: care_understanding" in captured["messages"][0]["content"]
     assert captured["kwargs"]["response_format"] == {"type": "json_object"}
