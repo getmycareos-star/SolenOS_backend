@@ -290,6 +290,10 @@ def verify_interaction_context(
             "failure_code": type(exc).__name__,
         }
 
+    # A failed retrieval may leave the SQLAlchemy transaction unusable. Do not
+    # pretend a failed context check was persisted; callers must fail closed.
+    if verification["status"] == "unavailable":
+        return verification
     interaction.context_status = verification["status"]
     current.context_verification = verification
     db.add(interaction)
