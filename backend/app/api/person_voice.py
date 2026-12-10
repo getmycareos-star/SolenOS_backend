@@ -128,6 +128,7 @@ class PersonVoiceDecisionRecord(BaseModel):
 
 class PersonVoiceCorrection(BaseModel):
     asserted_value: str = Field(min_length=1, max_length=4000)
+    understanding_confirmed: bool = False
     category: VoiceCategory
     source_kind: VoiceSource
     contributor_label: str | None = Field(default=None, max_length=160)
@@ -509,6 +510,10 @@ def correct_person_voice_entry(
     """Atomically supersede a Person's Voice assertion and persist its replacement."""
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    if payload.understanding_confirmed is not True:
+        raise HTTPException(status_code=409, detail="Review and confirm the corrected Person's Voice wording before replacing the existing entry.")
+    if payload.source_kind == "ai_interpretation":
+        raise HTTPException(status_code=409, detail="AI interpretations cannot be written directly to the Care Record.")
     if not payload.asserted_value.strip():
         raise HTTPException(status_code=422, detail="Enter the corrected wording before saving.")
     if len(payload.correction_reason.strip()) < 8:
@@ -607,6 +612,28 @@ def correct_person_voice_entry(
             "evidence_ids": list(previous.evidence_ids or []),
         }
 
+        cuaf_person_voice_correction_payload = {
+            "previous_assertion_id": str(previous.id),
+            "expected_assertion_status": payload.expected_assertion_status,
+            "previous_value_sha256": hashlib.sha256(str(previous.asserted_value).encode("utf-8")).hexdigest(),
+            "corrected_value_sha256": hashlib.sha256(payload.asserted_value.strip().encode("utf-8")).hexdigest(),
+            "category": payload.category,
+            "source_kind": payload.source_kind,
+            "correction_reason_sha256": hashlib.sha256(payload.correction_reason.strip().encode("utf-8")).hexdigest(),
+        }
+        cuaf_person_voice_correction_key = (
+            "person-voice-correction:" + str(previous.id) + ":"
+            + hashlib.sha256(payload.asserted_value.strip().encode("utf-8")).hexdigest()[:16]
+        )
+        record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="person_voice", intent="correct_person_voice_assertion",
+            operation="lcr.assertion.correct",
+            source_text="Caregiver reviewed and corrected an existing Person's Voice entry.",
+            payload=cuaf_person_voice_correction_payload,
+            idempotency_key=cuaf_person_voice_correction_key,
+            context_status="retrieved_partial", execute_now=False,
+        )
         # Retire the old assertion before creating its replacement so it cannot
         # be misclassified as a live contradiction by create_assertion().
         previous.assertion_status = "superseded"
@@ -710,6 +737,25 @@ def correct_person_voice_entry(
             caregiver_id,
         )
 
+        db.flush()
+        persisted_replacement = db.query(CareAssertion.id).filter(
+            CareAssertion.id == new_assertion.id,
+            CareAssertion.person_id == person_id,
+        ).first()
+        if persisted_replacement is None:
+            raise RuntimeError("The corrected Person's Voice entry was not retained")
+        governed_person_voice_correction = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="person_voice", intent="correct_person_voice_assertion",
+            operation="lcr.assertion.correct",
+            source_text="Caregiver reviewed and corrected an existing Person's Voice entry.",
+            payload=cuaf_person_voice_correction_payload,
+            idempotency_key=cuaf_person_voice_correction_key,
+            result={"previous_assertion_id": str(previous.id), "replacement_assertion_id": str(new_assertion.id)},
+            context_status="retrieved_partial", execute_now=True,
+        )
+        if not governed_person_voice_correction.get("execution") or governed_person_voice_correction["execution"].status != "verified":
+            raise RuntimeError("CUAF could not verify the corrected Person's Voice entry")
         execution = execute_care_continuity_reconciliation(
             db,
             person_id,
