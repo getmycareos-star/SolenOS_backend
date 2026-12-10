@@ -440,6 +440,73 @@ def _assertion_is_qualified_document_context(assertion: CareAssertion) -> bool:
     )
 
 
+def _consume_cuaf_assertion_permit(db: Session, *, person_id: str, allowed_operations: set[str]) -> dict | None:
+    permits = list(db.info.get("cuaf_authorized_actions") or [])
+    for permit in permits:
+        if permit.get("person_id") != person_id or permit.get("operation") not in allowed_operations:
+            continue
+        remaining = int(permit.get("remaining_uses") or 1)
+        if remaining <= 1:
+            permits.remove(permit)
+        else:
+            permit["remaining_uses"] = remaining - 1
+        db.info["cuaf_authorized_actions"] = permits
+        return permit
+    return None
+
+
+@event.listens_for(Session, "before_flush")
+def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, instances) -> None:
+    if not session.info.get("cuaf_enforcement_enabled"):
+        return
+    created_ids = set(session.info.get("cuaf_created_assertion_ids") or [])
+    substantive_fields = {
+        "asserted_value", "field", "subject_type", "subject_id", "assertion_kind",
+        "epistemic_state", "assertion_status", "evidence_ids", "source_event_id",
+        "source_text", "source_label", "source_context", "event_time_text",
+        "observed_at", "review_after_days", "withdrawn_at", "withdrawal_reason",
+    }
+    for assertion in list(session.dirty):
+        if not isinstance(assertion, CareAssertion) or str(assertion.id) in created_ids:
+            continue
+        state = inspect(assertion)
+        changed = {
+            attribute.key for attribute in state.attrs
+            if attribute.key in substantive_fields and attribute.history.has_changes()
+        }
+        if not changed:
+            continue
+        if "assertion_status" in changed:
+            if assertion.assertion_status == "withdrawn":
+                allowed = {"lcr.assertion.withdraw", "lcr.record.delete"}
+            elif assertion.assertion_status == "superseded":
+                allowed = {"lcr.assertion.correct"}
+            else:
+                allowed = {"lcr.assertion.review", "lcr.assertion.correct", "lcr.assertion.withdraw"}
+        else:
+            allowed = {"lcr.assertion.correct"}
+        permit = _consume_cuaf_assertion_permit(
+            session, person_id=str(assertion.person_id), allowed_operations=allowed,
+        )
+        if permit is None:
+            raise HTTPException(
+                status_code=403,
+                detail="CUAF authorization is required before modifying an existing Living Care Record assertion.",
+            )
+    for assertion in list(session.deleted):
+        if not isinstance(assertion, CareAssertion):
+            continue
+        permit = _consume_cuaf_assertion_permit(
+            session, person_id=str(assertion.person_id),
+            allowed_operations={"lcr.record.delete", "lcr.assertion.withdraw"},
+        )
+        if permit is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Explicit CUAF authorization is required before deleting Living Care Record information.",
+            )
+
+
 def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool = True, source_context: dict | None = None, assertion_status: str = "reported") -> CareAssertion:
     """Store every report; create/update unresolved conflict metadata without selecting a winner."""
     cuaf_permit = None
@@ -449,6 +516,7 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
             item for item in permits
             if item.get("person_id") == payload.person_id
             and item.get("operation") in {"lcr.assertion.create", "lcr.assertion.correct"}
+            and int(item.get("remaining_uses") or 1) > 0
         ), None)
         if cuaf_permit is None:
             raise HTTPException(
@@ -705,11 +773,13 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
     db.add(assertion)
     db.flush()
     if cuaf_permit is not None:
-        remaining = [
-            item for item in (db.info.get("cuaf_authorized_actions") or [])
-            if item is not cuaf_permit
-        ]
-        db.info["cuaf_authorized_actions"] = remaining
+        _consume_cuaf_assertion_permit(
+            db, person_id=payload.person_id,
+            allowed_operations={"lcr.assertion.create", "lcr.assertion.correct"},
+        )
+        created_ids = set(db.info.get("cuaf_created_assertion_ids") or [])
+        created_ids.add(str(assertion.id))
+        db.info["cuaf_created_assertion_ids"] = created_ids
 
     peers = (
         db.query(CareAssertion)
