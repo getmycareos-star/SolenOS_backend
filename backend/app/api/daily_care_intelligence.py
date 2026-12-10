@@ -30,6 +30,7 @@ from app.models.qwen_background_job import QwenBackgroundJob
 from app.models.care_continuity import CareAssertion
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
+from app.services.cuaf import record_caregiver_authored_operation
 from app.services.qwen_gateway import qwen_chat
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.lcr_context import build_lcr_context, _expanded_search_terms
@@ -541,6 +542,7 @@ class DailyCareQuestion(BaseModel):
 
 class ProposalReview(BaseModel):
     decision: str = Field(pattern="^(accept|correct|reject)$")
+    understanding_confirmed: bool = False
     corrected_value: str | None = Field(default=None, max_length=4000)
     reason: str | None = Field(default=None, max_length=1000)
 
@@ -1188,6 +1190,8 @@ def review_daily_care_lcr_proposal(
     if not isinstance(proposals, list) or proposal_index < 0 or proposal_index >= len(proposals):
         raise HTTPException(status_code=404, detail="Proposal not found")
     proposal = proposals[proposal_index]
+    if payload.decision in {"accept", "correct"} and payload.understanding_confirmed is not True:
+        raise HTTPException(status_code=409, detail="Review and confirm the Daily Care interpretation before accepting or correcting this proposal.")
     if proposal.get("review_status") not in {"pending_review", "corrected_pending_approval"}:
         if proposal.get("review_decision") != payload.decision:
             raise HTTPException(status_code=409, detail="This proposal already has a different final review decision")
@@ -1250,6 +1254,29 @@ def review_daily_care_lcr_proposal(
             require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
         field = str(proposal.get("field") or "daily_care_observation")[:120]
         asserted_value = str(proposal.get("proposed_value") or "")[:4000]
+        cuaf_daily_proposal_payload = {
+            "analysis_id": analysis_id,
+            "proposal_index": proposal_index,
+            "source_ids": sorted(source_ids),
+            "evidence_ids": sorted(evidence_ids),
+            "field": field,
+            "asserted_value_sha256": hashlib.sha256(asserted_value.encode("utf-8")).hexdigest(),
+            "original_proposal_sha256": hashlib.sha256(json.dumps(original, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest(),
+        }
+        cuaf_daily_proposal_key = (
+            "daily-care-intelligence-accept:" + str(analysis_id) + ":"
+            + str(proposal_index) + ":"
+            + hashlib.sha256(asserted_value.encode("utf-8")).hexdigest()[:16]
+        )
+        record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="daily_care", intent="approve_daily_care_intelligence_proposal",
+            operation="lcr.assertion.create",
+            source_text="Caregiver reviewed and approved this Daily Care interpretation for the Care Record.",
+            payload=cuaf_daily_proposal_payload,
+            idempotency_key=cuaf_daily_proposal_key,
+            context_status="retrieved_partial", execute_now=False,
+        )
         assertion = _find_existing_daily_care_proposal_assertion(
             db,
             person_id=person_id,
@@ -1315,6 +1342,24 @@ def review_daily_care_lcr_proposal(
             assertion_id = str(proposal.get("accepted_assertion_id") or "")
             if not assertion_id:
                 raise RuntimeError("Accepted Daily Care proposal has no persisted assertion reference")
+            persisted_assertion = db.query(CareAssertion.id).filter(
+                CareAssertion.id == assertion_id,
+                CareAssertion.person_id == person_id,
+            ).first()
+            if persisted_assertion is None:
+                raise RuntimeError("Accepted Daily Care proposal assertion was not retained")
+            governed_daily_proposal = record_caregiver_authored_operation(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                channel="daily_care", intent="approve_daily_care_intelligence_proposal",
+                operation="lcr.assertion.create",
+                source_text="Caregiver reviewed and approved this Daily Care interpretation for the Care Record.",
+                payload=cuaf_daily_proposal_payload,
+                idempotency_key=cuaf_daily_proposal_key,
+                result={"assertion_id": assertion_id, "source_ids": sorted(source_ids)},
+                context_status="retrieved_partial", execute_now=True,
+            )
+            if not governed_daily_proposal.get("execution") or governed_daily_proposal["execution"].status != "verified":
+                raise RuntimeError("CUAF did not verify the approved Daily Care proposal assertion")
             execution = execute_care_continuity_reconciliation(
                 db,
                 person_id,
