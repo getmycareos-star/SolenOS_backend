@@ -214,10 +214,20 @@ def create_action_proposal(
         operation=operation, risk_level=policy["risk"], payload=payload,
         payload_sha256=fingerprint, policy_version=CUAF_POLICY_VERSION,
         status=status, idempotency_key=idempotency_key,
-        expires_at=utcnow() + timedelta(minutes=15),
+        expires_at=utcnow() + timedelta(days=1),
     )
     db.add(row)
     db.flush()
+
+    if policy["approval"] == "user_initiated":
+        db.add(CuafAuthorization(
+            proposal_id=row.id, person_id=person_id, caregiver_id=caregiver_id,
+            decision="approved", approved_payload_sha256=fingerprint,
+            decision_version=1, authorization_source="user_initiated",
+            reason="Caregiver submitted the explicit save action",
+        ))
+        row.status = "approved"
+        status = "approved"
 
     if policy["approval"] == "standing_permission":
         integration = str(payload.get("integration") or "")
