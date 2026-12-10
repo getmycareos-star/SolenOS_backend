@@ -11,6 +11,8 @@ from app.models.care import CareEvent as CareEventModel, Insight as InsightModel
 from app.models.care_continuity import CareAssertion, CareRecordRelationship
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
+from app.services.cuaf import record_caregiver_authored_operation
+from app.services.caregiver_permissions import require_caregiver_permission
 
 
 class SavePipelineEvent:
@@ -164,6 +166,26 @@ class LearningEngine:
             ).with_for_update().first()
             if original is None:
                 raise ValueError("Correction target assertion was not found for this care recipient")
+            require_caregiver_permission(
+                self.db, person_id, str(correction.caregiver_id), "correct_records",
+            )
+            cuaf_correction_payload = {
+                "correction_id": str(correction.id),
+                "target_assertion_id": str(original.id),
+                "original_value_sha256": hashlib.sha256(str(original.asserted_value).encode("utf-8")).hexdigest(),
+                "corrected_value_sha256": hashlib.sha256(str(corrected_text).encode("utf-8")).hexdigest(),
+                "reason_sha256": hashlib.sha256(str(reason or "").encode("utf-8")).hexdigest(),
+            }
+            cuaf_correction_key = "care-assertion-correction:" + str(correction.id)
+            governed_correction = record_caregiver_authored_operation(
+                self.db, person_id=person_id, caregiver_id=str(correction.caregiver_id),
+                channel="corrections", intent="correct_existing_care_assertion",
+                operation="lcr.assertion.correct",
+                source_text="Caregiver submitted a correction to an existing Care Record assertion.",
+                payload=cuaf_correction_payload,
+                idempotency_key=cuaf_correction_key,
+                context_status="retrieved_partial", execute_now=False,
+            )
 
             # Idempotency: one correction can produce at most one replacement assertion.
             existing_link = self.db.query(CareRecordRelationship).filter(
@@ -185,6 +207,28 @@ class LearningEngine:
                     correction_id=str(correction.id),
                     source_assertion_id=str(existing_link.target_id),
                 )
+                replacement = self.db.query(CareAssertion).filter(
+                    CareAssertion.id == existing_link.target_id,
+                    CareAssertion.person_id == person_id,
+                ).first()
+                if replacement is None:
+                    raise RuntimeError("The existing correction replacement could not be verified")
+                governed_retry = record_caregiver_authored_operation(
+                    self.db, person_id=person_id, caregiver_id=str(correction.caregiver_id),
+                    channel="corrections", intent="correct_existing_care_assertion",
+                    operation="lcr.assertion.correct",
+                    source_text="Caregiver submitted a correction to an existing Care Record assertion.",
+                    payload=cuaf_correction_payload,
+                    idempotency_key=cuaf_correction_key,
+                    result={"original_assertion_id": str(original.id), "replacement_assertion_id": str(replacement.id)},
+                    context_status="retrieved_partial", execute_now=True,
+                )
+                if not governed_retry.get("execution") or governed_retry["execution"].status != "verified":
+                    raise RuntimeError("CUAF could not verify the existing correction replacement")
+                db.info["cuaf_authorized_actions"] = [
+                    item for item in (db.info.get("cuaf_authorized_actions") or [])
+                    if item.get("proposal_id") != governed_retry["proposal"].id
+                ]
                 if commit:
                     self.db.commit()
                 return
@@ -236,6 +280,24 @@ class LearningEngine:
                 ),
             ])
             self.db.flush()
+            persisted_replacement = self.db.query(CareAssertion.id).filter(
+                CareAssertion.id == replacement.id,
+                CareAssertion.person_id == person_id,
+            ).first()
+            if persisted_replacement is None:
+                raise RuntimeError("The caregiver correction replacement was not retained")
+            governed_correction = record_caregiver_authored_operation(
+                self.db, person_id=person_id, caregiver_id=str(correction.caregiver_id),
+                channel="corrections", intent="correct_existing_care_assertion",
+                operation="lcr.assertion.correct",
+                source_text="Caregiver submitted a correction to an existing Care Record assertion.",
+                payload=cuaf_correction_payload,
+                idempotency_key=cuaf_correction_key,
+                result={"original_assertion_id": str(original.id), "replacement_assertion_id": str(replacement.id)},
+                context_status="retrieved_partial", execute_now=True,
+            )
+            if not governed_correction.get("execution") or governed_correction["execution"].status != "verified":
+                raise RuntimeError("CUAF could not verify the caregiver correction replacement")
             from app.services.care_continuity_execution import execute_care_continuity_reconciliation
             execute_care_continuity_reconciliation(
                 self.db,
