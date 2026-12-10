@@ -102,6 +102,7 @@ class CandidateReview(BaseModel):
     expected_observation: str = Field(max_length=500)
     expected_candidate_id: str | None = Field(default=None, max_length=128)
     expected_review_status: Literal["pending_review", "corrected_pending_approval"] = "pending_review"
+    understanding_confirmed: bool = False
     corrected_subject: str | None = Field(default=None, max_length=120)
     corrected_observation: str | None = Field(default=None, max_length=500)
     rationale: str | None = Field(default=None, max_length=1000)
@@ -2058,6 +2059,11 @@ def review_document_candidate(
     updated = copy.deepcopy(metadata)
     intelligence = updated["document_intelligence"]
     candidate = intelligence["observations"][payload.candidate_index]
+    if payload.decision in {"accept", "correct"} and payload.understanding_confirmed is not True:
+        raise HTTPException(
+            status_code=409,
+            detail="Review and confirm the extracted wording and source quotation before approving or correcting this document detail.",
+        )
     # Accepted or corrected details must have an exact source-page link.
     # A caregiver may still reject an untraceable suggestion so it cannot remain
     # in the review queue or be mistaken for accepted care information.
@@ -2655,6 +2661,20 @@ def review_document_candidate(
                 status_code=503,
                 detail="The accepted document assertion was not retained by reconciliation. Retry the review.",
             )
+    if payload.decision in {"accept", "correct"}:
+        db.add(CuafAuditEvent(
+            person_id=person_id, caregiver_id=caregiver_id,
+            event_type="documents.candidate_understanding",
+            outcome="confirmed",
+            policy_version=CUAF_POLICY_VERSION,
+            details={
+                "analysis_id": analysis_id,
+                "source_evidence_id": evidence_id,
+                "candidate_index": payload.candidate_index,
+                "candidate_id": payload.expected_candidate_id,
+                "source_quote_sha256": hashlib.sha256(str(candidate.get("source_quote") or "").encode("utf-8")).hexdigest(),
+            },
+        ))
     db.add(CuafAuditEvent(
         person_id=person_id, caregiver_id=caregiver_id,
         event_type="documents.candidate_review",
