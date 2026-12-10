@@ -302,6 +302,13 @@ def test_postgres_appointment_outcome_review_retrieves_only_accepted_assertions_
             proposals = proposals_response.json()["items"]
             assert len(proposals) == 3
 
+            unconfirmed_acceptance = client.post(
+                f"/api/v1/appointment-workspaces/{record_id}/outcome-proposals/{proposals[0]['id']}/review",
+                headers=headers,
+                json={"decision": "accept"},
+            )
+            assert unconfirmed_acceptance.status_code == 409, unconfirmed_acceptance.text
+
             accepted = client.post(
                 f"/api/v1/appointment-workspaces/{record_id}/outcome-proposals/{proposals[0]['id']}/review",
                 headers=headers,
