@@ -157,7 +157,7 @@ def upgrade():
         ("ix_cuaf_interpretations_interaction", "cuaf_interpretations", ["interaction_id", "created_at"]),
         ("ix_cuaf_clarifications_interaction", "cuaf_clarifications", ["interaction_id", "created_at"]),
         ("ix_cuaf_action_proposals_person_status", "cuaf_action_proposals", ["person_id", "status", "created_at"]),
-        ("ix_cuaf_authorizations_person_created", "cuaf_authorizations", ["person_id", "created_at"]),
+        ("ix_cuaf_authorizations_person_decided", "cuaf_authorizations", ["person_id", "decided_at"]),
         ("ix_cuaf_permission_grants_scope", "cuaf_permission_grants", ["person_id", "caregiver_id", "integration", "capability"]),
         ("ix_cuaf_execution_proposal_created", "cuaf_execution_records", ["proposal_id", "created_at"]),
         ("ix_cuaf_audit_person_created", "cuaf_audit_events", ["person_id", "created_at"]),
