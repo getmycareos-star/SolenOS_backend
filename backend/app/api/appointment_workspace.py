@@ -18,6 +18,8 @@ from sqlalchemy import text, inspect, case, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.database import get_db
+from app.models.cuaf import CuafAuditEvent
+from app.services.cuaf import CUAF_POLICY_VERSION
 from app.core.uncertainty_enums import Priority
 from app.api.document_intelligence import (
     _is_paginated_pdf,
@@ -494,6 +496,19 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
             source_appointment_workspace_id=row.id,
             source_appointment_workspace_revision_id=revision.id,
         )
+        db.add(CuafAuditEvent(
+            person_id=person_id, caregiver_id=caregiver_id,
+            event_type="appointments.workspace_save",
+            outcome="saved",
+            policy_version=CUAF_POLICY_VERSION,
+            details={
+                "workspace_id": row.id,
+                "revision_id": revision.id,
+                "revision_number": revision.revision_number,
+                "status": row.status,
+                "authorization_basis": "caregiver_submitted_save_action",
+            },
+        ))
         db.commit()
         db.refresh(row)
     except IntegrityError as exc:
@@ -2794,6 +2809,19 @@ def update_appointment_workspace(record_id: str, payload: AppointmentWorkspaceUp
             source_appointment_workspace_id=row.id,
             source_appointment_workspace_revision_id=revision.id,
         )
+        db.add(CuafAuditEvent(
+            person_id=person_id, caregiver_id=caregiver_id,
+            event_type="appointments.workspace_save",
+            outcome="saved",
+            policy_version=CUAF_POLICY_VERSION,
+            details={
+                "workspace_id": row.id,
+                "revision_id": revision.id,
+                "revision_number": revision.revision_number,
+                "status": row.status,
+                "authorization_basis": "caregiver_submitted_save_action",
+            },
+        ))
         db.commit()
         db.refresh(row)
     except IntegrityError as exc:
