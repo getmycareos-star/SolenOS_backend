@@ -181,6 +181,132 @@ def confirm_understanding(
     return interaction
 
 
+def verify_interaction_context(
+    db: Session, *, interaction: CuafInteraction, person_id: str,
+    caregiver_id: str, can_view_documents: bool = True,
+) -> dict[str, Any]:
+    """Retrieve scoped LCR context and surface source matches without deciding truth."""
+    if interaction.person_id != person_id or interaction.caregiver_id != caregiver_id:
+        raise HTTPException(status_code=404, detail="Interaction not found")
+    current = db.query(CuafInterpretation).filter(
+        CuafInterpretation.id == interaction.current_interpretation_id,
+        CuafInterpretation.interaction_id == interaction.id,
+        CuafInterpretation.person_id == person_id,
+    ).first()
+    if current is None:
+        raise HTTPException(status_code=409, detail="The current interpretation is unavailable")
+
+    try:
+        from app.services.lcr_context import build_lcr_context
+        context = build_lcr_context(
+            db, person_id, caregiver_id=caregiver_id,
+            limit_per_source=8, query=interaction.source_text[:2000],
+            include_all_history=False, can_view_documents=can_view_documents,
+        )
+        sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+        source_statuses = {
+            str(name): str(source.get("status") or "unknown")
+            for name, source in sources.items() if isinstance(source, dict)
+        }
+        if not source_statuses:
+            raise RuntimeError("lcr_context_returned_no_source_coverage")
+
+        def normalize(value: Any) -> str:
+            if not isinstance(value, str):
+                return ""
+            return " ".join(value.casefold().split())
+
+        original = normalize(interaction.source_text)
+        exact_matches: list[dict[str, Any]] = []
+        potential_conflicts: list[dict[str, Any]] = []
+        proposed = current.interpretation if isinstance(current.interpretation, dict) else {}
+        proposed_field = proposed.get("field") or proposed.get("attribute")
+        proposed_value = proposed.get("asserted_value") or proposed.get("value")
+        for source_name, source in sources.items():
+            if not isinstance(source, dict) or not isinstance(source.get("items"), list):
+                continue
+            for item in source["items"]:
+                if not isinstance(item, dict):
+                    continue
+                record_id = item.get("record_id") or item.get("source_record_id") or item.get("id")
+                candidate_fields = (
+                    "source_text", "asserted_value", "value_text", "content",
+                    "description", "title", "summary",
+                )
+                for field_name in candidate_fields:
+                    candidate = normalize(item.get(field_name))
+                    if len(original) >= 12 and candidate and (original == candidate or original in candidate):
+                        exact_matches.append({
+                            "source": str(source_name), "record_id": str(record_id) if record_id else None,
+                            "matched_field": field_name, "epistemic_status": item.get("epistemic_state") or item.get("epistemic_status"),
+                            "recorded_at": item.get("recorded_at"), "occurred_at": item.get("occurred_at") or item.get("observed_at"),
+                        })
+                        break
+                if proposed_field and proposed_value is not None:
+                    existing_field = item.get("field") or item.get("attribute")
+                    existing_value = item.get("asserted_value") or item.get("value_text") or item.get("content")
+                    same_subject = not proposed.get("subject_id") or not item.get("subject_id") or str(proposed.get("subject_id")) == str(item.get("subject_id"))
+                    if (
+                        str(existing_field or "").casefold() == str(proposed_field).casefold()
+                        and same_subject
+                        and normalize(str(existing_value or "")) != normalize(str(proposed_value))
+                        and existing_value is not None
+                    ):
+                        potential_conflicts.append({
+                            "source": str(source_name), "record_id": str(record_id) if record_id else None,
+                            "field": str(proposed_field), "recorded_at": item.get("recorded_at"),
+                            "occurred_at": item.get("occurred_at") or item.get("observed_at"),
+                            "existing_value_sha256": hashlib.sha256(str(existing_value).encode("utf-8")).hexdigest(),
+                            "proposed_value_sha256": hashlib.sha256(str(proposed_value).encode("utf-8")).hexdigest(),
+                            "interpretation": "potentially_different_value_requires_caregiver_review",
+                        })
+        partial_states = {
+            "partial", "failed", "unavailable_schema", "unavailable_scope",
+            "unsearchable", "not_authorized", "unknown",
+        }
+        partial_sources = sorted(name for name, status in source_statuses.items() if status in partial_states)
+        status = "retrieved_partial" if partial_sources else "retrieved_complete"
+        verification = {
+            "status": status,
+            "source_coverage": source_statuses,
+            "partial_sources": partial_sources,
+            "exact_source_matches": exact_matches[:20],
+            "potential_conflicts": potential_conflicts[:20],
+            "source_snapshot_sha256": context.get("source_snapshot_sha256"),
+            "limitations": [
+                "A text match is not proof that two reports describe the same event.",
+                "A different value may reflect a different time or context; CUAF does not resolve conflicts automatically.",
+                "Context retrieval is not clinical verification or diagnosis.",
+            ],
+        }
+    except Exception as exc:
+        verification = {
+            "status": "unavailable",
+            "source_coverage": {},
+            "partial_sources": [],
+            "exact_source_matches": [],
+            "potential_conflicts": [],
+            "limitations": ["The LCR context could not be verified; no absence or consistency claim is made."],
+            "failure_code": type(exc).__name__,
+        }
+
+    interaction.context_status = verification["status"]
+    current.context_verification = verification
+    db.add(interaction)
+    db.add(current)
+    audit(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        interaction_id=interaction.id, event_type="context.verified",
+        outcome=verification["status"],
+        details={
+            "exact_source_match_count": len(verification.get("exact_source_matches", [])),
+            "potential_conflict_count": len(verification.get("potential_conflicts", [])),
+            "partial_source_count": len(verification.get("partial_sources", [])),
+        },
+    )
+    return verification
+
+
 def create_action_proposal(
     db: Session, *, interaction: CuafInteraction, person_id: str, caregiver_id: str,
     operation: str, payload: dict[str, Any], idempotency_key: str,
@@ -192,6 +318,8 @@ def create_action_proposal(
         raise HTTPException(status_code=404, detail="Interaction not found")
     if interaction.state != "understood_confirmed":
         raise HTTPException(status_code=409, detail="Confirm the caregiver's understanding before proposing an action")
+    if interaction.context_status not in {"retrieved_complete", "retrieved_partial"}:
+        raise HTTPException(status_code=409, detail="Verify the relevant Living Care Record context before proposing this action")
     if not idempotency_key or len(idempotency_key) < 16 or len(idempotency_key) > 128:
         raise HTTPException(status_code=422, detail="A 16–128 character idempotency key is required")
     if len(json.dumps(payload, ensure_ascii=False, default=str)) > 50000:
