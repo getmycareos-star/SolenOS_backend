@@ -195,6 +195,14 @@ def verify_cuaf_context(interaction_id: str, request: Request, db: Session = Dep
         db, interaction=interaction, person_id=person_id,
         caregiver_id=caregiver_id, can_view_documents=can_view_documents,
     )
+    if verification.get("status") == "unavailable":
+        db.rollback()
+        return {
+            "interaction_id": interaction_id,
+            "context_status": "unavailable",
+            "verification": verification,
+            "can_propose_action": False,
+        }
     db.commit()
     return {
         "interaction_id": interaction.id,
