@@ -731,6 +731,7 @@ import app.models.ai_output_governance  # register shared AI proposal and decisi
 import app.models.caregiver_access  # register caregiver membership, invitation and transfer tables before local bootstrap
 import app.models.operational_worker_heartbeat  # register durable worker health table before local schema bootstrap
 import app.models.care  # register core care-record tables for schema verification and local bootstrap
+import app.models.cuaf  # register CUAF authorization provenance before local metadata bootstrap
 
 
 # Metadata bootstrap is strictly a local SQLite convenience. Running Alembic
