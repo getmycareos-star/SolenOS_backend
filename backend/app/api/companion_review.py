@@ -27,6 +27,7 @@ from app.models.cuaf import (
 from app.services.cuaf import (
     CUAF_POLICY_VERSION, create_action_proposal, decide_action,
     execute_approved_action, verify_interaction_context,
+    _verify_caregiver_authored_result,
 )
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
@@ -908,7 +909,10 @@ def review_companion_care_update(
             authorization=approved_authorization,
             person_id=person_id, caregiver_id=caregiver_id,
             idempotency_key="companion-care-report-execution:" + str(source_message.id) + ":" + str(proposal.proposal_version),
-            handler=lambda _payload: {"assertion_id": assertion_id, "verified": True},
+            handler=lambda approved_payload: _verify_caregiver_authored_result(
+                db, operation="lcr.assertion.create", person_id=person_id,
+                payload=approved_payload, result={"assertion_id": assertion_id},
+            ),
         )
         if cuaf_execution.status != "verified":
             raise HTTPException(status_code=503, detail="The approved action did not reach verified completion.")
