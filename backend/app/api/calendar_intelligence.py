@@ -25,7 +25,7 @@ from app.models.calendar_intelligence import (
 from app.models.plugins import PluginConnection
 from app.models.cuaf import CuafAuditEvent
 from app.models.time_location import Appointment
-from app.services.cuaf import CUAF_POLICY_VERSION
+from app.services.cuaf import CUAF_POLICY_VERSION, record_caregiver_authored_operation
 from app.api.plugins import (
     GOOGLE_API, INTEGRATION, _connection, _dec, _enc, _identity, _require_calendar_grant, _rotate_ciphertext, _token,
 )
@@ -556,6 +556,30 @@ def create_appointment_from_calendar_event(event_id: str, request: Request, db: 
     db.flush()
     row.appointment_id = appointment.id
     db.add(row)
+    record_caregiver_authored_operation(
+        db,
+        person_id=person,
+        caregiver_id=caregiver,
+        channel="connected_apps",
+        intent="add_caregiver_confirmed_calendar_event_as_care_appointment",
+        operation="appointment.create",
+        source_text="I chose to add this caregiver-confirmed calendar event as a care appointment.",
+        payload={
+            "appointment_id": appointment.id,
+            "title": title,
+            "scheduled_at": appointment.scheduled_at.isoformat(),
+            "scheduled_at_timezone": row.event_timezone,
+            "location": location,
+            "status": "scheduled",
+            "time_provenance": "google_calendar_external_unverified",
+            "location_provenance": "google_calendar_external_unverified" if location else None,
+            "preparation_notes": appointment.preparation_notes,
+            "evidence_ids": [],
+            "created_by_caregiver_id": caregiver,
+        },
+        idempotency_key=f"cal-appt-create:{row.id}:{row.source_hash[:32]}",
+        result={"appointment_id": appointment.id},
+    )
     _audit(db, person, caregiver, "plugin.calendar.appointment_created", "success", {
         "event_id": row.id, "appointment_id": appointment.id,
         "classification": row.caregiver_confirmed_category or row.classification,
@@ -586,6 +610,18 @@ def link_event_to_appointment(event_id: str, payload: AppointmentLinkInput, requ
         raise HTTPException(404, "The selected care appointment was not found.")
     row.appointment_id = appointment.id
     db.add(row)
+    record_caregiver_authored_operation(
+        db,
+        person_id=person,
+        caregiver_id=caregiver,
+        channel="connected_apps",
+        intent="link_caregiver_confirmed_calendar_event_to_existing_appointment",
+        operation="calendar.event.link",
+        source_text="I chose to link this caregiver-confirmed calendar event to an existing care appointment.",
+        payload={"event_id": row.id, "appointment_id": appointment.id, "source_hash": row.source_hash},
+        idempotency_key=f"cal-event-link:{row.id}:{row.source_hash[:32]}",
+        result={"event_id": row.id},
+    )
     _audit(db, person, caregiver, "plugin.calendar.appointment_linked", "success", {
         "event_id": row.id, "appointment_id": appointment.id, "authorization": "caregiver_initiated",
     })
