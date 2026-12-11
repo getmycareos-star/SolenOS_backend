@@ -97,6 +97,11 @@ def registry(request: Request, db: Session = Depends(get_db)):
 def oauth_start(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db)
     s = _settings(); _fernet(); state = secrets.token_urlsafe(36)
+    db.query(PluginOAuthState).filter(
+        PluginOAuthState.person_id == person,
+        PluginOAuthState.caregiver_id == caregiver,
+        PluginOAuthState.expires_at <= datetime.now(timezone.utc),
+    ).delete(synchronize_session=False)
     db.add(PluginOAuthState(state_sha256=hashlib.sha256(state.encode()).hexdigest(),person_id=person,caregiver_id=caregiver,integration=INTEGRATION,redirect_uri=s.google_oauth_redirect_uri,expires_at=datetime.now(timezone.utc)+timedelta(minutes=10)))
     _audit(db,person,caregiver,"plugin.oauth.started","pending",{"integration":INTEGRATION}); db.commit()
     params={"client_id":s.google_oauth_client_id,"redirect_uri":s.google_oauth_redirect_uri,"response_type":"code","scope":GOOGLE_SCOPE,"access_type":"offline","prompt":"consent","include_granted_scopes":"true","state":state}
