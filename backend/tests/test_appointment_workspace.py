@@ -2230,6 +2230,7 @@ def test_appointment_accept_replay_does_not_report_rejected_assertion_as_active_
 
 def test_appointment_follow_up_removal_cancels_not_completes_and_reappearance_reopens(client):
     from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
+    from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 
     test_client, session, _ = client
     headers = {"Authorization": f"Bearer {session['access_token']}"}
@@ -2262,6 +2263,12 @@ def test_appointment_follow_up_removal_cancels_not_completes_and_reappearance_re
     assert loop.owner_label == "Clinic"
     assert loop.owner_role == "professional"
     assert loop.evidence[0]["reported_owner_role"] == "professional"
+    plan = db.query(OpenLoopIntelligence).filter_by(person_id=session["person"]["id"], loop_id=loop.id).one()
+    assert plan.task_statement == loop.title
+    assert plan.expectations[0]["status"] == "pending"
+    assert plan.expectations[0]["outcome"] == "The recorded follow-up is addressed and its actual outcome is saved."
+    assert {"type": "appointment_workspace", "id": record_id} in plan.context_refs
+    assert db.query(OpenLoopIntelligenceRevision).filter_by(loop_id=loop.id).count() == 1
     db.close()
 
     removed = test_client.patch(f"/api/v1/appointment-workspaces/{record_id}", headers=headers, json={
