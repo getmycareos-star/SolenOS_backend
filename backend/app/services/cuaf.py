@@ -700,7 +700,10 @@ def _verify_caregiver_authored_result(
         if metadata.get("request_fingerprint") != payload.get("request_fingerprint"):
             raise ValueError("The persisted handoff request differs from the approved send action")
         expected_expiry = payload.get("expires_at")
-        actual_expiry = handoff.expires_at.isoformat() if handoff.expires_at else None
+        actual_expiry_value = handoff.expires_at
+        if actual_expiry_value is not None and actual_expiry_value.tzinfo is None:
+            actual_expiry_value = actual_expiry_value.replace(tzinfo=timezone.utc)
+        actual_expiry = actual_expiry_value.isoformat() if actual_expiry_value else None
         if actual_expiry != expected_expiry:
             raise ValueError("The persisted handoff expiry differs from the approved send action")
         expected_summary_hash = payload.get("summary_content_sha256")
@@ -708,6 +711,7 @@ def _verify_caregiver_authored_result(
             summary = handoff.summary_snapshot if isinstance(handoff.summary_snapshot, dict) else {}
             if summary.get("content_sha256") != expected_summary_hash:
                 raise ValueError("The shared handoff content differs from the approved draft")
+        expected_draft_hash = payload.get("draft_approval_content_sha256")
         notification_count = db.query(CareNotification.id).filter(
             CareNotification.person_id == person_id,
             CareNotification.source_event_id == handoff_id,
@@ -717,12 +721,14 @@ def _verify_caregiver_authored_result(
             raise ValueError("The handoff notifications were not persisted for every approved recipient")
         draft_id = payload.get("draft_id")
         if draft_id:
+            if not expected_draft_hash:
+                raise ValueError("The handoff send approval is missing the approved draft content fingerprint")
             draft = db.query(HandoffDraft).filter(
                 HandoffDraft.id == draft_id,
                 HandoffDraft.person_id == person_id,
                 HandoffDraft.caregiver_id == caregiver_id,
                 HandoffDraft.review_status == "shared",
-                HandoffDraft.approval_content_sha256 == expected_summary_hash,
+                HandoffDraft.approval_content_sha256 == expected_draft_hash,
             ).one_or_none()
             if draft is None:
                 raise ValueError("The approved handoff draft was not marked shared")
