@@ -537,6 +537,77 @@ def decide_action(
     return authorization
 
 
+def _verify_caregiver_authored_result(
+    db: Session, *, operation: str, person_id: str,
+    payload: dict[str, Any], result: dict[str, Any],
+) -> dict[str, Any]:
+    """Verify persisted effects; caller-provided result fields are never proof."""
+    db.flush()
+    if operation == "lcr.assertion.create":
+        assertion_id = result.get("assertion_id")
+        if not isinstance(assertion_id, str) or not assertion_id:
+            raise ValueError("CUAF assertion receipt is missing its persisted assertion identifier")
+        from app.models.care_continuity import CareAssertion
+        assertion = db.query(CareAssertion).filter(
+            CareAssertion.id == assertion_id,
+            CareAssertion.person_id == person_id,
+        ).one_or_none()
+        if assertion is None:
+            raise ValueError("CUAF could not find the assertion after the write")
+        checks = {
+            "asserted_value": "asserted_value",
+            "field": "field",
+            "subject_id": "subject_id",
+            "source_event_id": "source_event_id",
+        }
+        for payload_key, model_key in checks.items():
+            if payload_key in payload and str(getattr(assertion, model_key)) != str(payload[payload_key]):
+                raise ValueError("The persisted assertion does not match the approved action payload")
+        expected_evidence = payload.get("evidence_ids")
+        if isinstance(expected_evidence, list) and sorted(map(str, assertion.evidence_ids or [])) != sorted(map(str, expected_evidence)):
+            raise ValueError("The persisted assertion evidence does not match the approved action payload")
+        return {"verified": True, "assertion_id": assertion.id, "persisted_status": assertion.assertion_status}
+
+    if operation == "lcr.assertion.correct":
+        previous_id = result.get("previous_assertion_id")
+        replacement_id = result.get("replacement_assertion_id")
+        if not all(isinstance(value, str) and value for value in (previous_id, replacement_id)):
+            raise ValueError("CUAF correction receipt must identify both the superseded and replacement assertions")
+        from app.models.care_continuity import CareAssertion
+        previous = db.query(CareAssertion).filter(
+            CareAssertion.id == previous_id, CareAssertion.person_id == person_id,
+        ).one_or_none()
+        replacement = db.query(CareAssertion).filter(
+            CareAssertion.id == replacement_id, CareAssertion.person_id == person_id,
+        ).one_or_none()
+        if previous is None or replacement is None or previous.assertion_status != "superseded":
+            raise ValueError("The previous assertion and its superseding replacement were not both persisted")
+        return {"verified": True, "previous_assertion_id": previous.id, "replacement_assertion_id": replacement.id}
+
+    if operation == "appointment.workspace.save":
+        workspace_id = result.get("workspace_id")
+        revision_id = result.get("revision_id")
+        if not all(isinstance(value, str) and value for value in (workspace_id, revision_id)):
+            raise ValueError("CUAF workspace receipt must identify its saved workspace and revision")
+        from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
+        workspace = db.query(AppointmentWorkspaceRecord).filter(
+            AppointmentWorkspaceRecord.id == workspace_id,
+            AppointmentWorkspaceRecord.person_id == person_id,
+        ).one_or_none()
+        revision = db.query(AppointmentWorkspaceRevision).filter(
+            AppointmentWorkspaceRevision.id == revision_id,
+            AppointmentWorkspaceRevision.person_id == person_id,
+            AppointmentWorkspaceRevision.record_id == workspace_id,
+        ).one_or_none()
+        if workspace is None or revision is None:
+            raise ValueError("The appointment workspace revision was not persisted")
+        if payload.get("revision_number") is not None and int(payload["revision_number"]) != int(revision.revision_number):
+            raise ValueError("The persisted appointment workspace revision does not match the approved revision")
+        return {"verified": True, "workspace_id": workspace.id, "revision_id": revision.id}
+
+    raise ValueError("No persisted-outcome verifier is registered for this CUAF operation")
+
+
 def record_caregiver_authored_operation(
     db: Session, *, person_id: str, caregiver_id: str, channel: str,
     intent: str, operation: str, source_text: str,
@@ -572,7 +643,7 @@ def record_caregiver_authored_operation(
                 db, proposal=existing, authorization=authorization,
                 person_id=person_id, caregiver_id=caregiver_id,
                 idempotency_key="cuaf-execution:" + idempotency_key,
-                handler=lambda _payload: {**(result or {}), "verified": True},
+                handler=lambda approved_payload: _verify_caregiver_authored_result(db, operation=operation, person_id=person_id, payload=approved_payload, result=result or {}),
             )
         return {"proposal": existing, "authorization": authorization, "execution": execution}
 
