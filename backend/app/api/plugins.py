@@ -15,7 +15,7 @@ from app.core.database import get_db
 from app.models.cuaf import CuafAuditEvent, CuafPermissionGrant
 from app.models.plugins import PluginConnection, PluginOAuthState
 from app.services.caregiver_permissions import require_request_caregiver_permission
-from app.services.cuaf import CUAF_POLICY_VERSION
+from app.services.cuaf import CUAF_POLICY_VERSION, require_standing_permission
 
 router = APIRouter(prefix="/plugins", tags=["caregiver plugins"])
 INTEGRATION = "google_calendar"
@@ -181,9 +181,11 @@ async def grant_calendar(calendar_id: str, request: Request, db: Session = Depen
     return {"granted":True,"expires_at":expiry.isoformat()}
 
 def _require_calendar_grant(db, person, caregiver, calendar_id):
-    now=datetime.now(timezone.utc)
-    row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter((CuafPermissionGrant.expires_at.is_(None))|(CuafPermissionGrant.expires_at>now),CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).first()
-    if row is None: raise HTTPException(403,"Approve access to this calendar before viewing events.")
+    return require_standing_permission(
+        db, person_id=person, caregiver_id=caregiver,
+        integration=INTEGRATION, capability="calendar.read",
+        resource_id=calendar_id,
+    )
 
 @router.delete("/google/calendars/{calendar_id}/permission")
 def revoke_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
