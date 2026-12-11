@@ -680,6 +680,16 @@ def _verify_caregiver_authored_result(
                     raise ValueError("The appointment date differs from the approved change")
             if operation == "appointment.cancel" and appointment.status != "cancelled":
                 raise ValueError("The appointment was not marked cancelled")
+            status_event_id = payload.get("status_change_event_id")
+            if status_event_id:
+                from app.models.care import CareEvent
+                status_event = db.query(CareEvent).filter(
+                    CareEvent.id == status_event_id,
+                    CareEvent.person_id == person_id,
+                    CareEvent.event_type == "appointment_status_change",
+                ).one_or_none()
+                if status_event is None or str(appointment.status) not in str(status_event.description or ""):
+                    raise ValueError("The appointment lifecycle event was not persisted with the approved status")
         return {"verified": True, "appointment_id": str(appointment.id), "status": str(appointment.status)}
 
     if operation == "daily.capture":
