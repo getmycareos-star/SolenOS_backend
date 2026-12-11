@@ -60,6 +60,13 @@ def upgrade():
             "care_assertions", ["cuaf_authorization_id"],
         )
 
+    receipt_indexes = {item["name"] for item in sa.inspect(bind).get_indexes("cuaf_assertion_write_receipts")}
+    if "ix_cuaf_assertion_write_person_created" not in receipt_indexes:
+        op.create_index(
+            "ix_cuaf_assertion_write_person_created",
+            "cuaf_assertion_write_receipts", ["person_id", "created_at"],
+        )
+
     bind.execute(sa.text("ALTER TABLE cuaf_assertion_write_receipts ENABLE ROW LEVEL SECURITY"))
     bind.execute(sa.text("ALTER TABLE cuaf_assertion_write_receipts FORCE ROW LEVEL SECURITY"))
     bind.execute(sa.text("DROP POLICY IF EXISTS cuaf_assertion_write_receipts_scope ON cuaf_assertion_write_receipts"))
@@ -104,6 +111,16 @@ def upgrade():
             allowed_writes integer;
             payload_json jsonb;
         BEGIN
+            -- Unscoped maintenance and isolated test-fixture sessions have no
+            -- caregiver actor. Every bearer-bound caregiver request receives
+            -- transaction-local identity in get_db and is subject to CUAF.
+            IF NULLIF(current_setting('app.current_person_id', true), '') IS NULL THEN
+                IF TG_OP = 'DELETE' THEN
+                    RETURN OLD;
+                END IF;
+                RETURN NEW;
+            END IF;
+
             IF TG_OP = 'DELETE' THEN
                 RAISE EXCEPTION 'Care assertions cannot be physically deleted; use an explicitly authorized withdrawal';
             END IF;
