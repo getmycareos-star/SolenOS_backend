@@ -59,6 +59,35 @@ def _snapshot(row):
     }
 
 
+def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
+    from app.models.care import Evidence
+    evidence_ids = sorted({
+        str(ref.get("id")).strip()
+        for ref in refs
+        if isinstance(ref, dict) and ref.get("type") == "evidence" and ref.get("id")
+    })
+    if not evidence_ids:
+        return []
+    rows = db.query(Evidence).filter(
+        Evidence.person_id == str(person_id),
+        Evidence.id.in_(evidence_ids),
+    ).all()
+    by_id = {str(row.id): row for row in rows}
+    result = []
+    for evidence_id in evidence_ids:
+        row = by_id.get(evidence_id)
+        result.append({
+            "evidence_id": evidence_id,
+            "availability": "available" if row else "missing",
+            "evidence_status": getattr(row, "evidence_status", None) if row else None,
+            "epistemic_status": getattr(row, "epistemic_status", None) if row else None,
+            "source_type": getattr(row, "source_type", None) if row else None,
+            "occurred_at": _iso(getattr(row, "occurred_at", None)) if row else None,
+            "recorded_at": _iso(getattr(row, "uploaded_at", None)) if row else None,
+        })
+    return result
+
+
 def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectations: list[dict]):
     ids = set()
     for ref in refs:
@@ -94,7 +123,12 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
     ).first()
     if row is None:
         return {"configured": False, "loop_id": loop_id, "task": {"title": loop.title, "description": loop.description}}
-    return {"configured": True, **_snapshot(row), "evaluation": evaluate_expectations(row)}
+    return {
+        "configured": True,
+        **_snapshot(row),
+        "context_sources": _current_context_sources(db, person_id, row.context_refs or []),
+        "evaluation": evaluate_expectations(row),
+    }
 
 
 @router.put("/{loop_id}/intelligence")
