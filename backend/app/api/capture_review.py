@@ -235,6 +235,12 @@ def review_capture_candidate(
         asserted_value = f"{subject}: {observation}" if subject else observation
         cuaf_capture_payload = {
             "analysis_id": analysis.id,
+            "subject_id": person_id,
+            "subject_type": "person",
+            "field": (subject or "daily_care_observation")[:120],
+            "assertion_kind": "time_bound_observation",
+            "asserted_value": asserted_value,
+            "source_event_id": str(source_event.id),
             "source_event_id": source_event.id,
             "source_evidence_id": source_evidence.id,
             "candidate_index": payload.candidate_index,
