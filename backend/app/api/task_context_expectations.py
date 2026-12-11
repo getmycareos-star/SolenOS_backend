@@ -71,6 +71,8 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
         evidence_ids = item.get("evidence_ids", [])
         if item.get("status") == "satisfied" and not evidence_ids:
             raise HTTPException(status_code=422, detail="A satisfied expectation needs persisted evidence or must remain unconfirmed.")
+        if item.get("status") == "not_applicable" and not str(item.get("rationale") or "").strip():
+            raise HTTPException(status_code=422, detail="Explain why an expectation no longer applies before revising it.")
         ids.update(evidence_ids)
     if ids:
         found = {str(row.id) for row in db.query(Evidence.id).filter(
@@ -164,13 +166,16 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
 def evaluate_expectations(row: OpenLoopIntelligence):
     expectations = row.expectations or []
     satisfied = [item for item in expectations if item.get("status") == "satisfied" and item.get("evidence_ids")]
-    unresolved = [item for item in expectations if item.get("status") != "not_applicable" and item not in satisfied]
+    unresolved = [item for item in expectations if item.get("status") not in {"not_applicable", "satisfied"}]
+    not_applicable = [item for item in expectations if item.get("status") == "not_applicable"]
+    supported = bool(satisfied) and not unresolved
     return {
-        "state": "outcome_supported" if expectations and not unresolved else "outcome_unresolved",
+        "state": "outcome_supported" if supported else "expectations_revised" if not_applicable and not unresolved else "outcome_unresolved",
         "total": len(expectations),
         "satisfied": len(satisfied),
+        "not_applicable": len(not_applicable),
         "unresolved_expectation_ids": [item.get("id") for item in unresolved],
-        "completion_is_proven": bool(expectations) and not unresolved,
+        "completion_is_proven": supported,
         "rule": "A task action or caregiver status alone does not satisfy an expectation; each satisfied outcome requires persisted care-record evidence.",
     }
 
