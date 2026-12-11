@@ -767,6 +767,7 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             or path == "/api/v1/care-network-state"
             or path.startswith("/api/v1/care-network-state/")
             or path.startswith("/api/v1/notifications")
+            or path.startswith("/api/v1/plugins")
             or path.startswith("/api/v1/privacy/requests")
             or path == "/api/v1/consent"
             or path.startswith("/api/v1/capture/analyses/")
