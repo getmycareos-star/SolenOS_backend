@@ -112,3 +112,41 @@ def evidence_context_refs(items: list[dict[str, Any]] | None) -> list[dict[str, 
         if isinstance(evidence_id, str) and evidence_id.strip():
             refs.append({"type": "evidence", "id": evidence_id.strip()})
     return refs
+
+
+
+def open_loop_context_refs(
+    *,
+    source_type: str | None,
+    source_id: str | None,
+    evidence: list[dict[str, Any]] | None,
+) -> list[dict[str, str]]:
+    """Build typed links only from persisted source identifiers already attached to a responsibility."""
+    refs = evidence_context_refs(evidence)
+    supported = {
+        "evidence", "care_event", "care_assertion", "appointment",
+        "appointment_workspace", "capture_analysis",
+    }
+    if source_type in supported and isinstance(source_id, str) and source_id.strip():
+        refs.append({"type": source_type, "id": source_id.strip()})
+    record_types = {
+        "care_event": "care_event",
+        "care_assertion": "care_assertion",
+        "appointment": "appointment",
+        "appointment_workspace": "appointment_workspace",
+        "capture_analysis": "capture_analysis",
+    }
+    for item in evidence or []:
+        if not isinstance(item, dict):
+            continue
+        record_type = record_types.get(str(item.get("record_type") or ""))
+        record_id = item.get("record_id")
+        if record_type and isinstance(record_id, str) and record_id.strip():
+            refs.append({"type": record_type, "id": record_id.strip()})
+        appointment_id = item.get("appointment_id")
+        if isinstance(appointment_id, str) and appointment_id.strip():
+            refs.append({"type": "appointment", "id": appointment_id.strip()})
+    unique = {}
+    for ref in refs:
+        unique[(ref["type"], ref["id"])] = ref
+    return list(unique.values())
