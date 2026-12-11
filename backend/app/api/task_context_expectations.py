@@ -177,6 +177,7 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "type": source_type, "id": source_id,
             "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
             "status": lifecycle, "label": row.normalized_action,
+            "original_text": row.original_text, "provenance_notes": row.provenance_notes,
             "action_type": row.action_type, "responsible_caregiver_id": row.responsible_caregiver_id,
             "deadline": _iso(row.deadline), "approved_at": _iso(row.approved_at),
             "completed_at": _iso(row.completed_at),
