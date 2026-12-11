@@ -198,7 +198,13 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
     }
 
 
-def _combined_context_refs(db: Session, person_id: str, loop: OpenLoopRecord, saved_refs: list[dict] | None):
+def _combined_context_refs(
+    db: Session,
+    person_id: str,
+    loop: OpenLoopRecord,
+    saved_refs: list[dict] | None,
+    occurrences: list[OpenLoopOccurrence] | None = None,
+):
     refs = list(saved_refs or [])
     seen = {
         (str(ref.get("type") or ""), str(ref.get("id") or ""))
@@ -209,10 +215,11 @@ def _combined_context_refs(db: Session, person_id: str, loop: OpenLoopRecord, sa
         source_id=loop.source_id,
         evidence=loop.evidence or [],
     )
-    occurrences = db.query(OpenLoopOccurrence).filter(
-        OpenLoopOccurrence.person_id == str(person_id),
-        OpenLoopOccurrence.loop_id == loop.id,
-    ).all()
+    if occurrences is None:
+        occurrences = db.query(OpenLoopOccurrence).filter(
+            OpenLoopOccurrence.person_id == str(person_id),
+            OpenLoopOccurrence.loop_id == loop.id,
+        ).all()
     for occurrence in occurrences:
         inferred.extend(open_loop_context_refs(
             source_type=occurrence.source_type,
@@ -222,24 +229,20 @@ def _combined_context_refs(db: Session, person_id: str, loop: OpenLoopRecord, sa
     inferred = list({
         (ref["type"], ref["id"]): ref for ref in inferred
     }.values())
-    for ref in inferred:
-        key = (ref["type"], ref["id"])
-        if key in seen:
-            continue
-        model = CONTEXT_SOURCE_TYPES.get(ref["type"])
-        if model is None:
-            continue
-        exists = db.query(model.id).filter(
-            model.person_id == str(person_id), model.id == ref["id"]
-        ).first()
-        if exists is not None:
+    candidates = [
+        ref for ref in inferred
+        if (ref["type"], ref["id"]) not in seen
+        and ref["type"] in CONTEXT_SOURCE_TYPES
+    ]
+    source_states = _current_context_sources(db, person_id, candidates) if candidates else []
+    for ref, state in zip(candidates, source_states):
+        if state.get("availability") in {"available", "historical", "retired"}:
             refs.append(ref)
-            seen.add(key)
+            seen.add((ref["type"], ref["id"]))
     return refs
 
 
 def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
-    valid = []
     ids_by_type: dict[str, set[str]] = {}
     for ref in refs:
         if not isinstance(ref, dict):
@@ -247,7 +250,6 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
         source_type = ref.get("type")
         source_id = str(ref.get("id") or "").strip()
         if isinstance(source_type, str) and source_type in CONTEXT_SOURCE_TYPES and source_id:
-            valid.append((source_type, source_id))
             ids_by_type.setdefault(source_type, set()).add(source_id)
     rows_by_type: dict[str, dict[str, Any]] = {}
     for source_type, source_ids in ids_by_type.items():
