@@ -235,14 +235,18 @@ def cuaf_policy(request: Request, db: Session = Depends(get_db)):
 @router.post("/interactions", status_code=201)
 async def create_cuaf_interaction(payload: InteractionCreate, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _identity(request, db, "view_lcr")
+    if payload.subject_id is not None and payload.subject_id != person_id:
+        raise HTTPException(status_code=422, detail="The proposed subject is outside the current care-recipient record.")
     interpretation, understanding_status, ambiguity_items, missing_context = await _propose_caregiver_understanding(
         payload.source_text, person_id=person_id, caregiver_id=caregiver_id,
         request_id=getattr(request.state, "request_id", None),
     )
+    # A client-supplied subject identifier is never treated as caregiver
+    # confirmation. The explicit confirmation endpoint binds the subject.
     row = create_interaction(
         db, person_id=person_id, caregiver_id=caregiver_id,
         channel=payload.channel, source_text=payload.source_text,
-        intent=payload.intent, subject_id=payload.subject_id,
+        intent=payload.intent, subject_id=None,
         interpretation=interpretation,
         understanding_status=understanding_status,
         ambiguity_items=ambiguity_items,
@@ -413,11 +417,17 @@ def grant_cuaf_permission(payload: PermissionGrantCreate, request: Request, db: 
         raise HTTPException(status_code=422, detail="This operation cannot receive standing permission")
     if payload.expires_at and (payload.expires_at.tzinfo is None or payload.expires_at.utcoffset() is None):
         raise HTTPException(status_code=422, detail="Permission expiry must include a timezone offset")
+    if payload.expires_at and payload.expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Permission expiry must be in the future")
+    if payload.integration != "google_calendar":
+        raise HTTPException(status_code=409, detail="This calendar integration is not active yet.")
+    if payload.capability != "calendar.read":
+        raise HTTPException(status_code=409, detail="Calendar import is not enabled; read-only calendar access is the only active standing capability.")
     if len(json.dumps(payload.resource_scope, ensure_ascii=False, default=str)) > 4000:
         raise HTTPException(status_code=413, detail="Permission scope is too large")
     allowed_scope_keys = {"calendar_id", "calendar_ids"}
-    if not payload.resource_scope or set(payload.resource_scope) - allowed_scope_keys:
-        raise HTTPException(status_code=422, detail="Only explicit calendar identifiers can be granted")
+    if not payload.resource_scope or set(payload.resource_scope) - allowed_scope_keys or len(payload.resource_scope) != 1:
+        raise HTTPException(status_code=422, detail="Grant exactly one explicit calendar scope")
     calendar_id = payload.resource_scope.get("calendar_id")
     calendar_ids = payload.resource_scope.get("calendar_ids")
     if not (
