@@ -159,7 +159,7 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
             raise HTTPException(status_code=422, detail="Context references must use supported source fields.")
         source_type = ref.get("type")
         source_id = ref.get("id")
-        if source_type not in CONTEXT_SOURCE_TYPES or not isinstance(source_id, str) or not source_id.strip():
+        if not isinstance(source_type, str) or source_type not in CONTEXT_SOURCE_TYPES or not isinstance(source_id, str) or not source_id.strip():
             raise HTTPException(status_code=422, detail="Context must link to a supported, saved care-record source.")
         identity = (source_type, source_id.strip())
         if identity in seen_refs:
