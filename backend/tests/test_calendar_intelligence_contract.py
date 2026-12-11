@@ -1,4 +1,9 @@
-from app.api.calendar_intelligence import _classify, _normalize, _CATEGORIES
+import inspect
+
+from app.api.calendar_intelligence import (
+    _classify, _normalize, _CATEGORIES,
+    confirm_event_understanding, create_appointment_from_calendar_event, link_event_to_appointment,
+)
 from app.services.cuaf import OPERATION_POLICIES
 
 
@@ -54,3 +59,16 @@ def test_calendar_understanding_linking_and_appointment_creation_use_cuaf_bounda
     assert OPERATION_POLICIES["calendar.event.link"]["standing"] is False
     assert OPERATION_POLICIES["appointment.create"]["approval"] == "explicit"
     assert OPERATION_POLICIES["appointment.create"]["standing"] is False
+
+
+
+def test_understanding_and_appointment_actions_are_routed_through_cuaf():
+    assert "record_caregiver_authored_operation" in inspect.getsource(confirm_event_understanding)
+    assert 'operation="calendar.event.understand"' in inspect.getsource(confirm_event_understanding)
+    create_source = inspect.getsource(create_appointment_from_calendar_event)
+    assert '_identity(request, db, "correct_records")' in create_source
+    assert 'operation="appointment.create"' in create_source
+    assert "row.understanding_status not in" in create_source
+    link_source = inspect.getsource(link_event_to_appointment)
+    assert 'operation="calendar.event.link"' in link_source
+    assert '_identity(request, db, "correct_records")' in link_source
