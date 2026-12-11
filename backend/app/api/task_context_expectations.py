@@ -241,7 +241,9 @@ def _responsibility_deviations(
         deviations.append({"kind": "context_source_changed", "severity": "review", "detail": "One or more related sources are missing or historical; review the context."})
     if any(item.get("availability") != "available" for item in supporting_sources):
         deviations.append({"kind": "outcome_evidence_changed", "severity": "review", "detail": "Outcome evidence is missing, retired or blocked by its latest review."})
-    if plan and not evaluation.get("completion_is_proven"):
+    if plan is None:
+        deviations.append({"kind": "outcome_contract_missing", "severity": "review", "detail": "The intended outcome and its success conditions have not yet been defined."})
+    elif not evaluation.get("completion_is_proven"):
         deviations.append({"kind": "outcome_unresolved", "severity": "review", "detail": "At least one intended outcome remains unsupported or needs revision."})
     if loop.status == "waiting":
         deviations.append({"kind": "waiting_for_response", "severity": "operational", "detail": "A response is still outstanding."})
