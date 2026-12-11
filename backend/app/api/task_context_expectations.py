@@ -16,6 +16,7 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_lates
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.api.open_loops import _scope
+from app.services.task_context_engine import open_loop_context_refs
 
 router = APIRouter(prefix="/open-loops", tags=["task-context-expectations"])
 EXPECTATION_STATES = {"pending", "in_progress", "satisfied", "not_applicable"}
@@ -144,6 +145,33 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
         "source_evidence_id": row.source_evidence_id,
         "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
     }
+
+
+def _combined_context_refs(db: Session, person_id: str, loop: OpenLoopRecord, saved_refs: list[dict] | None):
+    refs = list(saved_refs or [])
+    seen = {
+        (str(ref.get("type") or ""), str(ref.get("id") or ""))
+        for ref in refs if isinstance(ref, dict)
+    }
+    inferred = open_loop_context_refs(
+        source_type=loop.source_type,
+        source_id=loop.source_id,
+        evidence=loop.evidence or [],
+    )
+    for ref in inferred:
+        key = (ref["type"], ref["id"])
+        if key in seen:
+            continue
+        model = CONTEXT_SOURCE_TYPES.get(ref["type"])
+        if model is None:
+            continue
+        exists = db.query(model.id).filter(
+            model.person_id == str(person_id), model.id == ref["id"]
+        ).first()
+        if exists is not None:
+            refs.append(ref)
+            seen.add(key)
+    return refs
 
 
 def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
@@ -297,7 +325,8 @@ def get_task_context_intelligence_board(
     now = datetime.now(timezone.utc)
     for loop in loops:
         plan = plan_by_loop.get(loop.id)
-        context_sources = _current_context_sources(db, person_id, plan.context_refs or []) if plan else []
+        context_refs = _combined_context_refs(db, person_id, loop, plan.context_refs or []) if plan else _combined_context_refs(db, person_id, loop, [])
+        context_sources = _current_context_sources(db, person_id, context_refs)
         supporting = _supporting_evidence_state(db, person_id, plan.expectations or []) if plan else []
         evaluation = evaluate_expectations(plan, supporting) if plan else {
             "state": "not_defined", "completion_is_proven": False,
@@ -317,6 +346,7 @@ def get_task_context_intelligence_board(
             },
             "configured": plan is not None,
             "plan": _snapshot(plan) if plan else None,
+            "context_refs": context_refs,
             "context_sources": context_sources,
             "supporting_sources": supporting,
             "evaluation": evaluation,
@@ -342,11 +372,19 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
         OpenLoopIntelligence.person_id == person_id, OpenLoopIntelligence.loop_id == loop_id
     ).first()
     if row is None:
-        return {"configured": False, "loop_id": loop_id, "task": {"title": loop.title, "description": loop.description}}
+        inherited_refs = _combined_context_refs(db, person_id, loop, [])
+        return {
+            "configured": False, "loop_id": loop_id,
+            "task": {"title": loop.title, "description": loop.description},
+            "context_refs": inherited_refs,
+            "context_sources": _current_context_sources(db, person_id, inherited_refs),
+        }
+    context_refs = _combined_context_refs(db, person_id, loop, row.context_refs or [])
     return {
         "configured": True,
         **_snapshot(row),
-        "context_sources": _current_context_sources(db, person_id, row.context_refs or []),
+        "context_refs": context_refs,
+        "context_sources": _current_context_sources(db, person_id, context_refs),
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
         "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
     }
@@ -366,7 +404,8 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
     expectations = [item.model_dump() for item in payload.expectations]
     if len({item["id"] for item in expectations}) != len(expectations):
         raise HTTPException(status_code=422, detail="Expectation identifiers must be unique.")
-    _validate_evidence(db, person_id, payload.context_refs, expectations)
+    context_refs = _combined_context_refs(db, person_id, loop, payload.context_refs)
+    _validate_evidence(db, person_id, context_refs, expectations)
     if payload.due_at is not None and payload.due_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Due dates must include a timezone.")
     if payload.owner_caregiver_id:
@@ -389,7 +428,7 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
         row = OpenLoopIntelligence(
             person_id=person_id, loop_id=loop_id, caregiver_id=caregiver_id,
             task_statement=payload.task_statement, context_note=payload.context_note,
-            context_refs=payload.context_refs, expectations=expectations,
+            context_refs=context_refs, expectations=expectations,
             owner_caregiver_id=payload.owner_caregiver_id,
             due_at=payload.due_at.astimezone(timezone.utc) if payload.due_at else None,
             revision=1,
@@ -401,7 +440,7 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
             raise HTTPException(status_code=409, detail="This care plan changed after it was displayed. Refresh and review it.")
         row.task_statement = payload.task_statement
         row.context_note = payload.context_note
-        row.context_refs = payload.context_refs
+        row.context_refs = context_refs
         row.expectations = expectations
         row.owner_caregiver_id = payload.owner_caregiver_id
         row.due_at = payload.due_at.astimezone(timezone.utc) if payload.due_at else None
@@ -418,7 +457,8 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
     return {
         "saved": True,
         **_snapshot(row),
-        "context_sources": _current_context_sources(db, person_id, row.context_refs or []),
+        "context_refs": _combined_context_refs(db, person_id, loop, row.context_refs or []),
+        "context_sources": _current_context_sources(db, person_id, _combined_context_refs(db, person_id, loop, row.context_refs or [])),
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
         "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
     }
