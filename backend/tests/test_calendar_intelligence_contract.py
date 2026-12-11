@@ -9,6 +9,12 @@ def test_ambiguous_calendar_event_requires_caregiver_clarification():
     assert result["requires_clarification"] is True
 
 
+def test_specific_medical_appointment_terms_do_not_require_generic_appointment_word():
+    result = _classify({"title": "Neurology follow-up", "description": "", "location": ""})
+    assert result["category"] == "medical_appointment"
+    assert result["requires_clarification"] is False
+
+
 def test_calendar_classifier_does_not_overstate_weak_evidence():
     result = _classify({"title": "Dinner with family", "description": "", "location": ""})
     assert result["category"] == "personal"
