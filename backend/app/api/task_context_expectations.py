@@ -325,14 +325,12 @@ def get_task_context_intelligence_board(
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(status_code=422, detail="Invalid responsibility board page.")
+    # Open responsibilities are person-scoped care continuity records. Any
+    # caregiver with LCR access must see unresolved items regardless of who
+    # created or currently owns them; ownership never hides an unresolved risk.
     query = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.person_id == person_id,
         OpenLoopRecord.status.notin_({"closed", "cancelled"}),
-        (
-            (OpenLoopRecord.caregiver_id == caregiver_id)
-            | (OpenLoopRecord.assigned_caregiver_id == caregiver_id)
-            | (OpenLoopRecord.source_type == "appointment_workspace_follow_up")
-        ),
     )
     total = query.count()
     loops = query.order_by(
