@@ -65,7 +65,7 @@ Low-risk user-initiated operations such as saving a caregiver-authored Daily Car
 | Appointments | Explicit workspace saves use a user-initiated CUAF authorization and verified execution receipt. Appointment outcome proposals require a separate understanding acknowledgement; acceptance receives a payload-bound CUAF authorization before LCR assertion creation and a verified execution receipt after reconciliation. |
 | Handoffs | Exact draft content hash, revision, recipient IDs, expiry, reviewed source references and approved scope are bound to a CUAF action proposal and explicit authorization. Approval is not reported as delivery or receipt; no external send adapter was present in the inspected backend. |
 | LCR | Companion acceptance is fingerprint-bound and verified against the persisted CareAssertion. Document review remains source-grounded and is recorded in CUAF. CUAF does not create a second care-record store. |
-| Plugins | Scoped, revocable calendar permission grant and revocation APIs are implemented. No active plugin execution adapter was present in the inspected backend route inventory; integrations must not be described as connected or allowed to execute until an adapter invokes the CUAF execution gateway. |
+| Plugins | Google Calendar v1 is a read-only OAuth connector. Tokens are encrypted at rest; connection, per-calendar grant/revoke, and event reads are caregiver-scoped. Event reads use the central CUAF standing-permission evaluator, and returned events remain `external_unreviewed`. No automatic calendar-to-LCR import or write-side plugin execution is enabled. Outlook grants are policy/schema-ready but no Outlook connector is active. |
 
 ## API
 
