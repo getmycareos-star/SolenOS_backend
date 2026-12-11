@@ -36,7 +36,7 @@ _CATEGORIES = {
 }
 _CARE_CATEGORIES = _CATEGORIES - {"personal", "unknown"}
 _CARE_TERMS = {
-    "medical_appointment": ("doctor", "physician", "hospital", "clinic", "neurolog", "cardiolog", "dentist", "medical", "specialist", "appointment"),
+    "medical_appointment": ("doctor", "physician", "hospital", "clinic", "neurolog", "cardiolog", "dentist", "medical", "specialist", "dr ", "dr."),
     "medication_related": ("pharmacy", "prescription", "medication", "medicine", "drug review", "med review"),
     "therapy": ("physiotherap", "occupational therap", "speech therap", "physical therap", "therapy session"),
     "daily_care": ("home care", "care visit", "caregiver visit", "personal care", "bathing assistance", "respite care"),
@@ -180,14 +180,15 @@ def _upsert_event(db: Session, *, person: str, caregiver: str, calendar_id: str,
         row.source_hash = source_hash
         row.source_payload_ciphertext = _enc(source_json)
         row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
-        # Preserve caregiver-confirmed understanding until the external source changes.
-        if row.understanding_status not in ("confirmed", "corrected", "rejected"):
-            row.classification = classification["category"]
-            row.classification_confidence = classification["confidence"]
-            row.classification_evidence = classification["evidence"]
-            row.understanding_status = "awaiting_caregiver" if classification["requires_clarification"] else "awaiting_caregiver"
-        else:
-            row.understanding_status = "source_changed_reconfirmation_required"
+        # A provider edit invalidates the previous understanding. Reclassify
+        # from the new source version and require the caregiver to confirm again.
+        was_understood = row.understanding_status in ("confirmed", "corrected", "rejected")
+        row.classification = classification["category"]
+        row.classification_confidence = classification["confidence"]
+        row.classification_evidence = classification["evidence"]
+        row.caregiver_confirmed_category = None
+        row.caregiver_note_ciphertext = None
+        row.understanding_status = "source_changed_reconfirmation_required" if was_understood else "awaiting_caregiver"
     row.recurring_event_id = normalized["recurring_event_id"] or None
     row.start_at = _parse_dt(start_obj.get("dateTime"))
     row.end_at = _parse_dt(end_obj.get("dateTime"))
@@ -401,6 +402,8 @@ def confirm_event_understanding(event_id: str, payload: UnderstandingInput, requ
     person, caregiver = _identity(request, db)
     if payload.category not in _CATEGORIES:
         raise HTTPException(422, "Choose a supported event category.")
+    if payload.decision in ("confirm", "correct") and payload.category == "unknown":
+        raise HTTPException(422, "Choose a clear category or leave the event unconfirmed.")
     row = db.query(ExternalCalendarEvent).filter_by(id=event_id, person_id=person, caregiver_id=caregiver).with_for_update().first()
     if row is None:
         raise HTTPException(404, "Calendar event not found.")
@@ -420,6 +423,7 @@ def confirm_event_understanding(event_id: str, payload: UnderstandingInput, requ
         row.understanding_status = "corrected" if payload.decision == "correct" else "confirmed"
     row.understood_at = now
     row.understood_by_caregiver_id = caregiver
+    row.caregiver_note_ciphertext = _enc(payload.correction_note.strip()) if payload.correction_note and payload.correction_note.strip() else None
     db.add(row)
     _audit(db, person, caregiver, "plugin.calendar.understanding", "recorded", {
         "event_id": row.id, "decision": payload.decision,
