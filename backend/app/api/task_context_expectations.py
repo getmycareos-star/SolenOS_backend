@@ -92,7 +92,7 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
     ).first()
     if row is None:
         return {"configured": False, "loop_id": loop_id, "task": {"title": loop.title, "description": loop.description}}
-    return {"configured": True, **_snapshot(row)}
+    return {"configured": True, **_snapshot(row), "evaluation": evaluate_expectations(row)}
 
 
 @router.put("/{loop_id}/intelligence")
