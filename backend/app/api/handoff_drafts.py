@@ -1595,12 +1595,13 @@ def approve_handoff_draft(
             governed_handoff = record_caregiver_authored_operation(
                 db, person_id=person_id, caregiver_id=caregiver_id,
                 channel="handoffs", intent="approve_handoff_for_sharing",
-                operation="handoff.send",
+                operation="handoff.draft.approve",
                 source_text=f"Caregiver reviewed and approved handoff draft {draft.id} revision {draft.revision_number} for sharing.",
                 payload={
                     "draft_id": draft.id,
                     "revision_number": draft.revision_number,
                     "content_sha256": content_hash,
+                    "semantic_review_acknowledged": True,
                     "recipient_caregiver_ids": sorted(recipients),
                     "scope": sorted(scope),
                     "expires_at": expires_at.isoformat() if expires_at else None,
@@ -1608,10 +1609,13 @@ def approve_handoff_draft(
                     "incomplete_sources_acknowledged": payload.incomplete_sources_acknowledged is True,
                     "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
                 },
-                idempotency_key="handoff-share:" + str(draft.id) + ":" + str(draft.revision_number) + ":" + content_hash[:16],
+                idempotency_key="handoff-draft-approval:" + str(draft.id) + ":" + str(draft.revision_number) + ":" + content_hash[:16],
+                result={"draft_id": draft.id, "revision_number": draft.revision_number},
                 context_status="retrieved_complete" if source_complete else "retrieved_partial",
-                execute_now=False,
+                execute_now=True,
             )
+            if not governed_handoff.get("execution") or governed_handoff["execution"].status != "verified":
+                raise HTTPException(status_code=503, detail="CUAF could not verify the approved handoff draft revision.")
             db.commit()
             db.refresh(draft)
             return _draft_response(draft)
@@ -1633,6 +1637,7 @@ def approve_handoff_draft(
             "draft_id": draft.id,
             "revision_number": draft.revision_number,
             "content_sha256": content_hash,
+            "semantic_review_acknowledged": True,
             "recipient_caregiver_ids": sorted(recipients),
             "scope": sorted(scope),
             "expires_at": expires_at.isoformat() if expires_at else None,
@@ -1641,9 +1646,12 @@ def approve_handoff_draft(
             "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
         },
         idempotency_key="handoff-share:" + str(draft.id) + ":" + str(draft.revision_number) + ":" + content_hash[:16],
+        result={"draft_id": draft.id, "revision_number": draft.revision_number},
         context_status="retrieved_complete" if source_complete else "retrieved_partial",
-        execute_now=False,
+        execute_now=True,
     )
+    if not governed_handoff.get("execution") or governed_handoff["execution"].status != "verified":
+        raise HTTPException(status_code=503, detail="CUAF could not verify the approved handoff draft revision.")
     execution = execute_care_continuity_reconciliation(
         db,
         person_id,
