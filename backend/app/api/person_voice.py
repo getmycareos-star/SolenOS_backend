@@ -402,7 +402,11 @@ def create_person_voice_decision_record(
             ) if value
         )
         cuaf_person_voice_payload = {
+            "subject_id": person_id,
+            "subject_type": "person",
             "field": "persons_voice.decision_participation",
+            "assertion_kind": "event",
+            "asserted_value": decision_summary,
             "source_kind": payload.source_kind,
             "decision_summary_sha256": hashlib.sha256(decision_summary.encode("utf-8")).hexdigest(),
             "source_text_sha256": hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
