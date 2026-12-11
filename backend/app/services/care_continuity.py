@@ -479,7 +479,7 @@ def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, inst
             continue
         permit = _consume_cuaf_assertion_permit(
             session, assertion=assertion,
-            allowed_operations={"lcr.assertion.create", "lcr.assertion.correct"},
+            allowed_operations={"lcr.assertion.create", "lcr.assertion.correct", "document.candidate.accept"},
         )
         if permit is None:
             raise HTTPException(
@@ -530,7 +530,7 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
         cuaf_permit = next((
             item for item in permits
             if item.get("person_id") == payload.person_id
-            and item.get("operation") in {"lcr.assertion.create", "lcr.assertion.correct"}
+            and item.get("operation") in {"lcr.assertion.create", "lcr.assertion.correct", "document.candidate.accept"}
             and int(item.get("remaining_uses") or 1) > 0
         ), None)
         if cuaf_permit is None:
