@@ -129,7 +129,8 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
         availability = "retired" if lifecycle in RETIRED_EVIDENCE_STATUSES else "available"
         return {
             "type": source_type, "id": source_id, "availability": availability,
-            "status": lifecycle, "epistemic_status": row.epistemic_status,
+            "status": lifecycle, "label": " ".join(str(row.source_text or "").split())[:180],
+            "epistemic_status": row.epistemic_status,
             "source_type": row.source_type, "occurred_at": _iso(row.occurred_at),
             "recorded_at": _iso(row.uploaded_at), "origin_channel": row.origin_channel,
         }
@@ -168,6 +169,7 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "type": source_type, "id": source_id,
             "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
             "status": lifecycle, "version": row.version_number,
+            "label": str((row.payload or {}).get("visit_purpose") or "Appointment preparation record")[:180],
             "appointment_id": row.appointment_id,
             "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
         }
@@ -189,7 +191,8 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
     return {
         "type": source_type, "id": source_id,
         "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
-        "status": lifecycle, "source_event_id": row.source_event_id,
+        "status": lifecycle, "label": " ".join(str(row.source_text or "").split())[:180],
+        "source_event_id": row.source_event_id,
         "source_evidence_id": row.source_evidence_id,
         "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
     }
