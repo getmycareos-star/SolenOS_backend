@@ -1,0 +1,406 @@
+"""Google Calendar ingestion and caregiver-governed care coordination.
+
+External events remain encrypted external evidence. This module never writes an
+LCR assertion. A caregiver may explicitly confirm an interpretation and link an
+event to an already-existing SolenOS appointment.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.models.calendar_intelligence import (
+    CalendarSyncState, ExternalCalendarEvent, ExternalCalendarEventVersion,
+)
+from app.models.cuaf import CuafAuditEvent
+from app.models.time_location import Appointment
+from app.services.caregiver_permissions import require_request_caregiver_permission
+from app.services.cuaf import CUAF_POLICY_VERSION
+from app.api.plugins import (
+    GOOGLE_API, INTEGRATION, _connection, _dec, _enc, _identity, _require_calendar_grant, _token,
+)
+
+router = APIRouter(prefix="/calendar-intelligence", tags=["calendar intelligence"])
+_CATEGORIES = {
+    "medical_appointment", "medication_related", "therapy", "daily_care",
+    "caregiver_coordination", "administrative", "personal", "unknown",
+}
+_CARE_CATEGORIES = _CATEGORIES - {"personal", "unknown"}
+_CARE_TERMS = {
+    "medical_appointment": ("doctor", "physician", "hospital", "clinic", "neurolog", "cardiolog", "dentist", "medical", "specialist", "appointment"),
+    "medication_related": ("pharmacy", "prescription", "medication", "medicine", "drug review", "med review"),
+    "therapy": ("physiotherap", "occupational therap", "speech therap", "physical therap", "therapy session"),
+    "daily_care": ("home care", "care visit", "caregiver visit", "personal care", "bathing assistance", "respite care"),
+    "caregiver_coordination": ("care team", "family care", "care meeting", "caregiver meeting", "care coordination"),
+    "administrative": ("insurance", "benefits", "medicaid", "medicare", "care paperwork", "care assessment"),
+}
+_PERSONAL_TERMS = ("birthday", "shopping", "groceries", "vacation", "dinner with", "social", "movie", "personal")
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _classify(normalized: dict) -> dict:
+    title = str(normalized.get("title") or "").casefold()
+    description = str(normalized.get("description") or "").casefold()
+    location = str(normalized.get("location") or "").casefold()
+    fields = (("title", title), ("description", description), ("location", location))
+    matches = []
+    for category, terms in _CARE_TERMS.items():
+        for field_name, value in fields:
+            term = next((term for term in terms if term in value), None)
+            if term:
+                matches.append({"category": category, "field": field_name, "matched_term": term})
+    distinct = {item["category"] for item in matches}
+    if len(distinct) == 1:
+        category = next(iter(distinct))
+        return {"category": category, "confidence": "medium", "evidence": matches[:5], "requires_clarification": False}
+    if len(distinct) > 1:
+        return {"category": "unknown", "confidence": "low", "evidence": matches[:8], "requires_clarification": True}
+    if any(term in " ".join((title, description)) for term in _PERSONAL_TERMS):
+        return {"category": "personal", "confidence": "medium", "evidence": [{"field": "title_or_description", "matched_term": "personal_activity_term"}], "requires_clarification": False}
+    return {"category": "unknown", "confidence": "low", "evidence": [], "requires_clarification": True}
+
+
+def _normalize(item: dict) -> dict:
+    start = item.get("start") if isinstance(item.get("start"), dict) else {}
+    end = item.get("end") if isinstance(item.get("end"), dict) else {}
+    return {
+        "external_event_id": str(item.get("id") or ""),
+        "title": str(item.get("summary") or "Untitled event")[:300],
+        "description": str(item.get("description") or "")[:12000],
+        "start": start,
+        "end": end,
+        "start_at_utc": _parse_dt(start.get("dateTime")).isoformat() if _parse_dt(start.get("dateTime")) else None,
+        "end_at_utc": _parse_dt(end.get("dateTime")).isoformat() if _parse_dt(end.get("dateTime")) else None,
+        "timezone": str(start.get("timeZone") or end.get("timeZone") or "")[:120],
+        "all_day": bool(start.get("date") and not start.get("dateTime")),
+        "location": str(item.get("location") or "")[:1000],
+        "organizer_name": str((item.get("organizer") or {}).get("displayName") or "")[:200] if isinstance(item.get("organizer"), dict) else "",
+        "attendee_count": len(item.get("attendees") or []) if isinstance(item.get("attendees"), list) else 0,
+        "recurrence": item.get("recurrence") if isinstance(item.get("recurrence"), list) else [],
+        "recurring_event_id": str(item.get("recurringEventId") or "")[:512],
+        "status": str(item.get("status") or "confirmed"),
+        "updated": item.get("updated"),
+        "html_link_available": bool(item.get("htmlLink")),
+        "source": "Google Calendar",
+        "verification": "external_unverified",
+    }
+
+
+def _audit(db, person, caregiver, event_type, outcome, details):
+    db.add(CuafAuditEvent(
+        person_id=person, caregiver_id=caregiver, event_type=event_type,
+        outcome=outcome, policy_version=CUAF_POLICY_VERSION, details=details,
+    ))
+
+
+async def _google_page(url: str, token: str, params: dict) -> tuple[int, dict]:
+    last_status, last_data = 502, {}
+    for attempt in range(3):
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.get(url, headers={"Authorization": f"Bearer {token}"}, params=params)
+        last_status = response.status_code
+        try:
+            last_data = response.json()
+        except ValueError:
+            last_data = {}
+        if response.status_code == 200:
+            if not isinstance(last_data, dict):
+                raise HTTPException(502, "Google Calendar returned an unexpected response.")
+            return 200, last_data
+        if response.status_code == 410:
+            return 410, last_data if isinstance(last_data, dict) else {}
+        if response.status_code not in (429, 500, 502, 503, 504):
+            break
+        if attempt < 2:
+            await asyncio.sleep(2 ** attempt)
+    if last_status == 401:
+        raise HTTPException(409, "Reconnect Google Calendar to continue.")
+    if last_status == 403:
+        raise HTTPException(403, "Google Calendar access was not granted.")
+    raise HTTPException(502, "Calendar synchronization failed. Your last successful sync has been preserved.")
+
+
+def _upsert_event(db: Session, *, person: str, caregiver: str, calendar_id: str, item: dict, now: datetime) -> bool:
+    external_id = str(item.get("id") or "")
+    if not external_id:
+        return False
+    normalized = _normalize(item)
+    classification = _classify(normalized)
+    source_json = json.dumps(item, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    source_hash = hashlib.sha256(source_json.encode("utf-8")).hexdigest()
+    row = db.query(ExternalCalendarEvent).filter_by(
+        person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+        calendar_id=calendar_id, external_event_id=external_id,
+    ).with_for_update().first()
+    start_obj = item.get("start") if isinstance(item.get("start"), dict) else {}
+    end_obj = item.get("end") if isinstance(item.get("end"), dict) else {}
+    provider_updated = _parse_dt(item.get("updated"))
+    if row is None:
+        row = ExternalCalendarEvent(
+            person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+            calendar_id=calendar_id, external_event_id=external_id,
+            source_hash=source_hash, source_payload_ciphertext=_enc(source_json),
+            normalized_ciphertext=_enc(json.dumps(normalized, ensure_ascii=False)),
+            classification=classification["category"],
+            classification_confidence=classification["confidence"],
+            classification_evidence=classification["evidence"],
+        )
+        db.add(row)
+        db.flush()
+        db.add(ExternalCalendarEventVersion(
+            event_id=row.id, person_id=person, caregiver_id=caregiver, version_number=1,
+            source_hash=source_hash, source_payload_ciphertext=row.source_payload_ciphertext,
+        ))
+    elif row.source_hash != source_hash:
+        version = db.query(ExternalCalendarEventVersion).filter_by(event_id=row.id).count() + 1
+        db.add(ExternalCalendarEventVersion(
+            event_id=row.id, person_id=person, caregiver_id=caregiver, version_number=version,
+            source_hash=source_hash, source_payload_ciphertext=_enc(source_json),
+        ))
+        row.source_hash = source_hash
+        row.source_payload_ciphertext = _enc(source_json)
+        row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
+        # Preserve caregiver-confirmed understanding until the external source changes.
+        if row.understanding_status not in ("confirmed", "corrected", "rejected"):
+            row.classification = classification["category"]
+            row.classification_confidence = classification["confidence"]
+            row.classification_evidence = classification["evidence"]
+            row.understanding_status = "awaiting_caregiver" if classification["requires_clarification"] else "awaiting_caregiver"
+        else:
+            row.understanding_status = "source_changed_reconfirmation_required"
+    row.recurring_event_id = normalized["recurring_event_id"] or None
+    row.start_at = _parse_dt(start_obj.get("dateTime"))
+    row.end_at = _parse_dt(end_obj.get("dateTime"))
+    row.event_timezone = normalized["timezone"] or None
+    row.all_day = normalized["all_day"]
+    row.event_status = str(item.get("status") or "confirmed")
+    row.provider_updated_at = provider_updated
+    row.provider_etag = str(item.get("etag") or "")[:256] or None
+    row.deleted_at = now if row.event_status == "cancelled" else None
+    row.last_seen_at = now
+    return True
+
+
+class UnderstandingInput(BaseModel):
+    category: str = Field(min_length=3, max_length=48)
+    decision: str = Field(pattern="^(confirm|correct|reject|not_care_related)$")
+    correction_note: str | None = Field(default=None, max_length=1000)
+
+
+class AppointmentLinkInput(BaseModel):
+    appointment_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/calendars/{calendar_id}/sync")
+async def sync_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db)
+    _require_calendar_grant(db, person, caregiver, calendar_id)
+    connection = _connection(db, person, caregiver)
+    if not calendar_id or len(calendar_id) > 240:
+        raise HTTPException(422, "Choose a valid calendar.")
+    state = db.query(CalendarSyncState).filter_by(
+        person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
+    ).with_for_update().first()
+    if state is None:
+        state = CalendarSyncState(person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+                                  calendar_id=calendar_id, sync_status="never_synced")
+        db.add(state)
+        db.flush()
+    now = datetime.now(timezone.utc)
+    state.last_attempt_at = now
+    state.sync_status = "syncing"
+    db.add(state)
+    db.flush()
+    try:
+        token = await _token(db, connection)
+        sync_token = _dec(state.sync_token_ciphertext) if state.sync_token_ciphertext else None
+        params: dict[str, Any] = {"maxResults": 2500, "showDeleted": "true", "singleEvents": "true"}
+        if sync_token:
+            params["syncToken"] = sync_token
+        else:
+            params["timeMin"] = (now - timedelta(days=30)).isoformat()
+        pages = 0
+        processed = 0
+        next_sync_token = None
+        while True:
+            status, data = await _google_page(f"{GOOGLE_API}/calendars/{__import__('urllib.parse').parse.quote(calendar_id, safe='')}/events", token, params)
+            if status == 410 and sync_token:
+                # Expired provider token: restart a full sync; never claim the failed incremental pass succeeded.
+                sync_token = None
+                params = {"maxResults": 2500, "showDeleted": "true", "singleEvents": "true",
+                          "timeMin": (now - timedelta(days=30)).isoformat()}
+                pages = 0
+                processed = 0
+                next_sync_token = None
+                continue
+            pages += 1
+            if pages > 100:
+                raise HTTPException(502, "Calendar synchronization exceeded its safe page limit.")
+            items = data.get("items", []) if isinstance(data.get("items"), list) else []
+            for item in items:
+                if isinstance(item, dict):
+                    processed += int(_upsert_event(db, person=person, caregiver=caregiver,
+                                                    calendar_id=calendar_id, item=item, now=now))
+            page_token = data.get("nextPageToken")
+            if page_token:
+                params["pageToken"] = page_token
+                continue
+            next_sync_token = data.get("nextSyncToken")
+            break
+        if not isinstance(next_sync_token, str) or not next_sync_token:
+            raise HTTPException(502, "Google Calendar did not return a synchronization checkpoint.")
+        state.sync_token_ciphertext = _enc(next_sync_token)
+        state.sync_status = "succeeded"
+        state.last_success_at = now
+        state.last_error_code = None
+        state.last_event_count = processed
+        state.consecutive_failures = 0
+        connection.last_sync_at = now
+        connection.last_error_code = None
+        _audit(db, person, caregiver, "plugin.calendar.sync", "success", {
+            "integration": INTEGRATION, "events_processed": processed, "pages": pages,
+            "checkpoint_saved": True,
+        })
+        db.commit()
+        return {"status": "succeeded", "events_processed": processed, "pages": pages,
+                "last_success_at": now.isoformat(), "incremental": bool(sync_token)}
+    except Exception as exc:
+        db.rollback()
+        state = db.query(CalendarSyncState).filter_by(
+            person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
+        ).with_for_update().first()
+        if state:
+            state.sync_status = "failed"
+            state.last_error_code = "provider_sync_failed"
+            state.consecutive_failures = (state.consecutive_failures or 0) + 1
+            db.add(state)
+            _audit(db, person, caregiver, "plugin.calendar.sync", "failed", {
+                "integration": INTEGRATION, "error_code": "provider_sync_failed",
+            })
+            db.commit()
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(502, "Calendar synchronization failed. Your last successful sync has been preserved.") from None
+
+
+@router.get("/calendars/{calendar_id}/events")
+def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db)
+    _require_calendar_grant(db, person, caregiver, calendar_id)
+    if limit < 1 or limit > 250:
+        raise HTTPException(422, "Choose between 1 and 250 events.")
+    rows = db.query(ExternalCalendarEvent).filter_by(
+        person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
+    ).filter(ExternalCalendarEvent.deleted_at.is_(None)).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).limit(limit).all()
+    items = []
+    for row in rows:
+        try:
+            normalized = json.loads(_dec(row.normalized_ciphertext))
+        except (ValueError, TypeError, HTTPException):
+            normalized = {"title": "Event details unavailable", "verification": "external_unverified"}
+        items.append({
+            "id": row.id, "external_event_id": row.external_event_id,
+            "title": normalized.get("title", "Calendar event"),
+            "start": normalized.get("start", {}), "end": normalized.get("end", {}),
+            "start_at": row.start_at.isoformat() if row.start_at else None,
+            "end_at": row.end_at.isoformat() if row.end_at else None,
+            "timezone": row.event_timezone, "all_day": row.all_day,
+            "location": normalized.get("location", ""),
+            "status": row.event_status, "classification": row.classification,
+            "confidence": row.classification_confidence,
+            "classification_evidence": row.classification_evidence or [],
+            "understanding_status": row.understanding_status,
+            "caregiver_confirmed_category": row.caregiver_confirmed_category,
+            "appointment_id": row.appointment_id,
+            "source": "Google Calendar", "verification": "external_unverified",
+            "requires_clarification": row.understanding_status in ("awaiting_caregiver", "source_changed_reconfirmation_required"),
+        })
+    state = db.query(CalendarSyncState).filter_by(
+        person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
+    ).first()
+    return {"events": items, "sync": {
+        "status": state.sync_status if state else "never_synced",
+        "last_success_at": state.last_success_at.isoformat() if state and state.last_success_at else None,
+        "last_error_code": state.last_error_code if state else None,
+        "consecutive_failures": state.consecutive_failures if state else 0,
+    }}
+
+
+@router.post("/events/{event_id}/understanding")
+def confirm_event_understanding(event_id: str, payload: UnderstandingInput, request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db)
+    if payload.category not in _CATEGORIES:
+        raise HTTPException(422, "Choose a supported event category.")
+    row = db.query(ExternalCalendarEvent).filter_by(id=event_id, person_id=person, caregiver_id=caregiver).with_for_update().first()
+    if row is None:
+        raise HTTPException(404, "Calendar event not found.")
+    if row.deleted_at is not None:
+        raise HTTPException(409, "This calendar event was cancelled or removed.")
+    now = datetime.now(timezone.utc)
+    if payload.decision == "reject":
+        row.understanding_status = "rejected"
+        row.caregiver_confirmed_category = None
+    elif payload.decision == "not_care_related":
+        row.classification = "personal"
+        row.caregiver_confirmed_category = "personal"
+        row.understanding_status = "confirmed"
+    else:
+        row.classification = payload.category
+        row.caregiver_confirmed_category = payload.category
+        row.understanding_status = "corrected" if payload.decision == "correct" else "confirmed"
+    row.understood_at = now
+    row.understood_by_caregiver_id = caregiver
+    db.add(row)
+    _audit(db, person, caregiver, "plugin.calendar.understanding", "recorded", {
+        "event_id": row.id, "decision": payload.decision,
+        "category": row.caregiver_confirmed_category, "correction_note_present": bool(payload.correction_note),
+        "source": "caregiver",
+    })
+    db.commit()
+    return {"recorded": True, "understanding_status": row.understanding_status,
+            "classification": row.classification, "lcr_changed": False}
+
+
+@router.post("/events/{event_id}/link-appointment")
+def link_event_to_appointment(event_id: str, payload: AppointmentLinkInput, request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db, "correct_records")
+    row = db.query(ExternalCalendarEvent).filter_by(id=event_id, person_id=person, caregiver_id=caregiver).with_for_update().first()
+    if row is None:
+        raise HTTPException(404, "Calendar event not found.")
+    if row.deleted_at is not None or row.understanding_status not in ("confirmed", "corrected"):
+        raise HTTPException(409, "Confirm what this event represents before linking it to a care appointment.")
+    if row.classification not in _CARE_CATEGORIES:
+        raise HTTPException(422, "Only a caregiver-confirmed care-related event can be linked.")
+    appointment = db.query(Appointment).filter_by(id=payload.appointment_id, person_id=person).with_for_update().first()
+    if appointment is None:
+        raise HTTPException(404, "The selected care appointment was not found.")
+    row.appointment_id = appointment.id
+    db.add(row)
+    _audit(db, person, caregiver, "plugin.calendar.appointment_linked", "success", {
+        "event_id": row.id, "appointment_id": appointment.id, "authorization": "caregiver_initiated",
+    })
+    db.commit()
+    return {"linked": True, "appointment_id": appointment.id, "lcr_assertions_created": 0}

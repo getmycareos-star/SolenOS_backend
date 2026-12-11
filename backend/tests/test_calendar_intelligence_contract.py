@@ -1,0 +1,41 @@
+from app.api.calendar_intelligence import _classify, _normalize, _CATEGORIES
+from app.services.cuaf import OPERATION_POLICIES
+
+
+def test_ambiguous_calendar_event_requires_caregiver_clarification():
+    result = _classify({"title": "Thursday appointment", "description": "", "location": ""})
+    assert result["category"] == "unknown"
+    assert result["confidence"] == "low"
+    assert result["requires_clarification"] is True
+
+
+def test_calendar_classifier_does_not_overstate_weak_evidence():
+    result = _classify({"title": "Dinner with family", "description": "", "location": ""})
+    assert result["category"] == "personal"
+    assert result["confidence"] == "medium"
+
+
+def test_medical_event_classification_is_evidence_bounded():
+    result = _classify({"title": "Neurology clinic", "description": "", "location": ""})
+    assert result["category"] == "medical_appointment"
+    assert result["confidence"] == "medium"
+    assert result["evidence"][0]["field"] == "title"
+
+
+def test_calendar_normalization_preserves_timezone_and_recurring_identity():
+    normalized = _normalize({
+        "id": "evt-1", "summary": "Doctor", "start": {"dateTime": "2026-12-15T10:30:00-05:00", "timeZone": "America/New_York"},
+        "end": {"dateTime": "2026-12-15T11:00:00-05:00"}, "recurringEventId": "series-1",
+        "attendees": [{"email": "private@example.com"}], "status": "confirmed",
+    })
+    assert normalized["timezone"] == "America/New_York"
+    assert normalized["start_at_utc"] == "2026-12-15T15:30:00+00:00"
+    assert normalized["recurring_event_id"] == "series-1"
+    assert normalized["attendee_count"] == 1
+    assert "private@example.com" not in str(normalized)
+
+
+def test_calendar_event_is_not_a_canonical_care_fact():
+    assert OPERATION_POLICIES["lcr.assertion.create"]["approval"] == "explicit"
+    assert OPERATION_POLICIES["lcr.assertion.create"]["standing"] is False
+    assert "unknown" in _CATEGORIES
