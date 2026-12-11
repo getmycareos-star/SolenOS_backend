@@ -181,6 +181,25 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     blocked_source = next(item for item in blocked_options.json()["items"] if item["id"] == source_id)
     assert blocked_source["availability"] == "review_blocked"
 
+    db = TestSessionLocal()
+    try:
+        tracked_loop = db.query(OpenLoopRecord).filter_by(id=loop["id"]).one()
+        tracked_loop.outcome_status = "outcome_verified"
+        db.commit()
+    finally:
+        db.close()
+    adverse_review_close = client.post(
+        f"/api/v1/open-loops/{loop['id']}/close",
+        headers=headers,
+        json={
+            "text": "Attempt closure using source that has since been contested",
+            "evidence": [{"evidence_id": source_id}],
+            "expected_version": loop["version"],
+        },
+    )
+    assert adverse_review_close.status_code == 409
+    assert "adverse latest review" in adverse_review_close.json()["detail"]
+
     history = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/history", headers=headers)
     assert history.status_code == 200, history.text
     assert [item["revision"] for item in history.json()] == [2, 1]
