@@ -7,7 +7,11 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
-from app.models.care import Evidence
+from app.models.care import Evidence, CareEvent
+from app.models.care_continuity import CareAssertion
+from app.models.time_location import Appointment
+from app.models.appointment_workspace import AppointmentWorkspaceRecord
+from app.models.capture_analysis import CaptureAnalysis
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.services.caregiver_permissions import require_caregiver_permission
@@ -60,61 +64,132 @@ def _snapshot(row):
     }
 
 
+CONTEXT_SOURCE_TYPES = {
+    "evidence": Evidence,
+    "care_event": CareEvent,
+    "care_assertion": CareAssertion,
+    "appointment": Appointment,
+    "appointment_workspace": AppointmentWorkspaceRecord,
+    "capture_analysis": CaptureAnalysis,
+}
+CONTEXT_SOURCE_TERMINAL_STATES = {
+    "care_assertion": {"rejected", "superseded", "retracted", "withdrawn", "historical"},
+    "appointment": {"cancelled", "deleted", "superseded"},
+    "appointment_workspace": {"deleted", "superseded"},
+    "capture_analysis": {"rejected", "superseded", "withdrawn"},
+}
+
+
+def _source_projection(source_type: str, row: Any | None, source_id: str) -> dict:
+    if row is None:
+        return {"type": source_type, "id": source_id, "availability": "missing"}
+    if source_type == "evidence":
+        lifecycle = str(getattr(row, "evidence_status", None) or "active").casefold()
+        availability = "retired" if lifecycle in RETIRED_EVIDENCE_STATUSES else "available"
+        return {
+            "type": source_type, "id": source_id, "availability": availability,
+            "status": lifecycle, "epistemic_status": row.epistemic_status,
+            "source_type": row.source_type, "occurred_at": _iso(row.occurred_at),
+            "recorded_at": _iso(row.uploaded_at), "origin_channel": row.origin_channel,
+        }
+    if source_type == "care_event":
+        return {
+            "type": source_type, "id": source_id, "availability": "available",
+            "status": row.status, "label": row.title, "event_type": row.event_type,
+            "occurred_at": _iso(row.occurred_at), "recorded_at": _iso(row.recorded_at),
+            "evidence_ids": row.evidence_ids or [],
+        }
+    if source_type == "care_assertion":
+        lifecycle = str(row.assertion_status or "reported").casefold()
+        return {
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "epistemic_status": row.epistemic_state,
+            "label": row.field, "subject_type": row.subject_type,
+            "subject_id": row.subject_id, "source_event_id": row.source_event_id,
+            "recorded_at": _iso(row.recorded_at),
+            "evidence_ids": row.evidence_ids or [],
+        }
+    if source_type == "appointment":
+        lifecycle = str(row.status or "unknown").casefold()
+        return {
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "label": row.title,
+            "scheduled_at": _iso(row.scheduled_at), "provider": row.provider,
+            "recorded_at": _iso(row.created_at), "evidence_ids": row.evidence_ids or [],
+        }
+    if source_type == "appointment_workspace":
+        lifecycle = str(row.status or "unknown").casefold()
+        return {
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "version": row.version_number,
+            "appointment_id": row.appointment_id,
+            "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
+        }
+    lifecycle = str(row.extraction_status or "unknown").casefold()
+    return {
+        "type": source_type, "id": source_id,
+        "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+        "status": lifecycle, "source_event_id": row.source_event_id,
+        "source_evidence_id": row.source_evidence_id,
+        "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
+    }
+
+
 def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
-    from app.models.care import Evidence
-    evidence_ids = sorted({
-        str(ref.get("id")).strip()
-        for ref in refs
-        if isinstance(ref, dict) and ref.get("type") == "evidence" and ref.get("id")
-    })
-    if not evidence_ids:
-        return []
-    rows = db.query(Evidence).filter(
-        Evidence.person_id == str(person_id),
-        Evidence.id.in_(evidence_ids),
-    ).all()
-    by_id = {str(row.id): row for row in rows}
     result = []
-    for evidence_id in evidence_ids:
-        row = by_id.get(evidence_id)
-        evidence_status = str(getattr(row, "evidence_status", None) or "active").casefold() if row else None
-        availability = "missing" if row is None else "retired" if evidence_status in RETIRED_EVIDENCE_STATUSES else "available"
-        result.append({
-            "evidence_id": evidence_id,
-            "availability": availability,
-            "evidence_status": getattr(row, "evidence_status", None) if row else None,
-            "epistemic_status": getattr(row, "epistemic_status", None) if row else None,
-            "source_type": getattr(row, "source_type", None) if row else None,
-            "occurred_at": _iso(getattr(row, "occurred_at", None)) if row else None,
-            "recorded_at": _iso(getattr(row, "uploaded_at", None)) if row else None,
-        })
+    for ref in refs:
+        source_type = ref["type"]
+        source_id = str(ref["id"]).strip()
+        model = CONTEXT_SOURCE_TYPES[source_type]
+        row = db.query(model).filter(
+            model.person_id == str(person_id),
+            model.id == source_id,
+        ).first()
+        result.append(_source_projection(source_type, row, source_id))
     return result
 
 
 def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectations: list[dict]):
-    ids = set()
+    seen_refs = set()
     for ref in refs:
         if not isinstance(ref, dict) or set(ref) - {"type", "id", "label"}:
             raise HTTPException(status_code=422, detail="Context references must use supported source fields.")
-        if ref.get("type") != "evidence" or not isinstance(ref.get("id"), str) or not ref["id"].strip():
-            raise HTTPException(status_code=422, detail="Context can only link to persisted care-record evidence.")
-        ids.add(ref["id"].strip())
+        source_type = ref.get("type")
+        source_id = ref.get("id")
+        if source_type not in CONTEXT_SOURCE_TYPES or not isinstance(source_id, str) or not source_id.strip():
+            raise HTTPException(status_code=422, detail="Context must link to a supported, saved care-record source.")
+        identity = (source_type, source_id.strip())
+        if identity in seen_refs:
+            raise HTTPException(status_code=422, detail="Context source references must be unique.")
+        seen_refs.add(identity)
+        model = CONTEXT_SOURCE_TYPES[source_type]
+        if db.query(model.id).filter(
+            model.person_id == str(person_id), model.id == source_id.strip()
+        ).first() is None:
+            raise HTTPException(status_code=404, detail="One or more context sources are not in this care record.")
+
+    supporting_ids = set()
     for item in expectations:
         evidence_ids = item.get("evidence_ids", [])
+        if len(evidence_ids) != len(set(evidence_ids)):
+            raise HTTPException(status_code=422, detail="Outcome evidence references must be unique.")
         if item.get("status") == "satisfied" and not evidence_ids:
             raise HTTPException(status_code=422, detail="A satisfied expectation needs persisted evidence or must remain unconfirmed.")
         if item.get("status") == "not_applicable" and not str(item.get("rationale") or "").strip():
             raise HTTPException(status_code=422, detail="Explain why an expectation no longer applies before revising it.")
-        ids.update(evidence_ids)
-    if ids:
+        supporting_ids.update(str(value).strip() for value in evidence_ids)
+    if supporting_ids:
         rows = db.query(Evidence).filter(
-            Evidence.person_id == str(person_id), Evidence.id.in_(sorted(ids))
+            Evidence.person_id == str(person_id), Evidence.id.in_(sorted(supporting_ids))
         ).all()
         found = {str(row.id) for row in rows}
-        if found != ids:
-            raise HTTPException(status_code=404, detail="One or more linked evidence items are not in this care record.")
+        if found != supporting_ids:
+            raise HTTPException(status_code=404, detail="One or more outcome evidence items are not in this care record.")
         if any(str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES for row in rows):
-            raise HTTPException(status_code=409, detail="A linked source is no longer available to support this care outcome.")
+            raise HTTPException(status_code=409, detail="A retired source cannot support a completed care outcome.")
 
 
 @router.get("/{loop_id}/intelligence")
