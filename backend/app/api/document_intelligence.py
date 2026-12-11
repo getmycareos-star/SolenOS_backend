@@ -45,6 +45,7 @@ from app.models.care_continuity import CareAssertion
 from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
 from app.models.qwen_background_job import QwenBackgroundJob, QwenJobEvent
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
+from app.services.task_context_engine import seed_task_context_contract, evidence_context_refs
 from app.models.uncertainty import OpenQuestion
 from app.core.uncertainty_enums import Priority
 from app.schemas.care_continuity import CareAssertionCreate
@@ -513,6 +514,26 @@ def _persist_document_follow_up(
     )
     db.add(loop)
     db.flush()
+    seed_task_context_contract(
+        db, loop=loop, caregiver_id=caregiver_id,
+        context_refs=[
+            *evidence_context_refs(evidence),
+            {"type": "capture_analysis", "id": analysis_id},
+        ],
+        context_note=(
+            "This follow-up was created from a caregiver-approved document recommendation. "
+            "The source recommendation is context, not proof that the appointment was booked or the action completed."
+        ),
+        expectations=[{
+            "id": "document-recommendation-outcome",
+            "outcome": "The document's recommended follow-up is addressed and the actual outcome is recorded.",
+            "acceptance_criteria": [
+                "The caregiver records whether the recommended follow-up was arranged or why it was not pursued.",
+                "The resulting appointment or other outcome is linked to a saved care-record source.",
+            ],
+        }],
+        change_reason="Initial task and outcome contract inherited from a caregiver-approved document recommendation.",
+    )
     occurrence = OpenLoopOccurrence(
         loop_id=loop.id,
         person_id=person_id,
