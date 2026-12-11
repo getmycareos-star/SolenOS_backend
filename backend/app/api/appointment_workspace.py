@@ -2611,6 +2611,10 @@ def review_appointment_outcome_proposal(
         if source_evidence is None:
             raise HTTPException(status_code=409, detail="The appointment outcome source evidence is unavailable.")
         cuaf_appointment_payload = {
+            "subject_id": str(assertion.subject_id),
+            "subject_type": str(assertion.subject_type),
+            "assertion_kind": str(assertion.assertion_kind),
+            "asserted_value": accepted_value,
             "workspace_id": record_id,
             "workspace_revision_id": revision.id,
             "proposal_id": proposal.id,
