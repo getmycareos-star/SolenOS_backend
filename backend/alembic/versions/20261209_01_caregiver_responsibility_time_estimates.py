@@ -27,34 +27,34 @@ def upgrade():
     if not inspector.has_table("caregiver_responsibility_time_estimates"):
         op.create_table(
             "caregiver_responsibility_time_estimates",
-        sa.Column("id", sa.String(), primary_key=True, nullable=False),
-        sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("responsibility_id", sa.String(), sa.ForeignKey("caregiver_responsibilities.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("report_action", sa.String(16), nullable=False),
-        sa.Column("estimated_minutes_per_occurrence", sa.Integer(), nullable=True),
-        sa.Column("estimated_occurrences_per_week", sa.Numeric(6, 2), nullable=True),
-        sa.Column("supervision_hours_per_week", sa.Numeric(6, 2), nullable=True),
-        sa.Column("timezone", sa.String(64), nullable=False),
-        sa.Column("effective_from", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("provenance", sa.Text(), nullable=False),
-        sa.CheckConstraint("report_action IN ('report','withdraw')", name="ck_caregiver_resp_time_action"),
-        sa.CheckConstraint(
-            "(estimated_minutes_per_occurrence IS NULL AND estimated_occurrences_per_week IS NULL) OR "
-            "(estimated_minutes_per_occurrence BETWEEN 1 AND 1440 AND estimated_occurrences_per_week BETWEEN 0 AND 168)",
-            name="ck_caregiver_resp_time_duration_frequency",
-        ),
-        sa.CheckConstraint(
-            "supervision_hours_per_week IS NULL OR supervision_hours_per_week BETWEEN 0 AND 168",
-            name="ck_caregiver_resp_time_supervision_hours",
-        ),
-        sa.CheckConstraint(
-            "(report_action = 'report' AND (estimated_minutes_per_occurrence IS NOT NULL OR supervision_hours_per_week IS NOT NULL)) OR "
-            "(report_action = 'withdraw' AND estimated_minutes_per_occurrence IS NULL AND estimated_occurrences_per_week IS NULL AND supervision_hours_per_week IS NULL)",
-            name="ck_caregiver_resp_time_action_payload",
-        ),
-    )
+            sa.Column("id", sa.String(), primary_key=True, nullable=False),
+            sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("responsibility_id", sa.String(), sa.ForeignKey("caregiver_responsibilities.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("report_action", sa.String(16), nullable=False),
+            sa.Column("estimated_minutes_per_occurrence", sa.Integer(), nullable=True),
+            sa.Column("estimated_occurrences_per_week", sa.Numeric(6, 2), nullable=True),
+            sa.Column("supervision_hours_per_week", sa.Numeric(6, 2), nullable=True),
+            sa.Column("timezone", sa.String(64), nullable=False),
+            sa.Column("effective_from", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column("provenance", sa.Text(), nullable=False),
+            sa.CheckConstraint("report_action IN ('report','withdraw')", name="ck_caregiver_resp_time_action"),
+            sa.CheckConstraint(
+                "(estimated_minutes_per_occurrence IS NULL AND estimated_occurrences_per_week IS NULL) OR "
+                "(estimated_minutes_per_occurrence BETWEEN 1 AND 1440 AND estimated_occurrences_per_week BETWEEN 0 AND 168)",
+                name="ck_caregiver_resp_time_duration_frequency",
+            ),
+            sa.CheckConstraint(
+                "supervision_hours_per_week IS NULL OR supervision_hours_per_week BETWEEN 0 AND 168",
+                name="ck_caregiver_resp_time_supervision_hours",
+            ),
+            sa.CheckConstraint(
+                "(report_action = 'report' AND (estimated_minutes_per_occurrence IS NOT NULL OR supervision_hours_per_week IS NOT NULL)) OR "
+                "(report_action = 'withdraw' AND estimated_minutes_per_occurrence IS NULL AND estimated_occurrences_per_week IS NULL AND supervision_hours_per_week IS NULL)",
+                name="ck_caregiver_resp_time_action_payload",
+            ),
+        )
     inspector = sa.inspect(bind)
     existing_indexes = {item["name"] for item in inspector.get_indexes("caregiver_responsibility_time_estimates")}
     if "ix_caregiver_resp_time_current_lookup" not in existing_indexes:
