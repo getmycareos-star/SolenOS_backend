@@ -97,16 +97,21 @@ def require_standing_permission(
         CuafPermissionGrant.revoked_at.is_(None),
     ).with_for_update(read=True).all()
     now = utcnow()
+    def scope_matches(scope: Any) -> bool:
+        if not isinstance(scope, dict):
+            return False
+        if scope.get("resource_id") == resource_id or scope.get("calendar_id") == resource_id:
+            return True
+        for key in ("resource_ids", "calendar_ids"):
+            values = scope.get(key)
+            if isinstance(values, list) and resource_id in values:
+                return True
+        return False
+
     grant = next((
         row for row in grants
         if (row.expires_at is None or row.expires_at > now)
-        and isinstance(row.resource_scope, dict)
-        and (
-            row.resource_scope.get("resource_id") == resource_id
-            or row.resource_scope.get("calendar_id") == resource_id
-            or resource_id in (row.resource_scope.get("resource_ids") or [])
-            or resource_id in (row.resource_scope.get("calendar_ids") or [])
-        )
+        and scope_matches(row.resource_scope)
     ), None)
     if grant is None:
         audit(
