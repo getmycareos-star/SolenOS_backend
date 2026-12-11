@@ -27,6 +27,7 @@ from app.services.capture_review import (
 )
 from app.services.uncertainty import persist_source_clarification_questions
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.cuaf import record_caregiver_authored_operation
 from app.services.lcr_context import build_lcr_context
 from app.services.temporal import parse_occurred_at
 from app.services.caregiver_permissions import require_request_caregiver_permission
@@ -444,6 +445,33 @@ def create_evidence(evidence: EvidenceCreate, request: Request, db: Session = De
     db_evidence = EvidenceModel(**evidence_payload)
     db.add(db_evidence)
     try:
+        db.flush()
+        evidence_operation = "document.upload" if str(db_evidence.type).lower() == "document" else "evidence.create"
+        governed_evidence = record_caregiver_authored_operation(
+            db, person_id=str(db_evidence.person_id),
+            caregiver_id=str(db_evidence.uploaded_by_caregiver_id),
+            channel="documents" if evidence_operation == "document.upload" else "daily_care",
+            intent="upload_care_document" if evidence_operation == "document.upload" else "add_care_evidence",
+            operation=evidence_operation,
+            source_text=(
+                "Caregiver explicitly uploaded a document to the care record."
+                if evidence_operation == "document.upload"
+                else "Caregiver explicitly added source evidence to the care record."
+            ),
+            payload={
+                "evidence_id": str(db_evidence.id),
+                "evidence_type": str(db_evidence.type),
+                "source_text_sha256": db_evidence.source_text_sha256,
+                "uploaded_by_caregiver_id": str(db_evidence.uploaded_by_caregiver_id),
+                "parent_evidence_id": str(db_evidence.parent_evidence_id) if db_evidence.parent_evidence_id else None,
+            },
+            idempotency_key="evidence-upload:" + str(ingestion_key or db_evidence.id),
+            result={"evidence_id": str(db_evidence.id)},
+            context_status="not_required",
+            execute_now=True,
+        )
+        if not governed_evidence.get("execution") or governed_evidence["execution"].status != "verified":
+            raise HTTPException(status_code=503, detail="CUAF could not verify the saved evidence.")
         db.commit()
     except IntegrityError as exc:
         # A concurrent request may have won the unique-key race. Resolve it as
