@@ -130,9 +130,42 @@ async def _google_get(url, token, params=None):
     if not isinstance(data, dict): raise HTTPException(502, "Google Calendar returned an unexpected response.")
     return data
 
+def _purge_expired_calendar_grants(db, person: str, caregiver: str) -> int:
+    """Expire standing grants and delete their retained provider content."""
+    now = datetime.now(timezone.utc)
+    grants = db.query(CuafPermissionGrant).filter(
+        CuafPermissionGrant.person_id == person,
+        CuafPermissionGrant.caregiver_id == caregiver,
+        CuafPermissionGrant.integration == INTEGRATION,
+        CuafPermissionGrant.revoked_at.is_(None),
+        CuafPermissionGrant.expires_at.is_not(None),
+        CuafPermissionGrant.expires_at <= now,
+    ).with_for_update().all()
+    for grant in grants:
+        calendar_id = grant.resource_scope.get("calendar_id") if isinstance(grant.resource_scope, dict) else None
+        grant.revoked_at = now
+        grant.revocation_reason = "permission_expired"
+        if isinstance(calendar_id, str) and calendar_id:
+            db.query(ExternalCalendarEvent).filter_by(
+                person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
+            ).delete(synchronize_session=False)
+            db.query(CalendarSyncState).filter_by(
+                person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
+            ).delete(synchronize_session=False)
+            _audit(db, person, caregiver, "plugin.permission.expired", "expired", {
+                "integration": INTEGRATION,
+                "calendar_id_sha256": hashlib.sha256(calendar_id.encode()).hexdigest(),
+                "local_calendar_data_deleted": True,
+            })
+    if grants:
+        db.commit()
+    return len(grants)
+
+
 @router.get("")
 def registry(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db, "view_lcr")
+    _purge_expired_calendar_grants(db, person, caregiver)
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION).first()
     return {"plugins":[{**PLUGIN_MANIFEST,"status":row.status if row else "not_connected","available":True,"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
 
