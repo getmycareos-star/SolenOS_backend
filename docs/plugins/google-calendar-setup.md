@@ -32,7 +32,9 @@ Generate a Fernet key in a trusted local Python environment:
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Store the output as a Railway secret. Do not commit it, send it to the frontend, or paste it into source control. Back it up in the organization's secret manager. Losing or changing this key without re-encrypting existing rows makes saved provider tokens unreadable; affected caregivers will need to reconnect.
+Store the output as the Railway secret `PLUGIN_TOKEN_ENCRYPTION_KEY`. Do not commit it, send it to the frontend, or paste it into source control. Back it up in the organization's secret manager.
+
+For planned key rotation, set the new key as `PLUGIN_TOKEN_ENCRYPTION_KEY` and place the previous key in `PLUGIN_TOKEN_ENCRYPTION_PREVIOUS_KEYS` (comma-separated if more than one). Deploy the new keyring, allow token reads to re-encrypt saved access and refresh tokens with the active key, then remove old keys only after all retained connection rows have been successfully re-encrypted or caregivers have reconnected. Never remove the old key immediately after changing the active key. Losing all keys that can decrypt a saved token requires the caregiver to reconnect.
 
 ## Runtime behavior and safety boundaries
 
@@ -40,8 +42,9 @@ Store the output as a Railway secret. Do not commit it, send it to the frontend,
 - OAuth state is random, hashed at rest, single-use, short-lived and PostgreSQL row-level scoped.
 - Provider access and refresh tokens are encrypted at rest using the configured Fernet key.
 - Calendar event reads require a separate CUAF permission for the selected calendar. That grant expires after 90 days and can be revoked independently.
-- Disconnecting clears locally stored credentials and revokes all calendar grants. Google's token-revocation endpoint is called best-effort; local revocation is authoritative.
-- Calendar event data is returned as `external_unreviewed`. It is not an LCR assertion and no plugin endpoint in this release writes to the LCR.
+- Disconnecting clears locally stored credentials, sync checkpoints and locally retained calendar event/version content, and revokes all calendar grants. Revoking one calendar also deletes that calendar's retained event data. Google's token-revocation endpoint is called best-effort; local revocation is authoritative.
+- Event payloads and normalized event details are encrypted before PostgreSQL persistence. Only bounded classification metadata and scheduling fields remain queryable for indexing.
+- Calendar event data is external and unverified. Caregiver confirmation records understanding but does not create an LCR assertion. Linking a confirmed event to an existing SolenOS appointment is a separate caregiver-initiated action. No plugin endpoint automatically writes LCR assertions.
 - The public marketplace and third-party plugin installation are not enabled.
 
 ## Release gate
