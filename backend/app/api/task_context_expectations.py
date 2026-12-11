@@ -1,0 +1,192 @@
+"""Caregiver-governed Task + Context + Expectations API for Open Loops."""
+from datetime import datetime, timezone
+from typing import Any
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.orm import Session
+from app.core.database import get_db
+from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
+from app.models.care import Evidence
+from app.models.caregiver_access import CaregiverAccessGrant
+from app.services.caregiver_permissions import require_caregiver_permission
+from app.api.open_loops import _scope
+
+router = APIRouter(prefix="/open-loops", tags=["task-context-expectations"])
+EXPECTATION_STATES = {"pending", "in_progress", "satisfied", "not_applicable"}
+
+
+class ExpectationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=80)
+    outcome: str = Field(min_length=1, max_length=1000)
+    acceptance_criteria: list[str] = Field(min_length=1, max_length=20)
+    status: str = "pending"
+    evidence_ids: list[str] = Field(default_factory=list, max_length=30)
+    rationale: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("status")
+    @classmethod
+    def valid_status(cls, value):
+        if value not in EXPECTATION_STATES:
+            raise ValueError("Unsupported expectation status")
+        return value
+
+
+class IntelligenceUpsert(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_statement: str = Field(min_length=1, max_length=4000)
+    context_note: str | None = Field(default=None, max_length=8000)
+    context_refs: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    expectations: list[ExpectationInput] = Field(min_length=1, max_length=30)
+    owner_caregiver_id: str | None = Field(default=None, max_length=160)
+    due_at: datetime | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
+    change_reason: str | None = Field(default=None, max_length=1000)
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def _snapshot(row):
+    return {
+        "id": row.id, "person_id": row.person_id, "loop_id": row.loop_id,
+        "task_statement": row.task_statement, "context_note": row.context_note,
+        "context_refs": row.context_refs or [], "expectations": row.expectations or [],
+        "owner_caregiver_id": row.owner_caregiver_id, "due_at": _iso(row.due_at),
+        "revision": row.revision, "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
+    }
+
+
+def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectations: list[dict]):
+    ids = set()
+    for ref in refs:
+        if not isinstance(ref, dict) or set(ref) - {"type", "id", "label"}:
+            raise HTTPException(status_code=422, detail="Context references must use supported source fields.")
+        if ref.get("type") != "evidence" or not isinstance(ref.get("id"), str) or not ref["id"].strip():
+            raise HTTPException(status_code=422, detail="Context can only link to persisted care-record evidence.")
+        ids.add(ref["id"].strip())
+    for item in expectations:
+        evidence_ids = item.get("evidence_ids", [])
+        if item.get("status") == "satisfied" and not evidence_ids:
+            raise HTTPException(status_code=422, detail="A satisfied expectation needs persisted evidence or must remain unconfirmed.")
+        ids.update(evidence_ids)
+    if ids:
+        found = {str(row.id) for row in db.query(Evidence.id).filter(
+            Evidence.person_id == str(person_id), Evidence.id.in_(sorted(ids))
+        ).all()}
+        if found != ids:
+            raise HTTPException(status_code=404, detail="One or more linked evidence items are not in this care record.")
+
+
+@router.get("/{loop_id}/intelligence")
+def get_task_context_expectations(loop_id: str, request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    loop = db.query(OpenLoopRecord).filter(OpenLoopRecord.id == loop_id, OpenLoopRecord.person_id == person_id).first()
+    if loop is None:
+        raise HTTPException(status_code=404, detail="Care responsibility not found.")
+    row = db.query(OpenLoopIntelligence).filter(
+        OpenLoopIntelligence.person_id == person_id, OpenLoopIntelligence.loop_id == loop_id
+    ).first()
+    if row is None:
+        return {"configured": False, "loop_id": loop_id, "task": {"title": loop.title, "description": loop.description}}
+    return {"configured": True, **_snapshot(row)}
+
+
+@router.put("/{loop_id}/intelligence")
+def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    loop = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.id == loop_id, OpenLoopRecord.person_id == person_id
+    ).with_for_update().first()
+    if loop is None:
+        raise HTTPException(status_code=404, detail="Care responsibility not found.")
+    if loop.status in {"closed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Reopen this care matter before changing its outcome expectations.")
+    expectations = [item.model_dump() for item in payload.expectations]
+    if len({item["id"] for item in expectations}) != len(expectations):
+        raise HTTPException(status_code=422, detail="Expectation identifiers must be unique.")
+    _validate_evidence(db, person_id, payload.context_refs, expectations)
+    if payload.due_at is not None and payload.due_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Due dates must include a timezone.")
+    if payload.owner_caregiver_id:
+        owner = db.query(CaregiverAccessGrant).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id == payload.owner_caregiver_id,
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+        ).first()
+        if owner is None:
+            raise HTTPException(status_code=404, detail="The responsible caregiver is not an active member of this care record.")
+        require_caregiver_permission(db, person_id, payload.owner_caregiver_id, "view_lcr")
+    row = db.query(OpenLoopIntelligence).filter(
+        OpenLoopIntelligence.person_id == person_id, OpenLoopIntelligence.loop_id == loop_id
+    ).with_for_update().first()
+    now = datetime.now(timezone.utc)
+    if row is None:
+        if payload.expected_revision is not None:
+            raise HTTPException(status_code=409, detail="This care plan changed. Refresh before editing.")
+        row = OpenLoopIntelligence(
+            person_id=person_id, loop_id=loop_id, caregiver_id=caregiver_id,
+            task_statement=payload.task_statement, context_note=payload.context_note,
+            context_refs=payload.context_refs, expectations=expectations,
+            owner_caregiver_id=payload.owner_caregiver_id,
+            due_at=payload.due_at.astimezone(timezone.utc) if payload.due_at else None,
+            revision=1,
+        )
+        db.add(row)
+        db.flush()
+    else:
+        if payload.expected_revision is None or payload.expected_revision != row.revision:
+            raise HTTPException(status_code=409, detail="This care plan changed after it was displayed. Refresh and review it.")
+        row.task_statement = payload.task_statement
+        row.context_note = payload.context_note
+        row.context_refs = payload.context_refs
+        row.expectations = expectations
+        row.owner_caregiver_id = payload.owner_caregiver_id
+        row.due_at = payload.due_at.astimezone(timezone.utc) if payload.due_at else None
+        row.revision += 1
+        row.updated_at = now
+    snap = _snapshot(row)
+    db.add(OpenLoopIntelligenceRevision(
+        person_id=person_id, loop_id=loop_id, intelligence_id=row.id,
+        caregiver_id=caregiver_id, revision=row.revision,
+        change_reason=payload.change_reason, snapshot=snap,
+    ))
+    db.commit()
+    db.refresh(row)
+    return {"saved": True, **_snapshot(row), "evaluation": evaluate_expectations(row)}
+
+
+def evaluate_expectations(row: OpenLoopIntelligence):
+    expectations = row.expectations or []
+    satisfied = [item for item in expectations if item.get("status") == "satisfied" and item.get("evidence_ids")]
+    unresolved = [item for item in expectations if item.get("status") != "not_applicable" and item not in satisfied]
+    return {
+        "state": "outcome_supported" if expectations and not unresolved else "outcome_unresolved",
+        "total": len(expectations),
+        "satisfied": len(satisfied),
+        "unresolved_expectation_ids": [item.get("id") for item in unresolved],
+        "completion_is_proven": bool(expectations) and not unresolved,
+        "rule": "A task action or caregiver status alone does not satisfy an expectation; each satisfied outcome requires persisted care-record evidence.",
+    }
+
+
+@router.get("/{loop_id}/intelligence/history")
+def get_task_context_expectations_history(loop_id: str, request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    loop = db.query(OpenLoopRecord.id).filter(
+        OpenLoopRecord.id == loop_id, OpenLoopRecord.person_id == person_id
+    ).first()
+    if loop is None:
+        raise HTTPException(status_code=404, detail="Care responsibility not found.")
+    rows = db.query(OpenLoopIntelligenceRevision).filter(
+        OpenLoopIntelligenceRevision.person_id == person_id,
+        OpenLoopIntelligenceRevision.loop_id == loop_id,
+    ).order_by(OpenLoopIntelligenceRevision.revision.desc()).limit(50).all()
+    return [{"revision": row.revision, "change_reason": row.change_reason,
+             "snapshot": row.snapshot, "created_at": _iso(row.created_at)} for row in rows]
