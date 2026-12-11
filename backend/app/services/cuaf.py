@@ -36,6 +36,7 @@ OPERATION_POLICIES: dict[str, dict[str, Any]] = {
     "calendar.read": {"risk": "low", "approval": "standing_permission", "standing": True},
     "calendar.import": {"risk": "medium", "approval": "standing_permission", "standing": True},
     "document.upload": {"risk": "low", "approval": "user_initiated", "standing": False},
+    "evidence.create": {"risk": "low", "approval": "user_initiated", "standing": False},
     "daily.capture": {"risk": "low", "approval": "user_initiated", "standing": False},
     "care_event.create": {"risk": "low", "approval": "user_initiated", "standing": False},
     "document.candidate.accept": {"risk": "high", "approval": "explicit", "standing": False},
@@ -600,6 +601,79 @@ def _verify_caregiver_authored_result(
             if key in payload and str(getattr(replacement, key)) != str(payload[key]):
                 raise ValueError("The replacement assertion scope differs from the approved correction")
         return {"verified": True, "previous_assertion_id": previous.id, "replacement_assertion_id": replacement.id}
+
+    if operation in {"document.upload", "evidence.create"}:
+        evidence_id = result.get("evidence_id") or payload.get("evidence_id")
+        if not isinstance(evidence_id, str) or not evidence_id:
+            raise ValueError("CUAF evidence receipt is missing its persisted evidence identifier")
+        from app.models.care import Evidence
+        evidence = db.query(Evidence).filter(
+            Evidence.id == evidence_id, Evidence.person_id == person_id,
+        ).one_or_none()
+        if evidence is None:
+            raise ValueError("The evidence upload was not persisted")
+        checks = {
+            "evidence_type": "type",
+            "source_text_sha256": "source_text_sha256",
+            "uploaded_by_caregiver_id": "uploaded_by_caregiver_id",
+            "parent_evidence_id": "parent_evidence_id",
+        }
+        for payload_key, model_key in checks.items():
+            if payload_key in payload and str(getattr(evidence, model_key) or "") != str(payload[payload_key] or ""):
+                raise ValueError("The persisted evidence does not match the approved upload action")
+        return {"verified": True, "evidence_id": str(evidence.id), "evidence_type": str(evidence.type)}
+
+    if operation in {"appointment.create", "appointment.update", "appointment.cancel"}:
+        appointment_id = result.get("appointment_id") or payload.get("appointment_id")
+        if not isinstance(appointment_id, str) or not appointment_id:
+            raise ValueError("CUAF appointment receipt is missing its persisted appointment identifier")
+        from app.models.time_location import Appointment
+        appointment = db.query(Appointment).filter(
+            Appointment.id == appointment_id, Appointment.person_id == person_id,
+        ).one_or_none()
+        if appointment is None:
+            raise ValueError("The appointment was not persisted")
+        if operation == "appointment.create":
+            checks = {
+                "title": "title", "status": "status", "provider": "provider",
+                "healthcare_org": "healthcare_org", "location": "location",
+                "created_by_caregiver_id": "created_by_caregiver_id",
+            }
+            for payload_key, model_key in checks.items():
+                if payload_key in payload and str(getattr(appointment, model_key) or "") != str(payload[payload_key] or ""):
+                    raise ValueError("The persisted appointment does not match the submitted details")
+            scheduled = payload.get("scheduled_at")
+            if scheduled:
+                expected = datetime.fromisoformat(str(scheduled).replace("Z", "+00:00"))
+                actual = appointment.scheduled_at
+                if actual is None:
+                    raise ValueError("The persisted appointment is missing its submitted date")
+                if actual.tzinfo is None:
+                    actual = actual.replace(tzinfo=timezone.utc)
+                if expected.tzinfo is None:
+                    expected = expected.replace(tzinfo=timezone.utc)
+                if actual.astimezone(timezone.utc) != expected.astimezone(timezone.utc):
+                    raise ValueError("The persisted appointment date differs from the submitted details")
+        else:
+            if payload.get("new_status") is not None and str(appointment.status) != str(payload["new_status"]):
+                raise ValueError("The appointment status differs from the approved change")
+            expected_date = payload.get("new_scheduled_at")
+            actual_date = appointment.scheduled_at
+            if expected_date is None and actual_date is not None:
+                raise ValueError("The appointment date differs from the approved change")
+            if expected_date is not None:
+                expected = datetime.fromisoformat(str(expected_date).replace("Z", "+00:00"))
+                if actual_date is None:
+                    raise ValueError("The appointment date was not persisted")
+                if actual_date.tzinfo is None:
+                    actual_date = actual_date.replace(tzinfo=timezone.utc)
+                if expected.tzinfo is None:
+                    expected = expected.replace(tzinfo=timezone.utc)
+                if actual_date.astimezone(timezone.utc) != expected.astimezone(timezone.utc):
+                    raise ValueError("The appointment date differs from the approved change")
+            if operation == "appointment.cancel" and appointment.status != "cancelled":
+                raise ValueError("The appointment was not marked cancelled")
+        return {"verified": True, "appointment_id": str(appointment.id), "status": str(appointment.status)}
 
     if operation == "daily.capture":
         event_id = result.get("care_event_id") or payload.get("event_id")
