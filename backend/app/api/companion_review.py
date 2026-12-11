@@ -911,7 +911,8 @@ def review_companion_care_update(
             idempotency_key="companion-care-report-execution:" + str(source_message.id) + ":" + str(proposal.proposal_version),
             handler=lambda approved_payload: _verify_caregiver_authored_result(
                 db, operation="lcr.assertion.create", person_id=person_id,
-                payload=approved_payload, result={"assertion_id": assertion_id},
+                caregiver_id=caregiver_id, payload=approved_payload,
+                result={"assertion_id": assertion_id},
             ),
         )
         if cuaf_execution.status != "verified":
