@@ -448,6 +448,10 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
             raise
         except (ValueError, TypeError):
             continue
+        sync_state = db.query(CalendarSyncState).filter_by(
+            person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+            calendar_id=row.calendar_id,
+        ).first()
         event_start = row.start_at
         schedule_mismatch = False
         if appointment.scheduled_at and event_start:
@@ -467,6 +471,8 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
             "source": "Google Calendar",
             "verification": "external_unverified",
             "schedule_mismatch": schedule_mismatch,
+            "last_successful_sync_at": sync_state.last_success_at.isoformat() if sync_state and sync_state.last_success_at else None,
+            "sync_status": sync_state.sync_status if sync_state else "unknown",
         })
     return {"events": items, "lcr_assertions_created": 0}
 
