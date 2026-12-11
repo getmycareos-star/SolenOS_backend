@@ -1,0 +1,184 @@
+"""Caregiver-controlled plugins. Google Calendar v1 is strictly read-only."""
+from __future__ import annotations
+import hashlib, secrets
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
+from typing import Any
+import httpx
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.models.cuaf import CuafAuditEvent, CuafPermissionGrant
+from app.models.plugins import PluginConnection, PluginOAuthState
+from app.services.caregiver_permissions import require_request_caregiver_permission
+from app.services.cuaf import CUAF_POLICY_VERSION
+
+router = APIRouter(prefix="/plugins", tags=["caregiver plugins"])
+INTEGRATION = "google_calendar"
+GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+GOOGLE_API = "https://www.googleapis.com/calendar/v3"
+
+class OAuthCallback(BaseModel):
+    code: str = Field(min_length=10, max_length=4096)
+    state: str = Field(min_length=20, max_length=512)
+
+def _identity(request: Request, db: Session, permission: str = "manage_members"):
+    person = getattr(request.state, "scoped_person_id", None)
+    caregiver = getattr(request.state, "scoped_caregiver_id", None)
+    if not person or not caregiver:
+        raise HTTPException(401, "A verified caregiver session is required.")
+    require_request_caregiver_permission(request, db, permission)
+    return str(person), str(caregiver)
+
+def _settings():
+    s = get_settings()
+    if not all((s.google_oauth_client_id, s.google_oauth_client_secret, s.google_oauth_redirect_uri, s.plugin_token_encryption_key)):
+        raise HTTPException(503, "Google Calendar is not configured yet.")
+    return s
+
+def _fernet():
+    try: return Fernet(_settings().plugin_token_encryption_key.encode("ascii"))
+    except (ValueError, UnicodeEncodeError): raise HTTPException(503, "Secure integration storage is not configured.") from None
+
+def _enc(v: str): return _fernet().encrypt(v.encode()).decode("ascii")
+def _dec(v: str | None):
+    if not v: raise HTTPException(409, "Reconnect Google Calendar to continue.")
+    try: return _fernet().decrypt(v.encode("ascii")).decode()
+    except (InvalidToken, ValueError, UnicodeEncodeError): raise HTTPException(503, "The saved connection cannot be opened securely.") from None
+
+def _connection(db, person, caregiver):
+    row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION, status="connected", revoked_at=None).first()
+    if row is None: raise HTTPException(404, "Connect Google Calendar first.")
+    return row
+
+def _audit(db, person, caregiver, kind, outcome, details):
+    db.add(CuafAuditEvent(person_id=person, caregiver_id=caregiver, event_type=kind, outcome=outcome, policy_version=CUAF_POLICY_VERSION, details=details))
+
+async def _token(db, row):
+    now = datetime.now(timezone.utc)
+    if row.token_expires_at and row.token_expires_at > now + timedelta(seconds=90): return _dec(row.access_token_ciphertext)
+    s = _settings()
+    async with httpx.AsyncClient(timeout=20) as client:
+        r = await client.post(GOOGLE_TOKEN, data={"client_id":s.google_oauth_client_id,"client_secret":s.google_oauth_client_secret,"refresh_token":_dec(row.refresh_token_ciphertext),"grant_type":"refresh_token"})
+    if r.status_code != 200:
+        row.status, row.last_error_code = "reauth_required", "google_token_refresh_failed"
+        db.add(row); db.commit()
+        raise HTTPException(409, "Reconnect Google Calendar to continue.")
+    data = r.json()
+    if not isinstance(data.get("access_token"), str): raise HTTPException(502, "Google did not return a usable access token.")
+    row.access_token_ciphertext = _enc(data["access_token"])
+    row.token_expires_at = now + timedelta(seconds=max(60, int(data.get("expires_in",3600))))
+    row.last_error_code = None
+    db.add(row)
+    return data["access_token"]
+
+async def _google_get(url, token, params=None):
+    async with httpx.AsyncClient(timeout=25) as client:
+        r = await client.get(url, headers={"Authorization":f"Bearer {token}"}, params=params)
+    if r.status_code == 401: raise HTTPException(409, "Reconnect Google Calendar to continue.")
+    if r.status_code == 403: raise HTTPException(403, "Google Calendar access was not granted.")
+    if r.status_code >= 400: raise HTTPException(502, "Google Calendar is temporarily unavailable.")
+    data = r.json()
+    if not isinstance(data, dict): raise HTTPException(502, "Google Calendar returned an unexpected response.")
+    return data
+
+@router.get("")
+def registry(request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db, "view_lcr")
+    row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION).first()
+    return {"plugins":[{"id":INTEGRATION,"name":"Google Calendar","category":"Calendar","description":"View selected calendars and upcoming appointments.","status":row.status if row else "not_connected","access_mode":"read_only","capabilities":["calendar.read"],"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
+
+@router.post("/google/oauth/start")
+def oauth_start(request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db)
+    s = _settings(); state = secrets.token_urlsafe(36)
+    db.add(PluginOAuthState(state_sha256=hashlib.sha256(state.encode()).hexdigest(),person_id=person,caregiver_id=caregiver,integration=INTEGRATION,redirect_uri=s.google_oauth_redirect_uri,expires_at=datetime.now(timezone.utc)+timedelta(minutes=10)))
+    _audit(db,person,caregiver,"plugin.oauth.started","pending",{"integration":INTEGRATION}); db.commit()
+    params={"client_id":s.google_oauth_client_id,"redirect_uri":s.google_oauth_redirect_uri,"response_type":"code","scope":GOOGLE_SCOPE,"access_type":"offline","prompt":"consent","include_granted_scopes":"true","state":state}
+    return {"authorization_url":"https://accounts.google.com/o/oauth2/v2/auth?"+urlencode(params),"expires_in_seconds":600}
+
+@router.post("/google/oauth/callback")
+async def oauth_callback(payload: OAuthCallback, request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db); s = _settings()
+    row = db.query(PluginOAuthState).filter_by(state_sha256=hashlib.sha256(payload.state.encode()).hexdigest(),person_id=person,caregiver_id=caregiver,integration=INTEGRATION).filter(PluginOAuthState.consumed_at.is_(None),PluginOAuthState.expires_at>datetime.now(timezone.utc)).with_for_update().first()
+    if row is None or row.redirect_uri != s.google_oauth_redirect_uri: raise HTTPException(400,"This connection request expired. Start again.")
+    row.consumed_at=datetime.now(timezone.utc); db.add(row); db.commit()
+    async with httpx.AsyncClient(timeout=25) as client:
+        r=await client.post(GOOGLE_TOKEN,data={"code":payload.code,"client_id":s.google_oauth_client_id,"client_secret":s.google_oauth_client_secret,"redirect_uri":s.google_oauth_redirect_uri,"grant_type":"authorization_code"})
+    if r.status_code != 200: raise HTTPException(502,"Google could not complete the connection. Please try again.")
+    data=r.json(); access=data.get("access_token"); refresh=data.get("refresh_token")
+    if not isinstance(access,str) or not access or not isinstance(refresh,str) or not refresh: raise HTTPException(502,"Google did not provide secure offline access.")
+    db.execute(text("SELECT set_config('app.current_person_id', :p, true), set_config('app.current_caregiver_id', :c, true)"),{"p":person,"c":caregiver})
+    connection=db.query(PluginConnection).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION).with_for_update().first()
+    if connection is None: connection=PluginConnection(person_id=person,caregiver_id=caregiver,integration=INTEGRATION)
+    connection.status="connected"; connection.access_token_ciphertext=_enc(access); connection.refresh_token_ciphertext=_enc(refresh)
+    connection.token_expires_at=datetime.now(timezone.utc)+timedelta(seconds=max(60,int(data.get("expires_in",3600))))
+    connection.granted_scopes=[x for x in str(data.get("scope") or GOOGLE_SCOPE).split() if x]
+    connection.revoked_at=None; connection.last_error_code=None; db.add(connection)
+    _audit(db,person,caregiver,"plugin.connected","success",{"integration":INTEGRATION,"access_mode":"read_only"}); db.commit()
+    return {"connected":True,"integration":INTEGRATION,"status":"connected","access_mode":"read_only"}
+
+@router.get("/google/calendars")
+async def calendars(request: Request, db: Session = Depends(get_db)):
+    person, caregiver=_identity(request,db); row=_connection(db,person,caregiver)
+    data=await _google_get(f"{GOOGLE_API}/users/me/calendarList",await _token(db,row),{"maxResults":250}); db.commit()
+    return {"calendars":[{"id":str(x["id"])[:240],"name":str(x.get("summary") or "Calendar")[:200],"primary":x.get("primary") is True,"access_role":str(x.get("accessRole") or "unknown")} for x in data.get("items",[]) if isinstance(x,dict) and x.get("id")]}
+
+@router.post("/google/calendars/{calendar_id}/permission")
+def grant_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
+    person, caregiver=_identity(request,db); _connection(db,person,caregiver)
+    if not calendar_id or len(calendar_id)>240: raise HTTPException(422,"Choose a valid calendar.")
+    row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
+    expiry=datetime.now(timezone.utc)+timedelta(days=90)
+    if row is None: row=CuafPermissionGrant(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",resource_scope={"calendar_id":calendar_id},granted_by_caregiver_id=caregiver,expires_at=expiry)
+    else: row.expires_at=expiry
+    db.add(row); _audit(db,person,caregiver,"plugin.permission.granted","granted",{"integration":INTEGRATION,"capability":"calendar.read","calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"expires_at":expiry.isoformat()}); db.commit()
+    return {"granted":True,"expires_at":expiry.isoformat()}
+
+def _require_calendar_grant(db, person, caregiver, calendar_id):
+    now=datetime.now(timezone.utc)
+    row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter((CuafPermissionGrant.expires_at.is_(None))|(CuafPermissionGrant.expires_at>now),CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).first()
+    if row is None: raise HTTPException(403,"Approve access to this calendar before viewing events.")
+
+@router.delete("/google/calendars/{calendar_id}/permission")
+def revoke_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
+    person,caregiver=_identity(request,db)
+    row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
+    if row is None: raise HTTPException(404,"Calendar permission not found.")
+    row.revoked_at=datetime.now(timezone.utc); row.revocation_reason="caregiver_revoked"
+    _audit(db,person,caregiver,"plugin.permission.revoked","revoked",{"integration":INTEGRATION,"calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest()}); db.commit()
+    return {"revoked":True}
+
+@router.get("/google/events")
+async def events(request: Request, calendar_id: str=Query(min_length=1,max_length=240), time_min: datetime|None=None, time_max: datetime|None=None, db: Session=Depends(get_db)):
+    person,caregiver=_identity(request,db,"view_lcr"); _require_calendar_grant(db,person,caregiver,calendar_id)
+    start=time_min or datetime.now(timezone.utc); end=time_max or start+timedelta(days=30)
+    if start.tzinfo is None or end.tzinfo is None or end<=start or end-start>timedelta(days=90): raise HTTPException(422,"Choose a valid date range of 90 days or less.")
+    row=_connection(db,person,caregiver); data=await _google_get(f"{GOOGLE_API}/calendars/{calendar_id}/events",await _token(db,row),{"timeMin":start.isoformat(),"timeMax":end.isoformat(),"singleEvents":"true","orderBy":"startTime","maxResults":100})
+    row.last_sync_at=datetime.now(timezone.utc); row.last_error_code=None; db.add(row)
+    items=data.get("items",[]) if isinstance(data.get("items"),list) else []
+    _audit(db,person,caregiver,"plugin.calendar.read","success",{"integration":INTEGRATION,"calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"event_count":len(items)}); db.commit()
+    return {"calendar_id":calendar_id,"events":[{"id":str(x["id"]),"summary":str(x.get("summary") or "Untitled event")[:300],"start":x.get("start") or {},"end":x.get("end") or {},"location":str(x.get("location") or "")[:500],"status":x.get("status") or "unknown","updated":x.get("updated"),"source":"Google Calendar","record_status":"external_unreviewed"} for x in items if isinstance(x,dict) and x.get("id")]}
+
+@router.delete("/google/connection")
+async def disconnect(request: Request, db: Session=Depends(get_db)):
+    person,caregiver=_identity(request,db)
+    row=db.query(PluginConnection).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION).with_for_update().first()
+    if row is None: return {"disconnected":True}
+    token=None
+    try: token=_dec(row.access_token_ciphertext)
+    except HTTPException: pass
+    row.status="revoked"; row.revoked_at=datetime.now(timezone.utc); row.access_token_ciphertext=None; row.refresh_token_ciphertext=None; row.token_expires_at=None
+    grants=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,revoked_at=None).with_for_update().all()
+    for grant in grants: grant.revoked_at=datetime.now(timezone.utc); grant.revocation_reason="integration_disconnected"
+    _audit(db,person,caregiver,"plugin.disconnected","revoked",{"integration":INTEGRATION}); db.commit()
+    if token:
+        try:
+            async with httpx.AsyncClient(timeout=8) as client: await client.post("https://oauth2.googleapis.com/revoke",data={"token":token})
+        except Exception: pass
+    return {"disconnected":True,"permissions_revoked":len(grants)}
