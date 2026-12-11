@@ -117,6 +117,9 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     assert board.status_code == 200, board.text
     assert board.json()["total"] == 1
     assert board.json()["items"][0]["plan"]["task_statement"] == payload["task_statement"]
+    options = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/evidence-options", headers=headers)
+    assert options.status_code == 200, options.text
+    assert any(item["id"] == source_id for item in options.json()["items"])
 
     hidden = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=other_headers)
     assert hidden.status_code == 404
@@ -165,6 +168,9 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["evaluation"]["completion_is_proven"] is False
     assert refreshed.json()["supporting_sources"][0]["availability"] == "review_blocked"
+    blocked_options = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/evidence-options", headers=headers)
+    blocked_source = next(item for item in blocked_options.json()["items"] if item["id"] == source_id)
+    assert blocked_source["availability"] == "review_blocked"
 
     history = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/history", headers=headers)
     assert history.status_code == 200, history.text
