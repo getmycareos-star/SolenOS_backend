@@ -93,6 +93,22 @@ def registry(request: Request, db: Session = Depends(get_db)):
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION).first()
     return {"plugins":[{"id":INTEGRATION,"name":"Google Calendar","category":"Calendar","description":"View selected calendars and upcoming appointments.","status":row.status if row else "not_connected","access_mode":"read_only","capabilities":["calendar.read"],"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
 
+
+@router.get("/activity")
+def plugin_activity(request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db, "view_lcr")
+    rows = db.query(CuafAuditEvent).filter(
+        CuafAuditEvent.person_id == person,
+        CuafAuditEvent.caregiver_id == caregiver,
+        CuafAuditEvent.event_type.like("plugin.%"),
+    ).order_by(CuafAuditEvent.created_at.desc()).limit(30).all()
+    return {"items": [{
+        "event_type": row.event_type,
+        "outcome": row.outcome,
+        "occurred_at": row.created_at.isoformat() if row.created_at else None,
+        "details": row.details if isinstance(row.details, dict) else {},
+    } for row in rows]}
+
 @router.post("/google/oauth/start")
 def oauth_start(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db)
