@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
-from app.models.care import Evidence, CareEvent
+from app.models.care import Evidence, CareEvent, Caregiver
 from app.models.action import Action
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.time_location import Appointment
@@ -361,6 +361,15 @@ def get_task_context_intelligence_board(
         OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
     ).all()
     plan_by_loop = {row.loop_id: row for row in plans}
+    owner_ids = {
+        str((plan_by_loop.get(loop.id).owner_caregiver_id if plan_by_loop.get(loop.id) else None) or loop.assigned_caregiver_id)
+        for loop in loops
+        if (plan_by_loop.get(loop.id).owner_caregiver_id if plan_by_loop.get(loop.id) else None) or loop.assigned_caregiver_id
+    }
+    owner_rows = db.query(Caregiver.id, Caregiver.name).filter(
+        Caregiver.person_id == person_id, Caregiver.id.in_(owner_ids or ["__none__"])
+    ).all()
+    owner_names = {str(owner_id): owner_name for owner_id, owner_name in owner_rows}
     events = db.query(OpenLoopEvent).filter(
         OpenLoopEvent.person_id == person_id,
         OpenLoopEvent.loop_id.in_(loop_ids or ["__none__"]),
@@ -388,6 +397,7 @@ def get_task_context_intelligence_board(
                 "source_id": loop.source_id, "owner_label": loop.owner_label,
                 "assigned_caregiver_id": loop.assigned_caregiver_id,
                 "owner_caregiver_id": plan.owner_caregiver_id if plan else loop.assigned_caregiver_id,
+                "owner_name": owner_names.get(str((plan.owner_caregiver_id if plan else None) or loop.assigned_caregiver_id)),
                 "dependency_blocked": bool(loop.dependency_blocked),
                 "dependency_review_required": bool(loop.dependency_review_required),
                 "missing_information": loop.missing_information or [],
