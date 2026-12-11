@@ -79,6 +79,50 @@ def audit(
     ))
 
 
+def require_standing_permission(
+    db: Session, *, person_id: str, caregiver_id: str,
+    integration: str, capability: str, resource_id: str,
+) -> CuafPermissionGrant:
+    """Resolve a narrowly scoped, active standing grant through central CUAF policy."""
+    policy = OPERATION_POLICIES.get(capability)
+    if not policy or policy.get("standing") is not True or policy.get("approval") != "standing_permission":
+        raise HTTPException(status_code=403, detail="This operation cannot use standing permission.")
+    if not all(isinstance(value, str) and value.strip() for value in (person_id, caregiver_id, integration, resource_id)):
+        raise HTTPException(status_code=403, detail="A valid permission scope is required.")
+    grants = db.query(CuafPermissionGrant).filter(
+        CuafPermissionGrant.person_id == person_id,
+        CuafPermissionGrant.caregiver_id == caregiver_id,
+        CuafPermissionGrant.integration == integration,
+        CuafPermissionGrant.capability == capability,
+        CuafPermissionGrant.revoked_at.is_(None),
+    ).with_for_update(read=True).all()
+    now = utcnow()
+    grant = next((
+        row for row in grants
+        if (row.expires_at is None or row.expires_at > now)
+        and isinstance(row.resource_scope, dict)
+        and (
+            row.resource_scope.get("resource_id") == resource_id
+            or row.resource_scope.get("calendar_id") == resource_id
+            or resource_id in (row.resource_scope.get("resource_ids") or [])
+            or resource_id in (row.resource_scope.get("calendar_ids") or [])
+        )
+    ), None)
+    if grant is None:
+        audit(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            event_type="permission.denied", outcome="standing_permission_missing",
+            details={"integration": integration, "capability": capability},
+        )
+        raise HTTPException(status_code=403, detail="Approve access to this information before continuing.")
+    audit(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        event_type="permission.used", outcome="allowed",
+        details={"integration": integration, "capability": capability},
+    )
+    return grant
+
+
 def create_interaction(
     db: Session, *, person_id: str, caregiver_id: str, channel: str,
     source_text: str, intent: str, interpretation: dict[str, Any],
