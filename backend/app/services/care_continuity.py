@@ -7,7 +7,7 @@ import json
 import re
 
 from fastapi import HTTPException
-from sqlalchemy import MetaData, Table, desc, func, insert, inspect, select, text
+from sqlalchemy import MetaData, Table, desc, event, func, insert, inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.models.care_continuity import CareActionOutcome, CareAssertion, CareStateRevision, EvidenceObservation
