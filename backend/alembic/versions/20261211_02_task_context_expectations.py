@@ -49,6 +49,11 @@ def upgrade():
         CREATE OR REPLACE FUNCTION reject_open_loop_intelligence_revision_mutation()
         RETURNS trigger AS $$
         BEGIN
+            -- Permit only referential cascades for care-record deletion. Direct
+            -- revision mutation remains prohibited.
+            IF TG_OP = 'DELETE' AND pg_trigger_depth() > 1 THEN
+                RETURN OLD;
+            END IF;
             RAISE EXCEPTION 'Open Loop intelligence revisions are append-only';
         END;
         $$ LANGUAGE plpgsql
