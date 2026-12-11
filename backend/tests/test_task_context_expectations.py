@@ -109,12 +109,16 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
             "status": "pending",
             "evidence_ids": [],
         }],
+        "owner_caregiver_id": identity["caregiver"]["id"],
+        "due_at": "2026-12-15T12:00:00+00:00",
         "expected_revision": None,
         "change_reason": "Initial caregiver review",
     }
     saved = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload)
     assert saved.status_code == 200, saved.text
     assert saved.json()["revision"] == 1
+    assert saved.json()["owner_caregiver_id"] == identity["caregiver"]["id"]
+    assert saved.json()["due_at"] == "2026-12-15T12:00:00+00:00"
     assert saved.json()["evaluation"]["completion_is_proven"] is False
     assert {item["type"] for item in saved.json()["context_sources"]} == {"evidence", "care_event"}
 
