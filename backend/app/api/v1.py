@@ -2930,6 +2930,9 @@ def update_appointment_lifecycle_endpoint(
     if payload is not None:
         previous_status = appointment.status
         previous_scheduled_at = appointment.scheduled_at
+        previous_completed_at = appointment.completed_at
+        previous_resolved_at = appointment.resolved_at
+        status_change_event = None
         supplied = payload.model_fields_set
         rescheduled_at = payload.scheduled_at
         if rescheduled_at is not None and rescheduled_at.tzinfo is None:
@@ -2966,7 +2969,7 @@ def update_appointment_lifecycle_endpoint(
                 raise HTTPException(status_code=401, detail="A verified caregiver session is required.")
             previous_date = previous_scheduled_at.isoformat() if previous_scheduled_at else "not recorded"
             current_date = appointment.scheduled_at.isoformat() if appointment.scheduled_at else "not recorded"
-            db.add(CareEventModel(
+            status_change_event = CareEventModel(
                 person_id=appointment.person_id,
                 event_type="appointment_status_change",
                 status="recorded",
@@ -2982,7 +2985,44 @@ def update_appointment_lifecycle_endpoint(
                 time_provenance="caregiver_recorded_status_change",
                 tags=["appointment", "status_change", str(appointment.status)],
                 created_by_caregiver_id=caregiver_id,
-            ))
+            )
+            db.add(status_change_event)
+        changed = (
+            appointment.status != previous_status
+            or appointment.scheduled_at != previous_scheduled_at
+            or appointment.completed_at != previous_completed_at
+            or appointment.resolved_at != previous_resolved_at
+        )
+        if changed:
+            appointment_action_payload = {
+                "appointment_id": str(appointment.id),
+                "previous_status": str(previous_status),
+                "previous_scheduled_at": previous_scheduled_at.isoformat() if previous_scheduled_at else None,
+                "new_status": str(appointment.status),
+                "new_scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+                "status_change_event_id": str(status_change_event.id) if status_change_event is not None else None,
+            }
+            operation = "appointment.cancel" if appointment.status == "cancelled" else "appointment.update"
+            action_fingerprint = hashlib.sha256(
+                json.dumps(appointment_action_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            governed_lifecycle = record_caregiver_authored_operation(
+                db, person_id=str(appointment.person_id), caregiver_id=str(getattr(request.state, "scoped_caregiver_id")),
+                channel="appointments", intent="update_appointment_lifecycle",
+                operation=operation,
+                source_text=(
+                    "Caregiver explicitly recorded that this appointment was cancelled in SolenOS."
+                    if operation == "appointment.cancel"
+                    else "Caregiver explicitly updated the appointment details in SolenOS."
+                ),
+                payload=appointment_action_payload,
+                idempotency_key="appointment-lifecycle:" + str(appointment.id) + ":" + action_fingerprint[:20],
+                result={"appointment_id": str(appointment.id)},
+                context_status="retrieved_complete",
+                execute_now=True,
+            )
+            if not governed_lifecycle.get("execution") or governed_lifecycle["execution"].status != "verified":
+                raise HTTPException(status_code=503, detail="CUAF could not verify the appointment lifecycle change.")
         db.commit()
         db.refresh(appointment)
     else:
