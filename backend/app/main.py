@@ -62,6 +62,7 @@ from app.core.runtime_role_certification import collect_runtime_role_certificati
 from app.core.database_config import migration_database_identity_is_separate
 from app.services.caregiver_permissions import require_caregiver_permission, require_request_caregiver_permission
 from app.api.open_loops import router as open_loops_router, open_loop_maintenance_loop
+from app.api.task_context_expectations import router as task_context_expectations_router
 from app.request_metrics import RequestMetricsMiddleware
 from app.models.anonymous_session import AnonymousSession
 from app.models.capture_analysis import CaptureAnalysis as CaptureAnalysisModel
@@ -548,6 +549,7 @@ app.include_router(handoffs_router, prefix="/api/v1")
 app.include_router(handoff_drafts_router, prefix="/api/v1")
 app.include_router(appointment_workspace_router, prefix="/api/v1")
 app.include_router(open_loops_router, prefix="/api/v1")
+app.include_router(task_context_expectations_router, prefix="/api/v1")
 app.include_router(capture_review_router, prefix="/api/v1")
 app.include_router(companion_review_router, prefix="/api/v1")
 app.include_router(cuaf_router, prefix="/api/v1")
