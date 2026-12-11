@@ -539,7 +539,7 @@ def decide_action(
 
 
 def _verify_caregiver_authored_result(
-    db: Session, *, operation: str, person_id: str,
+    db: Session, *, operation: str, person_id: str, caregiver_id: str,
     payload: dict[str, Any], result: dict[str, Any],
 ) -> dict[str, Any]:
     """Verify persisted effects; caller-provided result fields are never proof."""
@@ -650,15 +650,8 @@ def _verify_caregiver_authored_result(
         draft = db.query(HandoffDraft).filter(
             HandoffDraft.id == draft_id,
             HandoffDraft.person_id == person_id,
-            HandoffDraft.caregiver_id == result.get("caregiver_id", payload.get("caregiver_id")),
+            HandoffDraft.caregiver_id == caregiver_id,
         ).one_or_none()
-        if draft is None:
-            # Caregiver ownership is already bound by the proposal and active
-            # session; older approval payloads intentionally omit caregiver_id.
-            draft = db.query(HandoffDraft).filter(
-                HandoffDraft.id == draft_id,
-                HandoffDraft.person_id == person_id,
-            ).one_or_none()
         parameters = draft.approval_parameters if draft and isinstance(draft.approval_parameters, dict) else {}
         expected_parameters = {
             "recipient_caregiver_ids": sorted(payload.get("recipient_caregiver_ids") or []),
@@ -688,7 +681,7 @@ def _verify_caregiver_authored_result(
         handoff = db.query(HandoffRecord).filter(
             HandoffRecord.id == handoff_id,
             HandoffRecord.person_id == person_id,
-            HandoffRecord.created_by == person_id if False else HandoffRecord.created_by.isnot(None),
+            HandoffRecord.created_by == caregiver_id,
         ).one_or_none()
         if handoff is None:
             raise ValueError("The handoff was not persisted")
@@ -727,6 +720,7 @@ def _verify_caregiver_authored_result(
             draft = db.query(HandoffDraft).filter(
                 HandoffDraft.id == draft_id,
                 HandoffDraft.person_id == person_id,
+                HandoffDraft.caregiver_id == caregiver_id,
                 HandoffDraft.review_status == "shared",
                 HandoffDraft.approval_content_sha256 == expected_summary_hash,
             ).one_or_none()
@@ -801,7 +795,7 @@ def record_caregiver_authored_operation(
                 db, proposal=existing, authorization=authorization,
                 person_id=person_id, caregiver_id=caregiver_id,
                 idempotency_key="cuaf-execution:" + idempotency_key,
-                handler=lambda approved_payload: _verify_caregiver_authored_result(db, operation=operation, person_id=person_id, payload=approved_payload, result=result or {}),
+                handler=lambda approved_payload: _verify_caregiver_authored_result(db, operation=operation, person_id=person_id, caregiver_id=caregiver_id, payload=approved_payload, result=result or {}),
             )
             _discard_unused_assertion_permit(db, existing.id)
         return {"proposal": existing, "authorization": authorization, "execution": execution}
