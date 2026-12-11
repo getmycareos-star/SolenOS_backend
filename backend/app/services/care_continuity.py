@@ -440,10 +440,15 @@ def _assertion_is_qualified_document_context(assertion: CareAssertion) -> bool:
     )
 
 
-def _consume_cuaf_assertion_permit(db: Session, *, person_id: str, allowed_operations: set[str]) -> dict | None:
+def _consume_cuaf_assertion_permit(
+    db: Session, *, assertion: CareAssertion, allowed_operations: set[str],
+) -> dict | None:
     permits = list(db.info.get("cuaf_authorized_actions") or [])
     for permit in permits:
-        if permit.get("person_id") != person_id or permit.get("operation") not in allowed_operations:
+        if (
+            permit.get("person_id") != str(assertion.person_id)
+            or permit.get("operation") not in allowed_operations
+        ):
             continue
         remaining = int(permit.get("remaining_uses") or 1)
         if remaining <= 1:
@@ -451,31 +456,9 @@ def _consume_cuaf_assertion_permit(db: Session, *, person_id: str, allowed_opera
         else:
             permit["remaining_uses"] = remaining - 1
         db.info["cuaf_authorized_actions"] = permits
-        if db.get_bind().dialect.name == "postgresql":
-            session.connection().execute(
-                text("""
-                    SELECT
-                        set_config('app.cuaf_proposal_id', :proposal_id, true),
-                        set_config('app.cuaf_authorization_id', :authorization_id, true),
-                        set_config('app.cuaf_payload_sha256', :payload_sha256, true),
-                        set_config('app.cuaf_operation', :operation, true),
-                        set_config('app.cuaf_remaining_uses',
-                            GREATEST(
-                                COALESCE(NULLIF(current_setting('app.cuaf_remaining_uses', true), '')::integer, 0),
-                                :remaining_uses
-                            )::text, true)
-                """),
-                {
-                    "proposal_id": str(permit["proposal_id"]),
-                    "authorization_id": str(permit["authorization_id"]),
-                    "payload_sha256": str(permit["payload_sha256"]),
-                    "operation": str(permit["operation"]),
-                    "remaining_uses": int(remaining),
-                },
-            )
+        assertion.cuaf_authorization_id = str(permit["authorization_id"])
         return permit
     return None
-
 
 @event.listens_for(Session, "before_flush")
 def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, instances) -> None:
@@ -495,7 +478,7 @@ def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, inst
         if not isinstance(assertion, CareAssertion):
             continue
         permit = _consume_cuaf_assertion_permit(
-            session, person_id=str(assertion.person_id),
+            session, assertion=assertion,
             allowed_operations={"lcr.assertion.create", "lcr.assertion.correct"},
         )
         if permit is None:
@@ -523,7 +506,7 @@ def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, inst
         else:
             allowed = {"lcr.assertion.correct"}
         permit = _consume_cuaf_assertion_permit(
-            session, person_id=str(assertion.person_id), allowed_operations=allowed,
+            session, assertion=assertion, allowed_operations=allowed,
         )
         if permit is None:
             raise HTTPException(
@@ -533,15 +516,10 @@ def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, inst
     for assertion in list(session.deleted):
         if not isinstance(assertion, CareAssertion):
             continue
-        permit = _consume_cuaf_assertion_permit(
-            session, person_id=str(assertion.person_id),
-            allowed_operations={"lcr.record.delete", "lcr.assertion.withdraw"},
+        raise HTTPException(
+            status_code=403,
+            detail="Care-record assertions are withdrawn or superseded with an auditable correction; physical deletion is not an available assertion operation.",
         )
-        if permit is None:
-            raise HTTPException(
-                status_code=403,
-                detail="Explicit CUAF authorization is required before deleting Living Care Record information.",
-            )
 
 
 def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool = True, source_context: dict | None = None, assertion_status: str = "reported") -> CareAssertion:
@@ -810,10 +788,6 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
     db.add(assertion)
     db.flush()
     if cuaf_permit is not None:
-        _consume_cuaf_assertion_permit(
-            db, person_id=payload.person_id,
-            allowed_operations={"lcr.assertion.create", "lcr.assertion.correct"},
-        )
         created_ids = set(db.info.get("cuaf_created_assertion_ids") or [])
         created_ids.add(str(assertion.id))
         db.info["cuaf_created_assertion_ids"] = created_ids
