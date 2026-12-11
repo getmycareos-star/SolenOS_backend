@@ -20,8 +20,10 @@ def upgrade():
     missing = required - set(sa.inspect(bind).get_table_names())
     if missing:
         raise RuntimeError("Appointment coverage requires existing care tables: " + ", ".join(sorted(missing)))
-    op.create_table(
-        "caregiver_appointment_coverage_events",
+    inspector = sa.inspect(bind)
+    if not inspector.has_table("caregiver_appointment_coverage_events"):
+        op.create_table(
+            "caregiver_appointment_coverage_events",
         sa.Column("id", sa.String(), primary_key=True, nullable=False),
         sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
         sa.Column("appointment_id", sa.String(), sa.ForeignKey("appointments.id", ondelete="CASCADE"), nullable=False),
@@ -36,13 +38,17 @@ def upgrade():
         sa.CheckConstraint("event_action IN ('proposed','accepted','declined','withdrawn','completed')", name="ck_caregiver_appt_coverage_action"),
         sa.CheckConstraint("coverage_role IN ('attend','transport','preparation','follow_up','supervision')", name="ck_caregiver_appt_coverage_role"),
     )
-    op.create_index(
-        "ix_caregiver_appt_coverage_latest",
-        "caregiver_appointment_coverage_events",
-        ["person_id", "appointment_id", "assigned_caregiver_id", "coverage_role", "recorded_at"],
-    )
+    inspector = sa.inspect(bind)
+    indexes = {item["name"] for item in inspector.get_indexes("caregiver_appointment_coverage_events")}
+    if "ix_caregiver_appt_coverage_latest" not in indexes:
+        op.create_index(
+            "ix_caregiver_appt_coverage_latest",
+            "caregiver_appointment_coverage_events",
+            ["person_id", "appointment_id", "assigned_caregiver_id", "coverage_role", "recorded_at"],
+        )
     bind.execute(sa.text("ALTER TABLE caregiver_appointment_coverage_events ENABLE ROW LEVEL SECURITY"))
     bind.execute(sa.text("ALTER TABLE caregiver_appointment_coverage_events FORCE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("DROP POLICY IF EXISTS caregiver_appointment_coverage_person_scope ON caregiver_appointment_coverage_events"))
     bind.execute(sa.text("""
         CREATE POLICY caregiver_appointment_coverage_person_scope
         ON caregiver_appointment_coverage_events
@@ -57,6 +63,7 @@ def upgrade():
         END;
         $$ LANGUAGE plpgsql
     """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS caregiver_appointment_coverage_events_immutable ON caregiver_appointment_coverage_events"))
     bind.execute(sa.text("""
         CREATE TRIGGER caregiver_appointment_coverage_events_immutable
         BEFORE UPDATE OR DELETE ON caregiver_appointment_coverage_events
