@@ -2468,14 +2468,17 @@ def review_document_candidate(
         )
         cuaf_document_payload = {
             "analysis_id": analysis_id,
+            "subject_id": str(assertion_subject_id),
+            "subject_type": str(assertion_subject_type),
+            "field": document_field,
+            "assertion_kind": assertion_kind,
+            "asserted_value": asserted_value,
             "source_evidence_id": evidence_id,
             "candidate_index": payload.candidate_index,
             "candidate_id": payload.expected_candidate_id,
             "source_quote_sha256": hashlib.sha256(quote.encode("utf-8")).hexdigest(),
             "asserted_value_sha256": hashlib.sha256(asserted_value.encode("utf-8")).hexdigest(),
             "subject": subject,
-            "field": document_field,
-            "assertion_kind": assertion_kind,
         }
         cuaf_document_idempotency = (
             "document-candidate-accept:" + str(analysis_id) + ":"
