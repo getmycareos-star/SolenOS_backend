@@ -357,6 +357,10 @@ def create_companion_care_update_from_message(
         operation="lcr.assertion.create",
         payload={
             "target": "care_assertion",
+            "subject_id": person_id,
+            "subject_type": "person",
+            "field": "care_observation",
+            "assertion_kind": "time_bound_observation",
             "source_message_id": str(source_message.id),
             "source_text": exact_text,
             "asserted_value": exact_text,
