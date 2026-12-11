@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.care import Evidence
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.api.open_loops import _scope
@@ -76,9 +77,11 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
     result = []
     for evidence_id in evidence_ids:
         row = by_id.get(evidence_id)
+        evidence_status = str(getattr(row, "evidence_status", None) or "active").casefold() if row else None
+        availability = "missing" if row is None else "retired" if evidence_status in RETIRED_EVIDENCE_STATUSES else "available"
         result.append({
             "evidence_id": evidence_id,
-            "availability": "available" if row else "missing",
+            "availability": availability,
             "evidence_status": getattr(row, "evidence_status", None) if row else None,
             "epistemic_status": getattr(row, "epistemic_status", None) if row else None,
             "source_type": getattr(row, "source_type", None) if row else None,
@@ -104,11 +107,14 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
             raise HTTPException(status_code=422, detail="Explain why an expectation no longer applies before revising it.")
         ids.update(evidence_ids)
     if ids:
-        found = {str(row.id) for row in db.query(Evidence.id).filter(
+        rows = db.query(Evidence).filter(
             Evidence.person_id == str(person_id), Evidence.id.in_(sorted(ids))
-        ).all()}
+        ).all()
+        found = {str(row.id) for row in rows}
         if found != ids:
             raise HTTPException(status_code=404, detail="One or more linked evidence items are not in this care record.")
+        if any(str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES for row in rows):
+            raise HTTPException(status_code=409, detail="A linked source is no longer available to support this care outcome.")
 
 
 @router.get("/{loop_id}/intelligence")
