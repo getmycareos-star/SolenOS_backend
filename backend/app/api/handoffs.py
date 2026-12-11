@@ -791,6 +791,10 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
                 approved_summary.get("content_sha256")
                 if isinstance(approved_summary, dict) else None
             ),
+            "draft_approval_content_sha256": (
+                approved_draft.approval_content_sha256
+                if approved_draft is not None else None
+            ),
             "recipient_caregiver_ids": sorted(str(item) for item in payload.recipient_caregiver_ids),
             "scope": sorted(str(item) for item in payload.scope),
             "expires_at": expires_at.isoformat() if expires_at else None,
