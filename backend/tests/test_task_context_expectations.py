@@ -6,7 +6,8 @@ from sqlalchemy.pool import StaticPool
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import Evidence
+from app.models.care import Evidence, CareEvent
+from app.models.care_continuity import EvidenceReviewRecord
 
 engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -73,11 +74,29 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     other_identity, other_headers = _session(client, "Different care recipient")
     loop = _loop(client, headers)
     source_id = _evidence(identity["person"]["id"], identity["caregiver"]["id"])
+    db = TestSessionLocal()
+    try:
+        event = CareEvent(
+            person_id=identity["person"]["id"],
+            event_type="appointment_recommendation",
+            title="Follow-up recommended",
+            description="A follow-up was recommended.",
+            created_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        db.add(event)
+        db.commit()
+        db.refresh(event)
+        event_id = event.id
+    finally:
+        db.close()
 
     payload = {
         "task_statement": "Confirm whether the recommended follow-up appointment has been scheduled.",
         "context_note": "The recommendation is recorded. Scheduling has not been confirmed.",
-        "context_refs": [{"type": "evidence", "id": source_id}],
+        "context_refs": [
+            {"type": "evidence", "id": source_id},
+            {"type": "care_event", "id": event_id},
+        ],
         "expectations": [{
             "id": "appointment-confirmed",
             "outcome": "The appointment is scheduled and its details are recorded.",
@@ -92,6 +111,12 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     assert saved.status_code == 200, saved.text
     assert saved.json()["revision"] == 1
     assert saved.json()["evaluation"]["completion_is_proven"] is False
+    assert {item["type"] for item in saved.json()["context_sources"]} == {"evidence", "care_event"}
+
+    board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+    assert board.status_code == 200, board.text
+    assert board.json()["total"] == 1
+    assert board.json()["items"][0]["plan"]["task_statement"] == payload["task_statement"]
 
     hidden = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=other_headers)
     assert hidden.status_code == 404
@@ -119,6 +144,27 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     assert revised.status_code == 200, revised.text
     assert revised.json()["revision"] == 2
     assert revised.json()["evaluation"]["completion_is_proven"] is True
+
+    db = TestSessionLocal()
+    try:
+        db.add(EvidenceReviewRecord(
+            evidence_id=source_id,
+            person_id=identity["person"]["id"],
+            review_type="quality",
+            outcome="insufficient",
+            rationale="The source does not establish the claimed appointment details.",
+            criteria=["source_support"],
+            policy_version="test-policy-v1",
+            source_attribution_snapshot="caregiver-uploaded record",
+            reviewed_by_caregiver_id=identity["caregiver"]["id"],
+        ))
+        db.commit()
+    finally:
+        db.close()
+    refreshed = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers)
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["evaluation"]["completion_is_proven"] is False
+    assert refreshed.json()["supporting_sources"][0]["availability"] == "review_blocked"
 
     history = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/history", headers=headers)
     assert history.status_code == 200, history.text
