@@ -2956,8 +2956,9 @@ def update_appointment_lifecycle_endpoint(
         previous_scheduled_at = appointment.scheduled_at
         previous_completed_at = appointment.completed_at
         previous_resolved_at = appointment.resolved_at
-        status_change_event = None
         supplied = payload.model_fields_set
+        proposed_status = previous_status
+        proposed_scheduled_at = previous_scheduled_at
         rescheduled_at = payload.scheduled_at
         if rescheduled_at is not None and rescheduled_at.tzinfo is None:
             rescheduled_at = rescheduled_at.replace(tzinfo=timezone.utc)
@@ -2976,24 +2977,68 @@ def update_appointment_lifecycle_endpoint(
                 detail="A rescheduled date must be in the future or remain unknown. Past dates require attendance confirmation.",
             )
         if "scheduled_at" in supplied:
-            appointment.scheduled_at = rescheduled_at
-            if payload.scheduled_at is None and "status" not in supplied and appointment.status not in {"completed", "cancelled", "resolved", "historical"}:
-                appointment.status = "date_unknown"
+            proposed_scheduled_at = rescheduled_at
+            if payload.scheduled_at is None and "status" not in supplied and proposed_status not in {"completed", "cancelled", "resolved", "historical"}:
+                proposed_status = "date_unknown"
         if "status" in supplied and payload.status is not None:
-            appointment.status = payload.status
+            proposed_status = payload.status
             if payload.status in {"date_unknown", "rescheduled"} and "scheduled_at" not in supplied:
-                appointment.scheduled_at = None
+                proposed_scheduled_at = None
+
+        status_or_date_changed = (
+            proposed_status != previous_status
+            or proposed_scheduled_at != previous_scheduled_at
+        )
+        completed_at_will_change = proposed_status == "completed" and previous_completed_at is None
+        resolved_at_will_change = proposed_status == "resolved" and previous_resolved_at is None
+        changed = status_or_date_changed or completed_at_will_change or resolved_at_will_change
+        status_change_event_id = str(uuid.uuid4()) if status_or_date_changed else None
+        appointment_action_payload = {
+            "appointment_id": str(appointment.id),
+            "previous_status": str(previous_status),
+            "previous_scheduled_at": previous_scheduled_at.isoformat() if previous_scheduled_at else None,
+            "new_status": str(proposed_status),
+            "new_scheduled_at": proposed_scheduled_at.isoformat() if proposed_scheduled_at else None,
+            "status_change_event_id": status_change_event_id,
+        }
+        operation = "appointment.cancel" if proposed_status == "cancelled" else "appointment.update"
+        action_fingerprint = hashlib.sha256(
+            json.dumps(appointment_action_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+        if changed:
+            caregiver_id = str(getattr(request.state, "scoped_caregiver_id", "") or "")
+            if not caregiver_id:
+                raise HTTPException(status_code=401, detail="A verified caregiver session is required.")
+            # Bind approval to the proposed before/after state before mutating
+            # the appointment row or creating its status event.
+            record_caregiver_authored_operation(
+                db, person_id=str(appointment.person_id), caregiver_id=caregiver_id,
+                channel="appointments", intent="update_appointment_lifecycle",
+                operation=operation,
+                source_text=(
+                    "Caregiver explicitly recorded that this appointment was cancelled in SolenOS."
+                    if operation == "appointment.cancel"
+                    else "Caregiver explicitly updated the appointment details in SolenOS."
+                ),
+                payload=appointment_action_payload,
+                idempotency_key="appointment-lifecycle:" + str(appointment.id) + ":" + action_fingerprint[:20],
+                context_status="retrieved_complete",
+                execute_now=False,
+            )
+
+        appointment.status = proposed_status
+        appointment.scheduled_at = proposed_scheduled_at
         if appointment.status == "completed" and appointment.completed_at is None:
             appointment.completed_at = utc_now()
         elif appointment.status == "resolved" and appointment.resolved_at is None:
             appointment.resolved_at = utc_now()
-        if appointment.status != previous_status or appointment.scheduled_at != previous_scheduled_at:
-            caregiver_id = str(getattr(request.state, "scoped_caregiver_id", "") or "")
-            if not caregiver_id:
-                raise HTTPException(status_code=401, detail="A verified caregiver session is required.")
+
+        if status_change_event_id:
             previous_date = previous_scheduled_at.isoformat() if previous_scheduled_at else "not recorded"
             current_date = appointment.scheduled_at.isoformat() if appointment.scheduled_at else "not recorded"
-            status_change_event = CareEventModel(
+            db.add(CareEventModel(
+                id=status_change_event_id,
                 person_id=appointment.person_id,
                 event_type="appointment_status_change",
                 status="recorded",
@@ -3009,29 +3054,11 @@ def update_appointment_lifecycle_endpoint(
                 time_provenance="caregiver_recorded_status_change",
                 tags=["appointment", "status_change", str(appointment.status)],
                 created_by_caregiver_id=caregiver_id,
-            )
-            db.add(status_change_event)
-        changed = (
-            appointment.status != previous_status
-            or appointment.scheduled_at != previous_scheduled_at
-            or appointment.completed_at != previous_completed_at
-            or appointment.resolved_at != previous_resolved_at
-        )
+            ))
+
         if changed:
-            appointment_action_payload = {
-                "appointment_id": str(appointment.id),
-                "previous_status": str(previous_status),
-                "previous_scheduled_at": previous_scheduled_at.isoformat() if previous_scheduled_at else None,
-                "new_status": str(appointment.status),
-                "new_scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
-                "status_change_event_id": str(status_change_event.id) if status_change_event is not None else None,
-            }
-            operation = "appointment.cancel" if appointment.status == "cancelled" else "appointment.update"
-            action_fingerprint = hashlib.sha256(
-                json.dumps(appointment_action_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            ).hexdigest()
             governed_lifecycle = record_caregiver_authored_operation(
-                db, person_id=str(appointment.person_id), caregiver_id=str(getattr(request.state, "scoped_caregiver_id")),
+                db, person_id=str(appointment.person_id), caregiver_id=caregiver_id,
                 channel="appointments", intent="update_appointment_lifecycle",
                 operation=operation,
                 source_text=(
