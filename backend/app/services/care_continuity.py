@@ -451,6 +451,28 @@ def _consume_cuaf_assertion_permit(db: Session, *, person_id: str, allowed_opera
         else:
             permit["remaining_uses"] = remaining - 1
         db.info["cuaf_authorized_actions"] = permits
+        if db.get_bind().dialect.name == "postgresql":
+            session.connection().execute(
+                text("""
+                    SELECT
+                        set_config('app.cuaf_proposal_id', :proposal_id, true),
+                        set_config('app.cuaf_authorization_id', :authorization_id, true),
+                        set_config('app.cuaf_payload_sha256', :payload_sha256, true),
+                        set_config('app.cuaf_operation', :operation, true),
+                        set_config('app.cuaf_remaining_uses',
+                            GREATEST(
+                                COALESCE(NULLIF(current_setting('app.cuaf_remaining_uses', true), '')::integer, 0),
+                                :remaining_uses
+                            )::text, true)
+                """),
+                {
+                    "proposal_id": str(permit["proposal_id"]),
+                    "authorization_id": str(permit["authorization_id"]),
+                    "payload_sha256": str(permit["payload_sha256"]),
+                    "operation": str(permit["operation"]),
+                    "remaining_uses": int(remaining),
+                },
+            )
         return permit
     return None
 
