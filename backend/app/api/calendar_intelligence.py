@@ -22,11 +22,12 @@ from app.core.database import get_db
 from app.models.calendar_intelligence import (
     CalendarSyncState, ExternalCalendarEvent, ExternalCalendarEventVersion,
 )
+from app.models.plugins import PluginConnection
 from app.models.cuaf import CuafAuditEvent
 from app.models.time_location import Appointment
 from app.services.cuaf import CUAF_POLICY_VERSION
 from app.api.plugins import (
-    GOOGLE_API, INTEGRATION, _connection, _dec, _enc, _identity, _require_calendar_grant, _token,
+    GOOGLE_API, INTEGRATION, _connection, _dec, _enc, _identity, _require_calendar_grant, _rotate_ciphertext, _token,
 )
 
 router = APIRouter(prefix="/calendar-intelligence", tags=["calendar intelligence"])
@@ -202,6 +203,11 @@ def _upsert_event(db: Session, *, person: str, caregiver: str, calendar_id: str,
     return True
 
 
+class EncryptionRotationInput(BaseModel):
+    after_event_id: str | None = Field(default=None, max_length=36)
+    batch_size: int = Field(default=200, ge=1, le=250)
+
+
 class UnderstandingInput(BaseModel):
     category: str = Field(min_length=3, max_length=48)
     decision: str = Field(pattern="^(confirm|correct|reject|not_care_related)$")
@@ -210,6 +216,63 @@ class UnderstandingInput(BaseModel):
 
 class AppointmentLinkInput(BaseModel):
     appointment_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/encryption/rotate")
+def rotate_encryption_key(payload: EncryptionRotationInput, request: Request, db: Session = Depends(get_db)):
+    """Re-encrypt a bounded event batch using the active Fernet key."""
+    person, caregiver = _identity(request, db)
+    query = db.query(ExternalCalendarEvent).filter_by(
+        person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+    )
+    if payload.after_event_id:
+        query = query.filter(ExternalCalendarEvent.id > payload.after_event_id)
+    rows = query.order_by(ExternalCalendarEvent.id.asc()).limit(payload.batch_size).with_for_update().all()
+    event_ids = [row.id for row in rows]
+    for row in rows:
+        row.source_payload_ciphertext = _rotate_ciphertext(row.source_payload_ciphertext)
+        row.normalized_ciphertext = _rotate_ciphertext(row.normalized_ciphertext)
+        row.caregiver_note_ciphertext = _rotate_ciphertext(row.caregiver_note_ciphertext)
+        db.add(row)
+    versions = []
+    if event_ids:
+        versions = db.query(ExternalCalendarEventVersion).filter(
+            ExternalCalendarEventVersion.person_id == person,
+            ExternalCalendarEventVersion.caregiver_id == caregiver,
+            ExternalCalendarEventVersion.event_id.in_(event_ids),
+        ).with_for_update().all()
+        for version in versions:
+            version.source_payload_ciphertext = _rotate_ciphertext(version.source_payload_ciphertext)
+            db.add(version)
+    sync_states = []
+    connection_rotated = False
+    if not payload.after_event_id:
+        sync_states = db.query(CalendarSyncState).filter_by(
+            person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+        ).with_for_update().all()
+        for state in sync_states:
+            state.sync_token_ciphertext = _rotate_ciphertext(state.sync_token_ciphertext)
+            db.add(state)
+        connection = db.query(PluginConnection).filter_by(
+            person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+        ).with_for_update().first()
+        if connection:
+            connection.access_token_ciphertext = _rotate_ciphertext(connection.access_token_ciphertext)
+            connection.refresh_token_ciphertext = _rotate_ciphertext(connection.refresh_token_ciphertext)
+            db.add(connection)
+            connection_rotated = True
+    _audit(db, person, caregiver, "plugin.encryption.rotated", "success", {
+        "events_rotated": len(rows), "event_versions_rotated": len(versions),
+        "sync_states_rotated": len(sync_states), "connection_rotated": connection_rotated,
+        "active_key_rewrap_only": True,
+    })
+    db.commit()
+    return {
+        "events_rotated": len(rows), "event_versions_rotated": len(versions),
+        "sync_states_rotated": len(sync_states), "connection_rotated": connection_rotated,
+        "more": len(rows) == payload.batch_size,
+        "next_after_event_id": rows[-1].id if len(rows) == payload.batch_size else None,
+    }
 
 
 @router.post("/calendars/{calendar_id}/sync")
