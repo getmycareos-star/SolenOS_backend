@@ -558,7 +558,10 @@ def _verify_caregiver_authored_result(
             "asserted_value": "asserted_value",
             "field": "field",
             "subject_id": "subject_id",
+            "subject_type": "subject_type",
+            "assertion_kind": "assertion_kind",
             "source_event_id": "source_event_id",
+            "source_message_id": "source_message_id",
         }
         for payload_key, model_key in checks.items():
             if payload_key in payload and str(getattr(assertion, model_key)) != str(payload[payload_key]):
@@ -566,6 +569,9 @@ def _verify_caregiver_authored_result(
         expected_evidence = payload.get("evidence_ids")
         if isinstance(expected_evidence, list) and sorted(map(str, assertion.evidence_ids or [])) != sorted(map(str, expected_evidence)):
             raise ValueError("The persisted assertion evidence does not match the approved action payload")
+        source_evidence_id = payload.get("source_evidence_id")
+        if source_evidence_id is not None and str(source_evidence_id) not in {str(value) for value in (assertion.evidence_ids or [])}:
+            raise ValueError("The persisted assertion is missing the approved source evidence")
         return {"verified": True, "assertion_id": assertion.id, "persisted_status": assertion.assertion_status}
 
     if operation == "lcr.assertion.correct":
