@@ -16,6 +16,7 @@ from app.models.care import Caregiver
 from app.models.collaboration import ConsentRecord
 from app.models.notifications import CareNotification
 from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.cuaf import record_caregiver_authored_operation
 from app.models.privacy_delivery import (
     AuditLogEvent,
     HandoffAccessLog,
@@ -777,6 +778,31 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             created_at=now,
         ))
     _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.created", "allowed")
+    governed_send = record_caregiver_authored_operation(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        channel="handoffs", intent="send_care_handoff",
+        operation="handoff.send",
+        source_text="Caregiver explicitly approved sending this handoff to the selected recipients.",
+        payload={
+            "handoff_id": handoff.id,
+            "draft_id": approved_draft.id if approved_draft is not None else None,
+            "draft_revision": approved_draft.revision_number if approved_draft is not None else None,
+            "summary_content_sha256": (
+                approved_summary.get("content_sha256")
+                if isinstance(approved_summary, dict) else None
+            ),
+            "recipient_caregiver_ids": sorted(str(item) for item in payload.recipient_caregiver_ids),
+            "scope": sorted(str(item) for item in payload.scope),
+            "expires_at": expires_at.isoformat() if expires_at else None,
+            "request_fingerprint": request_fingerprint,
+        },
+        idempotency_key="handoff-send:" + (request_id or str(handoff.id)),
+        result={"handoff_id": handoff.id},
+        context_status="retrieved_partial",
+        execute_now=True,
+    )
+    if not governed_send.get("execution") or governed_send["execution"].status != "verified":
+        raise HTTPException(status_code=503, detail="CUAF could not verify that the approved handoff was persisted for the selected recipients.")
     db.commit()
     db.refresh(handoff)
     return _view(db, handoff)
