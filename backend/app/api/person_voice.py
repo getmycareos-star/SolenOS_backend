@@ -618,6 +618,12 @@ def correct_person_voice_entry(
 
         cuaf_person_voice_correction_payload = {
             "previous_assertion_id": str(previous.id),
+            "expected_asserted_value": str(previous.asserted_value),
+            "asserted_value": payload.asserted_value.strip(),
+            "subject_id": str(previous.subject_id),
+            "subject_type": str(previous.subject_type),
+            "field": str(previous.field),
+            "assertion_kind": str(previous.assertion_kind),
             "expected_assertion_status": payload.expected_assertion_status,
             "previous_value_sha256": hashlib.sha256(str(previous.asserted_value).encode("utf-8")).hexdigest(),
             "corrected_value_sha256": hashlib.sha256(payload.asserted_value.strip().encode("utf-8")).hexdigest(),
