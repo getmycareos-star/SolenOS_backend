@@ -4216,6 +4216,7 @@ def prepare_handoff_draft(
         "significance_assessments": "significance_assessment",
         "open_loop_records": "open_loop_record",
         "open_loop_intelligence": "open_loop_intelligence",
+        "registered_action": "actions",
         "insights": "insight",
         "changes": "change",
         "situations": "situation",
