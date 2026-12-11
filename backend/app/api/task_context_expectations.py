@@ -192,6 +192,67 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
             raise HTTPException(status_code=409, detail="A retired source cannot support a completed care outcome.")
 
 
+@router.get("/intelligence/board")
+def get_task_context_intelligence_board(
+    request: Request,
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+):
+    """Shared, person-scoped continuity projection for every SolenOS workflow."""
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="Invalid responsibility board page.")
+    query = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+        OpenLoopRecord.status.notin_({"closed", "cancelled"}),
+        (
+            (OpenLoopRecord.caregiver_id == caregiver_id)
+            | (OpenLoopRecord.assigned_caregiver_id == caregiver_id)
+            | (OpenLoopRecord.source_type == "appointment_workspace_follow_up")
+        ),
+    )
+    total = query.count()
+    loops = query.order_by(
+        OpenLoopRecord.deadline_at.is_(None),
+        OpenLoopRecord.deadline_at.asc(),
+        OpenLoopRecord.created_at.asc(),
+        OpenLoopRecord.id.asc(),
+    ).offset(offset).limit(limit).all()
+    loop_ids = [loop.id for loop in loops]
+    plans = db.query(OpenLoopIntelligence).filter(
+        OpenLoopIntelligence.person_id == person_id,
+        OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
+    ).all()
+    plan_by_loop = {row.loop_id: row for row in plans}
+    items = []
+    for loop in loops:
+        plan = plan_by_loop.get(loop.id)
+        supporting = _supporting_evidence_state(db, person_id, plan.expectations or []) if plan else []
+        items.append({
+            "responsibility": {
+                "id": loop.id, "title": loop.title, "description": loop.description,
+                "status": loop.status, "priority": loop.priority,
+                "deadline_at": _iso(loop.deadline_at), "source_type": loop.source_type,
+                "source_id": loop.source_id, "owner_caregiver_id": loop.assigned_caregiver_id,
+                "dependency_blocked": bool(loop.dependency_blocked),
+                "dependency_review_required": bool(loop.dependency_review_required),
+                "missing_information": loop.missing_information or [],
+                "updated_at": _iso(loop.updated_at),
+            },
+            "configured": plan is not None,
+            "plan": _snapshot(plan) if plan else None,
+            "context_sources": _current_context_sources(db, person_id, plan.context_refs or []) if plan else [],
+            "supporting_sources": supporting,
+            "evaluation": evaluate_expectations(plan, supporting) if plan else {
+                "state": "not_defined", "completion_is_proven": False,
+                "rule": "The caregiver has not yet defined the intended outcome and its success conditions.",
+            },
+        })
+    return {"items": items, "total": total, "limit": limit, "offset": offset, "complete": offset + len(items) >= total}
+
+
 @router.get("/{loop_id}/intelligence")
 def get_task_context_expectations(loop_id: str, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
