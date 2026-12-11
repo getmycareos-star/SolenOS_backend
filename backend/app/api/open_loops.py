@@ -24,7 +24,6 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_lates
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
 from app.models.open_loop_intelligence import OpenLoopIntelligence
-from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
 
@@ -808,23 +807,6 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
             idempotency_key=payload.idempotency_key,
         )
         db.add(occurrence)
-        seed_task_context_contract(
-            db, loop=recurrence, caregiver_id=caregiver_id,
-            context_refs=open_loop_context_refs(
-                source_type=payload.source_type, source_id=payload.source_id, evidence=payload.evidence,
-            ),
-            context_note=payload.description.strip(),
-            expectations=[{
-                "id": "responsibility-outcome",
-                "outcome": "The responsibility is addressed and its actual outcome is recorded.",
-                "acceptance_criteria": [
-                    "The action taken, or the reason it was not taken, is recorded.",
-                    "A saved care-record source supports the outcome; unresolved information remains explicitly unresolved.",
-                ],
-            }],
-            change_reason="Initial task and outcome contract inherited from an explicitly created care responsibility.",
-            due_at=deadline,
-        )
         before = _snapshot(recurrence)
         _audit(
             db, recurrence, "recurrence_linked", before, payload.evidence,
@@ -849,23 +831,6 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
     _reassess(db, loop)
     db.add(loop)
     db.flush()
-    seed_task_context_contract(
-        db, loop=loop, caregiver_id=caregiver_id,
-        context_refs=open_loop_context_refs(
-            source_type=payload.source_type, source_id=payload.source_id, evidence=payload.evidence,
-        ),
-        context_note=payload.description.strip(),
-        expectations=[{
-            "id": "responsibility-outcome",
-            "outcome": "The responsibility is addressed and its actual outcome is recorded.",
-            "acceptance_criteria": [
-                "The action taken, or the reason it was not taken, is recorded.",
-                "A saved care-record source supports the outcome; unresolved information remains explicitly unresolved.",
-            ],
-        }],
-        change_reason="Initial task and outcome contract inherited from an explicitly created care responsibility.",
-        due_at=deadline,
-    )
     occurrence = OpenLoopOccurrence(
         loop_id=loop.id, person_id=person_id, caregiver_id=caregiver_id,
         source_type=payload.source_type, source_id=payload.source_id,
