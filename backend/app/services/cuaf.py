@@ -588,7 +588,57 @@ def _verify_caregiver_authored_result(
         ).one_or_none()
         if previous is None or replacement is None or previous.assertion_status != "superseded":
             raise ValueError("The previous assertion and its superseding replacement were not both persisted")
+        if (
+            payload.get("expected_asserted_value") is not None
+            and str(previous.asserted_value) != str(payload["expected_asserted_value"])
+        ):
+            raise ValueError("The superseded assertion differs from the approved correction target")
+        if payload.get("asserted_value") is not None and str(replacement.asserted_value) != str(payload["asserted_value"]):
+            raise ValueError("The replacement assertion differs from the approved correction")
+        for key in ("subject_id", "subject_type", "field", "assertion_kind"):
+            if key in payload and str(getattr(replacement, key)) != str(payload[key]):
+                raise ValueError("The replacement assertion scope differs from the approved correction")
         return {"verified": True, "previous_assertion_id": previous.id, "replacement_assertion_id": replacement.id}
+
+    if operation == "daily.capture":
+        event_id = result.get("care_event_id") or payload.get("event_id")
+        if not isinstance(event_id, str) or not event_id:
+            raise ValueError("CUAF Daily Care receipt is missing its persisted event identifier")
+        from app.models.care import CareEvent as CareEventModel
+        event = db.query(CareEventModel).filter(
+            CareEventModel.id == event_id,
+            CareEventModel.person_id == person_id,
+        ).one_or_none()
+        if event is None:
+            raise ValueError("The Daily Care event was not persisted")
+        if payload.get("event_type") is not None and str(event.event_type) != str(payload["event_type"]):
+            raise ValueError("The persisted Daily Care event type differs from the approved payload")
+        if isinstance(payload.get("evidence_ids"), list) and sorted(map(str, event.evidence_ids or [])) != sorted(map(str, payload["evidence_ids"])):
+            raise ValueError("The persisted Daily Care evidence differs from the approved payload")
+        return {"verified": True, "care_event_id": str(event.id), "persisted_status": str(event.status)}
+
+    if operation == "care_event.correct":
+        target_id = result.get("target_event_id") or payload.get("target_event_id")
+        correction_id = result.get("correction_id") or payload.get("correction_id")
+        if not all(isinstance(value, str) and value for value in (target_id, correction_id)):
+            raise ValueError("CUAF care-event correction receipt is missing its source identifiers")
+        from app.models.care import CareEvent as CareEventModel
+        from app.models.care_continuity import CareRecordRelationship
+        original = db.query(CareEventModel).filter(
+            CareEventModel.id == target_id,
+            CareEventModel.person_id == person_id,
+        ).one_or_none()
+        relationship = db.query(CareRecordRelationship.id).filter(
+            CareRecordRelationship.person_id == person_id,
+            CareRecordRelationship.source_type == "correction",
+            CareRecordRelationship.source_id == correction_id,
+            CareRecordRelationship.relationship_type == "corrects",
+            CareRecordRelationship.target_type == "care_event",
+            CareRecordRelationship.target_id == target_id,
+        ).one_or_none()
+        if original is None or original.status != "superseded" or relationship is None:
+            raise ValueError("The original event and its correction relationship were not both persisted")
+        return {"verified": True, "target_event_id": target_id, "correction_id": correction_id}
 
     if operation == "appointment.workspace.save":
         workspace_id = result.get("workspace_id")
