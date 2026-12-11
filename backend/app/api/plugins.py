@@ -20,6 +20,18 @@ from app.services.cuaf import CUAF_POLICY_VERSION
 router = APIRouter(prefix="/plugins", tags=["caregiver plugins"])
 INTEGRATION = "google_calendar"
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+PLUGIN_MANIFEST = {
+    "id": INTEGRATION,
+    "version": "1.0.0",
+    "name": "Google Calendar",
+    "category": "Calendar",
+    "description": "Read selected calendars and upcoming events.",
+    "provider": "Google",
+    "oauth_scopes": [GOOGLE_SCOPE],
+    "capabilities": ["calendar.read"],
+    "access_mode": "read_only",
+    "marketplace_distribution": False,
+}
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_API = "https://www.googleapis.com/calendar/v3"
 
@@ -91,7 +103,7 @@ async def _google_get(url, token, params=None):
 def registry(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db, "view_lcr")
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION).first()
-    return {"plugins":[{"id":INTEGRATION,"name":"Google Calendar","category":"Calendar","description":"View selected calendars and upcoming appointments.","status":row.status if row else "not_connected","access_mode":"read_only","capabilities":["calendar.read"],"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
+    return {"plugins":[{**PLUGIN_MANIFEST,"status":row.status if row else "not_connected","available":True,"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
 
 
 @router.get("/activity")
@@ -133,11 +145,15 @@ async def oauth_callback(payload: OAuthCallback, request: Request, db: Session =
         r=await client.post(GOOGLE_TOKEN,data={"code":payload.code,"client_id":s.google_oauth_client_id,"client_secret":s.google_oauth_client_secret,"redirect_uri":s.google_oauth_redirect_uri,"grant_type":"authorization_code"})
     if r.status_code != 200: raise HTTPException(502,"Google could not complete the connection. Please try again.")
     data=r.json(); access=data.get("access_token"); refresh=data.get("refresh_token")
+    returned_scopes = set(str(data.get("scope") or GOOGLE_SCOPE).split())
+    if GOOGLE_SCOPE not in returned_scopes:
+        raise HTTPException(502,"Google did not grant the required read-only calendar access.")
     if not isinstance(access,str) or not access or not isinstance(refresh,str) or not refresh: raise HTTPException(502,"Google did not provide secure offline access.")
     db.execute(text("SELECT set_config('app.current_person_id', :p, true), set_config('app.current_caregiver_id', :c, true)"),{"p":person,"c":caregiver})
     connection=db.query(PluginConnection).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION).with_for_update().first()
     if connection is None: connection=PluginConnection(person_id=person,caregiver_id=caregiver,integration=INTEGRATION)
-    connection.status="connected"; connection.access_token_ciphertext=_enc(access); connection.refresh_token_ciphertext=_enc(refresh)
+    connection.status="connected"; connection.connected_at=datetime.now(timezone.utc)
+    connection.access_token_ciphertext=_enc(access); connection.refresh_token_ciphertext=_enc(refresh)
     connection.token_expires_at=datetime.now(timezone.utc)+timedelta(seconds=max(60,int(data.get("expires_in",3600))))
     connection.granted_scopes=[x for x in str(data.get("scope") or GOOGLE_SCOPE).split() if x]
     connection.revoked_at=None; connection.last_error_code=None; db.add(connection)
