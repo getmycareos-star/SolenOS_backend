@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.care import Evidence, CareEvent
+from app.models.action import Action
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord
@@ -108,6 +109,7 @@ CONTEXT_SOURCE_TYPES = {
     "appointment": Appointment,
     "appointment_workspace": AppointmentWorkspaceRecord,
     "capture_analysis": CaptureAnalysis,
+    "registered_action": Action,
 }
 CONTEXT_SOURCE_TERMINAL_STATES = {
     "care_event": {"deleted", "retracted", "superseded", "historical"},
@@ -115,6 +117,7 @@ CONTEXT_SOURCE_TERMINAL_STATES = {
     "appointment": {"cancelled", "deleted", "superseded"},
     "appointment_workspace": {"deleted", "superseded"},
     "capture_analysis": {"rejected", "superseded", "withdrawn"},
+    "registered_action": {"cancelled", "superseded", "expired"},
 }
 
 
@@ -166,6 +169,19 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
             "status": lifecycle, "version": row.version_number,
             "appointment_id": row.appointment_id,
+            "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
+        }
+    if source_type == "registered_action":
+        lifecycle = str(row.status or "unknown").casefold()
+        return {
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "label": row.normalized_action,
+            "action_type": row.action_type, "responsible_caregiver_id": row.responsible_caregiver_id,
+            "deadline": _iso(row.deadline), "approved_at": _iso(row.approved_at),
+            "completed_at": _iso(row.completed_at),
+            "source_evidence_ids": row.source_evidence_ids or [row.source_evidence_id],
+            "completion_evidence_ids": row.completion_evidence_ids or [],
             "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
         }
     lifecycle = str(row.extraction_status or "unknown").casefold()
