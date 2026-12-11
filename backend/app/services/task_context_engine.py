@@ -164,6 +164,10 @@ def open_loop_context_refs(
     }
     if source_type in supported and isinstance(source_id, str) and source_id.strip():
         refs.append({"type": source_type, "id": source_id.strip()})
+    elif source_type == "appointment_workspace_follow_up" and isinstance(source_id, str) and ":" in source_id:
+        workspace_id = source_id.split(":", 1)[0].strip()
+        if workspace_id:
+            refs.append({"type": "appointment_workspace", "id": workspace_id})
     record_types = {
         "care_event": "care_event",
         "care_assertion": "care_assertion",
@@ -181,6 +185,9 @@ def open_loop_context_refs(
         appointment_id = item.get("appointment_id")
         if isinstance(appointment_id, str) and appointment_id.strip():
             refs.append({"type": "appointment", "id": appointment_id.strip()})
+        analysis_id = item.get("analysis_id")
+        if isinstance(analysis_id, str) and analysis_id.strip():
+            refs.append({"type": "capture_analysis", "id": analysis_id.strip()})
     unique = {}
     for ref in refs:
         unique[(ref["type"], ref["id"])] = ref
