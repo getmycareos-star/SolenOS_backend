@@ -1,11 +1,11 @@
 """Caregiver-governed Task + Context + Expectations API for Open Loops."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.care import Evidence, CareEvent
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
@@ -215,6 +215,41 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
             raise HTTPException(status_code=409, detail="A source with an adverse latest review cannot support a completed care outcome. Choose current supporting evidence or leave the outcome unresolved.")
 
 
+def _responsibility_deviations(
+    loop: OpenLoopRecord,
+    plan: OpenLoopIntelligence | None,
+    context_sources: list[dict],
+    supporting_sources: list[dict],
+    evaluation: dict,
+    now: datetime,
+) -> list[dict]:
+    deviations = []
+    due_at = (plan.due_at if plan and plan.due_at else loop.deadline_at)
+    if due_at is not None:
+        normalized_due = due_at.replace(tzinfo=timezone.utc) if due_at.tzinfo is None else due_at.astimezone(timezone.utc)
+        if normalized_due <= now:
+            deviations.append({"kind": "overdue", "severity": "operational", "detail": "The recorded due time has passed."})
+        elif normalized_due <= now.replace(microsecond=0) + timedelta(hours=24):
+            deviations.append({"kind": "due_soon", "severity": "operational", "detail": "The recorded due time is within 24 hours."})
+    if loop.dependency_blocked:
+        deviations.append({"kind": "blocked_by_prerequisite", "severity": "operational", "detail": "A prerequisite care responsibility remains unresolved."})
+    if loop.dependency_review_required:
+        deviations.append({"kind": "dependency_changed", "severity": "review", "detail": "A related care responsibility changed and needs review."})
+    if loop.missing_information:
+        deviations.append({"kind": "missing_information", "severity": "review", "detail": "Information required to address this responsibility is still missing."})
+    if any(item.get("availability") != "available" for item in context_sources):
+        deviations.append({"kind": "context_source_changed", "severity": "review", "detail": "One or more related sources are missing or historical; review the context."})
+    if any(item.get("availability") != "available" for item in supporting_sources):
+        deviations.append({"kind": "outcome_evidence_changed", "severity": "review", "detail": "Outcome evidence is missing, retired or blocked by its latest review."})
+    if plan and not evaluation.get("completion_is_proven"):
+        deviations.append({"kind": "outcome_unresolved", "severity": "review", "detail": "At least one intended outcome remains unsupported or needs revision."})
+    if loop.status == "waiting":
+        deviations.append({"kind": "waiting_for_response", "severity": "operational", "detail": "A response is still outstanding."})
+    elif loop.status == "deferred":
+        deviations.append({"kind": "deferred", "severity": "review", "detail": "This responsibility was deferred and needs its review condition checked."})
+    return deviations
+
+
 @router.get("/intelligence/board")
 def get_task_context_intelligence_board(
     request: Request,
@@ -249,10 +284,24 @@ def get_task_context_intelligence_board(
         OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
     ).all()
     plan_by_loop = {row.loop_id: row for row in plans}
+    events = db.query(OpenLoopEvent).filter(
+        OpenLoopEvent.person_id == person_id,
+        OpenLoopEvent.loop_id.in_(loop_ids or ["__none__"]),
+    ).order_by(OpenLoopEvent.created_at.desc()).all()
+    latest_event_by_loop = {}
+    for event in events:
+        latest_event_by_loop.setdefault(event.loop_id, event)
     items = []
+    now = datetime.now(timezone.utc)
     for loop in loops:
         plan = plan_by_loop.get(loop.id)
+        context_sources = _current_context_sources(db, person_id, plan.context_refs or []) if plan else []
         supporting = _supporting_evidence_state(db, person_id, plan.expectations or []) if plan else []
+        evaluation = evaluate_expectations(plan, supporting) if plan else {
+            "state": "not_defined", "completion_is_proven": False,
+            "rule": "The caregiver has not yet defined the intended outcome and its success conditions.",
+        }
+        latest_event = latest_event_by_loop.get(loop.id)
         items.append({
             "responsibility": {
                 "id": loop.id, "title": loop.title, "description": loop.description,
@@ -266,12 +315,16 @@ def get_task_context_intelligence_board(
             },
             "configured": plan is not None,
             "plan": _snapshot(plan) if plan else None,
-            "context_sources": _current_context_sources(db, person_id, plan.context_refs or []) if plan else [],
+            "context_sources": context_sources,
             "supporting_sources": supporting,
-            "evaluation": evaluate_expectations(plan, supporting) if plan else {
-                "state": "not_defined", "completion_is_proven": False,
-                "rule": "The caregiver has not yet defined the intended outcome and its success conditions.",
+            "evaluation": evaluation,
+            "actual_progress": {
+                "latest_event_type": latest_event.event_type if latest_event else None,
+                "latest_event_at": _iso(latest_event.created_at) if latest_event else None,
+                "outcome_status": loop.outcome_status,
+                "status": loop.status,
             },
+            "deviations": _responsibility_deviations(loop, plan, context_sources, supporting, evaluation, now),
         })
     return {"items": items, "total": total, "limit": limit, "offset": offset, "complete": offset + len(items) >= total}
 
