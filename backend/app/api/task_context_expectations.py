@@ -37,6 +37,14 @@ class ExpectationInput(BaseModel):
             raise ValueError("Unsupported expectation status")
         return value
 
+    @field_validator("acceptance_criteria")
+    @classmethod
+    def valid_criteria(cls, values):
+        cleaned = [value.strip() for value in values if isinstance(value, str)]
+        if not cleaned or any(not value or len(value) > 1000 for value in cleaned):
+            raise ValueError("Each outcome needs non-empty success conditions of at most 1,000 characters.")
+        return cleaned
+
 
 class IntelligenceUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -47,7 +55,7 @@ class IntelligenceUpsert(BaseModel):
     owner_caregiver_id: str | None = Field(default=None, max_length=160)
     due_at: datetime | None = None
     expected_revision: int | None = Field(default=None, ge=1)
-    change_reason: str | None = Field(default=None, max_length=1000)
+    change_reason: str = Field(min_length=5, max_length=1000)
 
 
 def _iso(value):
@@ -157,6 +165,8 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
     for ref in refs:
         if not isinstance(ref, dict) or set(ref) - {"type", "id", "label"}:
             raise HTTPException(status_code=422, detail="Context references must use supported source fields.")
+        if "label" in ref and (not isinstance(ref["label"], str) or len(ref["label"]) > 200):
+            raise HTTPException(status_code=422, detail="Context source labels must be plain text of at most 200 characters.")
         source_type = ref.get("type")
         source_id = ref.get("id")
         if not isinstance(source_type, str) or source_type not in CONTEXT_SOURCE_TYPES or not isinstance(source_id, str) or not source_id.strip():
@@ -308,7 +318,7 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
         ).first()
         if owner is None:
             raise HTTPException(status_code=404, detail="The responsible caregiver is not an active member of this care record.")
-        require_caregiver_permission(db, person_id, payload.owner_caregiver_id, "view_lcr")
+        require_caregiver_permission(db, person_id, payload.owner_caregiver_id, "manage_responsibilities")
     row = db.query(OpenLoopIntelligence).filter(
         OpenLoopIntelligence.person_id == person_id, OpenLoopIntelligence.loop_id == loop_id
     ).with_for_update().first()
