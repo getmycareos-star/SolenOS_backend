@@ -505,6 +505,26 @@ def confirm_event_understanding(event_id: str, payload: UnderstandingInput, requ
     row.understood_by_caregiver_id = caregiver
     row.caregiver_note_ciphertext = _enc(payload.correction_note.strip()) if payload.correction_note and payload.correction_note.strip() else None
     db.add(row)
+    cuaf_payload = {
+        "event_id": row.id,
+        "source_hash": row.source_hash,
+        "decision": payload.decision,
+        "category": row.caregiver_confirmed_category,
+        "understanding_status": row.understanding_status,
+    }
+    action_fingerprint = hashlib.sha256(json.dumps(cuaf_payload, sort_keys=True).encode()).hexdigest()[:24]
+    record_caregiver_authored_operation(
+        db,
+        person_id=person,
+        caregiver_id=caregiver,
+        channel="connected_apps",
+        intent="confirm_or_correct_understanding_of_external_calendar_event",
+        operation="calendar.event.understand",
+        source_text="I confirmed or corrected my understanding of this external calendar event.",
+        payload=cuaf_payload,
+        idempotency_key=f"cal-understand:{row.id}:{action_fingerprint}",
+        result={"event_id": row.id},
+    )
     _audit(db, person, caregiver, "plugin.calendar.understanding", "recorded", {
         "event_id": row.id, "decision": payload.decision,
         "category": row.caregiver_confirmed_category, "correction_note_present": bool(payload.correction_note),
