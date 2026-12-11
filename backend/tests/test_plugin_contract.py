@@ -21,8 +21,8 @@ def test_calendar_access_is_standing_permission_not_implicit_access():
     assert OPERATION_POLICIES["calendar.import"]["standing"] is False
     assert OPERATION_POLICIES["calendar.event.understand"]["approval"] == "user_initiated"
     assert OPERATION_POLICIES["calendar.event.link"]["approval"] == "explicit"
-    assert OPERATION_POLICIES["calendar.appointment.create"]["approval"] == "explicit"
-    assert OPERATION_POLICIES["calendar.appointment.create"]["standing"] is False
+    assert OPERATION_POLICIES["appointment.create"]["approval"] == "explicit"
+    assert OPERATION_POLICIES["appointment.create"]["standing"] is False
 
 
 def test_plugin_execution_cannot_bypass_explicit_cuaf_approval():
