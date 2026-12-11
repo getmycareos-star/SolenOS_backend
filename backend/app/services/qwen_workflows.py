@@ -13,7 +13,7 @@ ENABLED_WORKFLOWS = (
     "appointment", "after_appointment", "handoff", "professional_summary",
     "open_loops", "two_week_review", "decision_outcome", "medication_day",
     "reminders_notifications", "care_coordination", "companion",
-    "caregiver_feedback", "care_understanding", "sharing_export", "roles_access", "account_recovery",
+    "caregiver_feedback", "sharing_export", "roles_access", "account_recovery",
     "settings_security", "record_lifecycle", "offline_sync", "ai_reliability",
     "audit_review", "care_transition", "incident_follow_through",
     "emergency_readiness", "care_coverage_gap", "care_instruction_change_tracker",
