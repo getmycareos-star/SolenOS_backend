@@ -21,6 +21,9 @@ from app.core.caregiver_enums import CaregiverRoleType, ResponsibilityStatus, Re
 from app.services.caregiver_profile_identity import ensure_caregiver_profile_for_session
 from app.models.time_location import Appointment
 from app.models.uncertainty import OpenQuestion
+from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop_intelligence import OpenLoopIntelligence
+import app.api.handoff_drafts as handoff_drafts
 
 engine = create_engine(
     "sqlite:///:memory:",
@@ -3688,3 +3691,65 @@ def test_handoff_attribution_keeps_professional_documentation_distinct_from_pers
     assert context["source_kind"] == "professional_documented_assessment"
     assert context["attribution_status"] == "caregiver_report_of_professional_documentation"
     assert context["person_expression"] is None
+
+
+
+def test_handoff_retrieves_open_responsibility_context_and_expected_outcomes(client, monkeypatch):
+    test_client, session = client
+    db = TestSessionLocal()
+    try:
+        loop = OpenLoopRecord(
+            person_id=session["person"]["id"],
+            caregiver_id=session["caregiver"]["id"],
+            loop_type="follow_up",
+            title="Confirm the specialist follow-up",
+            description="A specialist follow-up was recommended; booking is not confirmed.",
+            source_fingerprint="a" * 64,
+            status="open",
+            source_type="appointment_workspace_follow_up",
+            source_id="workspace-123:follow-up-1",
+        )
+        db.add(loop)
+        db.flush()
+        plan = OpenLoopIntelligence(
+            person_id=session["person"]["id"],
+            loop_id=loop.id,
+            caregiver_id=session["caregiver"]["id"],
+            task_statement="Confirm whether the specialist follow-up was booked.",
+            context_note="The recommendation is recorded. Booking remains unknown.",
+            context_refs=[],
+            expectations=[{
+                "id": "booking-confirmed",
+                "outcome": "The follow-up is booked and its details are recorded.",
+                "acceptance_criteria": ["A date and provider are recorded."],
+                "status": "pending",
+                "evidence_ids": [],
+                "rationale": None,
+            }],
+            revision=1,
+        )
+        db.add(plan)
+        db.commit()
+    finally:
+        db.close()
+
+    captured = {}
+    def source_only(records, purpose, audience, audit_context=None):
+        captured["records"] = records
+        return handoff_drafts._source_only_handoff_fallback(records, "task_context_contract_test")
+
+    monkeypatch.setattr(handoff_drafts, "_generate_grounded_handoff", source_only)
+    response = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={"purpose": "family_transition", "audience": "family", "window_days": 30},
+    )
+    assert response.status_code == 200, response.text
+    by_table = {}
+    for record in captured["records"]:
+        by_table.setdefault(record["source_table"], []).append(record)
+    assert "open_loop_records" in by_table
+    assert "open_loop_intelligence" in by_table
+    contract = next(item for item in by_table["open_loop_intelligence"] if item["source_id"] == plan.id)
+    assert contract["text"] == "Confirm whether the specialist follow-up was booked."
+    assert contract["details"]["expectations"][0]["outcome"] == "The follow-up is booked and its details are recorded."
