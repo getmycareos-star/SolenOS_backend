@@ -187,6 +187,7 @@ def test_satisfied_expectation_requires_person_scoped_persisted_evidence():
             "status": "satisfied",
             "evidence_ids": ["not-a-real-evidence-id"],
         }],
+        "change_reason": "Caregiver attempted to link outcome evidence",
     }
     response = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload)
     assert response.status_code == 404
