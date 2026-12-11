@@ -475,7 +475,6 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
         idempotency_key=payload.idempotency_key,
         idempotency_request_sha256=request_fingerprint if payload.idempotency_key else None,
     )
-    db.add(row)
     revision = AppointmentWorkspaceRevision(
         id=str(uuid.uuid4()), record_id=row.id, person_id=person_id,
         revision_number=1, payload=payload.payload,
@@ -483,7 +482,25 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
         idempotency_key=payload.idempotency_key,
         idempotency_request_sha256=request_fingerprint if payload.idempotency_key else None,
     )
+    db.add(row)
     db.add(revision)
+    workspace_action_payload = {
+        "workspace_id": row.id,
+        "revision_id": revision.id,
+        "revision_number": revision.revision_number,
+        "status": row.status,
+    }
+    workspace_action_key = "appointment-workspace-save:" + str(revision.id)
+    workspace_action_source = "Caregiver explicitly saved an appointment workspace revision."
+    record_caregiver_authored_operation(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        channel="appointments", intent="save_appointment_workspace",
+        operation="appointment.workspace.save",
+        source_text=workspace_action_source,
+        payload=workspace_action_payload,
+        idempotency_key=workspace_action_key,
+        context_status="not_required", execute_now=False,
+    )
     try:
         _persist_workspace_dependency_links(
             db, person_id=person_id, caregiver_id=caregiver_id,
@@ -519,14 +536,9 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
             db, person_id=person_id, caregiver_id=caregiver_id,
             channel="appointments", intent="save_appointment_workspace",
             operation="appointment.workspace.save",
-            source_text="Caregiver explicitly saved an appointment workspace revision.",
-            payload={
-                "workspace_id": row.id,
-                "revision_id": revision.id,
-                "revision_number": revision.revision_number,
-                "status": row.status,
-            },
-            idempotency_key="appointment-workspace-save:" + str(revision.id),
+            source_text=workspace_action_source,
+            payload=workspace_action_payload,
+            idempotency_key=workspace_action_key,
             result={"workspace_id": row.id, "revision_id": revision.id},
             context_status="not_required", execute_now=True,
         )
