@@ -205,6 +205,7 @@ def confirm_understanding(
         db.add(revised)
         db.flush()
         interaction.current_interpretation_id = revised.id
+        interaction.subject_id = None
         interaction.understanding_status = "awaiting_confirmation"
         interaction.state = "awaiting_understanding_confirmation"
         interaction.confirmed_at = None
@@ -231,7 +232,7 @@ def confirm_understanding(
         return interaction
     if current.understanding_status != "understood" or current.ambiguity_items or current.missing_context or current.conflicts:
         raise HTTPException(status_code=409, detail="Clarification is required before confirming this interpretation")
-    if interaction.intent in {"save_as_care_note", "correct_care_report"} and interaction.subject_id is None:
+    if interaction.intent in {"save_as_care_note", "correct_care_report"}:
         if not subject_confirmed:
             raise HTTPException(status_code=409, detail="Confirm that this report concerns the current care recipient before continuing")
         interaction.subject_id = person_id
@@ -450,35 +451,28 @@ def create_action_proposal(
         status = "approved"
 
     if policy["approval"] == "standing_permission":
-        integration = str(payload.get("integration") or "")
-        resource_id = str(payload.get("calendar_id") or "")
-        grant = db.query(CuafPermissionGrant).filter(
-            CuafPermissionGrant.person_id == person_id,
-            CuafPermissionGrant.caregiver_id == caregiver_id,
-            CuafPermissionGrant.integration == integration,
-            CuafPermissionGrant.capability == operation,
-            CuafPermissionGrant.revoked_at.is_(None),
-        ).with_for_update(read=True).order_by(CuafPermissionGrant.granted_at.desc()).first()
-        scope = grant.resource_scope if grant and isinstance(grant.resource_scope, dict) else {}
-        allowed_ids = scope.get("calendar_ids") if isinstance(scope.get("calendar_ids"), list) else []
-        allowed = bool(
-            grant
-            and (grant.expires_at is None or grant.expires_at > utcnow())
-            and resource_id
-            and (scope.get("calendar_id") == resource_id or resource_id in allowed_ids)
+        integration = payload.get("integration")
+        resource_id = payload.get("resource_id") or payload.get("calendar_id")
+        if not isinstance(integration, str) or not isinstance(resource_id, str):
+            raise HTTPException(status_code=403, detail="The integration and exact resource must be specified.")
+        grant = require_standing_permission(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            integration=integration, capability=operation,
+            resource_id=resource_id,
         )
-        if allowed:
-            authorization = CuafAuthorization(
-                proposal_id=row.id, person_id=person_id, caregiver_id=caregiver_id,
-                decision="approved", approved_payload_sha256=fingerprint,
-                decision_version=1, authorization_source="standing_permission",
-                reason=grant.id, expires_at=grant.expires_at,
-            )
-            db.add(authorization)
-            row.status = "approved"
-            status = "approved"
-        else:
-            status = "standing_permission_required"
+        authorization_expiry = row.expires_at
+        if grant.expires_at is not None and (
+            authorization_expiry is None or grant.expires_at < authorization_expiry
+        ):
+            authorization_expiry = grant.expires_at
+        db.add(CuafAuthorization(
+            proposal_id=row.id, person_id=person_id, caregiver_id=caregiver_id,
+            decision="approved", approved_payload_sha256=fingerprint,
+            decision_version=1, authorization_source="standing_permission",
+            reason=grant.id, expires_at=authorization_expiry,
+        ))
+        row.status = "approved"
+        status = "approved"
 
     audit(db, person_id=person_id, caregiver_id=caregiver_id,
           interaction_id=interaction.id, proposal_id=row.id,
@@ -495,6 +489,11 @@ def decide_action(
         raise HTTPException(status_code=404, detail="Action proposal not found")
     if decision not in {"approved", "rejected"}:
         raise HTTPException(status_code=422, detail="Decision must be approved or rejected")
+    policy = OPERATION_POLICIES.get(proposal.operation)
+    if policy is None:
+        raise HTTPException(status_code=403, detail="The operation is no longer registered")
+    if policy.get("approval") == "standing_permission":
+        raise HTTPException(status_code=403, detail="This operation requires an active scoped standing permission; explicit action approval cannot replace that grant.")
     if proposal.status != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting explicit approval")
     if proposal.expires_at and proposal.expires_at <= utcnow():
@@ -523,6 +522,7 @@ def decide_action(
         permits = list(db.info.get("cuaf_authorized_actions") or [])
         permits.append({
             "proposal_id": proposal.id,
+            "authorization_id": authorization.id,
             "operation": proposal.operation,
             "person_id": person_id,
             "caregiver_id": caregiver_id,
