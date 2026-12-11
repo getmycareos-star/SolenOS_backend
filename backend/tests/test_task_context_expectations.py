@@ -1,0 +1,146 @@
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.main as main_module
+from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
+from app.main import app
+from app.models.care import Evidence
+
+engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def override_get_db():
+    db = TestSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def setup_function():
+    Base.metadata.create_all(bind=engine)
+    app.dependency_overrides[get_db] = override_get_db
+    main_module.SessionLocal = TestSessionLocal
+
+
+def teardown_function():
+    app.dependency_overrides.clear()
+    main_module.SessionLocal = DefaultSessionLocal
+    Base.metadata.drop_all(bind=engine)
+
+
+def _session(client, name):
+    response = client.post("/api/v1/sessions/anonymous", json={"name": name, "caregiver_name": "Caregiver"})
+    assert response.status_code == 201, response.text
+    body = response.json()
+    return body, {"Authorization": f"Bearer {body['access_token']}"} 
+
+
+def _loop(client, headers):
+    response = client.post("/api/v1/open-loops", headers=headers, json={
+        "loop_type": "follow_up",
+        "title": "Confirm the follow-up appointment",
+        "description": "A follow-up was recommended; appointment status is not known.",
+        "evidence": [{"kind": "caregiver_report", "text": "Follow-up was recommended."}],
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _evidence(person_id, caregiver_id):
+    db = TestSessionLocal()
+    try:
+        row = Evidence(
+            person_id=person_id,
+            type="documented_record",
+            source_text="Persisted appointment confirmation",
+            uploaded_by_caregiver_id=caregiver_id,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return row.id
+    finally:
+        db.close()
+
+
+def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure():
+    client = TestClient(app)
+    identity, headers = _session(client, "Care recipient")
+    other_identity, other_headers = _session(client, "Different care recipient")
+    loop = _loop(client, headers)
+    source_id = _evidence(identity["person"]["id"], identity["caregiver"]["id"])
+
+    payload = {
+        "task_statement": "Confirm whether the recommended follow-up appointment has been scheduled.",
+        "context_note": "The recommendation is recorded. Scheduling has not been confirmed.",
+        "context_refs": [{"type": "evidence", "id": source_id}],
+        "expectations": [{
+            "id": "appointment-confirmed",
+            "outcome": "The appointment is scheduled and its details are recorded.",
+            "acceptance_criteria": ["A date is recorded", "The provider is identified"],
+            "status": "pending",
+            "evidence_ids": [],
+        }],
+        "expected_revision": None,
+        "change_reason": "Initial caregiver review",
+    }
+    saved = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["revision"] == 1
+    assert saved.json()["evaluation"]["completion_is_proven"] is False
+
+    hidden = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=other_headers)
+    assert hidden.status_code == 404
+
+    close_payload = {
+        "text": "Attempted closure without outcome evidence",
+        "evidence": [{"evidence_id": source_id}],
+        "expected_version": loop["version"],
+    }
+    blocked = client.post(f"/api/v1/open-loops/{loop['id']}/close", headers=headers, json=close_payload)
+    assert blocked.status_code == 409
+    assert "intended outcome" in blocked.json()["detail"]
+
+    revised_payload = {
+        **payload,
+        "expected_revision": 1,
+        "expectations": [{
+            **payload["expectations"][0],
+            "status": "satisfied",
+            "evidence_ids": [source_id],
+        }],
+        "change_reason": "Caregiver linked the persisted appointment evidence",
+    }
+    revised = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=revised_payload)
+    assert revised.status_code == 200, revised.text
+    assert revised.json()["revision"] == 2
+    assert revised.json()["evaluation"]["completion_is_proven"] is True
+
+    history = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/history", headers=headers)
+    assert history.status_code == 200, history.text
+    assert [item["revision"] for item in history.json()] == [2, 1]
+
+    stale = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload | {"expected_revision": 1})
+    assert stale.status_code == 409
+
+
+def test_satisfied_expectation_requires_person_scoped_persisted_evidence():
+    client = TestClient(app)
+    identity, headers = _session(client, "Care recipient")
+    loop = _loop(client, headers)
+    payload = {
+        "task_statement": "Confirm the next care step.",
+        "expectations": [{
+            "id": "confirmed",
+            "outcome": "The next step is confirmed.",
+            "acceptance_criteria": ["A source is recorded"],
+            "status": "satisfied",
+            "evidence_ids": ["not-a-real-evidence-id"],
+        }],
+    }
+    response = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload)
+    assert response.status_code == 404
