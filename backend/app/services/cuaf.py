@@ -124,7 +124,7 @@ def create_interaction(
 def confirm_understanding(
     db: Session, *, interaction: CuafInteraction, person_id: str, caregiver_id: str,
     confirmed: bool, corrected_interpretation: dict[str, Any] | None = None,
-    clarification_response: str | None = None,
+    clarification_response: str | None = None, subject_confirmed: bool = False,
 ) -> CuafInteraction:
     if interaction.person_id != person_id or interaction.caregiver_id != caregiver_id:
         raise HTTPException(status_code=404, detail="Interaction not found")
