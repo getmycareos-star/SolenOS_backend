@@ -65,6 +65,7 @@ class ExternalCalendarEvent(Base):
     classification_evidence = Column(JSON, nullable=False, default=list)
     understanding_status = Column(String(32), nullable=False, default="awaiting_caregiver")
     caregiver_confirmed_category = Column(String(48), nullable=True)
+    caregiver_note_ciphertext = Column(Text, nullable=True)
     understood_at = Column(DateTime(timezone=True), nullable=True)
     understood_by_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
     appointment_id = Column(String, ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True)
