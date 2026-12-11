@@ -385,6 +385,7 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
         items.append({
             "id": row.id, "external_event_id": row.external_event_id,
             "title": normalized.get("title", "Calendar event"),
+            "description": str(normalized.get("description") or "")[:1200],
             "start": normalized.get("start", {}), "end": normalized.get("end", {}),
             "start_at": row.start_at.isoformat() if row.start_at else None,
             "end_at": row.end_at.isoformat() if row.end_at else None,
