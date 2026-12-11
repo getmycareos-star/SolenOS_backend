@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = ""
     plugin_token_encryption_key: str = ""
+    # Comma-separated previous Fernet keys retained during staged rotation.
+    plugin_token_encryption_previous_keys: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
