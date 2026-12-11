@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, inspect, pool, text
 from app.core.config import get_settings
 from app.core.database import Base
 from app.models import cuaf as _cuaf_models  # register CUAF tables in migration metadata
+from app.models import plugins as _plugin_models  # register plugin tables in migration metadata
 from app.core.database_config import configure_database_url, is_railway_runtime, resolve_migration_database_url
 
 config = context.config
