@@ -2,7 +2,7 @@
 from __future__ import annotations
 import hashlib, secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from typing import Any
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
@@ -27,7 +27,7 @@ class OAuthCallback(BaseModel):
     code: str = Field(min_length=10, max_length=4096)
     state: str = Field(min_length=20, max_length=512)
 
-def _identity(request: Request, db: Session, permission: str = "manage_members"):
+def _identity(request: Request, db: Session, permission: str = "view_lcr"):
     person = getattr(request.state, "scoped_person_id", None)
     caregiver = getattr(request.state, "scoped_caregiver_id", None)
     if not person or not caregiver:
@@ -96,7 +96,7 @@ def registry(request: Request, db: Session = Depends(get_db)):
 @router.post("/google/oauth/start")
 def oauth_start(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db)
-    s = _settings(); state = secrets.token_urlsafe(36)
+    s = _settings(); _fernet(); state = secrets.token_urlsafe(36)
     db.add(PluginOAuthState(state_sha256=hashlib.sha256(state.encode()).hexdigest(),person_id=person,caregiver_id=caregiver,integration=INTEGRATION,redirect_uri=s.google_oauth_redirect_uri,expires_at=datetime.now(timezone.utc)+timedelta(minutes=10)))
     _audit(db,person,caregiver,"plugin.oauth.started","pending",{"integration":INTEGRATION}); db.commit()
     params={"client_id":s.google_oauth_client_id,"redirect_uri":s.google_oauth_redirect_uri,"response_type":"code","scope":GOOGLE_SCOPE,"access_type":"offline","prompt":"consent","include_granted_scopes":"true","state":state}
@@ -104,7 +104,7 @@ def oauth_start(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/google/oauth/callback")
 async def oauth_callback(payload: OAuthCallback, request: Request, db: Session = Depends(get_db)):
-    person, caregiver = _identity(request, db); s = _settings()
+    person, caregiver = _identity(request, db); s = _settings(); _fernet()
     row = db.query(PluginOAuthState).filter_by(state_sha256=hashlib.sha256(payload.state.encode()).hexdigest(),person_id=person,caregiver_id=caregiver,integration=INTEGRATION).filter(PluginOAuthState.consumed_at.is_(None),PluginOAuthState.expires_at>datetime.now(timezone.utc)).with_for_update().first()
     if row is None or row.redirect_uri != s.google_oauth_redirect_uri: raise HTTPException(400,"This connection request expired. Start again.")
     row.consumed_at=datetime.now(timezone.utc); db.add(row); db.commit()
@@ -130,9 +130,12 @@ async def calendars(request: Request, db: Session = Depends(get_db)):
     return {"calendars":[{"id":str(x["id"])[:240],"name":str(x.get("summary") or "Calendar")[:200],"primary":x.get("primary") is True,"access_role":str(x.get("accessRole") or "unknown")} for x in data.get("items",[]) if isinstance(x,dict) and x.get("id")]}
 
 @router.post("/google/calendars/{calendar_id}/permission")
-def grant_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
-    person, caregiver=_identity(request,db); _connection(db,person,caregiver)
+async def grant_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
+    person, caregiver=_identity(request,db); connection=_connection(db,person,caregiver)
     if not calendar_id or len(calendar_id)>240: raise HTTPException(422,"Choose a valid calendar.")
+    provider_calendars=await _google_get(f"{GOOGLE_API}/users/me/calendarList",await _token(db,connection),{"maxResults":250})
+    if not any(isinstance(item,dict) and str(item.get("id"))==calendar_id for item in provider_calendars.get("items",[])):
+        raise HTTPException(404,"That calendar is not available in the connected Google account.")
     row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
     expiry=datetime.now(timezone.utc)+timedelta(days=90)
     if row is None: row=CuafPermissionGrant(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",resource_scope={"calendar_id":calendar_id},granted_by_caregiver_id=caregiver,expires_at=expiry)
@@ -159,7 +162,7 @@ async def events(request: Request, calendar_id: str=Query(min_length=1,max_lengt
     person,caregiver=_identity(request,db,"view_lcr"); _require_calendar_grant(db,person,caregiver,calendar_id)
     start=time_min or datetime.now(timezone.utc); end=time_max or start+timedelta(days=30)
     if start.tzinfo is None or end.tzinfo is None or end<=start or end-start>timedelta(days=90): raise HTTPException(422,"Choose a valid date range of 90 days or less.")
-    row=_connection(db,person,caregiver); data=await _google_get(f"{GOOGLE_API}/calendars/{calendar_id}/events",await _token(db,row),{"timeMin":start.isoformat(),"timeMax":end.isoformat(),"singleEvents":"true","orderBy":"startTime","maxResults":100})
+    row=_connection(db,person,caregiver); data=await _google_get(f"{GOOGLE_API}/calendars/{quote(calendar_id, safe='')}/events",await _token(db,row),{"timeMin":start.isoformat(),"timeMax":end.isoformat(),"singleEvents":"true","orderBy":"startTime","maxResults":100})
     row.last_sync_at=datetime.now(timezone.utc); row.last_error_code=None; db.add(row)
     items=data.get("items",[]) if isinstance(data.get("items"),list) else []
     _audit(db,person,caregiver,"plugin.calendar.read","success",{"integration":INTEGRATION,"calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"event_count":len(items)}); db.commit()
