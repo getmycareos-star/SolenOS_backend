@@ -377,6 +377,11 @@ def review_question_answer(
         # Acceptance means the submitted report is admitted to the LCR as a
         # source-attributed assertion. It does NOT mean the reported value is verified.
         cuaf_uncertainty_payload = {
+            "subject_id": str(source_claim.subject_id),
+            "subject_type": str(source_claim.subject_type),
+            "field": str(source_claim.field),
+            "assertion_kind": str(source_claim.assertion_kind),
+            "asserted_value": answer_event.answer,
             "question_id": question.id,
             "source_claim_id": source_claim.id,
             "answer_event_id": answer_event.id,
