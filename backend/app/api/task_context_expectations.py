@@ -149,12 +149,17 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
 def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
     result = []
     for ref in refs:
-        source_type = ref["type"]
-        source_id = str(ref["id"]).strip()
+        if not isinstance(ref, dict):
+            result.append({"type": "unknown", "id": None, "availability": "invalid_reference"})
+            continue
+        source_type = ref.get("type")
+        source_id = str(ref.get("id") or "").strip()
+        if not isinstance(source_type, str) or source_type not in CONTEXT_SOURCE_TYPES or not source_id:
+            result.append({"type": str(source_type or "unknown")[:80], "id": source_id or None, "availability": "invalid_reference"})
+            continue
         model = CONTEXT_SOURCE_TYPES[source_type]
         row = db.query(model).filter(
-            model.person_id == str(person_id),
-            model.id == source_id,
+            model.person_id == str(person_id), model.id == source_id,
         ).first()
         result.append(_source_projection(source_type, row, source_id))
     return result
