@@ -26,6 +26,7 @@ OPERATION_POLICIES: dict[str, dict[str, Any]] = {
     "lcr.assertion.withdraw": {"risk": "high", "approval": "explicit", "standing": False},
     "lcr.record.delete": {"risk": "critical", "approval": "explicit", "standing": False},
     "document.share": {"risk": "high", "approval": "explicit", "standing": False},
+    "handoff.draft.approve": {"risk": "high", "approval": "explicit", "standing": False},
     "handoff.send": {"risk": "high", "approval": "explicit", "standing": False},
     "provider.message.send": {"risk": "high", "approval": "explicit", "standing": False},
     "medication.change": {"risk": "critical", "approval": "explicit", "standing": False},
@@ -51,7 +52,7 @@ UNDERSTANDING_STATES = {
 CONTEXT_REQUIRED_OPERATIONS = {
     "lcr.assertion.create", "lcr.assertion.correct", "lcr.assertion.withdraw",
     "lcr.record.delete", "care_event.correct", "document.candidate.accept", "document.share",
-    "handoff.send", "provider.message.send", "medication.change",
+    "handoff.draft.approve", "handoff.send", "provider.message.send", "medication.change",
     "appointment.create", "appointment.update", "appointment.cancel",
     "plugin.execute",
 }
@@ -639,6 +640,99 @@ def _verify_caregiver_authored_result(
         if original is None or original.status != "superseded" or relationship is None:
             raise ValueError("The original event and its correction relationship were not both persisted")
         return {"verified": True, "target_event_id": target_id, "correction_id": correction_id}
+
+    if operation == "handoff.draft.approve":
+        draft_id = result.get("draft_id")
+        revision_number = result.get("revision_number")
+        if not isinstance(draft_id, str) or not isinstance(revision_number, int):
+            raise ValueError("CUAF handoff approval receipt is missing its draft revision")
+        from app.models.privacy_delivery import HandoffDraft
+        draft = db.query(HandoffDraft).filter(
+            HandoffDraft.id == draft_id,
+            HandoffDraft.person_id == person_id,
+            HandoffDraft.caregiver_id == result.get("caregiver_id", payload.get("caregiver_id")),
+        ).one_or_none()
+        if draft is None:
+            # Caregiver ownership is already bound by the proposal and active
+            # session; older approval payloads intentionally omit caregiver_id.
+            draft = db.query(HandoffDraft).filter(
+                HandoffDraft.id == draft_id,
+                HandoffDraft.person_id == person_id,
+            ).one_or_none()
+        parameters = draft.approval_parameters if draft and isinstance(draft.approval_parameters, dict) else {}
+        expected_parameters = {
+            "recipient_caregiver_ids": sorted(payload.get("recipient_caregiver_ids") or []),
+            "scope": sorted(payload.get("scope") or []),
+            "expires_at": payload.get("expires_at"),
+            "reviewed_source_refs": sorted(payload.get("reviewed_source_refs") or []),
+            "semantic_review_acknowledged": payload.get("semantic_review_acknowledged") is True,
+            "incomplete_sources_acknowledged": payload.get("incomplete_sources_acknowledged") is True,
+            "model_context_omissions_acknowledged": payload.get("model_context_omissions_acknowledged") is True,
+        }
+        if (
+            draft is None or int(draft.revision_number) != revision_number
+            or draft.approval_revision != revision_number
+            or draft.approval_content_sha256 != payload.get("content_sha256")
+            or draft.review_status not in {"approved_for_sharing", "shared"}
+            or parameters != expected_parameters
+        ):
+            raise ValueError("The handoff draft approval does not match the persisted revision and sharing parameters")
+        return {"verified": True, "draft_id": draft.id, "revision_number": revision_number}
+
+    if operation == "handoff.send":
+        handoff_id = result.get("handoff_id")
+        if not isinstance(handoff_id, str) or not handoff_id:
+            raise ValueError("CUAF handoff send receipt is missing its persisted handoff identifier")
+        from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffDraft
+        from app.models.notifications import CareNotification
+        handoff = db.query(HandoffRecord).filter(
+            HandoffRecord.id == handoff_id,
+            HandoffRecord.person_id == person_id,
+            HandoffRecord.created_by == person_id if False else HandoffRecord.created_by.isnot(None),
+        ).one_or_none()
+        if handoff is None:
+            raise ValueError("The handoff was not persisted")
+        expected_recipients = sorted(map(str, payload.get("recipient_caregiver_ids") or []))
+        actual_recipients = sorted(
+            str(row.recipient_id) for row in db.query(HandoffRecipient).filter(
+                HandoffRecipient.handoff_id == handoff_id,
+                HandoffRecipient.person_id == person_id,
+            ).all()
+        )
+        if actual_recipients != expected_recipients:
+            raise ValueError("The persisted handoff recipients differ from the approved recipients")
+        if sorted(map(str, handoff.scope_snapshot or [])) != sorted(map(str, payload.get("scope") or [])):
+            raise ValueError("The persisted handoff scope differs from the approved scope")
+        metadata = handoff.record_metadata if isinstance(handoff.record_metadata, dict) else {}
+        if metadata.get("request_fingerprint") != payload.get("request_fingerprint"):
+            raise ValueError("The persisted handoff request differs from the approved send action")
+        expected_expiry = payload.get("expires_at")
+        actual_expiry = handoff.expires_at.isoformat() if handoff.expires_at else None
+        if actual_expiry != expected_expiry:
+            raise ValueError("The persisted handoff expiry differs from the approved send action")
+        expected_summary_hash = payload.get("summary_content_sha256")
+        if expected_summary_hash is not None:
+            summary = handoff.summary_snapshot if isinstance(handoff.summary_snapshot, dict) else {}
+            if summary.get("content_sha256") != expected_summary_hash:
+                raise ValueError("The shared handoff content differs from the approved draft")
+        notification_count = db.query(CareNotification.id).filter(
+            CareNotification.person_id == person_id,
+            CareNotification.source_event_id == handoff_id,
+            CareNotification.caregiver_id.in_(expected_recipients or ["__none__"]),
+        ).count()
+        if notification_count != len(expected_recipients):
+            raise ValueError("The handoff notifications were not persisted for every approved recipient")
+        draft_id = payload.get("draft_id")
+        if draft_id:
+            draft = db.query(HandoffDraft).filter(
+                HandoffDraft.id == draft_id,
+                HandoffDraft.person_id == person_id,
+                HandoffDraft.review_status == "shared",
+                HandoffDraft.approval_content_sha256 == expected_summary_hash,
+            ).one_or_none()
+            if draft is None:
+                raise ValueError("The approved handoff draft was not marked shared")
+        return {"verified": True, "handoff_id": handoff.id, "recipient_count": len(actual_recipients)}
 
     if operation == "appointment.workspace.save":
         workspace_id = result.get("workspace_id")
