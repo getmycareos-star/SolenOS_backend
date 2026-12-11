@@ -1,10 +1,14 @@
-from app.api.plugins import GOOGLE_SCOPE, INTEGRATION
+from app.api.plugins import GOOGLE_SCOPE, INTEGRATION, PLUGIN_MANIFEST
 from app.services.cuaf import OPERATION_POLICIES
 
 
 def test_google_calendar_plugin_uses_read_only_provider_scope():
     assert INTEGRATION == "google_calendar"
     assert GOOGLE_SCOPE == "https://www.googleapis.com/auth/calendar.readonly"
+    assert PLUGIN_MANIFEST["version"] == "1.0.0"
+    assert PLUGIN_MANIFEST["access_mode"] == "read_only"
+    assert PLUGIN_MANIFEST["capabilities"] == ["calendar.read"]
+    assert PLUGIN_MANIFEST["marketplace_distribution"] is False
 
 
 def test_calendar_access_is_standing_permission_not_implicit_access():
