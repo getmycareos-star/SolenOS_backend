@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.cuaf import CuafAuditEvent, CuafPermissionGrant
 from app.models.plugins import PluginConnection, PluginOAuthState
+from app.models.calendar_intelligence import CalendarSyncState, ExternalCalendarEvent
 from app.services.caregiver_permissions import require_request_caregiver_permission
 from app.services.cuaf import CUAF_POLICY_VERSION, require_standing_permission
 
@@ -193,7 +194,10 @@ def revoke_calendar(calendar_id: str, request: Request, db: Session = Depends(ge
     row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
     if row is None: raise HTTPException(404,"Calendar permission not found.")
     row.revoked_at=datetime.now(timezone.utc); row.revocation_reason="caregiver_revoked"
-    _audit(db,person,caregiver,"plugin.permission.revoked","revoked",{"integration":INTEGRATION,"calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest()}); db.commit()
+    # Revoking a calendar also deletes its locally retained external event content and sync checkpoint.
+    db.query(ExternalCalendarEvent).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id).delete(synchronize_session=False)
+    db.query(CalendarSyncState).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id).delete(synchronize_session=False)
+    _audit(db,person,caregiver,"plugin.permission.revoked","revoked",{"integration":INTEGRATION,"calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"local_calendar_data_deleted":True}); db.commit()
     return {"revoked":True}
 
 @router.get("/google/events")
@@ -218,7 +222,10 @@ async def disconnect(request: Request, db: Session=Depends(get_db)):
     row.status="revoked"; row.revoked_at=datetime.now(timezone.utc); row.access_token_ciphertext=None; row.refresh_token_ciphertext=None; row.token_expires_at=None
     grants=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,revoked_at=None).with_for_update().all()
     for grant in grants: grant.revoked_at=datetime.now(timezone.utc); grant.revocation_reason="integration_disconnected"
-    _audit(db,person,caregiver,"plugin.disconnected","revoked",{"integration":INTEGRATION}); db.commit()
+    # Disconnection removes retained external calendar content and provider sync cursors.
+    deleted_events=db.query(ExternalCalendarEvent).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION).delete(synchronize_session=False)
+    deleted_sync_states=db.query(CalendarSyncState).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION).delete(synchronize_session=False)
+    _audit(db,person,caregiver,"plugin.disconnected","revoked",{"integration":INTEGRATION,"local_events_deleted":deleted_events,"sync_states_deleted":deleted_sync_states}); db.commit()
     if token:
         try:
             async with httpx.AsyncClient(timeout=8) as client: await client.post("https://oauth2.googleapis.com/revoke",data={"token":token})
