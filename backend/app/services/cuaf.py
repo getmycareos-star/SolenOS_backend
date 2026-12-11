@@ -37,7 +37,6 @@ OPERATION_POLICIES: dict[str, dict[str, Any]] = {
     "calendar.import": {"risk": "high", "approval": "explicit", "standing": False},
     "calendar.event.understand": {"risk": "low", "approval": "user_initiated", "standing": False},
     "calendar.event.link": {"risk": "medium", "approval": "explicit", "standing": False},
-    "calendar.appointment.create": {"risk": "medium", "approval": "explicit", "standing": False},
     "document.upload": {"risk": "low", "approval": "user_initiated", "standing": False},
     "evidence.create": {"risk": "low", "approval": "user_initiated", "standing": False},
     "daily.capture": {"risk": "low", "approval": "user_initiated", "standing": False},
