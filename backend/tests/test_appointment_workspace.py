@@ -23,6 +23,7 @@ from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, CareAssertion, CareRecordRelationship, CareStateRevision
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDecision
 from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop_intelligence import OpenLoopIntelligence
 
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
 engine = (
@@ -2860,6 +2861,26 @@ def test_appointment_preparation_brief_includes_person_scoped_unresolved_follow_
                 source_fingerprint="d" * 64,
             ),
         ])
+        tracked = db.query(OpenLoopRecord).filter_by(
+            person_id=owner["person"]["id"],
+            title="Call clinic about pending result",
+        ).one()
+        db.add(OpenLoopIntelligence(
+            person_id=owner["person"]["id"],
+            loop_id=tracked.id,
+            caregiver_id=owner["caregiver"]["id"],
+            task_statement="Confirm whether the test result is available.",
+            context_note="The result is not yet documented.",
+            context_refs=[],
+            expectations=[{
+                "id": "result-available",
+                "outcome": "The result is obtained and its status is recorded.",
+                "acceptance_criteria": ["The result or its current availability is recorded."],
+                "status": "pending",
+                "evidence_ids": [],
+            }],
+            revision=1,
+        ))
         db.commit()
     finally:
         db.close()
@@ -2871,6 +2892,10 @@ def test_appointment_preparation_brief_includes_person_scoped_unresolved_follow_
     titles = [item["title"] for item in body["open_loops"]]
     assert "Call clinic about pending result" in titles
     assert "Clarify transport arrangement" in titles
+    task_context = next(item["task_context"] for item in body["open_loops"] if item["title"] == "Call clinic about pending result")
+    assert task_context["configured"] is True
+    assert task_context["plan"]["expectations"][0]["outcome"] == "The result is obtained and its status is recorded."
+    assert task_context["evaluation"]["completion_is_proven"] is False
     assert titles.index("Call clinic about pending result") < titles.index("Clarify transport arrangement")
     assert "Already completed follow-up" not in titles
     assert "Other person's private follow-up" not in titles
