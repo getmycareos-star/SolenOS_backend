@@ -492,6 +492,53 @@ def evaluate_expectations(row: OpenLoopIntelligence, supporting_sources: list[di
     }
 
 
+@router.get("/{loop_id}/intelligence/evidence-options")
+def get_task_context_evidence_options(
+    loop_id: str,
+    request: Request,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Evidence option limit must be between 1 and 100.")
+    loop = db.query(OpenLoopRecord.id).filter(
+        OpenLoopRecord.id == loop_id, OpenLoopRecord.person_id == person_id
+    ).first()
+    if loop is None:
+        raise HTTPException(status_code=404, detail="Care responsibility not found.")
+    rows = db.query(Evidence).filter(
+        Evidence.person_id == person_id
+    ).order_by(Evidence.uploaded_at.desc(), Evidence.id.desc()).limit(limit).all()
+    ids = [str(row.id) for row in rows]
+    reviews = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == person_id,
+        EvidenceReviewRecord.evidence_id.in_(ids or ["__none__"]),
+        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+    ).all()
+    blocked = blocked_by_latest_source_reviews(reviews, ids)
+    items = []
+    for row in rows:
+        lifecycle = str(row.evidence_status or "active").casefold()
+        availability = (
+            "retired" if lifecycle in RETIRED_EVIDENCE_STATUSES
+            else "review_blocked" if str(row.id) in blocked
+            else "available"
+        )
+        items.append({
+            "id": str(row.id),
+            "label": " ".join(str(row.source_text or "").split())[:220] or "Saved care source",
+            "source_type": row.source_type,
+            "epistemic_status": row.epistemic_status,
+            "status": lifecycle,
+            "availability": availability,
+            "occurred_at": _iso(row.occurred_at),
+            "recorded_at": _iso(row.uploaded_at),
+        })
+    return {"items": items, "limit": limit, "returned": len(items)}
+
+
 @router.get("/{loop_id}/intelligence/history")
 def get_task_context_expectations_history(loop_id: str, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
