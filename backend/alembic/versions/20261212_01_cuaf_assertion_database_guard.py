@@ -166,7 +166,7 @@ def upgrade():
 
             IF TG_OP = 'INSERT' THEN
                 mutation_name := 'insert';
-                IF operation_name NOT IN ('lcr.assertion.create', 'lcr.assertion.correct') THEN
+                IF operation_name NOT IN ('lcr.assertion.create', 'lcr.assertion.correct', 'document.candidate.accept') THEN
                     RAISE EXCEPTION 'This CUAF operation cannot create a care assertion';
                 END IF;
                 IF payload_json->>'asserted_value' IS NULL
