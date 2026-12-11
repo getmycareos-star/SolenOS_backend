@@ -164,7 +164,7 @@ def open_loop_context_refs(
     refs = evidence_context_refs(evidence)
     supported = {
         "evidence", "care_event", "care_assertion", "appointment",
-        "appointment_workspace", "capture_analysis",
+        "appointment_workspace", "capture_analysis", "registered_action",
     }
     if source_type in supported and isinstance(source_id, str) and source_id.strip():
         refs.append({"type": source_type, "id": source_id.strip()})
