@@ -443,32 +443,43 @@ def create_evidence(evidence: EvidenceCreate, request: Request, db: Session = De
             )
     evidence_payload["ingestion_request_sha256"] = request_fingerprint
     db_evidence = EvidenceModel(**evidence_payload)
-    db.add(db_evidence)
+    db_evidence.id = db_evidence.id or str(uuid.uuid4())
+    evidence_operation = "document.upload" if str(db_evidence.type).lower() == "document" else "evidence.create"
+    evidence_action_payload = {
+        "evidence_id": str(db_evidence.id),
+        "evidence_type": str(db_evidence.type),
+        "source_text_sha256": db_evidence.source_text_sha256,
+        "uploaded_by_caregiver_id": str(db_evidence.uploaded_by_caregiver_id),
+        "parent_evidence_id": str(db_evidence.parent_evidence_id) if db_evidence.parent_evidence_id else None,
+    }
+    evidence_action_source = (
+        "Caregiver explicitly uploaded a document to the care record."
+        if evidence_operation == "document.upload"
+        else "Caregiver explicitly added source evidence to the care record."
+    )
+    evidence_action_key = "evidence-upload:" + str(ingestion_key or db_evidence.id)
     try:
+        # Create the exact authorization before the evidence row is flushed.
+        record_caregiver_authored_operation(
+            db, person_id=str(db_evidence.person_id),
+            caregiver_id=str(db_evidence.uploaded_by_caregiver_id),
+            channel="documents" if evidence_operation == "document.upload" else "daily_care",
+            intent="upload_care_document" if evidence_operation == "document.upload" else "add_care_evidence",
+            operation=evidence_operation, source_text=evidence_action_source,
+            payload=evidence_action_payload, idempotency_key=evidence_action_key,
+            context_status="not_required", execute_now=False,
+        )
+        db.add(db_evidence)
         db.flush()
-        evidence_operation = "document.upload" if str(db_evidence.type).lower() == "document" else "evidence.create"
         governed_evidence = record_caregiver_authored_operation(
             db, person_id=str(db_evidence.person_id),
             caregiver_id=str(db_evidence.uploaded_by_caregiver_id),
             channel="documents" if evidence_operation == "document.upload" else "daily_care",
             intent="upload_care_document" if evidence_operation == "document.upload" else "add_care_evidence",
-            operation=evidence_operation,
-            source_text=(
-                "Caregiver explicitly uploaded a document to the care record."
-                if evidence_operation == "document.upload"
-                else "Caregiver explicitly added source evidence to the care record."
-            ),
-            payload={
-                "evidence_id": str(db_evidence.id),
-                "evidence_type": str(db_evidence.type),
-                "source_text_sha256": db_evidence.source_text_sha256,
-                "uploaded_by_caregiver_id": str(db_evidence.uploaded_by_caregiver_id),
-                "parent_evidence_id": str(db_evidence.parent_evidence_id) if db_evidence.parent_evidence_id else None,
-            },
-            idempotency_key="evidence-upload:" + str(ingestion_key or db_evidence.id),
+            operation=evidence_operation, source_text=evidence_action_source,
+            payload=evidence_action_payload, idempotency_key=evidence_action_key,
             result={"evidence_id": str(db_evidence.id)},
-            context_status="not_required",
-            execute_now=True,
+            context_status="not_required", execute_now=True,
         )
         if not governed_evidence.get("execution") or governed_evidence["execution"].status != "verified":
             raise HTTPException(status_code=503, detail="CUAF could not verify the saved evidence.")
