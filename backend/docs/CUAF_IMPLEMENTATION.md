@@ -39,6 +39,8 @@ The backend implementation is divided into:
 
 The migration applies FORCE ROW LEVEL SECURITY using the existing transaction-local `app.current_person_id` and `app.current_caregiver_id` scope. It also prevents mutation of original interaction sources, interpretation revisions, authorization decisions, execution receipts, audit events, approved action payloads and granted permission scopes. The migration intentionally refuses a destructive downgrade because it would erase authorization and audit history.
 
+Request-bound caregiver sessions also enable a SQLAlchemy `before_flush` guard on `CareAssertion`: direct ORM inserts, substantive updates and deletes require a one-use CUAF authorization permit. The existing assertion service consumes the same permit for normal LCR creation, and the guard covers direct `Session.add()` paths that would otherwise skip that service. The repository currently has no production bulk-update/delete path for `CareAssertion`; any future Core/raw-SQL writer must be routed through CUAF and receive an equivalent database-boundary guard before it is introduced.
+
 ## State transitions
 
 An interaction can be awaiting understanding confirmation, clarification-required, confirmed, or rejected. Correcting an interpretation creates a new revision and requires reconfirmation.
