@@ -390,6 +390,13 @@ def get_task_context_intelligence_board(
         OpenLoopRecord.id.asc(),
     ).offset(offset).limit(limit).all()
     loop_ids = [loop.id for loop in loops]
+    occurrence_rows = db.query(OpenLoopOccurrence).filter(
+        OpenLoopOccurrence.person_id == person_id,
+        OpenLoopOccurrence.loop_id.in_(loop_ids or ["__none__"]),
+    ).all()
+    occurrences_by_loop: dict[str, list[OpenLoopOccurrence]] = {}
+    for occurrence in occurrence_rows:
+        occurrences_by_loop.setdefault(occurrence.loop_id, []).append(occurrence)
     plans = db.query(OpenLoopIntelligence).filter(
         OpenLoopIntelligence.person_id == person_id,
         OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
@@ -415,7 +422,11 @@ def get_task_context_intelligence_board(
     now = datetime.now(timezone.utc)
     for loop in loops:
         plan = plan_by_loop.get(loop.id)
-        context_refs = _combined_context_refs(db, person_id, loop, plan.context_refs or []) if plan else _combined_context_refs(db, person_id, loop, [])
+        loop_occurrences = occurrences_by_loop.get(loop.id, [])
+        context_refs = _combined_context_refs(
+            db, person_id, loop, (plan.context_refs or []) if plan else [],
+            occurrences=loop_occurrences,
+        )
         context_sources = _current_context_sources(db, person_id, context_refs)
         supporting = _supporting_evidence_state(db, person_id, plan.expectations or []) if plan else []
         evaluation = evaluate_expectations(plan, supporting) if plan else {
