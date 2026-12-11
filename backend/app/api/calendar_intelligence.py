@@ -9,15 +9,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -26,7 +24,6 @@ from app.models.calendar_intelligence import (
 )
 from app.models.cuaf import CuafAuditEvent
 from app.models.time_location import Appointment
-from app.services.caregiver_permissions import require_request_caregiver_permission
 from app.services.cuaf import CUAF_POLICY_VERSION
 from app.api.plugins import (
     GOOGLE_API, INTEGRATION, _connection, _dec, _enc, _identity, _require_calendar_grant, _token,
@@ -246,7 +243,7 @@ async def sync_calendar(calendar_id: str, request: Request, db: Session = Depend
         processed = 0
         next_sync_token = None
         while True:
-            status, data = await _google_page(f"{GOOGLE_API}/calendars/{__import__('urllib.parse').parse.quote(calendar_id, safe='')}/events", token, params)
+            status, data = await _google_page(f"{GOOGLE_API}/calendars/{quote(calendar_id, safe='')}/events", token, params)
             if status == 410 and sync_token:
                 # Expired provider token: restart a full sync; never claim the failed incremental pass succeeded.
                 sync_token = None
@@ -347,6 +344,22 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
         "last_error_code": state.last_error_code if state else None,
         "consecutive_failures": state.consecutive_failures if state else 0,
     }}
+
+
+@router.get("/appointments")
+def list_linkable_appointments(request: Request, db: Session = Depends(get_db)):
+    """Expose only this caregiver's existing appointments for explicit event linking."""
+    person, caregiver = _identity(request, db)
+    rows = db.query(Appointment).filter(
+        Appointment.person_id == person,
+    ).order_by(Appointment.scheduled_at.desc().nullslast()).limit(100).all()
+    return {"appointments": [{
+        "id": row.id,
+        "title": row.title,
+        "scheduled_at": row.scheduled_at.isoformat() if row.scheduled_at else None,
+        "status": row.status,
+        "location": row.location,
+    } for row in rows]}
 
 
 @router.post("/events/{event_id}/understanding")
