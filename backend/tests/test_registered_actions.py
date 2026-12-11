@@ -12,6 +12,7 @@ from app.core.database import Base, SessionLocal as DefaultSessionLocal, get_db
 from app.main import app
 from app.models.care import Evidence
 from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop_intelligence import OpenLoopIntelligence
 
 pytestmark = pytest.mark.session_security
 
@@ -180,6 +181,14 @@ def test_suggestion_is_not_registered_until_explicit_approval_and_persists():
         assert stored_action.extraction_confidence is None
         assert stored_action.risk_tier == "not_assessed"
         assert stored_action.responsible_caregiver_id == session["caregiver"]["id"]
+        plan = db.query(OpenLoopIntelligence).filter_by(
+            person_id=session["person"]["id"], loop_id="clinic-follow-up-001"
+        ).one_or_none()
+        assert plan is not None
+        assert plan.owner_caregiver_id == session["caregiver"]["id"]
+        assert plan.expectations[0]["status"] == "pending"
+        assert {"type": "registered_action", "id": action["id"]} in plan.context_refs
+        assert {"type": "evidence", "id": evidence["id"]} in plan.context_refs
     finally:
         db.close()
 
