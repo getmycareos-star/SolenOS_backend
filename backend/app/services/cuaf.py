@@ -54,7 +54,7 @@ CONTEXT_REQUIRED_OPERATIONS = {
     "lcr.assertion.create", "lcr.assertion.correct", "lcr.assertion.withdraw",
     "lcr.record.delete", "care_event.correct", "document.candidate.accept", "document.share",
     "handoff.draft.approve", "handoff.send", "provider.message.send", "medication.change",
-    "appointment.create", "appointment.update", "appointment.cancel",
+    "appointment.update", "appointment.cancel",
     "plugin.execute",
 }
 
@@ -637,12 +637,19 @@ def _verify_caregiver_authored_result(
             checks = {
                 "title": "title", "status": "status", "provider": "provider",
                 "healthcare_org": "healthcare_org", "location": "location",
+                "location_type": "location_type", "scheduled_at_timezone": "scheduled_at_timezone",
+                "preparation_notes": "preparation_notes", "documents_to_bring": "documents_to_bring",
+                "medication_questions": "medication_questions", "travel_notes": "travel_notes",
+                "time_provenance": "time_provenance", "location_provenance": "location_provenance",
+                "evidence_ids": "evidence_ids",
                 "created_by_caregiver_id": "created_by_caregiver_id",
             }
             for payload_key, model_key in checks.items():
                 if payload_key in payload and str(getattr(appointment, model_key) or "") != str(payload[payload_key] or ""):
                     raise ValueError("The persisted appointment does not match the submitted details")
             scheduled = payload.get("scheduled_at")
+            if "scheduled_at" in payload and scheduled is None and appointment.scheduled_at is not None:
+                raise ValueError("The persisted appointment has an unexpected scheduled date")
             if scheduled:
                 expected = datetime.fromisoformat(str(scheduled).replace("Z", "+00:00"))
                 actual = appointment.scheduled_at
