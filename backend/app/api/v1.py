@@ -2842,6 +2842,26 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         appointment_values["time_provenance"] = appointment_values.get("time_provenance") or "not_recorded"
     db_appt = AppointmentModel(**appointment_values)
     db.add(db_appt)
+    db.flush()
+    appointment_action_payload = {
+        key: (value.isoformat() if isinstance(value, datetime) else value)
+        for key, value in appointment_values.items()
+    }
+    appointment_action_payload["appointment_id"] = str(db_appt.id)
+    governed_appointment = record_caregiver_authored_operation(
+        db, person_id=str(db_appt.person_id),
+        caregiver_id=str(db_appt.created_by_caregiver_id),
+        channel="appointments", intent="create_appointment_record",
+        operation="appointment.create",
+        source_text="Caregiver explicitly submitted this appointment record.",
+        payload=appointment_action_payload,
+        idempotency_key="appointment-create:" + str(db_appt.id),
+        result={"appointment_id": str(db_appt.id)},
+        context_status="not_required",
+        execute_now=True,
+    )
+    if not governed_appointment.get("execution") or governed_appointment["execution"].status != "verified":
+        raise HTTPException(status_code=503, detail="CUAF could not verify the saved appointment.")
     db.commit()
     db.refresh(db_appt)
     # The appointment commit is the caregiver's requested write. Learning
