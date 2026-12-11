@@ -28,6 +28,7 @@ from app.models.privacy_delivery import AuditLogEvent
 from app.schemas.action import ActionCandidate
 from app.services.action_normalization import ActionNormalizationService
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.task_context_engine import seed_task_context_contract, evidence_context_refs
 from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(tags=["registered care actions"])
@@ -367,6 +368,29 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
     )
     db.add(action)
     db.flush()
+    seed_task_context_contract(
+        db, loop=current_suggestion, caregiver_id=caregiver_id,
+        context_refs=[
+            {"type": "registered_action", "id": action.id},
+            *evidence_context_refs([{"evidence_id": evidence_id} for evidence_id in evidence_ids]),
+        ],
+        context_note=(
+            "A caregiver explicitly approved this action from the saved follow-up. "
+            "Approval records an intended action, not evidence that it has been carried out. "
+            "Caregiver rationale: " + payload.rationale
+            + ((" Limitations: " + payload.limitations) if payload.limitations else "")
+        ),
+        expectations=[{
+            "id": "approved-action-outcome",
+            "outcome": "The caregiver-approved action is addressed and its actual outcome is recorded.",
+            "acceptance_criteria": [
+                "The action taken, response received, or reason it did not proceed is recorded in the Living Care Record.",
+                "The recorded outcome is linked to current saved evidence; action approval or completion status alone is not proof.",
+            ],
+        }],
+        change_reason="Caregiver explicitly approved a registered action and linked it to the existing care responsibility.",
+        owner_caregiver_id=responsible_caregiver_id,
+    )
     _audit(db, action, caregiver_id, None, "approved", "Explicit caregiver approval", evidence_ids)
     db.add(AuditLogEvent(
         actor_id=caregiver_id,
