@@ -45,6 +45,19 @@ def upgrade():
         sa.UniqueConstraint("intelligence_id", "revision", name="uq_open_loop_intelligence_revision"),
     )
     op.create_index("ix_open_loop_intelligence_revision_loop", "open_loop_intelligence_revisions", ["person_id", "loop_id", "created_at"])
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION reject_open_loop_intelligence_revision_mutation()
+        RETURNS trigger AS $
+        BEGIN
+            RAISE EXCEPTION 'Open Loop intelligence revisions are append-only';
+        END;
+        $ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_open_loop_intelligence_revisions_immutable
+        BEFORE UPDATE OR DELETE ON open_loop_intelligence_revisions
+        FOR EACH ROW EXECUTE FUNCTION reject_open_loop_intelligence_revision_mutation()
+    """))
     for table in ("open_loop_intelligence", "open_loop_intelligence_revisions"):
         bind.execute(sa.text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
         bind.execute(sa.text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
@@ -59,5 +72,7 @@ def downgrade():
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
         raise RuntimeError("Task/context/expectation intelligence requires PostgreSQL.")
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_open_loop_intelligence_revisions_immutable ON open_loop_intelligence_revisions"))
+    bind.execute(sa.text("DROP FUNCTION IF EXISTS reject_open_loop_intelligence_revision_mutation()"))
     op.drop_table("open_loop_intelligence_revisions")
     op.drop_table("open_loop_intelligence")
