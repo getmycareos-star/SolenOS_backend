@@ -82,6 +82,7 @@ CONTEXT_SOURCE_TYPES = {
     "capture_analysis": CaptureAnalysis,
 }
 CONTEXT_SOURCE_TERMINAL_STATES = {
+    "care_event": {"deleted", "retracted", "superseded", "historical"},
     "care_assertion": {"rejected", "superseded", "retracted", "withdrawn", "historical"},
     "appointment": {"cancelled", "deleted", "superseded"},
     "appointment_workspace": {"deleted", "superseded"},
@@ -102,9 +103,11 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "recorded_at": _iso(row.uploaded_at), "origin_channel": row.origin_channel,
         }
     if source_type == "care_event":
+        lifecycle = str(row.status or "recorded").casefold()
         return {
-            "type": source_type, "id": source_id, "availability": "available",
-            "status": row.status, "label": row.title, "event_type": row.event_type,
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "label": row.title, "event_type": row.event_type,
             "occurred_at": _iso(row.occurred_at), "recorded_at": _iso(row.recorded_at),
             "evidence_ids": row.evidence_ids or [],
         }
