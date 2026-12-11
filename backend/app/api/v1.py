@@ -16,6 +16,7 @@ from app.core.care_taxonomy import QUICK_CHECK_IN_CARE_AREAS, QUICK_CHECK_IN_COM
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.daily_capture_status import daily_capture_extraction_status
 from app.api.registered_actions import router as registered_actions_router
+from app.api.plugins import router as plugins_router
 from app.services.qwen_gateway import extract_review_candidates
 from app.services.capture_review import (
     persist_capture_analysis,
@@ -164,6 +165,7 @@ from app.services.temporal_intelligence import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+router.include_router(plugins_router)
 
 
 def _require_session_scope(request: Request, db: Session, person_id: str, caregiver_id: Optional[str] = None) -> AnonymousSession:
