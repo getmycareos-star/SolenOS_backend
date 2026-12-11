@@ -1,0 +1,114 @@
+"""Shared task/context/expectation contract creation and projection helpers.
+
+This service is intentionally deterministic. It never infers a clinical target or
+creates a responsibility from an observation; callers must already be creating
+an explicit Open Loop responsibility.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
+
+
+def seed_task_context_contract(
+    db: Session,
+    *,
+    loop: OpenLoopRecord,
+    caregiver_id: str,
+    context_refs: list[dict[str, str]],
+    expectations: list[dict[str, Any]],
+    context_note: str,
+    change_reason: str,
+    owner_caregiver_id: str | None = None,
+    due_at: datetime | None = None,
+) -> OpenLoopIntelligence:
+    """Create revision 1 for a newly accepted responsibility in the caller transaction.
+
+    Existing caregiver-authored plans are never overwritten by source synchronizers.
+    """
+    existing = db.query(OpenLoopIntelligence).filter(
+        OpenLoopIntelligence.person_id == loop.person_id,
+        OpenLoopIntelligence.loop_id == loop.id,
+    ).with_for_update().first()
+    if existing is not None:
+        return existing
+    normalized_refs = []
+    seen = set()
+    for ref in context_refs:
+        if not isinstance(ref, dict):
+            continue
+        source_type = str(ref.get("type") or "").strip()
+        source_id = str(ref.get("id") or "").strip()
+        if source_type and source_id and (source_type, source_id) not in seen:
+            seen.add((source_type, source_id))
+            normalized_refs.append({"type": source_type, "id": source_id})
+    normalized_expectations = []
+    for item in expectations:
+        if not isinstance(item, dict):
+            continue
+        normalized_expectations.append({
+            "id": str(item["id"]),
+            "outcome": str(item["outcome"]),
+            "acceptance_criteria": [
+                str(value) for value in item.get("acceptance_criteria", [])
+                if isinstance(value, str) and value.strip()
+            ],
+            "status": "pending",
+            "evidence_ids": [],
+            "rationale": None,
+        })
+    if not normalized_expectations:
+        raise ValueError("An explicitly created responsibility requires at least one intended outcome.")
+    now = datetime.now(timezone.utc)
+    row = OpenLoopIntelligence(
+        person_id=loop.person_id,
+        loop_id=loop.id,
+        caregiver_id=caregiver_id,
+        task_statement=str(loop.title or "").strip(),
+        context_note=context_note.strip()[:8000] or None,
+        context_refs=normalized_refs,
+        expectations=normalized_expectations,
+        owner_caregiver_id=owner_caregiver_id,
+        due_at=due_at,
+        revision=1,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.flush()
+    db.add(OpenLoopIntelligenceRevision(
+        person_id=loop.person_id,
+        loop_id=loop.id,
+        intelligence_id=row.id,
+        caregiver_id=caregiver_id,
+        revision=1,
+        change_reason=change_reason[:1000],
+        snapshot={
+            "task_statement": row.task_statement,
+            "context_note": row.context_note,
+            "context_refs": normalized_refs,
+            "expectations": normalized_expectations,
+            "owner_caregiver_id": owner_caregiver_id,
+            "due_at": due_at.isoformat() if due_at else None,
+            "revision": 1,
+        },
+        created_at=now,
+    ))
+    db.flush()
+    return row
+
+
+def evidence_context_refs(items: list[dict[str, Any]] | None) -> list[dict[str, str]]:
+    refs = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        evidence_id = item.get("evidence_id")
+        if isinstance(evidence_id, str) and evidence_id.strip():
+            refs.append({"type": "evidence", "id": evidence_id.strip()})
+    return refs
