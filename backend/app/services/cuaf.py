@@ -543,7 +543,7 @@ def _verify_caregiver_authored_result(
 ) -> dict[str, Any]:
     """Verify persisted effects; caller-provided result fields are never proof."""
     db.flush()
-    if operation == "lcr.assertion.create":
+    if operation in {"lcr.assertion.create", "document.candidate.accept"}:
         assertion_id = result.get("assertion_id")
         if not isinstance(assertion_id, str) or not assertion_id:
             raise ValueError("CUAF assertion receipt is missing its persisted assertion identifier")
@@ -614,6 +614,14 @@ def _verify_caregiver_authored_result(
     raise ValueError("No persisted-outcome verifier is registered for this CUAF operation")
 
 
+def _discard_unused_assertion_permit(db: Session, proposal_id: str) -> None:
+    """A reused assertion may require no write; never leave its unused permit live."""
+    db.info["cuaf_authorized_actions"] = [
+        permit for permit in (db.info.get("cuaf_authorized_actions") or [])
+        if permit.get("proposal_id") != proposal_id
+    ]
+
+
 def record_caregiver_authored_operation(
     db: Session, *, person_id: str, caregiver_id: str, channel: str,
     intent: str, operation: str, source_text: str,
@@ -651,6 +659,7 @@ def record_caregiver_authored_operation(
                 idempotency_key="cuaf-execution:" + idempotency_key,
                 handler=lambda approved_payload: _verify_caregiver_authored_result(db, operation=operation, person_id=person_id, payload=approved_payload, result=result or {}),
             )
+            _discard_unused_assertion_permit(db, existing.id)
         return {"proposal": existing, "authorization": authorization, "execution": execution}
 
     if not source_text.strip():
@@ -710,8 +719,9 @@ def record_caregiver_authored_operation(
             db, proposal=proposal, authorization=authorization,
             person_id=person_id, caregiver_id=caregiver_id,
             idempotency_key="cuaf-execution:" + idempotency_key,
-            handler=lambda _payload: {**(result or {}), "verified": True},
+            handler=lambda approved_payload: _verify_caregiver_authored_result(db, operation=operation, person_id=person_id, payload=approved_payload, result=result or {}),
         )
+        _discard_unused_assertion_permit(db, proposal.id)
     audit(
         db, person_id=person_id, caregiver_id=caregiver_id,
         interaction_id=interaction.id, proposal_id=proposal.id,
