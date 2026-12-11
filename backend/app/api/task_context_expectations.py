@@ -8,11 +8,11 @@ from app.core.database import get_db
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.care import Evidence, CareEvent
-from app.models.care_continuity import CareAssertion
+from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord
 from app.models.capture_analysis import CaptureAnalysis
-from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.api.open_loops import _scope
@@ -208,7 +208,8 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
         "configured": True,
         **_snapshot(row),
         "context_sources": _current_context_sources(db, person_id, row.context_refs or []),
-        "evaluation": evaluate_expectations(row),
+        "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
+        "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
     }
 
 
@@ -279,24 +280,76 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
         "saved": True,
         **_snapshot(row),
         "context_sources": _current_context_sources(db, person_id, row.context_refs or []),
-        "evaluation": evaluate_expectations(row),
+        "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
+        "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
     }
 
 
-def evaluate_expectations(row: OpenLoopIntelligence):
+
+
+def _supporting_evidence_state(db: Session, person_id: str, expectations: list[dict]) -> list[dict]:
+    ids = sorted({
+        str(evidence_id)
+        for item in expectations
+        if isinstance(item, dict)
+        for evidence_id in (item.get("evidence_ids") or [])
+        if evidence_id
+    })
+    if not ids:
+        return []
+    rows = db.query(Evidence).filter(
+        Evidence.person_id == str(person_id), Evidence.id.in_(ids)
+    ).all()
+    by_id = {str(row.id): row for row in rows}
+    reviews = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == str(person_id),
+        EvidenceReviewRecord.evidence_id.in_(ids),
+        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+    ).all()
+    blocked = blocked_by_latest_source_reviews(reviews, ids)
+    result = []
+    for evidence_id in ids:
+        row = by_id.get(evidence_id)
+        lifecycle = str(getattr(row, "evidence_status", None) or "active").casefold() if row else None
+        state = (
+            "missing" if row is None
+            else "retired" if lifecycle in RETIRED_EVIDENCE_STATUSES
+            else "review_blocked" if evidence_id in blocked
+            else "available"
+        )
+        result.append({
+            "evidence_id": evidence_id, "availability": state,
+            "evidence_status": lifecycle,
+            "epistemic_status": getattr(row, "epistemic_status", None) if row else None,
+            "source_type": getattr(row, "source_type", None) if row else None,
+            "occurred_at": _iso(getattr(row, "occurred_at", None)) if row else None,
+            "recorded_at": _iso(getattr(row, "uploaded_at", None)) if row else None,
+        })
+    return result
+
+def evaluate_expectations(row: OpenLoopIntelligence, supporting_sources: list[dict] | None = None):
     expectations = row.expectations or []
-    satisfied = [item for item in expectations if item.get("status") == "satisfied" and item.get("evidence_ids")]
-    unresolved = [item for item in expectations if item.get("status") not in {"not_applicable", "satisfied"}]
-    not_applicable = [item for item in expectations if item.get("status") == "not_applicable"]
-    supported = bool(satisfied) and not unresolved
+    source_state = {item["evidence_id"]: item["availability"] for item in (supporting_sources or [])}
+    supported, unresolved, not_applicable = [], [], []
+    for item in expectations:
+        if item.get("status") == "not_applicable":
+            not_applicable.append(item)
+        elif item.get("status") != "satisfied":
+            unresolved.append(item)
+        elif not item.get("evidence_ids") or any(
+            source_state.get(str(value)) != "available" for value in item.get("evidence_ids", [])
+        ):
+            unresolved.append(item)
+        else:
+            supported.append(item)
+    proven = bool(supported) and not unresolved
     return {
-        "state": "outcome_supported" if supported else "expectations_revised" if not_applicable and not unresolved else "outcome_unresolved",
-        "total": len(expectations),
-        "satisfied": len(satisfied),
+        "state": "outcome_supported" if proven else "expectations_revised" if not_applicable and not unresolved else "outcome_unresolved",
+        "total": len(expectations), "satisfied": len(supported),
         "not_applicable": len(not_applicable),
         "unresolved_expectation_ids": [item.get("id") for item in unresolved],
-        "completion_is_proven": supported,
-        "rule": "A task action or caregiver status alone does not satisfy an expectation; each satisfied outcome requires persisted care-record evidence.",
+        "completion_is_proven": proven,
+        "rule": "Each satisfied expectation needs persisted, same-record evidence that remains active and is not blocked by the latest source review. Actions and status changes alone are progress, not proof.",
     }
 
 
