@@ -38,6 +38,15 @@ from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDeci
 from app.models.uncertainty import Contradiction, OpenQuestion
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop_intelligence import OpenLoopIntelligence
+from app.api.task_context_expectations import (
+    _snapshot as _task_context_snapshot,
+    _combined_context_refs,
+    _current_context_sources,
+    _supporting_evidence_state,
+    evaluate_expectations,
+    _responsibility_deviations,
+)
 from app.schemas.appointment_workspace import AppointmentWorkspaceCreate, AppointmentWorkspaceUpdate
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import (
@@ -907,7 +916,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             OpenLoopRecord.updated_at.desc(),
         ).limit(41).all()
         open_loops_has_more = len(fetched_open_loops) > 40
-        for loop in fetched_open_loops[:40]:
+        open_loop_models = fetched_open_loops[:40]
+        for loop in open_loop_models:
             open_loops.append({
                 "source_table": "open_loop_records",
                 "source_id": str(loop.id),
@@ -928,6 +938,38 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 "interpretation_limit": "This is an unresolved tracked item. A recorded owner or deadline is not proof that the person accepted the task or that it was completed.",
             })
         open_loop_source_status = "available" if open_loops else "empty"
+        loop_ids = [str(loop.id) for loop in open_loop_models]
+        intelligence_rows = db.query(OpenLoopIntelligence).filter(
+            OpenLoopIntelligence.person_id == person_id,
+            OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
+        ).all()
+        intelligence_by_loop = {row.loop_id: row for row in intelligence_rows}
+        loop_models_by_id = {str(loop.id): loop for loop in open_loop_models}
+        for item in open_loops:
+            loop = loop_models_by_id[item["source_id"]]
+            plan = intelligence_by_loop.get(item["source_id"])
+            context_refs = _combined_context_refs(
+                db, person_id, loop, plan.context_refs or [] if plan else [],
+            )
+            context_sources = _current_context_sources(db, person_id, context_refs)
+            supporting_sources = _supporting_evidence_state(
+                db, person_id, plan.expectations or [],
+            ) if plan else []
+            evaluation = evaluate_expectations(plan, supporting_sources) if plan else {
+                "state": "not_defined", "completion_is_proven": False,
+                "rule": "The intended outcome and its success conditions have not yet been defined.",
+            }
+            item["task_context"] = {
+                "configured": plan is not None,
+                "plan": _task_context_snapshot(plan) if plan else None,
+                "context_refs": context_refs,
+                "context_sources": context_sources,
+                "supporting_sources": supporting_sources,
+                "evaluation": evaluation,
+                "deviations": _responsibility_deviations(
+                    loop, plan, context_sources, supporting_sources, evaluation, datetime.now(timezone.utc),
+                ),
+            }
     except Exception:
         db.rollback()
         open_loops = []
