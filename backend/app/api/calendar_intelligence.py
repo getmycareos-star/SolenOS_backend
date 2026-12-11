@@ -515,6 +515,61 @@ def confirm_event_understanding(event_id: str, payload: UnderstandingInput, requ
             "classification": row.classification, "lcr_changed": False}
 
 
+@router.post("/events/{event_id}/create-appointment", status_code=201)
+def create_appointment_from_calendar_event(event_id: str, request: Request, db: Session = Depends(get_db)):
+    """Create an appointment only after caregiver-confirmed understanding and an explicit write action."""
+    person, caregiver = _identity(request, db, "correct_records")
+    row = db.query(ExternalCalendarEvent).filter_by(
+        id=event_id, person_id=person, caregiver_id=caregiver,
+    ).with_for_update().first()
+    if row is None:
+        raise HTTPException(404, "Calendar event not found.")
+    if row.deleted_at is not None or row.event_status == "cancelled":
+        raise HTTPException(409, "This calendar event was cancelled or removed.")
+    if row.understanding_status not in ("confirmed", "corrected") or row.classification not in _CARE_CATEGORIES:
+        raise HTTPException(409, "Confirm that this event is about care before adding it as an appointment.")
+    _require_calendar_grant(db, person, caregiver, row.calendar_id)
+    if row.appointment_id:
+        raise HTTPException(409, "This calendar event is already linked to a SolenOS appointment.")
+    if row.start_at is None:
+        raise HTTPException(422, "This event has no specific start time. Add the appointment manually so its date and time can be recorded accurately.")
+    try:
+        normalized = json.loads(_dec(row.normalized_ciphertext))
+    except (ValueError, TypeError):
+        raise HTTPException(503, "The saved calendar event details could not be opened securely.") from None
+    title = str(normalized.get("title") or "Care appointment").strip()[:255] or "Care appointment"
+    location = str(normalized.get("location") or "").strip()[:500] or None
+    appointment = Appointment(
+        person_id=person,
+        title=title,
+        scheduled_at=row.start_at,
+        scheduled_at_timezone=row.event_timezone,
+        location=location,
+        status="scheduled",
+        time_provenance="google_calendar_external_unverified",
+        location_provenance="google_calendar_external_unverified" if location else None,
+        preparation_notes="Created from a caregiver-confirmed Google Calendar event. Calendar details remain externally supplied and unverified.",
+        evidence_ids=[],
+        created_by_caregiver_id=caregiver,
+    )
+    db.add(appointment)
+    db.flush()
+    row.appointment_id = appointment.id
+    db.add(row)
+    _audit(db, person, caregiver, "plugin.calendar.appointment_created", "success", {
+        "event_id": row.id, "appointment_id": appointment.id,
+        "classification": row.caregiver_confirmed_category or row.classification,
+        "authorization": "caregiver_initiated_explicit_action",
+        "lcr_assertions_created": 0,
+    })
+    db.commit()
+    return {
+        "created": True, "appointment_id": appointment.id, "title": appointment.title,
+        "scheduled_at": appointment.scheduled_at.isoformat(),
+        "lcr_assertions_created": 0,
+    }
+
+
 @router.post("/events/{event_id}/link-appointment")
 def link_event_to_appointment(event_id: str, payload: AppointmentLinkInput, request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db, "correct_records")
