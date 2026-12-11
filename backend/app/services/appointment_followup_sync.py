@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.care import Evidence
 
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
+from app.services.task_context_engine import seed_task_context_contract, evidence_context_refs
 
 SOURCE_TYPE = "appointment_workspace_follow_up"
 
@@ -490,6 +491,28 @@ def sync_appointment_followups(
                 event_type="created_from_appointment_follow_up", before_state=None,
                 after_state=_snapshot(loop), evidence=evidence, actor="solenos_reconciliation",
             ))
+            seed_task_context_contract(
+                db, loop=loop, caregiver_id=caregiver_id,
+                context_refs=[
+                    {"type": "appointment_workspace", "id": workspace_id},
+                    *([{"type": "appointment", "id": appointment_id}] if appointment_id else []),
+                    *evidence_context_refs(evidence),
+                ],
+                context_note=(
+                    "This responsibility was explicitly recorded in an appointment workspace. "
+                    "The saved follow-up is not proof that an appointment was booked or that the action was completed."
+                ),
+                expectations=[{
+                    "id": "follow-up-outcome",
+                    "outcome": "The recorded follow-up is addressed and its actual outcome is saved.",
+                    "acceptance_criteria": [
+                        "The action taken and its outcome are recorded in the care record.",
+                        "The outcome is supported by a saved source, or the caregiver records why the action no longer applies.",
+                    ],
+                }],
+                change_reason="Initial task and outcome contract inherited from an explicitly saved appointment follow-up.",
+                due_at=due_at,
+            )
             created += 1
             continue
 
@@ -564,6 +587,28 @@ def sync_appointment_followups(
             event_type="source_reconciled", before_state=before,
             after_state=_snapshot(loop), evidence=evidence, actor="solenos_reconciliation",
         ))
+        seed_task_context_contract(
+            db, loop=loop, caregiver_id=caregiver_id,
+            context_refs=[
+                {"type": "appointment_workspace", "id": workspace_id},
+                *([{"type": "appointment", "id": appointment_id}] if appointment_id else []),
+                *evidence_context_refs(evidence),
+            ],
+            context_note=(
+                "This responsibility was explicitly recorded in an appointment workspace. "
+                "The saved follow-up is not proof that an appointment was booked or that the action was completed."
+            ),
+            expectations=[{
+                "id": "follow-up-outcome",
+                "outcome": "The recorded follow-up is addressed and its actual outcome is saved.",
+                "acceptance_criteria": [
+                    "The action taken and its outcome are recorded in the care record.",
+                    "The outcome is supported by a saved source, or the caregiver records why the action no longer applies.",
+                ],
+            }],
+            change_reason="Initial task and outcome contract inherited from an explicitly saved appointment follow-up.",
+            due_at=due_at,
+        )
         updated += 1
 
     prior_loops = db.query(OpenLoopRecord).filter(
