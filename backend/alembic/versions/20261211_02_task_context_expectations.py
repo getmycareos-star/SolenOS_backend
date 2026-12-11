@@ -47,11 +47,11 @@ def upgrade():
     op.create_index("ix_open_loop_intelligence_revision_loop", "open_loop_intelligence_revisions", ["person_id", "loop_id", "created_at"])
     bind.execute(sa.text("""
         CREATE OR REPLACE FUNCTION reject_open_loop_intelligence_revision_mutation()
-        RETURNS trigger AS $
+        RETURNS trigger AS $$
         BEGIN
             RAISE EXCEPTION 'Open Loop intelligence revisions are append-only';
         END;
-        $ LANGUAGE plpgsql
+        $$ LANGUAGE plpgsql
     """))
     bind.execute(sa.text("""
         CREATE TRIGGER trg_open_loop_intelligence_revisions_immutable
