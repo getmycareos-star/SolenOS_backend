@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     secret_key: str = ""
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    google_oauth_redirect_uri: str = ""
+    plugin_token_encryption_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
