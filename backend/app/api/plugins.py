@@ -164,7 +164,7 @@ async def oauth_callback(payload: OAuthCallback, request: Request, db: Session =
 async def calendars(request: Request, db: Session = Depends(get_db)):
     person, caregiver=_identity(request,db); row=_connection(db,person,caregiver)
     data=await _google_get(f"{GOOGLE_API}/users/me/calendarList",await _token(db,row),{"maxResults":250}); db.commit()
-    return {"calendars":[{"id":str(x["id"])[:240],"name":str(x.get("summary") or "Calendar")[:200],"primary":x.get("primary") is True,"access_role":str(x.get("accessRole") or "unknown")} for x in data.get("items",[]) if isinstance(x,dict) and x.get("id")]}
+    return {"calendars":[{"id":str(x["id"])[:240],"name":str(x.get("summary") or "Calendar")[:200],"primary":x.get("primary") is True,"access_role":str(x.get("accessRole"))} for x in data.get("items",[]) if isinstance(x,dict) and x.get("id") and x.get("accessRole") in {"owner","writer","reader"}]}
 
 @router.post("/google/calendars/{calendar_id}/permission")
 async def grant_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
