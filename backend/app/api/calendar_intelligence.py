@@ -367,7 +367,7 @@ def list_linkable_appointments(request: Request, db: Session = Depends(get_db)):
 def list_appointment_calendar_events(appointment_id: str, request: Request, db: Session = Depends(get_db)):
     """Return only caregiver-linked external events whose calendar grants remain active."""
     person, caregiver = _identity(request, db)
-    appointment = db.query(Appointment.id).filter_by(id=appointment_id, person_id=person).first()
+    appointment = db.query(Appointment).filter_by(id=appointment_id, person_id=person).first()
     if appointment is None:
         raise HTTPException(404, "The care appointment was not found.")
     rows = db.query(ExternalCalendarEvent).filter_by(
@@ -385,6 +385,14 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
             raise
         except (ValueError, TypeError):
             continue
+        event_start = row.start_at
+        schedule_mismatch = False
+        if appointment.scheduled_at and event_start:
+            schedule_mismatch = abs((event_start - appointment.scheduled_at).total_seconds()) > 900
+        elif appointment.scheduled_at and isinstance(normalized.get("start"), dict):
+            all_day_date = normalized["start"].get("date")
+            if all_day_date:
+                schedule_mismatch = appointment.scheduled_at.date().isoformat() != all_day_date
         items.append({
             "id": row.id,
             "title": normalized.get("title", "Calendar event"),
@@ -395,6 +403,7 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
             "understanding_status": row.understanding_status,
             "source": "Google Calendar",
             "verification": "external_unverified",
+            "schedule_mismatch": schedule_mismatch,
         })
     return {"events": items, "lcr_assertions_created": 0}
 
