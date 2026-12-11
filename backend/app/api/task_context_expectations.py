@@ -239,6 +239,24 @@ def _combined_context_refs(db: Session, person_id: str, loop: OpenLoopRecord, sa
 
 
 def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
+    valid = []
+    ids_by_type: dict[str, set[str]] = {}
+    for ref in refs:
+        if not isinstance(ref, dict):
+            continue
+        source_type = ref.get("type")
+        source_id = str(ref.get("id") or "").strip()
+        if isinstance(source_type, str) and source_type in CONTEXT_SOURCE_TYPES and source_id:
+            valid.append((source_type, source_id))
+            ids_by_type.setdefault(source_type, set()).add(source_id)
+    rows_by_type: dict[str, dict[str, Any]] = {}
+    for source_type, source_ids in ids_by_type.items():
+        model = CONTEXT_SOURCE_TYPES[source_type]
+        rows = db.query(model).filter(
+            model.person_id == str(person_id), model.id.in_(sorted(source_ids)),
+        ).all()
+        rows_by_type[source_type] = {str(row.id): row for row in rows}
+
     result = []
     for ref in refs:
         if not isinstance(ref, dict):
@@ -249,10 +267,7 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
         if not isinstance(source_type, str) or source_type not in CONTEXT_SOURCE_TYPES or not source_id:
             result.append({"type": str(source_type or "unknown")[:80], "id": source_id or None, "availability": "invalid_reference"})
             continue
-        model = CONTEXT_SOURCE_TYPES[source_type]
-        row = db.query(model).filter(
-            model.person_id == str(person_id), model.id == source_id,
-        ).first()
+        row = rows_by_type.get(source_type, {}).get(source_id)
         result.append(_source_projection(source_type, row, source_id))
     return result
 
