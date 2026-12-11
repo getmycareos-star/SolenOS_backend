@@ -849,6 +849,23 @@ def _verify_caregiver_authored_result(
             raise ValueError("The persisted appointment workspace revision does not match the approved revision")
         return {"verified": True, "workspace_id": workspace.id, "revision_id": revision.id}
 
+    if operation == "calendar.event.link":
+        event_id = result.get("event_id")
+        appointment_id = payload.get("appointment_id")
+        if not isinstance(event_id, str) or not event_id or not isinstance(appointment_id, str) or not appointment_id:
+            raise ValueError("CUAF calendar link receipt must identify the event and appointment")
+        from app.models.calendar_intelligence import ExternalCalendarEvent
+        event = db.query(ExternalCalendarEvent).filter(
+            ExternalCalendarEvent.id == event_id,
+            ExternalCalendarEvent.person_id == person_id,
+            ExternalCalendarEvent.caregiver_id == caregiver_id,
+        ).one_or_none()
+        if event is None or str(event.appointment_id) != appointment_id:
+            raise ValueError("The calendar event was not linked to the approved appointment")
+        if payload.get("source_hash") and event.source_hash != payload["source_hash"]:
+            raise ValueError("The calendar event source changed before the approved link was verified")
+        return {"verified": True, "event_id": event.id, "appointment_id": appointment_id}
+
     raise ValueError("No persisted-outcome verifier is registered for this CUAF operation")
 
 
