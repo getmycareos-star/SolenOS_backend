@@ -185,9 +185,18 @@ def open_loop_context_refs(
         appointment_id = item.get("appointment_id")
         if isinstance(appointment_id, str) and appointment_id.strip():
             refs.append({"type": "appointment", "id": appointment_id.strip()})
-        analysis_id = item.get("analysis_id")
+        analysis_id = item.get("analysis_id") or item.get("document_analysis_id")
         if isinstance(analysis_id, str) and analysis_id.strip():
             refs.append({"type": "capture_analysis", "id": analysis_id.strip()})
+        event_id = item.get("event_id") or item.get("care_event_id")
+        if isinstance(event_id, str) and event_id.strip():
+            refs.append({"type": "care_event", "id": event_id.strip()})
+        assertion_id = item.get("assertion_id") or item.get("care_assertion_id")
+        if isinstance(assertion_id, str) and assertion_id.strip():
+            refs.append({"type": "care_assertion", "id": assertion_id.strip()})
+        workspace_id = item.get("workspace_id")
+        if isinstance(workspace_id, str) and workspace_id.strip():
+            refs.append({"type": "appointment_workspace", "id": workspace_id.strip()})
     unique = {}
     for ref in refs:
         unique[(ref["type"], ref["id"])] = ref
