@@ -42,7 +42,7 @@ For planned key rotation, set the new key as `PLUGIN_TOKEN_ENCRYPTION_KEY` and p
 - OAuth state is random, hashed at rest, single-use, short-lived and PostgreSQL row-level scoped.
 - Provider access and refresh tokens are encrypted at rest using the configured Fernet key.
 - Calendar event reads require a separate CUAF permission for the selected calendar. That grant expires after 90 days and can be revoked independently.
-- Disconnecting clears locally stored credentials, sync checkpoints and locally retained calendar event/version content, and revokes all calendar grants. Revoking one calendar also deletes that calendar's retained event data. Google's token-revocation endpoint is called best-effort; local revocation is authoritative.
+- Disconnecting clears locally stored credentials, sync checkpoints and locally retained calendar event/version content, and revokes all calendar grants. Revoking one calendar also deletes that calendar's retained event data. Expired 90-day grants are marked expired and their local calendar content is purged when the caregiver next opens Connected Apps. Google's token-revocation endpoint is called best-effort; local revocation is authoritative.
 - Event payloads and normalized event details are encrypted before PostgreSQL persistence. Only bounded classification metadata and scheduling fields remain queryable for indexing.
 - Calendar event data is external and unverified. Caregiver confirmation records understanding but does not create an LCR assertion. Linking a confirmed event to an existing SolenOS appointment is a separate caregiver-initiated action. No plugin endpoint automatically writes LCR assertions.
 - The public marketplace and third-party plugin installation are not enabled.
