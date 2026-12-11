@@ -187,13 +187,13 @@ def upgrade():
                 END IF;
                 IF payload_json ? 'evidence_ids'
                    AND NOT (
-                       to_jsonb(NEW.evidence_ids) @> payload_json->'evidence_ids'
-                       AND payload_json->'evidence_ids' @> to_jsonb(NEW.evidence_ids)
+                       COALESCE(NEW.evidence_ids, '[]')::jsonb @> payload_json->'evidence_ids'
+                       AND payload_json->'evidence_ids' @> COALESCE(NEW.evidence_ids, '[]')::jsonb
                    ) THEN
                     RAISE EXCEPTION 'The assertion evidence set differs from the approved CUAF payload';
                 END IF;
                 IF payload_json ? 'source_evidence_id'
-                   AND NOT (to_jsonb(NEW.evidence_ids) @> jsonb_build_array(payload_json->>'source_evidence_id')) THEN
+                   AND NOT (COALESCE(NEW.evidence_ids, '[]')::jsonb @> jsonb_build_array(payload_json->>'source_evidence_id')) THEN
                     RAISE EXCEPTION 'The assertion is missing the approved source evidence';
                 END IF;
             ELSIF TG_OP = 'UPDATE' THEN
