@@ -1405,6 +1405,16 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
                     status_code=409,
                     detail="A source supporting this outcome is no longer available. Review the current care record before closing.",
                 )
+            supporting_reviews = db.query(EvidenceReviewRecord).filter(
+                EvidenceReviewRecord.person_id == person_id,
+                EvidenceReviewRecord.evidence_id.in_(evidence_ids),
+                EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+            ).all()
+            if blocked_by_latest_source_reviews(supporting_reviews, evidence_ids):
+                raise HTTPException(
+                    status_code=409,
+                    detail="A source supporting this outcome has an adverse latest review. Replace it with current supporting evidence before closing.",
+                )
     blockers = db.query(OpenLoopDependency).filter(
         OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None),
         OpenLoopDependency.mandatory.is_(True)).all()
