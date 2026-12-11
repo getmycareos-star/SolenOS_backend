@@ -849,6 +849,25 @@ def _verify_caregiver_authored_result(
             raise ValueError("The persisted appointment workspace revision does not match the approved revision")
         return {"verified": True, "workspace_id": workspace.id, "revision_id": revision.id}
 
+    if operation == "calendar.event.understand":
+        event_id = result.get("event_id")
+        if not isinstance(event_id, str) or not event_id:
+            raise ValueError("CUAF calendar understanding receipt must identify the event")
+        from app.models.calendar_intelligence import ExternalCalendarEvent
+        event = db.query(ExternalCalendarEvent).filter(
+            ExternalCalendarEvent.id == event_id,
+            ExternalCalendarEvent.person_id == person_id,
+            ExternalCalendarEvent.caregiver_id == caregiver_id,
+        ).one_or_none()
+        expected_status = payload.get("understanding_status")
+        if event is None or event.source_hash != payload.get("source_hash"):
+            raise ValueError("The calendar event changed before its understanding was verified")
+        if event.understanding_status != expected_status:
+            raise ValueError("The caregiver's calendar understanding was not persisted")
+        if (event.caregiver_confirmed_category or "") != str(payload.get("category") or ""):
+            raise ValueError("The caregiver-confirmed calendar category does not match the approved understanding")
+        return {"verified": True, "event_id": event.id, "understanding_status": event.understanding_status}
+
     if operation == "calendar.event.link":
         event_id = result.get("event_id")
         appointment_id = payload.get("appointment_id")
