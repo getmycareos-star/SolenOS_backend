@@ -1387,11 +1387,24 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
                 detail="The intended outcome is not yet supported by the saved care-record evidence. Review the outstanding expectations before closing this care matter.",
             )
         for expectation in supported:
+            evidence_ids = [str(value) for value in expectation.get("evidence_ids", [])]
             _validate_source_evidence_references(
                 db, person_id,
-                [{"evidence_id": evidence_id} for evidence_id in expectation.get("evidence_ids", [])],
+                [{"evidence_id": evidence_id} for evidence_id in evidence_ids],
                 required=True,
             )
+            supporting_rows = db.query(Evidence).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(evidence_ids),
+            ).all()
+            if any(
+                str(source.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+                for source in supporting_rows
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="A source supporting this outcome is no longer available. Review the current care record before closing.",
+                )
     blockers = db.query(OpenLoopDependency).filter(
         OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None),
         OpenLoopDependency.mandatory.is_(True)).all()
