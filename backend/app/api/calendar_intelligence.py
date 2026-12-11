@@ -362,6 +362,40 @@ def list_linkable_appointments(request: Request, db: Session = Depends(get_db)):
     } for row in rows]}
 
 
+@router.get("/appointments/{appointment_id}/external-events")
+def list_appointment_calendar_events(appointment_id: str, request: Request, db: Session = Depends(get_db)):
+    """Return only caregiver-linked external events whose calendar grants remain active."""
+    person, caregiver = _identity(request, db)
+    appointment = db.query(Appointment.id).filter_by(id=appointment_id, person_id=person).first()
+    if appointment is None:
+        raise HTTPException(404, "The care appointment was not found.")
+    rows = db.query(ExternalCalendarEvent).filter_by(
+        person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+        appointment_id=appointment_id,
+    ).filter(ExternalCalendarEvent.deleted_at.is_(None)).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).all()
+    items = []
+    for row in rows:
+        try:
+            _require_calendar_grant(db, person, caregiver, row.calendar_id)
+            normalized = json.loads(_dec(row.normalized_ciphertext))
+        except HTTPException:
+            continue
+        except (ValueError, TypeError):
+            continue
+        items.append({
+            "id": row.id,
+            "title": normalized.get("title", "Calendar event"),
+            "start": normalized.get("start", {}),
+            "end": normalized.get("end", {}),
+            "location": normalized.get("location", ""),
+            "classification": row.caregiver_confirmed_category or row.classification,
+            "understanding_status": row.understanding_status,
+            "source": "Google Calendar",
+            "verification": "external_unverified",
+        })
+    return {"events": items, "lcr_assertions_created": 0}
+
+
 @router.post("/events/{event_id}/understanding")
 def confirm_event_understanding(event_id: str, payload: UnderstandingInput, request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db)
@@ -405,6 +439,7 @@ def link_event_to_appointment(event_id: str, payload: AppointmentLinkInput, requ
         raise HTTPException(404, "Calendar event not found.")
     if row.deleted_at is not None or row.understanding_status not in ("confirmed", "corrected"):
         raise HTTPException(409, "Confirm what this event represents before linking it to a care appointment.")
+    _require_calendar_grant(db, person, caregiver, row.calendar_id)
     if row.classification not in _CARE_CATEGORIES:
         raise HTTPException(422, "Only a caregiver-confirmed care-related event can be linked.")
     appointment = db.query(Appointment).filter_by(id=payload.appointment_id, person_id=person).with_for_update().first()
