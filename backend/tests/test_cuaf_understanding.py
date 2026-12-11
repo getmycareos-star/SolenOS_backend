@@ -91,3 +91,41 @@ def test_understanding_model_failure_is_uncertain_not_confident(monkeypatch):
     assert ambiguities
     assert interpretation["interpretation_source"] == "verbatim_fallback_after_interpretation_failure"
     assert "could not confidently interpret" in interpretation["summary"].casefold()
+
+
+def test_prepopulated_subject_id_does_not_bypass_explicit_subject_confirmation():
+    from types import SimpleNamespace
+    import pytest
+    from fastapi import HTTPException
+    from app.services.cuaf import confirm_understanding
+
+    interpretation = SimpleNamespace(
+        id="interpretation-1", interaction_id="interaction-1",
+        person_id="person-1", understanding_status="understood",
+        ambiguity_items=[], missing_context=[], conflicts=[],
+        revision=1,
+    )
+
+    class Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return interpretation
+
+    class FakeDB:
+        def query(self, model):
+            return Query()
+
+    interaction = SimpleNamespace(
+        id="interaction-1", person_id="person-1", caregiver_id="caregiver-1",
+        state="awaiting_understanding_confirmation",
+        current_interpretation_id="interpretation-1",
+        intent="save_as_care_note", subject_id="person-1",
+    )
+    with pytest.raises(HTTPException) as error:
+        confirm_understanding(
+            FakeDB(), interaction=interaction, person_id="person-1",
+            caregiver_id="caregiver-1", confirmed=True, subject_confirmed=False,
+        )
+    assert error.value.status_code == 409
