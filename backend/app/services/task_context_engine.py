@@ -36,6 +36,41 @@ def seed_task_context_contract(
         OpenLoopIntelligence.loop_id == loop.id,
     ).with_for_update().first()
     if existing is not None:
+        existing_refs = list(existing.context_refs or [])
+        existing_keys = {
+            (str(ref.get("type") or ""), str(ref.get("id") or ""))
+            for ref in existing_refs if isinstance(ref, dict)
+        }
+        additions = [
+            {"type": str(ref.get("type")), "id": str(ref.get("id"))}
+            for ref in context_refs
+            if isinstance(ref, dict)
+            and ref.get("type") and ref.get("id")
+            and (str(ref.get("type")), str(ref.get("id"))) not in existing_keys
+        ]
+        if additions:
+            existing.context_refs = existing_refs + additions
+            existing.revision += 1
+            existing.updated_at = datetime.now(timezone.utc)
+            db.add(OpenLoopIntelligenceRevision(
+                person_id=loop.person_id,
+                loop_id=loop.id,
+                intelligence_id=existing.id,
+                caregiver_id=caregiver_id,
+                revision=existing.revision,
+                change_reason="Additional source context was inherited from a later saved workflow revision.",
+                snapshot={
+                    "task_statement": existing.task_statement,
+                    "context_note": existing.context_note,
+                    "context_refs": existing.context_refs,
+                    "expectations": existing.expectations or [],
+                    "owner_caregiver_id": existing.owner_caregiver_id,
+                    "due_at": existing.due_at.isoformat() if existing.due_at else None,
+                    "revision": existing.revision,
+                },
+                created_at=existing.updated_at,
+            ))
+            db.flush()
         return existing
     normalized_refs = []
     seen = set()
