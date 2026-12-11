@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlencode
 from typing import Any
 import httpx
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -85,6 +85,17 @@ def _dec(v: str | None):
     except (ValueError, UnicodeEncodeError):
         pass
     raise HTTPException(503, "The saved connection cannot be opened securely.") from None
+
+def _rotate_ciphertext(value: str | None) -> str | None:
+    """Rewrap ciphertext with the active key while accepting the configured previous keyring."""
+    if not value:
+        return value
+    try:
+        rotated = MultiFernet(_fernet_keys()).rotate(value.encode("ascii"))
+        return rotated.decode("ascii")
+    except (InvalidToken, ValueError, UnicodeEncodeError):
+        raise HTTPException(503, "Encrypted integration data could not be rotated safely.") from None
+
 
 def _connection(db, person, caregiver):
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION, status="connected", revoked_at=None).first()
