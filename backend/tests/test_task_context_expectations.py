@@ -43,13 +43,15 @@ def _session(client, name):
     return body, {"Authorization": f"Bearer {body['access_token']}"} 
 
 
-def _loop(client, headers):
-    response = client.post("/api/v1/open-loops", headers=headers, json={
+def _loop(client, headers, **overrides):
+    payload = {
         "loop_type": "follow_up",
         "title": "Confirm the follow-up appointment",
         "description": "A follow-up was recommended; appointment status is not known.",
         "evidence": [{"kind": "caregiver_report", "text": "Follow-up was recommended."}],
-    })
+    }
+    payload.update(overrides)
+    response = client.post("/api/v1/open-loops", headers=headers, json=payload)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -271,3 +273,30 @@ def test_source_revision_inheritance_appends_context_without_overwriting_caregiv
         assert [row.revision for row in revisions] == [1, 2]
     finally:
         db.close()
+
+
+
+def test_unconfigured_responsibility_inherits_its_person_scoped_lcr_origin_context():
+    client = TestClient(app)
+    identity, headers = _session(client, "Care recipient")
+    db = TestSessionLocal()
+    try:
+        event = CareEvent(
+            person_id=identity["person"]["id"],
+            event_type="daily_care_observation",
+            title="Caregiver recorded a change",
+            description="A change was recorded during Daily Care.",
+            created_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        db.add(event)
+        db.commit()
+        db.refresh(event)
+        event_id = event.id
+    finally:
+        db.close()
+    loop = _loop(client, headers, source_type="care_event", source_id=event_id)
+    response = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["configured"] is False
+    assert {"type": "care_event", "id": event_id} in response.json()["context_refs"]
+    assert response.json()["context_sources"][0]["availability"] == "available"
