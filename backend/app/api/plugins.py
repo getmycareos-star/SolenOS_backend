@@ -54,15 +54,37 @@ def _settings():
         raise HTTPException(503, "Google Calendar is not configured yet.")
     return s
 
-def _fernet():
-    try: return Fernet(_settings().plugin_token_encryption_key.encode("ascii"))
-    except (ValueError, UnicodeEncodeError): raise HTTPException(503, "Secure integration storage is not configured.") from None
+def _fernet_keys():
+    settings = _settings()
+    raw_keys = [settings.plugin_token_encryption_key]
+    raw_keys.extend(
+        value.strip() for value in settings.plugin_token_encryption_previous_keys.split(",")
+        if value.strip()
+    )
+    try:
+        return [Fernet(value.encode("ascii")) for value in raw_keys]
+    except (ValueError, UnicodeEncodeError):
+        raise HTTPException(503, "Secure integration storage is not configured.") from None
 
-def _enc(v: str): return _fernet().encrypt(v.encode()).decode("ascii")
+def _fernet():
+    return _fernet_keys()[0]
+
+def _enc(v: str):
+    return _fernet().encrypt(v.encode()).decode("ascii")
+
 def _dec(v: str | None):
-    if not v: raise HTTPException(409, "Reconnect Google Calendar to continue.")
-    try: return _fernet().decrypt(v.encode("ascii")).decode()
-    except (InvalidToken, ValueError, UnicodeEncodeError): raise HTTPException(503, "The saved connection cannot be opened securely.") from None
+    if not v:
+        raise HTTPException(409, "Reconnect Google Calendar to continue.")
+    try:
+        ciphertext = v.encode("ascii")
+        for cipher in _fernet_keys():
+            try:
+                return cipher.decrypt(ciphertext).decode()
+            except InvalidToken:
+                continue
+    except (ValueError, UnicodeEncodeError):
+        pass
+    raise HTTPException(503, "The saved connection cannot be opened securely.") from None
 
 def _connection(db, person, caregiver):
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION, status="connected", revoked_at=None).first()
@@ -74,10 +96,16 @@ def _audit(db, person, caregiver, kind, outcome, details):
 
 async def _token(db, row):
     now = datetime.now(timezone.utc)
-    if row.token_expires_at and row.token_expires_at > now + timedelta(seconds=90): return _dec(row.access_token_ciphertext)
+    if row.token_expires_at and row.token_expires_at > now + timedelta(seconds=90):
+        access_token = _dec(row.access_token_ciphertext)
+        row.access_token_ciphertext = _enc(access_token)
+        db.add(row)
+        return access_token
     s = _settings()
+    refresh_token = _dec(row.refresh_token_ciphertext)
+    row.refresh_token_ciphertext = _enc(refresh_token)
     async with httpx.AsyncClient(timeout=20) as client:
-        r = await client.post(GOOGLE_TOKEN, data={"client_id":s.google_oauth_client_id,"client_secret":s.google_oauth_client_secret,"refresh_token":_dec(row.refresh_token_ciphertext),"grant_type":"refresh_token"})
+        r = await client.post(GOOGLE_TOKEN, data={"client_id":s.google_oauth_client_id,"client_secret":s.google_oauth_client_secret,"refresh_token":refresh_token,"grant_type":"refresh_token"})
     if r.status_code != 200:
         row.status, row.last_error_code = "reauth_required", "google_token_refresh_failed"
         db.add(row); db.commit()
