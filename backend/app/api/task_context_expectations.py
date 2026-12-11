@@ -79,6 +79,13 @@ class IntelligenceUpsert(BaseModel):
     def normalize_context_note(cls, value):
         return value.strip() or None if value is not None else None
 
+    @field_validator("due_at")
+    @classmethod
+    def require_aware_due_time(cls, value):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("Due dates must include a timezone.")
+        return value
+
 
 def _iso(value):
     return value.isoformat() if value else None
