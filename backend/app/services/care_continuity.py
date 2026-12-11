@@ -466,6 +466,21 @@ def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, inst
         "source_text", "source_label", "source_context", "event_time_text",
         "observed_at", "review_after_days", "withdrawn_at", "withdrawal_reason",
     }
+    # ORM-level guard for newly inserted assertions. The service-level
+    # create_assertion() check is not sufficient because other modules could
+    # instantiate CareAssertion directly and call Session.add().
+    for assertion in list(session.new):
+        if not isinstance(assertion, CareAssertion):
+            continue
+        permit = _consume_cuaf_assertion_permit(
+            session, person_id=str(assertion.person_id),
+            allowed_operations={"lcr.assertion.create", "lcr.assertion.correct"},
+        )
+        if permit is None:
+            raise HTTPException(
+                status_code=403,
+                detail="CUAF authorization is required before creating Living Care Record assertions.",
+            )
     for assertion in list(session.dirty):
         if not isinstance(assertion, CareAssertion) or str(assertion.id) in created_ids:
             continue
