@@ -276,6 +276,8 @@ def _responsibility_deviations(
         deviations.append({"kind": "outcome_contract_missing", "severity": "review", "detail": "The intended outcome and its success conditions have not yet been defined."})
     elif not evaluation.get("completion_is_proven"):
         deviations.append({"kind": "outcome_unresolved", "severity": "review", "detail": "At least one intended outcome remains unsupported or needs revision."})
+    else:
+        deviations.append({"kind": "caregiver_review_required", "severity": "review", "detail": "Evidence supports the intended outcomes; a caregiver must review this care matter before it is closed."})
     if loop.status == "waiting":
         deviations.append({"kind": "waiting_for_response", "severity": "operational", "detail": "A response is still outstanding."})
     elif loop.status == "deferred":
