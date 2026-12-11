@@ -745,6 +745,34 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             "notification_enqueued_at": now.isoformat(),
         },
     )
+    handoff_action_payload = {
+        "handoff_id": handoff.id,
+        "draft_id": approved_draft.id if approved_draft is not None else None,
+        "draft_revision": approved_draft.revision_number if approved_draft is not None else None,
+        "summary_content_sha256": (
+            approved_summary.get("content_sha256")
+            if isinstance(approved_summary, dict) else None
+        ),
+        "draft_approval_content_sha256": (
+            approved_draft.approval_content_sha256
+            if approved_draft is not None else None
+        ),
+        "recipient_caregiver_ids": sorted(str(item) for item in payload.recipient_caregiver_ids),
+        "scope": sorted(str(item) for item in payload.scope),
+        "expires_at": expires_at.isoformat() if expires_at else None,
+        "request_fingerprint": request_fingerprint,
+    }
+    handoff_action_key = "handoff-send:" + (request_id or str(handoff.id))
+    handoff_action_source = "Caregiver explicitly approved sending this handoff to the selected recipients."
+    # Persist the exact send authorization before creating the handoff,
+    # recipient grants or notifications.
+    record_caregiver_authored_operation(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        channel="handoffs", intent="send_care_handoff",
+        operation="handoff.send", source_text=handoff_action_source,
+        payload=handoff_action_payload, idempotency_key=handoff_action_key,
+        context_status="retrieved_partial", execute_now=False,
+    )
     db.add(handoff)
     db.flush()
     if approved_summary is not None:
@@ -781,29 +809,10 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
     governed_send = record_caregiver_authored_operation(
         db, person_id=person_id, caregiver_id=caregiver_id,
         channel="handoffs", intent="send_care_handoff",
-        operation="handoff.send",
-        source_text="Caregiver explicitly approved sending this handoff to the selected recipients.",
-        payload={
-            "handoff_id": handoff.id,
-            "draft_id": approved_draft.id if approved_draft is not None else None,
-            "draft_revision": approved_draft.revision_number if approved_draft is not None else None,
-            "summary_content_sha256": (
-                approved_summary.get("content_sha256")
-                if isinstance(approved_summary, dict) else None
-            ),
-            "draft_approval_content_sha256": (
-                approved_draft.approval_content_sha256
-                if approved_draft is not None else None
-            ),
-            "recipient_caregiver_ids": sorted(str(item) for item in payload.recipient_caregiver_ids),
-            "scope": sorted(str(item) for item in payload.scope),
-            "expires_at": expires_at.isoformat() if expires_at else None,
-            "request_fingerprint": request_fingerprint,
-        },
-        idempotency_key="handoff-send:" + (request_id or str(handoff.id)),
+        operation="handoff.send", source_text=handoff_action_source,
+        payload=handoff_action_payload, idempotency_key=handoff_action_key,
         result={"handoff_id": handoff.id},
-        context_status="retrieved_partial",
-        execute_now=True,
+        context_status="retrieved_partial", execute_now=True,
     )
     if not governed_send.get("execution") or governed_send["execution"].status != "verified":
         raise HTTPException(status_code=503, detail="CUAF could not verify that the approved handoff was persisted for the selected recipients.")
