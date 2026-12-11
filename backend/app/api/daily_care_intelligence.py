@@ -1255,6 +1255,10 @@ def review_daily_care_lcr_proposal(
         field = str(proposal.get("field") or "daily_care_observation")[:120]
         asserted_value = str(proposal.get("proposed_value") or "")[:4000]
         cuaf_daily_proposal_payload = {
+            "subject_id": person_id,
+            "subject_type": "person",
+            "assertion_kind": "caregiver_reviewed_daily_care",
+            "asserted_value": asserted_value,
             "analysis_id": analysis_id,
             "proposal_index": proposal_index,
             "source_ids": sorted(source_ids),
