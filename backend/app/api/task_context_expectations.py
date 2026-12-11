@@ -190,6 +190,14 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
             raise HTTPException(status_code=404, detail="One or more outcome evidence items are not in this care record.")
         if any(str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES for row in rows):
             raise HTTPException(status_code=409, detail="A retired source cannot support a completed care outcome.")
+        review_rows = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == str(person_id),
+            EvidenceReviewRecord.evidence_id.in_(sorted(supporting_ids)),
+            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+        ).all()
+        blocked_ids = blocked_by_latest_source_reviews(review_rows, supporting_ids)
+        if blocked_ids:
+            raise HTTPException(status_code=409, detail="A source with an adverse latest review cannot support a completed care outcome. Choose current supporting evidence or leave the outcome unresolved.")
 
 
 @router.get("/intelligence/board")
