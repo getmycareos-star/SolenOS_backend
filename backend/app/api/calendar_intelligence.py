@@ -68,7 +68,7 @@ def _classify(normalized: dict) -> dict:
         for field_name, value in fields:
             term = next((term for term in terms if term in value), None)
             if term:
-                matches.append({"category": category, "field": field_name, "matched_term": term})
+                matches.append({"category": category, "field": field_name, "evidence_type": "keyword_match"})
     distinct = {item["category"] for item in matches}
     if len(distinct) == 1:
         category = next(iter(distinct))
@@ -76,7 +76,7 @@ def _classify(normalized: dict) -> dict:
     if len(distinct) > 1:
         return {"category": "unknown", "confidence": "low", "evidence": matches[:8], "requires_clarification": True}
     if any(term in " ".join((title, description)) for term in _PERSONAL_TERMS):
-        return {"category": "personal", "confidence": "medium", "evidence": [{"field": "title_or_description", "matched_term": "personal_activity_term"}], "requires_clarification": False}
+        return {"category": "personal", "confidence": "medium", "evidence": [{"field": "title_or_description", "evidence_type": "personal_activity_keyword"}], "requires_clarification": False}
     return {"category": "unknown", "confidence": "low", "evidence": [], "requires_clarification": True}
 
 
@@ -317,7 +317,7 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
     for row in rows:
         try:
             normalized = json.loads(_dec(row.normalized_ciphertext))
-        except (ValueError, TypeError, HTTPException):
+        except (ValueError, TypeError):
             normalized = {"title": "Event details unavailable", "verification": "external_unverified"}
         items.append({
             "id": row.id, "external_event_id": row.external_event_id,
@@ -379,8 +379,10 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
         try:
             _require_calendar_grant(db, person, caregiver, row.calendar_id)
             normalized = json.loads(_dec(row.normalized_ciphertext))
-        except HTTPException:
-            continue
+        except HTTPException as exc:
+            if exc.status_code in (403, 404):
+                continue
+            raise
         except (ValueError, TypeError):
             continue
         items.append({
