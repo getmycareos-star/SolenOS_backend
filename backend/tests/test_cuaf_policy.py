@@ -69,3 +69,45 @@ def test_assertion_mutation_guard_covers_new_dirty_and_deleted_rows():
     assert "session.deleted" in guard
     assert "lcr.assertion.create" in guard
     assert "lcr.assertion.correct" in guard
+
+
+def test_standing_permission_cannot_be_replaced_by_explicit_action_approval():
+    from types import SimpleNamespace
+    import pytest
+    from fastapi import HTTPException
+    from app.services.cuaf import decide_action
+
+    proposal = SimpleNamespace(
+        person_id="person-1", caregiver_id="caregiver-1",
+        operation="calendar.read", status="awaiting_approval",
+    )
+    with pytest.raises(HTTPException) as error:
+        decide_action(
+            None, proposal=proposal, person_id="person-1",
+            caregiver_id="caregiver-1", decision="approved",
+            approved_payload_sha256="0" * 64,
+        )
+    assert error.value.status_code == 403
+
+
+def test_assertion_write_boundary_is_database_enforced_and_payload_bound():
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    migration = root / "alembic" / "versions" / "20261212_01_cuaf_assertion_database_guard.py"
+    source = migration.read_text(encoding="utf-8")
+    assert "CREATE TRIGGER trg_care_assertions_cuaf_authorization" in source
+    assert "NEW.cuaf_authorization_id" in source
+    assert "approved_payload_sha256" in source
+    assert "payload_json->>'asserted_value'" in source
+    assert "cuaf_assertion_write_receipts" in source
+    assert "Care assertions cannot be physically deleted" in source
+
+
+def test_assertion_authorization_id_is_persisted_as_provenance():
+    from pathlib import Path
+
+    source = (Path(__file__).parents[1] / "app" / "models" / "care_continuity.py").read_text(encoding="utf-8")
+    assert 'cuaf_authorization_id = Column(String(36), ForeignKey("cuaf_authorizations.id"' in source
+    service = (Path(__file__).parents[1] / "app" / "services" / "care_continuity.py").read_text(encoding="utf-8")
+    assert 'assertion.cuaf_authorization_id = str(permit["authorization_id"])' in service
