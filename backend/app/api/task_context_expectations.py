@@ -194,7 +194,12 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
     ))
     db.commit()
     db.refresh(row)
-    return {"saved": True, **_snapshot(row), "evaluation": evaluate_expectations(row)}
+    return {
+        "saved": True,
+        **_snapshot(row),
+        "context_sources": _current_context_sources(db, person_id, row.context_refs or []),
+        "evaluation": evaluate_expectations(row),
+    }
 
 
 def evaluate_expectations(row: OpenLoopIntelligence):
