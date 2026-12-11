@@ -333,6 +333,16 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         ],
         "order": ["updated_at", "created_at"],
     },
+    "open_loop_intelligence": {
+        "table": "open_loop_intelligence",
+        "required": False,
+        "fields": [
+            "id", "loop_id", "task_statement", "context_note", "context_refs",
+            "expectations", "owner_caregiver_id", "due_at", "revision",
+            "created_at", "updated_at",
+        ],
+        "order": ["updated_at", "created_at"],
+    },
     "information_gaps": {
         "table": "information_gaps",
         "required": False,
@@ -464,6 +474,7 @@ SEARCH_FIELDS = {
     "caregiver_perspectives": ["claim_type", "claim_content", "context"],
     "corrections": ["target_type", "original_text", "corrected_text", "reason"],
     "open_loop_records": ["loop_type", "title", "description", "status", "request_text", "recipient_label"],
+    "open_loop_intelligence": ["task_statement", "context_note", "context_refs", "expectations", "owner_caregiver_id", "due_at", "revision"],
     "appointments": [
         "title", "status", "location", "location_type", "provider", "healthcare_org",
         "preparation_notes", "travel_notes", "time_provenance", "location_provenance",
