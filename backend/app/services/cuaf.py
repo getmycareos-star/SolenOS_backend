@@ -1011,32 +1011,34 @@ def execute_approved_action(
     handler: Callable[[dict[str, Any]], dict[str, Any]],
 ) -> CuafExecutionRecord:
     """Execute only a registered server handler; caller owns the DB transaction."""
-    if proposal.person_id != person_id or proposal.caregiver_id != caregiver_id:
+    # Serialize first-time execution on the proposal row. Locking only a
+    # pre-existing receipt is insufficient because concurrent requests can
+    # both observe no receipt and invoke the handler before either inserts one.
+    locked_proposal = db.query(CuafActionProposal).filter(
+        CuafActionProposal.id == proposal.id,
+        CuafActionProposal.person_id == person_id,
+        CuafActionProposal.caregiver_id == caregiver_id,
+    ).populate_existing().with_for_update().first()
+    if locked_proposal is None:
         raise HTTPException(status_code=404, detail="Action proposal not found")
-    if (
-        authorization.proposal_id != proposal.id
-        or authorization.person_id != person_id
-        or authorization.caregiver_id != caregiver_id
-    ):
+
+    locked_authorization = db.query(CuafAuthorization).filter(
+        CuafAuthorization.id == authorization.id,
+        CuafAuthorization.proposal_id == locked_proposal.id,
+        CuafAuthorization.person_id == person_id,
+        CuafAuthorization.caregiver_id == caregiver_id,
+    ).populate_existing().with_for_update().first()
+    if locked_authorization is None:
         raise HTTPException(status_code=403, detail="Authorization does not belong to this action")
-    if proposal.status not in {"approved", "authorized_by_user_action"}:
-        raise HTTPException(status_code=409, detail="This action is not in an executable state")
-    if authorization.decision != "approved":
-        raise HTTPException(status_code=403, detail="Explicit approval is required")
-    if authorization.expires_at and authorization.expires_at <= utcnow():
-        raise HTTPException(status_code=403, detail="The authorization has expired")
-    if authorization.authorization_source == "standing_permission":
-        grant = db.query(CuafPermissionGrant).filter(
-            CuafPermissionGrant.id == authorization.reason,
-            CuafPermissionGrant.person_id == person_id,
-            CuafPermissionGrant.caregiver_id == caregiver_id,
-        ).with_for_update().first()
-        if grant is None or grant.revoked_at is not None or (grant.expires_at and grant.expires_at <= utcnow()):
-            raise HTTPException(status_code=403, detail="The standing permission is no longer active")
-    current_fingerprint = payload_fingerprint(proposal.payload or {})
-    if current_fingerprint != proposal.payload_sha256 or current_fingerprint != authorization.approved_payload_sha256:
+
+    current_fingerprint = payload_fingerprint(locked_proposal.payload or {})
+    if current_fingerprint != locked_proposal.payload_sha256 or current_fingerprint != locked_authorization.approved_payload_sha256:
         raise HTTPException(status_code=409, detail="The approved action has changed")
+
+    # Check the receipt only after the proposal lock: a concurrent retry waits
+    # for the first transaction, then returns the committed result.
     existing = db.query(CuafExecutionRecord).filter(
+        CuafExecutionRecord.proposal_id == locked_proposal.id,
         CuafExecutionRecord.person_id == person_id,
         CuafExecutionRecord.idempotency_key == idempotency_key,
     ).with_for_update().first()
@@ -1044,6 +1046,25 @@ def execute_approved_action(
         if existing.payload_sha256 != current_fingerprint:
             raise HTTPException(status_code=409, detail="Execution key was already used for a different action")
         return existing
+
+    if locked_proposal.status not in {"approved", "authorized_by_user_action"}:
+        raise HTTPException(status_code=409, detail="This action is not in an executable state")
+    if locked_authorization.decision != "approved":
+        raise HTTPException(status_code=403, detail="Explicit approval is required")
+    if locked_authorization.expires_at and locked_authorization.expires_at <= utcnow():
+        raise HTTPException(status_code=403, detail="The authorization has expired")
+    if locked_authorization.authorization_source == "standing_permission":
+        grant = db.query(CuafPermissionGrant).filter(
+            CuafPermissionGrant.id == locked_authorization.reason,
+            CuafPermissionGrant.person_id == person_id,
+            CuafPermissionGrant.caregiver_id == caregiver_id,
+        ).with_for_update().first()
+        if grant is None or grant.revoked_at is not None or (grant.expires_at and grant.expires_at <= utcnow()):
+            raise HTTPException(status_code=403, detail="The standing permission is no longer active")
+
+    # Never execute stale ORM instances supplied by a caller.
+    proposal = locked_proposal
+    authorization = locked_authorization
     savepoint = db.begin_nested()
     try:
         result = handler(dict(proposal.payload or {}))
