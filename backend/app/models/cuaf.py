@@ -185,6 +185,26 @@ class CuafAuditEvent(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class CuafAssertionWriteReceipt(Base):
+    """Append-only, database-verified receipt for each authorized LCR assertion mutation."""
+    __tablename__ = "cuaf_assertion_write_receipts"
+    __table_args__ = (
+        UniqueConstraint("authorization_id", "assertion_id", "mutation_kind", name="uq_cuaf_assertion_write_authorization_target"),
+        Index("ix_cuaf_assertion_write_person_created", "person_id", "created_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=_id)
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
+    authorization_id = Column(String(36), ForeignKey("cuaf_authorizations.id", ondelete="RESTRICT"), nullable=False)
+    proposal_id = Column(String(36), ForeignKey("cuaf_action_proposals.id", ondelete="RESTRICT"), nullable=False)
+    assertion_id = Column(String, nullable=False)
+    mutation_kind = Column(String(16), nullable=False)
+    operation = Column(String(120), nullable=False)
+    payload_sha256 = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 @event.listens_for(Session, "before_flush")
 def _cuaf_audit_is_append_only(session, flush_context, instances):
     if any(isinstance(row, CuafAuditEvent) for row in session.dirty):
