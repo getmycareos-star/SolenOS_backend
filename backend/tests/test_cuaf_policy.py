@@ -111,3 +111,56 @@ def test_assertion_authorization_id_is_persisted_as_provenance():
     assert 'cuaf_authorization_id = Column(String(36), ForeignKey("cuaf_authorizations.id"' in source
     service = (Path(__file__).parents[1] / "app" / "services" / "care_continuity.py").read_text(encoding="utf-8")
     assert 'assertion.cuaf_authorization_id = str(permit["authorization_id"])' in service
+
+
+def test_execution_reloads_and_locks_proposal_before_idempotency_receipt_lookup():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.models.cuaf import CuafActionProposal, CuafAuthorization, CuafExecutionRecord
+    from app.services.cuaf import execute_approved_action
+
+    payload = {"asserted_value": "eating less"}
+    fingerprint = payload_fingerprint(payload)
+    locked_proposal = SimpleNamespace(
+        id="proposal-1", person_id="person-1", caregiver_id="caregiver-1",
+        status="verified", payload=payload, payload_sha256=fingerprint,
+        interaction_id="interaction-1",
+    )
+    locked_authorization = SimpleNamespace(
+        id="authorization-1", proposal_id="proposal-1",
+        person_id="person-1", caregiver_id="caregiver-1",
+        decision="approved", approved_payload_sha256=fingerprint,
+        expires_at=None, authorization_source="explicit", reason=None,
+    )
+    receipt = SimpleNamespace(payload_sha256=fingerprint, status="verified")
+    queries = {}
+    for model, value in (
+        (CuafActionProposal, locked_proposal),
+        (CuafAuthorization, locked_authorization),
+        (CuafExecutionRecord, receipt),
+    ):
+        query = MagicMock()
+        query.filter.return_value = query
+        query.populate_existing.return_value = query
+        query.with_for_update.return_value = query
+        query.first.return_value = value
+        queries[model] = query
+
+    db = MagicMock()
+    db.query.side_effect = lambda model: queries[model]
+    result = execute_approved_action(
+        db,
+        proposal=SimpleNamespace(id="proposal-1", person_id="person-1", caregiver_id="caregiver-1"),
+        authorization=SimpleNamespace(id="authorization-1"),
+        person_id="person-1",
+        caregiver_id="caregiver-1",
+        idempotency_key="cuaf-execution:proposal-1",
+        handler=lambda _: (_ for _ in ()).throw(AssertionError("idempotent replay must not execute")),
+    )
+
+    assert result is receipt
+    queries[CuafActionProposal].with_for_update.assert_called_once()
+    queries[CuafAuthorization].with_for_update.assert_called_once()
+    queries[CuafExecutionRecord].with_for_update.assert_called_once()
+    db.begin_nested.assert_not_called()
