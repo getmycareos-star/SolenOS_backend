@@ -197,6 +197,9 @@ def open_loop_context_refs(
         workspace_id = item.get("workspace_id")
         if isinstance(workspace_id, str) and workspace_id.strip():
             refs.append({"type": "appointment_workspace", "id": workspace_id.strip()})
+        action_id = item.get("registered_action_id") or item.get("action_id")
+        if isinstance(action_id, str) and action_id.strip():
+            refs.append({"type": "registered_action", "id": action_id.strip()})
     unique = {}
     for ref in refs:
         unique[(ref["type"], ref["id"])] = ref
