@@ -23,8 +23,10 @@ def upgrade():
             "Caregiver responsibility time estimates require identity and responsibility tables: "
             + ", ".join(sorted(missing))
         )
-    op.create_table(
-        "caregiver_responsibility_time_estimates",
+    inspector = sa.inspect(bind)
+    if not inspector.has_table("caregiver_responsibility_time_estimates"):
+        op.create_table(
+            "caregiver_responsibility_time_estimates",
         sa.Column("id", sa.String(), primary_key=True, nullable=False),
         sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
         sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
@@ -53,13 +55,17 @@ def upgrade():
             name="ck_caregiver_resp_time_action_payload",
         ),
     )
-    op.create_index(
-        "ix_caregiver_resp_time_current_lookup",
-        "caregiver_responsibility_time_estimates",
-        ["person_id", "caregiver_id", "responsibility_id", "recorded_at"],
-    )
+    inspector = sa.inspect(bind)
+    existing_indexes = {item["name"] for item in inspector.get_indexes("caregiver_responsibility_time_estimates")}
+    if "ix_caregiver_resp_time_current_lookup" not in existing_indexes:
+        op.create_index(
+            "ix_caregiver_resp_time_current_lookup",
+            "caregiver_responsibility_time_estimates",
+            ["person_id", "caregiver_id", "responsibility_id", "recorded_at"],
+        )
     bind.execute(sa.text("ALTER TABLE caregiver_responsibility_time_estimates ENABLE ROW LEVEL SECURITY"))
     bind.execute(sa.text("ALTER TABLE caregiver_responsibility_time_estimates FORCE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("DROP POLICY IF EXISTS caregiver_responsibility_time_estimates_scope ON caregiver_responsibility_time_estimates"))
     bind.execute(sa.text("""
         CREATE POLICY caregiver_responsibility_time_estimates_scope
         ON caregiver_responsibility_time_estimates
@@ -80,6 +86,7 @@ def upgrade():
         END;
         $$ LANGUAGE plpgsql
     """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS caregiver_responsibility_time_estimates_immutable ON caregiver_responsibility_time_estimates"))
     bind.execute(sa.text("""
         CREATE TRIGGER caregiver_responsibility_time_estimates_immutable
         BEFORE UPDATE OR DELETE ON caregiver_responsibility_time_estimates
