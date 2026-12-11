@@ -157,6 +157,16 @@ def test_suggestion_is_not_registered_until_explicit_approval_and_persists():
     assert action["created_by_caregiver_id"] == session["caregiver"]["id"]
     assert action["source_evidence_ids"] == [evidence["id"]]
     assert action["approved_at"]
+    plan_context = client.get(
+        "/api/v1/open-loops/open-loop:clinic-follow-up-001/intelligence",
+        headers=headers(session),
+    )
+    assert plan_context.status_code == 200, plan_context.text
+    registered_action_source = next(
+        item for item in plan_context.json()["context_sources"]
+        if item["type"] == "registered_action"
+    )
+    assert registered_action_source["status"] == "approved"
 
     replay = client.post(
         f"/api/v1/registered-actions/{session['person']['id']}/approve",
