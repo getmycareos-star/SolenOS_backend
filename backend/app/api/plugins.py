@@ -98,7 +98,9 @@ async def _token(db, row):
     now = datetime.now(timezone.utc)
     if row.token_expires_at and row.token_expires_at > now + timedelta(seconds=90):
         access_token = _dec(row.access_token_ciphertext)
+        refresh_token = _dec(row.refresh_token_ciphertext)
         row.access_token_ciphertext = _enc(access_token)
+        row.refresh_token_ciphertext = _enc(refresh_token)
         db.add(row)
         return access_token
     s = _settings()
