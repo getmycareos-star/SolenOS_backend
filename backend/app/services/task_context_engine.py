@@ -48,8 +48,12 @@ def seed_task_context_contract(
             and ref.get("type") and ref.get("id")
             and (str(ref.get("type")), str(ref.get("id"))) not in existing_keys
         ]
-        if additions:
-            existing.context_refs = existing_refs + additions
+        owner_changed = existing.owner_caregiver_id is None and owner_caregiver_id is not None
+        if additions or owner_changed:
+            if additions:
+                existing.context_refs = existing_refs + additions
+            if owner_changed:
+                existing.owner_caregiver_id = owner_caregiver_id
             existing.revision += 1
             existing.updated_at = datetime.now(timezone.utc)
             db.add(OpenLoopIntelligenceRevision(
@@ -58,11 +62,11 @@ def seed_task_context_contract(
                 intelligence_id=existing.id,
                 caregiver_id=caregiver_id,
                 revision=existing.revision,
-                change_reason="Additional source context was inherited from a later saved workflow revision.",
+                change_reason=change_reason[:1000],
                 snapshot={
                     "task_statement": existing.task_statement,
                     "context_note": existing.context_note,
-                    "context_refs": existing.context_refs,
+                    "context_refs": existing.context_refs or [],
                     "expectations": existing.expectations or [],
                     "owner_caregiver_id": existing.owner_caregiver_id,
                     "due_at": existing.due_at.isoformat() if existing.due_at else None,
