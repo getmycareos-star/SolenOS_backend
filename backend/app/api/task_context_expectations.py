@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.care import Evidence, CareEvent, Caregiver
 from app.models.action import Action
@@ -209,6 +209,19 @@ def _combined_context_refs(db: Session, person_id: str, loop: OpenLoopRecord, sa
         source_id=loop.source_id,
         evidence=loop.evidence or [],
     )
+    occurrences = db.query(OpenLoopOccurrence).filter(
+        OpenLoopOccurrence.person_id == str(person_id),
+        OpenLoopOccurrence.loop_id == loop.id,
+    ).all()
+    for occurrence in occurrences:
+        inferred.extend(open_loop_context_refs(
+            source_type=occurrence.source_type,
+            source_id=occurrence.source_id,
+            evidence=[],
+        ))
+    inferred = list({
+        (ref["type"], ref["id"]): ref for ref in inferred
+    }.values())
     for ref in inferred:
         key = (ref["type"], ref["id"])
         if key in seen:
