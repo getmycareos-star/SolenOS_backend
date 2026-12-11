@@ -482,8 +482,6 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
         idempotency_key=payload.idempotency_key,
         idempotency_request_sha256=request_fingerprint if payload.idempotency_key else None,
     )
-    db.add(row)
-    db.add(revision)
     workspace_action_payload = {
         "workspace_id": row.id,
         "revision_id": revision.id,
@@ -501,6 +499,8 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
         idempotency_key=workspace_action_key,
         context_status="not_required", execute_now=False,
     )
+    db.add(row)
+    db.add(revision)
     try:
         _persist_workspace_dependency_links(
             db, person_id=person_id, caregiver_id=caregiver_id,
