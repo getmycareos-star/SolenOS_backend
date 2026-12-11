@@ -38,6 +38,14 @@ class ExpectationInput(BaseModel):
             raise ValueError("Unsupported expectation status")
         return value
 
+    @field_validator("id", "outcome")
+    @classmethod
+    def nonblank_expectation_text(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Expectation identifiers and outcomes cannot be blank.")
+        return value
+
     @field_validator("acceptance_criteria")
     @classmethod
     def valid_criteria(cls, values):
@@ -57,6 +65,19 @@ class IntelligenceUpsert(BaseModel):
     due_at: datetime | None = None
     expected_revision: int | None = Field(default=None, ge=1)
     change_reason: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("task_statement", "change_reason")
+    @classmethod
+    def nonblank_plan_text(cls, value):
+        value = value.strip()
+        if len(value) < 5:
+            raise ValueError("Task statements and change reasons must contain meaningful text.")
+        return value
+
+    @field_validator("context_note")
+    @classmethod
+    def normalize_context_note(cls, value):
+        return value.strip() or None if value is not None else None
 
 
 def _iso(value):
