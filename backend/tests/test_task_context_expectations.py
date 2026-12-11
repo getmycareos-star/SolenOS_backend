@@ -8,6 +8,9 @@ from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.care import Evidence, CareEvent
 from app.models.care_continuity import EvidenceReviewRecord
+from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
+from app.services.task_context_engine import seed_task_context_contract
 
 engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -197,3 +200,74 @@ def test_satisfied_expectation_requires_person_scoped_persisted_evidence():
     }
     response = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload)
     assert response.status_code == 404
+
+
+
+def test_source_revision_inheritance_appends_context_without_overwriting_caregiver_expectations():
+    client = TestClient(app)
+    identity, headers = _session(client, "Care recipient")
+    loop_payload = _loop(client, headers)
+    evidence_id = _evidence(identity["person"]["id"], identity["caregiver"]["id"])
+    db = TestSessionLocal()
+    try:
+        loop = db.query(OpenLoopRecord).filter_by(
+            id=loop_payload["id"], person_id=identity["person"]["id"]
+        ).one()
+        event = CareEvent(
+            person_id=identity["person"]["id"],
+            event_type="follow_up_recommendation",
+            title="Follow-up recommended",
+            description="A follow-up was recommended.",
+            created_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        db.add(event)
+        db.flush()
+        seed_task_context_contract(
+            db, loop=loop, caregiver_id=identity["caregiver"]["id"],
+            context_refs=[{"type": "evidence", "id": evidence_id}],
+            context_note="Original source context.",
+            expectations=[{
+                "id": "caregiver-defined-outcome",
+                "outcome": "The caregiver-defined follow-up is addressed.",
+                "acceptance_criteria": ["The outcome is recorded."],
+            }],
+            change_reason="Initial source-linked responsibility.",
+        )
+        db.commit()
+        event_id = event.id
+    finally:
+        db.close()
+
+    db = TestSessionLocal()
+    try:
+        loop = db.query(OpenLoopRecord).filter_by(
+            id=loop_payload["id"], person_id=identity["person"]["id"]
+        ).one()
+        seed_task_context_contract(
+            db, loop=loop, caregiver_id=identity["caregiver"]["id"],
+            context_refs=[
+                {"type": "evidence", "id": evidence_id},
+                {"type": "care_event", "id": event_id},
+            ],
+            context_note="This later source note must not replace the caregiver's context.",
+            expectations=[{
+                "id": "source-generated-outcome",
+                "outcome": "Do not overwrite the caregiver's intended outcome.",
+                "acceptance_criteria": ["Do not overwrite criteria."],
+            }],
+            change_reason="Later source revision.",
+        )
+        db.commit()
+        plan = db.query(OpenLoopIntelligence).filter_by(loop_id=loop_payload["id"]).one()
+        revisions = db.query(OpenLoopIntelligenceRevision).filter_by(
+            loop_id=loop_payload["id"]
+        ).order_by(OpenLoopIntelligenceRevision.revision.asc()).all()
+        assert plan.revision == 2
+        assert {tuple((ref["type"], ref["id"])) for ref in plan.context_refs} == {
+            ("evidence", evidence_id), ("care_event", event_id),
+        }
+        assert plan.context_note == "Original source context."
+        assert plan.expectations[0]["id"] == "caregiver-defined-outcome"
+        assert [row.revision for row in revisions] == [1, 2]
+    finally:
+        db.close()
