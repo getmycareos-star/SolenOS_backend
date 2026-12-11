@@ -23,6 +23,7 @@ from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
+from app.models.open_loop_intelligence import OpenLoopIntelligence
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
 
@@ -1359,6 +1360,38 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
     _require_expected_version(loop, payload.expected_version)
     if loop.status in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="Loop is already terminal")
+    # When a caregiver has configured a Task + Context + Expectations contract,
+    # closure must satisfy that contract. Existing legacy loops remain operable
+    # while the framework is adopted; configured expectations are never bypassed.
+    intelligence = db.query(OpenLoopIntelligence).filter(
+        OpenLoopIntelligence.person_id == person_id,
+        OpenLoopIntelligence.loop_id == loop.id,
+    ).with_for_update().first()
+    if intelligence is not None:
+        expectations = intelligence.expectations or []
+        supported = [
+            item for item in expectations
+            if isinstance(item, dict)
+            and item.get("status") == "satisfied"
+            and isinstance(item.get("evidence_ids"), list)
+            and bool(item.get("evidence_ids"))
+        ]
+        unresolved = [
+            item for item in expectations
+            if not isinstance(item, dict)
+            or item.get("status") not in {"satisfied", "not_applicable"}
+        ]
+        if not expectations or not supported or unresolved:
+            raise HTTPException(
+                status_code=409,
+                detail="The intended outcome is not yet supported by the saved care-record evidence. Review the outstanding expectations before closing this care matter.",
+            )
+        for expectation in supported:
+            _validate_source_evidence_references(
+                db, person_id,
+                [{"evidence_id": evidence_id} for evidence_id in expectation.get("evidence_ids", [])],
+                required=True,
+            )
     blockers = db.query(OpenLoopDependency).filter(
         OpenLoopDependency.dependent_id == loop.id, OpenLoopDependency.removed_at.is_(None),
         OpenLoopDependency.mandatory.is_(True)).all()
