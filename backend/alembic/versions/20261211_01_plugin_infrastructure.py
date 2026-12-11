@@ -50,8 +50,15 @@ def upgrade():
         WITH CHECK (person_id = NULLIF(current_setting('app.current_person_id', true), '')
           AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), ''))
     """))
-    # OAuth state rows contain only a high-entropy state hash and identity scope.
-    # Callback additionally requires the same authenticated caregiver session.
+    bind.execute(sa.text("ALTER TABLE plugin_oauth_states ENABLE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("ALTER TABLE plugin_oauth_states FORCE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("""
+        CREATE POLICY plugin_oauth_states_scope_policy ON plugin_oauth_states
+        USING (person_id = NULLIF(current_setting('app.current_person_id', true), '')
+          AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), ''))
+        WITH CHECK (person_id = NULLIF(current_setting('app.current_person_id', true), '')
+          AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), ''))
+    """))
 
 def downgrade():
     bind = op.get_bind()
