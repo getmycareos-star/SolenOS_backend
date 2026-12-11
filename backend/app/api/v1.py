@@ -166,7 +166,8 @@ from app.services.temporal_intelligence import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-router.include_router(plugins_router)\nrouter.include_router(calendar_intelligence_router)
+router.include_router(plugins_router)
+router.include_router(calendar_intelligence_router)
 
 
 def _require_session_scope(request: Request, db: Session, person_id: str, caregiver_id: Optional[str] = None) -> AnonymousSession:
