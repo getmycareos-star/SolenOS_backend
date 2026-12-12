@@ -349,13 +349,22 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
     assert response.json()["expectations"][0]["id"] == "caregiver-follow-through"
     assert "system_default" not in response.json()["expectations"][0]
     assert response.json()["context_sources"][0]["availability"] == "available"
+    prerequisite = _loop(client, headers, title="Clinic response is recorded")
+    dependent = _loop(client, headers, title="Arrange the next appointment")
+    dependency = client.post(
+        f"/api/v1/open-loops/{dependent['id']}/dependencies",
+        headers=headers,
+        json={"prerequisite_id": prerequisite["id"], "mandatory": True},
+    )
+    assert dependency.status_code == 200, dependency.text
+
     db = TestSessionLocal()
     try:
         shared_context = build_lcr_context(
             db,
             identity["person"]["id"],
             caregiver_id=identity["caregiver"]["id"],
-            only_sources={"open_loop_records", "open_loop_intelligence"},
+            only_sources={"open_loop_records", "open_loop_intelligence", "open_loop_dependencies"},
         )
         projected_plan = next(
             item for item in shared_context["sources"]["open_loop_intelligence"]["items"]
@@ -371,6 +380,11 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
         )
         assert projected_loop["status"] == "open"
         assert "assigned_caregiver_id" not in projected_loop
+        dependency_item = shared_context["sources"]["open_loop_dependencies"]["items"][0]
+        assert dependency_item["prerequisite_title"] == "Clinic response is recorded"
+        assert dependency_item["dependent_title"] == "Arrange the next appointment"
+        assert dependency_item["is_active"] is True
+        assert "workflow prerequisite" in dependency_item["interpretation_limit"]
     finally:
         db.close()
     history = client.get(
