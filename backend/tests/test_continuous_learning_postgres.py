@@ -273,7 +273,7 @@ def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
         "completed_at": datetime.now(timezone.utc).isoformat(),
         "tests": [{"test_id": "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement", "outcome": "passed"}],
     }
-    metrics = {"failure_rate_pct": 6, "save_failure_rate_pct": 3}
+    metrics = {"failure_rate_pct": 6, "save_failure_rate_pct": 3, "error_rate_pct": 6}
     for status in ("approved", "testing", "verified"):
         body = {"status": status}
         if status == "verified":
