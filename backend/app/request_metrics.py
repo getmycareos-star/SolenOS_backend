@@ -11,6 +11,7 @@ import logging
 import os
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from app.db_metrics import (
@@ -96,6 +97,7 @@ class RequestMetricsMiddleware:
             )
             event = {
                 "event": "http_request",
+                "observed_at": datetime.now(timezone.utc).isoformat(),
                 "request_id": request_id,
                 "method": str(scope.get("method", "UNKNOWN")).upper(),
                 "route": route_template,
