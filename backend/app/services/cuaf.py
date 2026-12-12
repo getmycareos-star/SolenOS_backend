@@ -282,6 +282,17 @@ def verify_interaction_context(
             str(name): str(source.get("status") or "unknown")
             for name, source in sources.items() if isinstance(source, dict)
         }
+        source_coverage_details = {
+            str(name): {
+                "status": str(source.get("status") or "unknown"),
+                "candidate_scan_complete": source.get("candidate_scan_complete"),
+                "returned_history_complete": source.get("returned_history_complete"),
+                "has_more": source.get("has_more"),
+                "returned_count": source.get("returned_count"),
+                "candidate_count": source.get("candidate_count"),
+            }
+            for name, source in sources.items() if isinstance(source, dict)
+        }
         if not source_statuses:
             raise RuntimeError("lcr_context_returned_no_source_coverage")
 
@@ -358,14 +369,23 @@ def verify_interaction_context(
                             "interpretation": "potentially_different_value_requires_caregiver_review",
                         })
         partial_states = {
-            "partial", "failed", "unavailable_schema", "unavailable_scope",
+            "partial", "failed", "unavailable", "unavailable_schema", "unavailable_scope",
             "unsearchable", "not_authorized", "unknown",
         }
-        partial_sources = sorted(name for name, status in source_statuses.items() if status in partial_states)
+        partial_sources = sorted(
+            name for name, coverage in source_coverage_details.items()
+            if (
+                coverage["status"] in partial_states
+                or coverage["has_more"] is True
+                or coverage["candidate_scan_complete"] is not True
+                or coverage["returned_history_complete"] is not True
+            )
+        )
         status = "retrieved_partial" if partial_sources else "retrieved_complete"
         verification = {
             "status": status,
             "source_coverage": source_statuses,
+            "source_coverage_details": source_coverage_details,
             "partial_sources": partial_sources,
             "exact_source_matches": exact_matches[:20],
             "potential_conflicts": potential_conflicts[:20],
