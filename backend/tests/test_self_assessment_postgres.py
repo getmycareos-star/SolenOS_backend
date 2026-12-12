@@ -65,10 +65,11 @@ def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
                 'trg_sa_inv_corrections',
                 'trg_sa_inv_baselines',
                 'trg_sa_inv_evidence_freshness_policies',
-                'trg_sa_inv_evidence_completeness_policies'
+                'trg_sa_inv_evidence_completeness_policies',
+                'trg_sa_inv_care_continuity_execution_receipts'
               )
         """)).scalars().all()
-        assert len(triggers) == 12
+        assert len(triggers) == 13
 
 
 def _new_scoped_caregiver(client):
