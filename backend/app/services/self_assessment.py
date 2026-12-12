@@ -68,6 +68,17 @@ def assess_capability_registry(
         if status == "operational" and not valid_evidence:
             status = "insufficient_evidence"
             reasons.append("operational_status_requires_traceable_evidence")
+        if status == "operational" and supplied.get("reliability_verified") is not True:
+            status = "partial" if valid_evidence else "insufficient_evidence"
+            reasons.append("operational_status_requires_independent_reliability_verification")
+        improvement_evidence = supplied.get("improvement_evidence")
+        valid_improvement_evidence = (
+            isinstance(improvement_evidence, list)
+            and any(
+                isinstance(item, dict) and item.get("source") and item.get("ref") and item.get("observed_at")
+                for item in improvement_evidence
+            )
+        )
         if not supplied:
             reasons.append("evidence_provider_not_connected")
         capabilities[key] = {
@@ -84,7 +95,14 @@ def assess_capability_registry(
             "integrated": bool(supplied.get("integrated", False)),
             "adequate_evidence": bool(valid_evidence) and status not in {"unknown", "insufficient_evidence", "blocked"},
             "reliably_operational": status == "operational",
-            "demonstrated_improvement": bool(supplied.get("demonstrated_improvement", False)),
+            "demonstrated_improvement": bool(
+                supplied.get("demonstrated_improvement") is True and valid_improvement_evidence
+            ),
+            "improvement_evidence": (
+                [item for item in improvement_evidence if isinstance(item, dict)
+                 and item.get("source") and item.get("ref") and item.get("observed_at")]
+                if valid_improvement_evidence else []
+            ),
         }
     fingerprint_payload = {
         "engine_version": ENGINE_VERSION,
