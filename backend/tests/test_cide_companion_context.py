@@ -64,6 +64,16 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
         Column("created_at", DateTime(timezone=True)),
         Column("supersedes_decision_id", String(36)),
     )
+    reassessments = Table(
+        "care_dependency_reassessments", metadata,
+        Column("id", String(36), primary_key=True),
+        Column("person_id", String(36), nullable=False),
+        Column("dependent_type", String(80), nullable=False),
+        Column("dependent_id", String(160), nullable=False),
+        Column("outcome_status", String(32), nullable=False),
+        Column("supersedes_id", String(36)),
+        Column("created_at", DateTime(timezone=True)),
+    )
     outcomes = Table(
         "decision_outcomes", metadata,
         Column("id", String(36), primary_key=True),
@@ -86,8 +96,18 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
             _decision_row("old-decision"),
             _decision_row("current-decision", supersedes="old-decision", truncated=True),
             urgent_row,
+            _decision_row("stale-decision", scope="medication", urgency="routine"),
             _decision_row("other-person-decision", person_id="person-b"),
         ])
+        db.execute(insert(reassessments), [{
+            "id": "reassessment-stale-decision",
+            "person_id": "person-a",
+            "dependent_type": "care_decision",
+            "dependent_id": "stale-decision",
+            "outcome_status": "review_required",
+            "supersedes_id": None,
+            "created_at": datetime(2026, 12, 6, tzinfo=timezone.utc),
+        }])
         db.execute(insert(outcomes), [
             {
                 "id": "outcome-old", "person_id": "person-a", "decision_id": "old-decision",
@@ -114,6 +134,7 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
         context = load_current_cide_decision_context(db, "person-a")
 
     assert context["status"] == "available"
+    assert context["review_required_decision_count"] == 1
     assert [item["classification"] for item in context["decisions"]][0] == "immediate_safety_concern"
     assert {item["title"] for item in context["decisions"]} == {
         "Walking has become harder", "Possible emergency warning sign",
@@ -122,6 +143,7 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
     assert walking["source_scan_truncated"] is True
     assert {item["status"] for item in walking["outcomes"]} == {"completed", "improved"}
     assert all("other-person" not in str(item) for item in context["decisions"])
+    assert all(item["title"] != "stale-decision" for item in context["decisions"])
     engine.dispose()
 
 
