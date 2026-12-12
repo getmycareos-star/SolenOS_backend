@@ -29,17 +29,24 @@
         "foreign_person_id",
         "foreign_resource_id",
         "revoked_grant_with_live_session",
-        "no_partial_mutation"
+        "no_partial_mutation",
+        "postgres_revocation_invalidates_existing_session",
+        "concurrent_caregiver_write_attribution",
+        "responsibility_transfer_requires_acceptance"
       ],
       "test_files": [
         "backend/tests/test_caregiver_access_transitions.py",
-        "backend/tests/test_api_authentication_perimeter.py"
+        "backend/tests/test_api_authentication_perimeter.py",
+        "backend/tests/test_caregiver_access_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests",
         "backend/tests/test_caregiver_access_transitions.py::test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidence",
-        "backend/tests/test_api_authentication_perimeter.py::test_every_protected_v1_route_rejects_requests_without_a_bearer_session"
+        "backend/tests/test_api_authentication_perimeter.py::test_every_protected_v1_route_rejects_requests_without_a_bearer_session",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_two_caregivers_concurrent_evidence_writes_preserve_attribution_and_shared_reads",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_responsibility_transfer_requires_acceptance_and_preserves_history"
       ],
       "known_gaps": [
         "Complete route × operation × resource authorization matrix remains outstanding.",
@@ -58,6 +65,15 @@
         ],
         "revoked_grant_with_live_session": [
           "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests"
+        ],
+        "postgres_revocation_invalidates_existing_session": [
+          "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session"
+        ],
+        "concurrent_caregiver_write_attribution": [
+          "backend/tests/test_caregiver_access_postgres.py::test_postgres_two_caregivers_concurrent_evidence_writes_preserve_attribution_and_shared_reads"
+        ],
+        "responsibility_transfer_requires_acceptance": [
+          "backend/tests/test_caregiver_access_postgres.py::test_postgres_responsibility_transfer_requires_acceptance_and_preserves_history"
         ]
       },
       "uncovered_failure_modes": [
@@ -75,17 +91,27 @@
         "rejected_candidate",
         "missing_source",
         "foreign_source",
-        "transaction_failure"
+        "transaction_failure",
+        "daily_care_correction_rejection_isolation",
+        "companion_review_commit_failure_rolls_back",
+        "companion_conversation_does_not_create_care_facts",
+        "companion_care_report_requires_explicit_review"
       ],
       "test_files": [
         "backend/tests/test_unified_care_spine_capture.py",
         "backend/tests/test_unified_lcr_retrieval.py",
-        "backend/tests/test_historical_understanding.py"
+        "backend/tests/test_historical_understanding.py",
+        "backend/tests/test_daily_care_review_postgres.py",
+        "backend/tests/test_companion_care_update_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_historical_understanding.py::test_rejected_or_unreviewed_ai_proposals_never_enter_historical_evidence",
-        "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage",
+        "backend/tests/test_daily_care_review_postgres.py::test_daily_care_correction_acceptance_rejection_and_isolation_postgres",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_persists_conversation_without_creating_care_updates",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation"
       ],
       "known_gaps": [
         "Every direct ORM/Core/service/background writer is not yet certified against direct AI promotion.",
@@ -101,6 +127,18 @@
         ],
         "foreign_source": [
           "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        ],
+        "daily_care_correction_rejection_isolation": [
+          "backend/tests/test_daily_care_review_postgres.py::test_daily_care_correction_acceptance_rejection_and_isolation_postgres"
+        ],
+        "companion_review_commit_failure_rolls_back": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success"
+        ],
+        "companion_conversation_does_not_create_care_facts": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_persists_conversation_without_creating_care_updates"
+        ],
+        "companion_care_report_requires_explicit_review": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation"
         ]
       },
       "uncovered_failure_modes": [
@@ -119,13 +157,23 @@
         "foreign_source",
         "deleted_source",
         "misbound_actor",
-        "event_evidence_mismatch"
+        "event_evidence_mismatch",
+        "document_upload_extraction_person_isolation",
+        "interrupted_pdf_tail_remains_unprocessed",
+        "interrupted_pdf_retry_only_missing_pages",
+        "document_evidence_and_job_atomic_commit",
+        "binary_failure_rolls_back_document_upload",
+        "older_document_retry_cannot_overwrite_newer",
+        "document_deletion_prevents_lcr_orphan",
+        "document_deletion_prevents_companion_source_orphan",
+        "document_deletion_erases_uncommitted_extraction"
       ],
       "test_files": [
         "backend/tests/test_unified_care_spine_capture.py",
         "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_information_integrity.py",
-        "backend/tests/test_messy_care_1000_api_postgres.py"
+        "backend/tests/test_messy_care_1000_api_postgres.py",
+        "backend/tests/test_document_lifecycle_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -139,7 +187,16 @@
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_excludes_foreign_reviewer_from_source_independence",
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_assessment_links",
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_integrity_overview_marks_care_event_truncation_as_attention_required",
-        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_integrity_overview_marks_claim_assessment_truncation"
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_integrity_overview_marks_claim_assessment_truncation",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_extraction_retry_persistence_and_person_isolation",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_retry_resumes_only_missing_pages",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_commits_evidence_and_intake_job_atomically",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_lcr_assertions",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_companion_conversation_sources",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction"
       ],
       "known_gaps": [
         "Every direct ORM/Core assertion writer is not yet covered.",
@@ -162,6 +219,33 @@
         ],
         "event_evidence_mismatch": [
           "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        ],
+        "document_upload_extraction_person_isolation": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_extraction_retry_persistence_and_person_isolation"
+        ],
+        "interrupted_pdf_tail_remains_unprocessed": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed"
+        ],
+        "interrupted_pdf_retry_only_missing_pages": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_retry_resumes_only_missing_pages"
+        ],
+        "document_evidence_and_job_atomic_commit": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_commits_evidence_and_intake_job_atomically"
+        ],
+        "binary_failure_rolls_back_document_upload": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails"
+        ],
+        "older_document_retry_cannot_overwrite_newer": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction"
+        ],
+        "document_deletion_prevents_lcr_orphan": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_lcr_assertions"
+        ],
+        "document_deletion_prevents_companion_source_orphan": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_companion_conversation_sources"
+        ],
+        "document_deletion_erases_uncommitted_extraction": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction"
         ]
       },
       "uncovered_failure_modes": []
@@ -177,14 +261,21 @@
         "withdrawn_source",
         "late_arriving_event",
         "stale_projection",
-        "historical_as_of_reconstruction"
+        "historical_as_of_reconstruction",
+        "postgres_correction_receipt_idempotent_recovery",
+        "correction_invalidates_later_delta_replay",
+        "expired_correction_worker_lease_reclaimed",
+        "correction_recovery_preserves_single_append_only_link",
+        "daily_care_correction_rejection_isolation",
+        "server_recorded_time_not_promoted_to_event_time"
       ],
       "test_files": [
         "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_messy_care_1000_api_postgres.py",
         "backend/tests/test_historical_understanding.py",
         "backend/tests/test_information_integrity.py",
-        "backend/tests/test_unified_care_spine_capture.py"
+        "backend/tests/test_unified_care_spine_capture.py",
+        "backend/tests/test_correction_retry_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -197,7 +288,13 @@
         "backend/tests/test_information_integrity.py::test_integrity_overview_surfaces_corrections_not_fully_applied",
         "backend/tests/test_information_integrity.py::test_integrity_dependency_monitor_propagates_temporal_staleness_transitively_and_respects_alternative_support",
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_propagates_corrections_through_dependency_graph",
-        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserves_alternative_support"
+        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserves_alternative_support",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_recovery_loop_reclaims_pending_and_expired_processing_rows",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_real_care_event_correction_recovery_preserves_one_append_only_link",
+        "backend/tests/test_daily_care_review_postgres.py::test_daily_care_correction_acceptance_rejection_and_isolation_postgres",
+        "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
       ],
       "known_gaps": [
         "Correction-triggered invalidation across every downstream projection is not yet proven.",
@@ -220,6 +317,24 @@
         ],
         "historical_as_of_reconstruction": [
           "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+        ],
+        "postgres_correction_receipt_idempotent_recovery": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped"
+        ],
+        "correction_invalidates_later_delta_replay": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction"
+        ],
+        "expired_correction_worker_lease_reclaimed": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_recovery_loop_reclaims_pending_and_expired_processing_rows"
+        ],
+        "correction_recovery_preserves_single_append_only_link": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_real_care_event_correction_recovery_preserves_one_append_only_link"
+        ],
+        "daily_care_correction_rejection_isolation": [
+          "backend/tests/test_daily_care_review_postgres.py::test_daily_care_correction_acceptance_rejection_and_isolation_postgres"
+        ],
+        "server_recorded_time_not_promoted_to_event_time": [
+          "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
         ]
       },
       "uncovered_failure_modes": []
@@ -235,18 +350,37 @@
         "ocr_failure",
         "foreign_document",
         "source_deleted",
-        "rejected_extraction"
+        "rejected_extraction",
+        "document_upload_extraction_person_isolation",
+        "interrupted_pdf_tail_remains_unprocessed",
+        "interrupted_pdf_retry_only_missing_pages",
+        "document_evidence_and_job_atomic_commit",
+        "binary_failure_rolls_back_document_upload",
+        "older_document_retry_cannot_overwrite_newer",
+        "document_deletion_prevents_lcr_orphan",
+        "document_deletion_prevents_companion_source_orphan",
+        "document_deletion_erases_uncommitted_extraction"
       ],
       "test_files": [
         "backend/tests/test_document_lifecycle.py",
-        "backend/tests/test_unified_lcr_retrieval.py"
+        "backend/tests/test_unified_lcr_retrieval.py",
+        "backend/tests/test_document_lifecycle_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_document_lifecycle.py::test_extract_and_analysis_retrieval_deny_cross_person_document_access",
         "backend/tests/test_document_lifecycle.py::test_scanned_pdf_processes_more_than_25_pages_and_reports_partial_results",
         "backend/tests/test_document_lifecycle.py::test_image_ocr_resource_limit_is_blocked_not_marked_unreadable",
-        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible"
+        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_extraction_retry_persistence_and_person_isolation",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_retry_resumes_only_missing_pages",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_commits_evidence_and_intake_job_atomically",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_lcr_assertions",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_companion_conversation_sources",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction"
       ],
       "known_gaps": [
         "Original binary/object-provider restoration after provider outage is not fully verified.",
@@ -265,6 +399,33 @@
         ],
         "source_deleted": [
           "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible"
+        ],
+        "document_upload_extraction_person_isolation": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_extraction_retry_persistence_and_person_isolation"
+        ],
+        "interrupted_pdf_tail_remains_unprocessed": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed"
+        ],
+        "interrupted_pdf_retry_only_missing_pages": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_retry_resumes_only_missing_pages"
+        ],
+        "document_evidence_and_job_atomic_commit": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_commits_evidence_and_intake_job_atomically"
+        ],
+        "binary_failure_rolls_back_document_upload": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails"
+        ],
+        "older_document_retry_cannot_overwrite_newer": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction"
+        ],
+        "document_deletion_prevents_lcr_orphan": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_lcr_assertions"
+        ],
+        "document_deletion_prevents_companion_source_orphan": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_companion_conversation_sources"
+        ],
+        "document_deletion_erases_uncommitted_extraction": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction"
         ]
       },
       "uncovered_failure_modes": [
@@ -283,11 +444,17 @@
         "stale_source",
         "contradictory_sources",
         "partial_retrieval",
-        "model_unavailable"
+        "model_unavailable",
+        "companion_review_commit_failure_rolls_back",
+        "companion_conversation_does_not_create_care_facts",
+        "companion_care_report_requires_explicit_review",
+        "companion_turn_lease_database_failure_fails_closed",
+        "companion_turn_lease_release_is_owner_scoped"
       ],
       "test_files": [
         "backend/tests/test_companion_response_contract.py",
-        "backend/tests/test_unified_lcr_retrieval.py"
+        "backend/tests/test_unified_lcr_retrieval.py",
+        "backend/tests/test_companion_care_update_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -296,7 +463,12 @@
         "backend/tests/test_companion_response_contract.py::test_history_page_failure_cannot_be_reported_as_a_complete_projection",
         "backend/tests/test_companion_response_contract.py::test_direct_care_history_recall_preserves_correction_lineage_and_never_answers_from_old_wording",
         "backend/tests/test_companion_response_contract.py::test_lcr_context_ranking_balances_conflicts_gaps_questions_and_outcomes",
-        "backend/tests/test_companion_response_contract.py::test_companion_uses_source_grounded_history_when_qwen_returns_http_unavailable"
+        "backend/tests/test_companion_response_contract.py::test_companion_uses_source_grounded_history_when_qwen_returns_http_unavailable",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_persists_conversation_without_creating_care_updates",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation",
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed",
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -318,6 +490,21 @@
         ],
         "model_unavailable": [
           "backend/tests/test_companion_response_contract.py::test_companion_uses_source_grounded_history_when_qwen_returns_http_unavailable"
+        ],
+        "companion_review_commit_failure_rolls_back": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success"
+        ],
+        "companion_conversation_does_not_create_care_facts": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_persists_conversation_without_creating_care_updates"
+        ],
+        "companion_care_report_requires_explicit_review": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation"
+        ],
+        "companion_turn_lease_database_failure_fails_closed": [
+          "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed"
+        ],
+        "companion_turn_lease_release_is_owner_scoped": [
+          "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
         ]
       },
       "uncovered_failure_modes": [
@@ -381,18 +568,41 @@
         "duplicate_retry",
         "concurrent_write",
         "fresh_session_readback",
-        "migration_head_mismatch"
+        "migration_head_mismatch",
+        "concurrent_caregiver_write_attribution",
+        "responsibility_transfer_requires_acceptance",
+        "document_upload_extraction_person_isolation",
+        "interrupted_pdf_tail_remains_unprocessed",
+        "interrupted_pdf_retry_only_missing_pages",
+        "document_evidence_and_job_atomic_commit",
+        "binary_failure_rolls_back_document_upload",
+        "older_document_retry_cannot_overwrite_newer",
+        "companion_turn_lease_database_failure_fails_closed",
+        "companion_turn_lease_release_is_owner_scoped"
       ],
       "test_files": [
         "backend/tests/test_messy_care_1000_api_postgres.py",
         "backend/tests/test_handoff_postgres_integration.py",
-        "backend/tests/test_unified_care_spine_capture.py"
+        "backend/tests/test_unified_care_spine_capture.py",
+        "backend/tests/test_caregiver_access_postgres.py",
+        "backend/tests/test_document_lifecycle_postgres.py",
+        "backend/tests/test_companion_turn_leases.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_messy_care_1000_api_postgres.py::test_100_real_api_care_history_lifecycles_preserve_corrections_conflicts_and_questions",
         "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke",
-        "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage"
+        "backend/tests/test_unified_care_spine_capture.py::test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_two_caregivers_concurrent_evidence_writes_preserve_attribution_and_shared_reads",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_responsibility_transfer_requires_acceptance_and_preserves_history",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_extraction_retry_persistence_and_person_isolation",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_retry_resumes_only_missing_pages",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_commits_evidence_and_intake_job_atomically",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction",
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed",
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
       ],
       "known_gaps": [
         "All direct SQL/Core mutation paths are not yet covered by negative integrity probes.",
@@ -402,6 +612,36 @@
       "failure_mode_coverage": {
         "fresh_session_readback": [
           "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke"
+        ],
+        "concurrent_caregiver_write_attribution": [
+          "backend/tests/test_caregiver_access_postgres.py::test_postgres_two_caregivers_concurrent_evidence_writes_preserve_attribution_and_shared_reads"
+        ],
+        "responsibility_transfer_requires_acceptance": [
+          "backend/tests/test_caregiver_access_postgres.py::test_postgres_responsibility_transfer_requires_acceptance_and_preserves_history"
+        ],
+        "document_upload_extraction_person_isolation": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_extraction_retry_persistence_and_person_isolation"
+        ],
+        "interrupted_pdf_tail_remains_unprocessed": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed"
+        ],
+        "interrupted_pdf_retry_only_missing_pages": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_retry_resumes_only_missing_pages"
+        ],
+        "document_evidence_and_job_atomic_commit": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_commits_evidence_and_intake_job_atomically"
+        ],
+        "binary_failure_rolls_back_document_upload": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails"
+        ],
+        "older_document_retry_cannot_overwrite_newer": [
+          "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction"
+        ],
+        "companion_turn_lease_database_failure_fails_closed": [
+          "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed"
+        ],
+        "companion_turn_lease_release_is_owner_scoped": [
+          "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
         ]
       },
       "uncovered_failure_modes": [
@@ -423,17 +663,20 @@
         "partial_deletion",
         "foreign_delivery_read",
         "audit_mutation",
-        "incomplete_fulfilment"
+        "incomplete_fulfilment",
+        "postgres_revocation_invalidates_existing_session"
       ],
       "test_files": [
         "backend/tests/test_privacy_delivery.py",
-        "backend/tests/test_caregiver_access_transitions.py"
+        "backend/tests/test_caregiver_access_transitions.py",
+        "backend/tests/test_caregiver_access_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_privacy_delivery.py::test_handoff_rejects_recipient_from_another_person",
         "backend/tests/test_privacy_delivery.py::test_notification_read_isolated_between_caregiver_sessions",
-        "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests"
+        "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session"
       ],
       "known_gaps": [
         "Complete deletion across database, object storage, derived artifacts and backup retention remains outstanding.",
@@ -443,6 +686,9 @@
       "failure_mode_coverage": {
         "foreign_delivery_read": [
           "backend/tests/test_privacy_delivery.py::test_notification_read_isolated_between_caregiver_sessions"
+        ],
+        "postgres_revocation_invalidates_existing_session": [
+          "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session"
         ]
       },
       "uncovered_failure_modes": [
@@ -463,13 +709,16 @@
         "incomplete_history",
         "contradictory_reports",
         "duplicate_sources",
-        "unknown_time"
+        "unknown_time",
+        "correction_invalidates_later_delta_replay",
+        "server_recorded_time_not_promoted_to_event_time"
       ],
       "test_files": [
         "backend/tests/test_historical_understanding.py",
         "backend/tests/test_messy_care_1000_api_postgres.py",
         "backend/tests/test_unified_lcr_retrieval.py",
-        "backend/tests/test_information_integrity.py"
+        "backend/tests/test_information_integrity.py",
+        "backend/tests/test_daily_care_review_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -478,7 +727,9 @@
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time",
         "backend/tests/test_information_integrity.py::test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_partial",
         "backend/tests/test_information_integrity.py::test_revision_backed_history_rejects_naive_as_of_time",
-        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_overview_and_history_are_session_scoped"
+        "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_overview_and_history_are_session_scoped",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction",
+        "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -494,6 +745,12 @@
         ],
         "contradictory_reports": [
           "backend/tests/test_historical_understanding.py::test_same_day_disagreement_is_not_reused_as_a_historical_change_signal"
+        ],
+        "correction_invalidates_later_delta_replay": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction"
+        ],
+        "server_recorded_time_not_promoted_to_event_time": [
+          "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
         ]
       },
       "uncovered_failure_modes": [
@@ -749,13 +1006,19 @@
         "node_inventory_mismatch_blocks",
         "contradictory_overall_test_result_blocks",
         "empty_contract_test_inventory_blocked",
-        "contract_outcome_tampering_blocked"
+        "contract_outcome_tampering_blocked",
+        "scenario_matrix_rejects_unregistered_node",
+        "scenario_exact_run_can_pass",
+        "scenario_failure_is_fail",
+        "scenario_skipped_node_is_blocked",
+        "scenario_partial_contract_remains_partial"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
         "backend/tests/test_quality_test_evidence.py",
         "backend/tests/test_quality_run_evidence.py",
-        "backend/tests/test_quality_decision_engine.py"
+        "backend/tests/test_quality_decision_engine.py",
+        "backend/tests/test_run_quality_scenario_matrix.py"
       ],
       "test_nodeids": [
         "backend/tests/test_quality_contract_registry.py::test_register_rejects_missing_test_anchor",
@@ -783,7 +1046,12 @@
         "backend/tests/test_quality_decision_engine.py::test_node_inventory_mismatch_is_blocked",
         "backend/tests/test_quality_decision_engine.py::test_failed_overall_result_cannot_be_overridden_by_passing_node_map",
         "backend/tests/test_quality_decision_engine.py::test_empty_contract_test_inventory_is_rejected",
-        "backend/tests/test_quality_decision_engine.py::test_contract_level_outcome_tampering_blocks_decision"
+        "backend/tests/test_quality_decision_engine.py::test_contract_level_outcome_tampering_blocks_decision",
+        "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_matrix_rejects_node_not_mapped_to_declared_contract",
+        "backend/tests/test_run_quality_scenario_matrix.py::test_exact_passing_scenario_can_pass_when_contract_is_verified",
+        "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_failure_is_fail_not_partial",
+        "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_skipped_or_missing_node_is_blocked",
+        "backend/tests/test_run_quality_scenario_matrix.py::test_partial_contract_prevents_scenario_matrix_from_claiming_system_pass"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -863,6 +1131,21 @@
         ],
         "contract_outcome_tampering_blocked": [
           "backend/tests/test_quality_decision_engine.py::test_contract_level_outcome_tampering_blocks_decision"
+        ],
+        "scenario_matrix_rejects_unregistered_node": [
+          "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_matrix_rejects_node_not_mapped_to_declared_contract"
+        ],
+        "scenario_exact_run_can_pass": [
+          "backend/tests/test_run_quality_scenario_matrix.py::test_exact_passing_scenario_can_pass_when_contract_is_verified"
+        ],
+        "scenario_failure_is_fail": [
+          "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_failure_is_fail_not_partial"
+        ],
+        "scenario_skipped_node_is_blocked": [
+          "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_skipped_or_missing_node_is_blocked"
+        ],
+        "scenario_partial_contract_remains_partial": [
+          "backend/tests/test_run_quality_scenario_matrix.py::test_partial_contract_prevents_scenario_matrix_from_claiming_system_pass"
         ]
       },
       "uncovered_failure_modes": [
@@ -1441,12 +1724,17 @@
         "dependency_cycle_or_limit_claimed_complete",
         "cross_person_dependency_included_or_identifier_leaked",
         "dependent_assessment_treated_current_from_timestamp_only",
-        "incomplete_impact_does_not_queue_all_dependents"
+        "incomplete_impact_does_not_queue_all_dependents",
+        "postgres_correction_receipt_idempotent_recovery",
+        "correction_invalidates_later_delta_replay",
+        "expired_correction_worker_lease_reclaimed",
+        "correction_recovery_preserves_single_append_only_link"
       ],
       "test_files": [
         "backend/tests/test_claim_dependency_impact.py",
         "backend/tests/test_unified_lcr_retrieval.py",
-        "backend/tests/test_claim_dependency_snapshot.py"
+        "backend/tests/test_claim_dependency_snapshot.py",
+        "backend/tests/test_correction_retry_postgres.py"
       ],
       "test_nodeids": [
         "backend/tests/test_claim_dependency_impact.py::test_impact_walks_transitive_dependents_in_stable_order",
@@ -1456,7 +1744,11 @@
         "backend/tests/test_claim_dependency_impact.py::test_depth_limit_never_claims_a_complete_impact_set",
         "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges",
         "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version",
-        "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
+        "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_recovery_loop_reclaims_pending_and_expired_processing_rows",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_real_care_event_correction_recovery_preserves_one_append_only_link"
       ],
       "failure_mode_coverage": {
         "transitive_dependent_omitted": [
@@ -1481,6 +1773,18 @@
         "assessment_predates_source_change": [
           "backend/tests/test_claim_dependency_snapshot.py::test_dependency_snapshot_currentness_requires_complete_exact_source_version",
           "backend/tests/test_unified_lcr_retrieval.py::test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions"
+        ],
+        "postgres_correction_receipt_idempotent_recovery": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped"
+        ],
+        "correction_invalidates_later_delta_replay": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction"
+        ],
+        "expired_correction_worker_lease_reclaimed": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_recovery_loop_reclaims_pending_and_expired_processing_rows"
+        ],
+        "correction_recovery_preserves_single_append_only_link": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_real_care_event_correction_recovery_preserves_one_append_only_link"
         ]
       },
       "uncovered_failure_modes": [],
