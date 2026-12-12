@@ -17,49 +17,11 @@ from app.models.plugins import PluginConnection, PluginOAuthState
 from app.models.calendar_intelligence import CalendarSyncState, ExternalCalendarEvent
 from app.services.caregiver_permissions import require_request_caregiver_permission
 from app.services.cuaf import CUAF_POLICY_VERSION, require_standing_permission
-
-def _google_calendar_enabled() -> bool:
-    return bool(get_settings().google_calendar_enabled)
-
-
-def _google_calendar_available() -> bool:
-    """Only advertise availability when the operator flag and all secrets are usable."""
-    settings = get_settings()
-    if not settings.google_calendar_enabled:
-        return False
-    provider_values = (
-        settings.google_oauth_client_id,
-        settings.google_oauth_client_secret,
-        settings.google_oauth_redirect_uri,
-    )
-    if not all(
-        isinstance(value, str) and value.strip() and value == value.strip()
-        for value in provider_values
-    ):
-        return False
-    encryption_keys = [settings.plugin_token_encryption_key.strip()]
-    encryption_keys.extend(
-        value.strip()
-        for value in settings.plugin_token_encryption_previous_keys.split(",")
-        if value.strip()
-    )
-    if not encryption_keys[0]:
-        return False
-    try:
-        for key in encryption_keys:
-            Fernet(key.encode("ascii"))
-    except (ValueError, UnicodeEncodeError):
-        return False
-    return True
-
-
-def require_google_calendar_enabled() -> None:
-    """Fail closed for every operational Google Calendar endpoint."""
-    if not _google_calendar_enabled():
-        raise HTTPException(503, "Google Calendar is temporarily unavailable.")
-    if not _google_calendar_available():
-        raise HTTPException(503, "Google Calendar is not configured yet.")
-
+from app.services.google_calendar_availability import (
+    google_calendar_enabled as _google_calendar_enabled,
+    google_calendar_available as _google_calendar_available,
+    require_google_calendar_enabled,
+)
 
 router = APIRouter(prefix="/plugins", tags=["caregiver plugins"])
 INTEGRATION = "google_calendar"
