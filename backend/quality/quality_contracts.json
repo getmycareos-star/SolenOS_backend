@@ -183,7 +183,8 @@
         "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_messy_care_1000_api_postgres.py",
         "backend/tests/test_historical_understanding.py",
-        "backend/tests/test_information_integrity.py"
+        "backend/tests/test_information_integrity.py",
+        "backend/tests/test_unified_care_spine_capture.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -1188,7 +1189,8 @@
       ],
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py",
-        "backend/tests/test_companion_caregiver_context.py"
+        "backend/tests/test_companion_caregiver_context.py",
+        "backend/tests/test_companion_response_contract.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -1322,7 +1324,8 @@
       ],
       "test_files": [
         "backend/tests/test_claim_dependency_impact.py",
-        "backend/tests/test_unified_lcr_retrieval.py"
+        "backend/tests/test_unified_lcr_retrieval.py",
+        "backend/tests/test_claim_dependency_snapshot.py"
       ],
       "test_nodeids": [
         "backend/tests/test_claim_dependency_impact.py::test_impact_walks_transitive_dependents_in_stable_order",
@@ -1446,7 +1449,10 @@
       ],
       "test_files": [
         "backend/tests/test_care_record_dependency_impact.py",
-        "backend/tests/test_unified_lcr_retrieval.py"
+        "backend/tests/test_unified_lcr_retrieval.py",
+        "backend/tests/test_appointment_workspace_postgres.py",
+        "backend/tests/test_handoff_drafts.py",
+        "backend/tests/test_decision_outcome_continuity_postgres.py"
       ],
       "test_nodeids": [
         "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order",
