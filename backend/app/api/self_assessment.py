@@ -201,6 +201,110 @@ def run_self_assessment(
         SelfAssessmentInvalidationEvent.occurred_at.desc(),
         SelfAssessmentInvalidationEvent.id.desc(),
     ).first()
+    run_started_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
+    stale_before = run_started_at - timedelta(minutes=30)
+    stale_runs = db.query(SelfAssessmentRun).filter(
+        SelfAssessmentRun.person_id == str(person_id),
+        SelfAssessmentRun.caregiver_id == str(caregiver_id),
+        SelfAssessmentRun.status == "running",
+        SelfAssessmentRun.started_at < stale_before,
+    ).all()
+    for stale_run in stale_runs:
+        stale_run.status = "failed"
+        stale_run.failed_at = run_started_at
+        stale_run.error_code = "stale_running_attempt_recovered"
+        stale_run.updated_at = run_started_at
+
+    run_key_material = {
+        "person_id": str(person_id),
+        "caregiver_id": str(caregiver_id),
+        "force_full": bool(force_full),
+        "latest_snapshot_id": str(latest_snapshot.id) if latest_snapshot else None,
+        "latest_invalidation_event_id": str(latest_event.id) if latest_event else None,
+        "engine_version": ENGINE_VERSION,
+        "registry_version": REGISTRY_VERSION,
+    }
+    run_idempotency_key = hashlib.sha256(
+        json.dumps(run_key_material, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    run = db.query(SelfAssessmentRun).filter(
+        SelfAssessmentRun.person_id == str(person_id),
+        SelfAssessmentRun.caregiver_id == str(caregiver_id),
+        SelfAssessmentRun.idempotency_key == run_idempotency_key,
+    ).with_for_update().first()
+    if run is not None and run.status == "completed" and run.snapshot_id:
+        completed_snapshot = db.query(SelfAssessmentSnapshot).filter(
+            SelfAssessmentSnapshot.id == run.snapshot_id,
+            SelfAssessmentSnapshot.person_id == str(person_id),
+            SelfAssessmentSnapshot.caregiver_id == str(caregiver_id),
+        ).first()
+        if completed_snapshot is not None:
+            db.commit()
+            return {
+                "id": completed_snapshot.id,
+                "status": completed_snapshot.status,
+                "engine_version": completed_snapshot.engine_version,
+                "registry_version": completed_snapshot.registry_version,
+                "fingerprint": completed_snapshot.fingerprint,
+                "assessed_at": completed_snapshot.assessed_at,
+                "assessment": completed_snapshot.assessment,
+                "refresh": {
+                    "mode": "incremental_noop",
+                    "reason": "idempotent_completed_run_reused",
+                    "reused_snapshot": True,
+                    "affected_capabilities": [],
+                    "source_event_count": 0,
+                },
+                "run": {
+                    "id": run.id,
+                    "status": run.status,
+                    "attempt_count": run.attempt_count,
+                    "idempotency_key": run.idempotency_key,
+                },
+            }
+    if run is not None and run.status == "running":
+        db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "self_assessment_run_in_progress",
+                "run_id": run.id,
+                "retry_after_seconds": 30,
+            },
+        )
+    if run is None:
+        run = SelfAssessmentRun(
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            idempotency_key=run_idempotency_key,
+            status="running",
+            attempt_count=1,
+            force_full=bool(force_full),
+            engine_version=ENGINE_VERSION,
+            registry_version=REGISTRY_VERSION,
+            source_event_cursor=str(latest_event.id) if latest_event else None,
+            started_at=run_started_at,
+            updated_at=run_started_at,
+        )
+        db.add(run)
+    else:
+        run.status = "running"
+        run.attempt_count = int(run.attempt_count or 0) + 1
+        run.force_full = bool(force_full)
+        run.engine_version = ENGINE_VERSION
+        run.registry_version = REGISTRY_VERSION
+        run.source_event_cursor = str(latest_event.id) if latest_event else None
+        run.started_at = run_started_at
+        run.completed_at = None
+        run.failed_at = None
+        run.error_code = None
+        run.snapshot_id = None
+        run.updated_at = run_started_at
+    db.flush()
+    run_id = str(run.id)
+    run_attempt_count = int(run.attempt_count)
+    db.commit()
+
     dependencies_unchanged = (
         latest_snapshot is not None
         and latest_snapshot.engine_version == ENGINE_VERSION
