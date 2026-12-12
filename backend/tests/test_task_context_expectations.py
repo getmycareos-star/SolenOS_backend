@@ -392,3 +392,41 @@ def test_responsibility_board_exposes_live_prerequisite_state():
     assert item["responsibility"]["dependencies"][0]["title"] == "Confirm the clinic has the referral"
     assert item["responsibility"]["dependencies"][0]["status"] == "open"
     assert item["responsibility"]["dependencies"][0]["mandatory"] is True
+
+
+
+def test_responsibility_board_orders_by_effective_plan_due_time():
+    client = TestClient(app)
+    _, headers = _session(client, "Care recipient")
+    later = _loop(client, headers, title="Later care follow-up")
+    sooner = _loop(client, headers, title="Earlier care follow-up")
+
+    def set_due(loop, due_at):
+        saved = client.put(
+            f"/api/v1/open-loops/{loop['id']}/intelligence",
+            headers=headers,
+            json={
+                "task_statement": loop["title"],
+                "context_note": "The due time was explicitly chosen by the caregiver.",
+                "context_refs": [],
+                "expectations": [{
+                    "id": "caregiver-follow-through",
+                    "outcome": "The caregiver's chosen next step or reason for not proceeding is recorded.",
+                    "acceptance_criteria": ["The action or reason is saved with its source."],
+                    "status": "pending",
+                    "evidence_ids": [],
+                }],
+                "due_at": due_at,
+                "expected_revision": 1,
+                "change_reason": "Caregiver set the responsibility due time.",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+    set_due(later, "2026-12-18T12:00:00+00:00")
+    set_due(sooner, "2026-12-13T12:00:00+00:00")
+    board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+    assert board.status_code == 200, board.text
+    assert [item["responsibility"]["id"] for item in board.json()["items"]] == [
+        sooner["id"], later["id"],
+    ]
