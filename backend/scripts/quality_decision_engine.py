@@ -23,6 +23,10 @@ def _layer_state(value: Any, expected_sha: str) -> tuple[str, str | None]:
         return "BLOCKED", "layer_commit_sha_mismatch"
     if value.get("status") == "failed":
         return "FAIL", "required_layer_failed"
+    if value.get("status") == "partial":
+        if not isinstance(value.get("evidence_ref"), str) or not value["evidence_ref"].strip():
+            return "BLOCKED", "layer_evidence_reference_missing"
+        return "PARTIAL", "required_layer_partial"
     if value.get("status") != "passed":
         return "BLOCKED", "required_layer_not_passed"
     if not isinstance(value.get("evidence_ref"), str) or not value["evidence_ref"].strip():
@@ -139,6 +143,7 @@ def decide_quality_state(
     }
     failed_layer = any(state == "FAIL" for state, _ in layer_decisions.values())
     blocked_layer = any(state == "BLOCKED" for state, _ in layer_decisions.values())
+    partial_layer = any(state == "PARTIAL" for state, _ in layer_decisions.values())
 
     per_contract: dict[str, Any] = {}
     for contract in contracts:
@@ -164,6 +169,9 @@ def decide_quality_state(
         elif blocked_layer:
             state = "BLOCKED"
             reasons.append("required_quality_layer_evidence_incomplete")
+        elif partial_layer:
+            state = "PARTIAL"
+            reasons.append("required_quality_layer_partial")
         elif known_gaps or uncovered:
             state = "PARTIAL"
             reasons.append("known_coverage_gaps_remain")
