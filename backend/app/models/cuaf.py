@@ -245,18 +245,34 @@ def permit_cuaf_governed_insert(session: Session, row) -> None:
     session.info.setdefault("cuaf_governed_insert_permits", set()).add(id(row))
 
 
+def permit_cuaf_governed_update(session: Session, row) -> None:
+    """Issue a one-use permit for a scoped standing-permission lifecycle change."""
+    session.info.setdefault("cuaf_governed_update_permits", set()).add(id(row))
+
+
 @event.listens_for(Session, "before_flush")
 def _cuaf_governed_rows_require_service_permits(session, flush_context, instances):
-    permits = session.info.get("cuaf_governed_insert_permits", set())
+    insert_permits = session.info.get("cuaf_governed_insert_permits", set())
     governed = [
         row for row in session.new
         if isinstance(row, _CUAF_GOVERNED_INSERT_TYPES)
     ]
-    unauthorized = [row for row in governed if id(row) not in permits]
+    unauthorized = [row for row in governed if id(row) not in insert_permits]
     if unauthorized:
         raise ValueError(
-            "CUAF proposals, authorizations, execution receipts and context snapshots "
+            "CUAF proposals, authorizations, execution receipts, permission grants and context snapshots "
             "must be created through the shared CUAF service."
         )
     for row in governed:
-        permits.remove(id(row))
+        insert_permits.remove(id(row))
+
+    update_permits = session.info.get("cuaf_governed_update_permits", set())
+    changed_grants = [
+        row for row in session.dirty
+        if isinstance(row, CuafPermissionGrant) and session.is_modified(row, include_collections=False)
+    ]
+    unauthorized_updates = [row for row in changed_grants if id(row) not in update_permits]
+    if unauthorized_updates:
+        raise ValueError("CUAF standing permissions must be renewed or revoked through the shared CUAF service.")
+    for row in changed_grants:
+        update_permits.remove(id(row))
