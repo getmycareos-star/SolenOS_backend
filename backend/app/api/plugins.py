@@ -90,7 +90,7 @@ def _settings():
 
 def _fernet_keys():
     settings = _settings()
-    raw_keys = [settings.plugin_token_encryption_key]
+    raw_keys = [settings.plugin_token_encryption_key.strip()]
     raw_keys.extend(
         value.strip() for value in settings.plugin_token_encryption_previous_keys.split(",")
         if value.strip()
