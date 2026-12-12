@@ -718,14 +718,16 @@ def collect_lcr_capability_evidence(
         and consent.multi_caregiver_acknowledged is True
         and consent.no_advertising_acknowledged is True
     )
-    workflow_baselines = db.query(CaregiverWorkflowBaseline).filter(
+    workflow_baseline_rows = db.query(CaregiverWorkflowBaseline).filter(
         CaregiverWorkflowBaseline.person_id == str(person_id),
         CaregiverWorkflowBaseline.caregiver_id == str(caregiver_id),
         CaregiverWorkflowBaseline.recorded_at <= assessment_time,
     ).order_by(
         CaregiverWorkflowBaseline.recorded_at.desc(),
         CaregiverWorkflowBaseline.id.desc(),
-    ).limit(100).all()
+    ).limit(101).all()
+    workflow_baselines_truncated = len(workflow_baseline_rows) > 100
+    workflow_baselines = workflow_baseline_rows[:100]
     duration_comparisons = []
     duration_evidence_refs = []
     usage_event_count = 0
@@ -737,10 +739,11 @@ def collect_lcr_capability_evidence(
             ProductUsageEvent.occurred_at <= assessment_time,
             ProductUsageEvent.event_name.in_(["workflow_started", "workflow_completed"]),
         ).order_by(ProductUsageEvent.occurred_at.asc(), ProductUsageEvent.id.asc()).limit(2001).all()
-        usage_event_count = len(usage_events)
+        usage_events_truncated = len(usage_events) > 2000
+        usage_event_count = min(len(usage_events), 2000)
         starts = {}
         durations = {}
-        for usage in usage_events[:2000]:
+        for usage in usage_events[:2000] if not usage_events_truncated else []:
             properties = usage.properties if isinstance(usage.properties, dict) else {}
             task_key = properties.get("task_key")
             instance_id = properties.get("task_instance_id")
@@ -1117,7 +1120,7 @@ def collect_lcr_capability_evidence(
         "consented_product_usage_cursor": usage_cursor,
         "consent_state": consent_cursor,
     })
-    if duration_comparisons:
+    if duration_comparisons and not usage_events_truncated and not workflow_baselines_truncated:
         improved_comparisons = sum(1 for item in duration_comparisons if item["lower_than_baseline"])
         metrics["caregiver_effort"] = _measurement(
             "caregiver_effort", improved_comparisons, len(duration_comparisons),
@@ -1149,7 +1152,9 @@ def collect_lcr_capability_evidence(
             "learning_consent_active": learning_consent_active,
             "adaptation_event_sample_truncated": adaptation_events_truncated,
             "workflow_baseline_count": len(workflow_baselines),
+            "workflow_baseline_sample_truncated": workflow_baselines_truncated,
             "matched_task_event_count": usage_event_count,
+            "usage_event_sample_truncated": usage_events_truncated,
             "duration_comparison_count": len(duration_comparisons),
             "duration_comparisons": duration_comparisons,
             "caregiver_reported_effort_feedback_count": len(effort_feedback_refs),
