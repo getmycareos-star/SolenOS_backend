@@ -78,8 +78,8 @@ class CuafContextVerification(Base):
     )
 
     id = Column(String(36), primary_key=True, default=_id)
-    interaction_id = Column(String(36), ForeignKey("cuaf_interactions.id", ondelete="RESTRICT"), nullable=False)
-    interpretation_id = Column(String(36), ForeignKey("cuaf_interpretations.id", ondelete="RESTRICT"), nullable=False)
+    interaction_id = Column(String(36), ForeignKey("cuaf_interactions.id", ondelete="CASCADE"), nullable=False)
+    interpretation_id = Column(String(36), ForeignKey("cuaf_interpretations.id", ondelete="CASCADE"), nullable=False)
     person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
     caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
     verification_revision = Column(Integer, nullable=False)
