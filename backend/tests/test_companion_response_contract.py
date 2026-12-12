@@ -5796,3 +5796,12 @@ def test_companion_route_routes_every_model_attempt_through_disconnect_monitor()
 
     assert len(monitored) == 6
     assert direct_threads == []
+
+
+
+def test_support_assist_routes_both_model_attempts_through_disconnect_monitor():
+    source = inspect.getsource(collaboration.qwen_support_assist)
+
+    assert source.count("await _await_companion_inference(request, qwen_chat,") == 1
+    assert source.count("await _qwen_chat_with_bounded_context(") == 2
+    assert source.count("request=request,") >= 2
