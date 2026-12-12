@@ -22,7 +22,8 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
-from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
+from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs, OpenLoopDependency
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
@@ -831,6 +832,37 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
     _reassess(db, loop)
     db.add(loop)
     db.flush()
+    # Every explicitly accepted responsibility receives a non-clinical,
+    # evidence-aware continuity contract. Source-specific workflows may replace
+    # this untouched default with their own documented outcome requirements.
+    seed_task_context_contract(
+        db,
+        loop=loop,
+        caregiver_id=caregiver_id,
+        context_refs=open_loop_context_refs(
+            source_type=payload.source_type,
+            source_id=payload.source_id,
+            evidence=payload.evidence,
+        ),
+        context_note=(
+            "This responsibility was explicitly recorded by a caregiver. "
+            + payload.description.strip()
+            + " The description and linked sources explain the situation; "
+            "they do not prove that the intended outcome has occurred."
+        )[:8000],
+        expectations=[{
+            "id": "caregiver-follow-through",
+            "outcome": "The caregiver's chosen next step, response, or reason for not proceeding is recorded.",
+            "acceptance_criteria": [
+                "The action taken, response received, or reason no action was taken is saved in the Living Care Record with its source.",
+                "Anything still unresolved remains visible to the next caregiver rather than being treated as complete.",
+            ],
+            "system_default": True,
+        }],
+        change_reason="Initial continuity contract created with the caregiver's explicit responsibility.",
+        owner_caregiver_id=caregiver_id,
+        due_at=deadline,
+    )
     occurrence = OpenLoopOccurrence(
         loop_id=loop.id, person_id=person_id, caregiver_id=caregiver_id,
         source_type=payload.source_type, source_id=payload.source_id,
