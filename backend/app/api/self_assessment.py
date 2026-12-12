@@ -1,5 +1,5 @@
 """Caregiver-scoped read access to persisted self-assessment snapshots."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
@@ -10,7 +10,9 @@ from app.models.care_continuity import CareStateRevision
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 from app.models.collaboration import ConsentRecord
-from app.models.learning_system import ProductUsageEvent
+from app.models.learning_system import ProductUsageEvent, LearningAggregate, LearningImprovement, LearningChangeExecution
+from app.models.learning_decision import LearningDecision
+from app.api.learning_system import _learning_reviewer, _audit_learning_review
 from app.services.self_assessment import (
     CAPABILITY_REGISTRY, ENGINE_VERSION, REGISTRY_VERSION,
     assess_capability_registry, collect_lcr_capability_evidence,
@@ -289,4 +291,142 @@ def run_self_assessment(
             "affected_capabilities": affected_capabilities,
             "source_event_count": len(source_events),
         },
+    }
+
+
+@router.get("/strategic-evolution")
+def get_strategic_evolution_evidence(
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    """Connect the system-level capability to the existing k-anonymous learning and governed experiment pipeline.
+
+    This operator-only view never joins individual caregiver records. It accepts
+    only eligible aggregates meeting the existing distinct-subject threshold.
+    """
+    as_of = datetime.now(timezone.utc)
+    eligible_aggregates = db.query(LearningAggregate).filter(
+        LearningAggregate.distinct_people >= 5,
+        LearningAggregate.minimum_subject_threshold >= 5,
+        LearningAggregate.window_end >= as_of - timedelta(days=90),
+    )
+    decisions = db.query(LearningDecision, LearningAggregate).join(
+        LearningAggregate, LearningAggregate.id == LearningDecision.aggregate_id,
+    ).filter(
+        LearningAggregate.distinct_people >= 5,
+        LearningAggregate.minimum_subject_threshold >= 5,
+        LearningAggregate.window_end >= as_of - timedelta(days=90),
+    ).order_by(
+        LearningDecision.created_at.desc(), LearningDecision.id.desc(),
+    ).limit(200).all()
+    improvements = db.query(LearningImprovement, LearningAggregate).join(
+        LearningAggregate, LearningAggregate.id == LearningImprovement.aggregate_id,
+    ).filter(
+        LearningAggregate.distinct_people >= 5,
+        LearningAggregate.minimum_subject_threshold >= 5,
+        LearningAggregate.window_end >= as_of - timedelta(days=90),
+    ).order_by(
+        LearningImprovement.updated_at.desc(), LearningImprovement.id.desc(),
+    ).limit(200).all()
+    executions = db.query(LearningChangeExecution, LearningImprovement, LearningAggregate).join(
+        LearningImprovement, LearningImprovement.id == LearningChangeExecution.improvement_id,
+    ).join(
+        LearningAggregate, LearningAggregate.id == LearningImprovement.aggregate_id,
+    ).filter(
+        LearningAggregate.distinct_people >= 5,
+        LearningAggregate.minimum_subject_threshold >= 5,
+        LearningAggregate.window_end >= as_of - timedelta(days=90),
+    ).order_by(
+        LearningChangeExecution.updated_at.desc(), LearningChangeExecution.id.desc(),
+    ).limit(200).all()
+
+    evidence = []
+    for decision, aggregate in decisions:
+        evidence.append({
+            "source": "learning_decisions",
+            "ref": str(decision.id),
+            "observed_at": decision.updated_at.isoformat(),
+            "revision": str(decision.algorithm_version),
+        })
+    for improvement, aggregate in improvements:
+        evidence.append({
+            "source": "learning_improvements",
+            "ref": str(improvement.id),
+            "observed_at": (improvement.verified_at or improvement.updated_at).isoformat(),
+            "revision": str(improvement.status),
+        })
+    for execution, improvement, aggregate in executions:
+        evidence.append({
+            "source": "learning_change_executions",
+            "ref": str(execution.id),
+            "observed_at": (execution.release_recorded_at or execution.updated_at).isoformat(),
+            "revision": str(execution.release_status),
+        })
+
+    verified = [
+        improvement for improvement, aggregate in improvements
+        if improvement.status == "verified"
+        and improvement.verified_at is not None
+        and isinstance(improvement.verification_evidence, dict)
+        and bool(improvement.verification_evidence)
+    ]
+    recurring = [
+        decision for decision, aggregate in decisions
+        if decision.status not in {"stale", "rejected"}
+    ]
+    source_revision = _digest({
+        "decisions": [(str(row.id), row.updated_at.isoformat()) for row, _ in decisions],
+        "improvements": [(str(row.id), row.updated_at.isoformat(), row.status) for row, _ in improvements],
+        "executions": [(str(row.id), row.updated_at.isoformat(), row.release_status) for row, _, _ in executions],
+    })
+    capability = {
+        "key": "strategic_capability_evolution",
+        "status": "partial" if evidence else "insufficient_evidence",
+        "exists": True,
+        "integrated": bool(decisions or improvements),
+        "adequate_evidence": bool(evidence),
+        "reliably_operational": False,
+        "demonstrated_improvement": bool(verified),
+        "evidence": evidence,
+        "source_revision": source_revision,
+        "assessed_at": as_of.isoformat(),
+        "dimensions": {
+            "recurring_weaknesses": {
+                "status": "partial" if recurring else "insufficient_evidence",
+                "evidence_count": len(recurring),
+                "sources": ["learning_decisions", "learning_aggregates"],
+                "reasons": ["k_anonymous_eligible_learning_decisions_found"] if recurring else ["no_recent_eligible_learning_decisions"],
+            },
+            "verified_experiments": {
+                "status": "partial" if verified else "insufficient_evidence",
+                "evidence_count": len(verified),
+                "sources": ["learning_improvements", "learning_change_executions"],
+                "reasons": ["human_verified_experiment_evidence_found"] if verified else ["no_verified_experiment_evidence_in_eligible_population"],
+            },
+        },
+        "limitations": [
+            "only k_anonymous_aggregates_with_at_least_five_distinct_people_are_included",
+            "a verified experiment is not proof of production deployment or universal benefit",
+            "caregiver_level records are never joined into this system_level assessment",
+        ],
+        "counts": {
+            "eligible_aggregate_count": eligible_aggregates.count(),
+            "decision_count": len(decisions),
+            "improvement_count": len(improvements),
+            "verified_improvement_count": len(verified),
+            "change_execution_count": len(executions),
+        },
+    }
+    _audit_learning_review(
+        db, reviewer_id, "self_assessment.strategic_evolution_accessed",
+        "capability", "strategic_capability_evolution",
+        {"decision_count": len(decisions), "improvement_count": len(improvements), "verified_count": len(verified)},
+    )
+    db.commit()
+    return {
+        "engine_version": ENGINE_VERSION,
+        "registry_version": REGISTRY_VERSION,
+        "assessment_scope": "system_level_k_anonymous_product_learning",
+        "as_of": as_of.isoformat(),
+        "capability": capability,
     }
