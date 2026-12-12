@@ -12,7 +12,7 @@ This is one orchestration subsystem. It consumes evidence from existing LCR, Per
 | `GET /api/v1/self-assessment/latest` | Authenticated caregiver + person, `view_lcr` | Returns the latest immutable snapshot and current invalidation/freshness state. |
 | `GET /api/v1/self-assessment/history` | Authenticated caregiver + person, `view_lcr` | Returns only that caregiver's snapshots. |
 | `POST /api/v1/self-assessment/run` | Authenticated caregiver + person, `view_lcr` | Reuses an unchanged snapshot; rebuilds when a dependency event or engine/registry version changes. |
-| `POST /api/v1/self-assessment/run?force_full=true` | Authenticated caregiver + person, `view_lcr` | Forces a full rebuild even when the dependency cursor is unchanged. |
+| `POST /api/v1/self-assessment/run?force_full=true` | Authenticated caregiver + person, `view_lcr` | Forces a full rebuild; requires a stable `Idempotency-Key` header. |
 | `GET /api/v1/self-assessment/runs` | Authenticated caregiver + person, `view_lcr` | Returns scoped run attempts, completion/failure status and retry count. |
 | `GET /api/v1/self-assessment/strategic-evolution` | Individually authenticated learning reviewer | Reads the existing k-anonymous product-learning and governed-experiment pipeline. It never joins person-level care records. |
 
