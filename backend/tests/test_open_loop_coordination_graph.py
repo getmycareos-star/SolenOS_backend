@@ -506,7 +506,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
         assert completed_referral.outcome_status == "outcome_reported"
         assert completed_referral.closed_at is None
         assert by_title["Clarify why the investigation was cancelled and what happens next: Cancelled scan"].outcome_status == "outcome_unknown"
-        lab = next(loop for loop in loops if "Blood test" in loop.title)
+        lab = next(loop for loop in loops if loop.title == "Call the clinic to confirm the test result")
         lab_id = lab.id
         assert lab.evidence[0]["healthcare_source_category"] == "investigations"
         assert lab.evidence[0]["healthcare_source_status"] == "pending"
