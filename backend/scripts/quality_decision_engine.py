@@ -61,8 +61,50 @@ def decide_quality_state(
         report_integrity, report_reason = "BLOCKED", "test_report_workflow_run_mismatch"
     elif test_report.get("expected_nodeids") != expected_nodes:
         report_integrity, report_reason = "BLOCKED", "test_report_node_inventory_mismatch"
-    elif set(results) != set(expected_nodes):
-        report_integrity, report_reason = "BLOCKED", "test_report_outcome_inventory_mismatch"
+    elif test_report.get("overall_result") != (
+        "failed" if any(results.get(nodeid) == "failed" for nodeid in expected_nodes)
+        else "passed" if all(results.get(nodeid) == "passed" for nodeid in expected_nodes)
+        else "incomplete"
+    ):
+        report_integrity, report_reason = "BLOCKED", "test_report_overall_result_inconsistent"
+    else:
+        expected_contract_ids = [
+            item.get("id") for item in contracts if isinstance(item, dict)
+        ]
+        contract_results = test_report.get("contract_results")
+        if not isinstance(contract_results, list) or any(not isinstance(item, dict) for item in contract_results):
+            report_integrity, report_reason = "BLOCKED", "test_report_contract_results_malformed"
+        else:
+            observed_contract_ids = [item.get("contract_id") for item in contract_results]
+            by_contract = {
+                item.get("contract_id"): item for item in contract_results
+                if isinstance(item.get("contract_id"), str)
+            }
+            if (
+                len(observed_contract_ids) != len(set(observed_contract_ids))
+                or set(observed_contract_ids) != set(expected_contract_ids)
+            ):
+                report_integrity, report_reason = "BLOCKED", "test_report_contract_inventory_mismatch"
+            else:
+                report_integrity, report_reason = "PASS", None
+                for contract in contracts:
+                    contract_id = contract["id"]
+                    expected_contract_nodes = set(contract.get("test_nodeids") or [])
+                    item = by_contract[contract_id]
+                    mapped_results = item.get("test_results")
+                    expected_mapped_result = (
+                        "passed" if expected_contract_nodes and all(results.get(n) == "passed" for n in expected_contract_nodes)
+                        else "failed" if any(results.get(n) == "failed" for n in expected_contract_nodes)
+                        else "incomplete"
+                    )
+                    if (
+                        not isinstance(mapped_results, dict)
+                        or set(mapped_results) != expected_contract_nodes
+                        or any(mapped_results.get(n) != results.get(n) for n in expected_contract_nodes)
+                        or item.get("mapped_test_result") != expected_mapped_result
+                    ):
+                        report_integrity, report_reason = "BLOCKED", "test_report_contract_outcome_mismatch"
+                        break
     elif test_report.get("overall_result") != (
         "failed" if any(results.get(nodeid) == "failed" for nodeid in expected_nodes)
         else "passed" if all(results.get(nodeid) == "passed" for nodeid in expected_nodes)
