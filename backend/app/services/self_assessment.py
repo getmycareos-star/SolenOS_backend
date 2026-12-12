@@ -539,7 +539,7 @@ def collect_lcr_capability_evidence(
                     missing_names.append(name)
                 else:
                     available_names.append(name)
-                    dimension_refs.extend(_evidence_refs(_source_rows(context, name), name))
+                    dimension_refs.extend(_evidence_refs(_source_rows(context, name), name, assessment_time))
             if not names:
                 dimension_status = "insufficient_evidence"
             elif dimension_refs:
@@ -575,11 +575,13 @@ def collect_lcr_capability_evidence(
     profile = db.query(CaregiverAdaptationProfile).filter(
         CaregiverAdaptationProfile.person_id == str(person_id),
         CaregiverAdaptationProfile.caregiver_id == str(caregiver_id),
+        CaregiverAdaptationProfile.updated_at <= assessment_time,
     ).one_or_none()
     adaptation_events = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == str(person_id),
         CaregiverAdaptationEvent.caregiver_id == str(caregiver_id),
-    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).limit(200).all()
+        CaregiverAdaptationEvent.recorded_at <= assessment_time,
+    ).order_by(CaregiverAdaptationEvent.recorded_at.desc(), CaregiverAdaptationEvent.id.desc()).limit(200).all()
     adaptation_refs = []
     if profile is not None and profile.updated_at is not None:
         adaptation_refs.append({"source": "caregiver_adaptation_profiles", "ref": str(profile.id), "observed_at": profile.updated_at.isoformat(), "revision": str(profile.revision_version)})
@@ -602,6 +604,7 @@ def collect_lcr_capability_evidence(
     workflow_baselines = db.query(CaregiverWorkflowBaseline).filter(
         CaregiverWorkflowBaseline.person_id == str(person_id),
         CaregiverWorkflowBaseline.caregiver_id == str(caregiver_id),
+        CaregiverWorkflowBaseline.recorded_at <= assessment_time,
     ).order_by(
         CaregiverWorkflowBaseline.recorded_at.desc(),
         CaregiverWorkflowBaseline.id.desc(),
@@ -744,7 +747,7 @@ def collect_lcr_capability_evidence(
     evidence_by_capability["caregiver_burden_reduction"] = {
         "status": "partial" if burden_evidence else "insufficient_evidence",
         "exists": bool(burden_evidence),
-        "integrated": bool(learning_consent_active and workflow_baselines and usage_event_count),
+        "integrated": bool(learning_consent_active and workflow_baselines and duration_comparisons),
         "evidence": burden_evidence,
         "reasons": (
             ["consented_task_duration_and_caregiver_feedback_evidence_found_but_not_causal"]
