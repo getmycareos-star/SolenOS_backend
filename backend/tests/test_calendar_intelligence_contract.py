@@ -80,3 +80,43 @@ def test_calendar_import_never_assumes_a_past_event_was_attended():
     assert "(row.end_at or row.start_at) < now" in source
     assert 'status="scheduled"' in source
     assert 'status="completed"' not in source
+
+
+
+def test_calendar_classifier_requires_title_evidence_before_proposing_care_category():
+    result = _classify({
+        "title": "Thursday",
+        "description": "The person has a neurology appointment",
+        "location": "",
+    })
+    assert result["category"] == "unknown"
+    assert result["requires_clarification"] is True
+    assert result["evidence"][0]["field"] == "description"
+
+
+def test_calendar_classifier_does_not_match_clinical_terms_inside_unrelated_words():
+    result = _classify({
+        "title": "Doctor Who watch party",
+        "description": "Bring snacks",
+        "location": "",
+    })
+    assert result["category"] == "unknown"
+    assert result["requires_clarification"] is True
+
+
+def test_calendar_classifier_preserves_conflicting_category_evidence():
+    result = _classify({
+        "title": "Doctor appointment",
+        "description": "Pharmacy medication review",
+        "location": "",
+    })
+    assert result["category"] == "unknown"
+    assert result["confidence"] == "low"
+    assert result["requires_clarification"] is True
+
+
+def test_calendar_classifier_records_the_matched_term_and_field():
+    result = _classify({"title": "Dr. Smith", "description": "", "location": ""})
+    assert result["category"] == "medical_appointment"
+    assert result["evidence"][0]["matched_term"] == "dr."
+    assert result["evidence"][0]["field"] == "title"
