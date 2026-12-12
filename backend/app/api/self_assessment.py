@@ -46,7 +46,17 @@ def _mark_assessment_run_failed(db: Session, run_id: str, error_code: str) -> No
 
 
 @router.get("/registry")
-def get_registry():
+def get_registry(
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    """Expose internal capability definitions only to an audited learning reviewer."""
+    _audit_learning_review(
+        db, reviewer_id, "self_assessment.registry_accessed",
+        "capability", "registry",
+        {"capability_count": len(CAPABILITY_REGISTRY), "registry_version": REGISTRY_VERSION},
+    )
+    db.commit()
     return {
         "engine_version": ENGINE_VERSION,
         "registry_version": REGISTRY_VERSION,
