@@ -93,6 +93,7 @@ def upgrade() -> None:
         DO $grant$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'solenos_runtime') THEN
+                EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE care_dependency_reassessments FROM solenos_runtime';
                 EXECUTE 'GRANT SELECT, INSERT ON TABLE care_dependency_reassessments TO solenos_runtime';
             END IF;
         END
