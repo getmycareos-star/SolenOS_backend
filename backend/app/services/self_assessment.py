@@ -1194,16 +1194,35 @@ def collect_lcr_capability_evidence(
         "consented_product_usage_cursor": usage_cursor,
         "consent_state": consent_cursor,
     })
-    if duration_comparisons and not usage_events_truncated and not workflow_baselines_truncated:
+    effort_source = "consented_product_usage_events_and_caregiver_workflow_baselines"
+    if not learning_consent_active:
+        metrics["caregiver_effort"] = _measurement(
+            "caregiver_effort", None, None, source=effort_source,
+            limitations=["explicit_data_improvement_consent_not_active"],
+            measured_at=assessment_time,
+        )
+    elif usage_events_truncated or workflow_baselines_truncated:
+        metrics["caregiver_effort"] = _measurement(
+            "caregiver_effort", None, None, source=effort_source,
+            limitations=["caregiver_effort_source_sample_truncated"],
+            measured_at=assessment_time,
+        )
+    elif duration_comparisons:
         improved_comparisons = sum(1 for item in duration_comparisons if item["lower_than_baseline"])
         metrics["caregiver_effort"] = _measurement(
             "caregiver_effort", improved_comparisons, len(duration_comparisons),
-            source="consented_product_usage_events_and_caregiver_workflow_baselines",
+            source=effort_source,
             limitations=[
                 "within_caregiver_before_after_comparison_is_descriptive_not_causal",
                 "only_matched_start_completion_pairs_with_versioned_baselines_are_included",
                 "lower_duration_does_not_prove_lower_cognitive_or_emotional_burden",
             ],
+            measured_at=assessment_time,
+        )
+    else:
+        metrics["caregiver_effort"] = _measurement(
+            "caregiver_effort", None, None, source=effort_source,
+            limitations=["no_matched_versioned_workflow_baseline_and_start_completion_pairs"],
             measured_at=assessment_time,
         )
 
