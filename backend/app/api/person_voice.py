@@ -408,6 +408,14 @@ def create_person_voice_decision_record(
             "assertion_kind": "event",
             "asserted_value": decision_summary,
             "source_kind": payload.source_kind,
+            "epistemic_state": (
+                "inferred" if payload.source_kind == "ai_interpretation"
+                else "uncertain"
+                if payload.source_kind == "caregiver_interpretation"
+                or payload.participation == "unable_to_determine"
+                else "reported"
+            ),
+            "assertion_status": "review_required" if payload.source_kind == "ai_interpretation" else "reported",
             "decision_summary_sha256": hashlib.sha256(decision_summary.encode("utf-8")).hexdigest(),
             "source_text_sha256": hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
             "participation": payload.participation,
