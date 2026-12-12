@@ -1279,6 +1279,13 @@ def collect_lcr_capability_evidence(
             "caregiver_consent": consent_cursor,
             "scope": {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
         },
+        "correction_propagation_measurement": {
+            "correction_count": len(correction_rows),
+            "correction_sample_truncated": corrections_truncated,
+            "execution_receipt_sample_count": len(execution_receipt_rows),
+            "execution_receipt_sample_truncated": execution_receipts_truncated,
+            "completed_receipt_evidence_count": len(correction_receipt_refs),
+        },
         "caregiver_experience_measurement": {
             "learning_consent_active": learning_consent_active,
             "adaptation_event_sample_truncated": adaptation_events_truncated,
@@ -1286,9 +1293,6 @@ def collect_lcr_capability_evidence(
             "workflow_baseline_sample_truncated": workflow_baselines_truncated,
             "matched_task_event_count": usage_event_count,
             "usage_event_sample_truncated": usage_events_truncated,
-            "correction_sample_truncated": corrections_truncated,
-            "correction_execution_receipt_sample_truncated": execution_receipts_truncated,
-            "correction_receipt_evidence_count": len(correction_receipt_refs),
             "duration_comparison_count": len(duration_comparisons),
             "duration_comparisons": duration_comparisons,
             "caregiver_reported_effort_feedback_count": len(effort_feedback_refs),
