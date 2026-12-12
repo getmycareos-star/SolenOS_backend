@@ -351,17 +351,22 @@ def _evidence_refs(
     return refs
 
 
-def _within_observation_window(row: dict[str, Any], as_of: datetime, days: int = 30) -> bool:
-    raw = _row_timestamp(row)
-    if not raw:
-        return False
+def _parse_timestamp(value: Any) -> datetime | None:
+    if value is None:
+        return None
     try:
-        value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _within_observation_window(row: dict[str, Any], as_of: datetime, days: int = 30) -> bool:
+    value = _parse_timestamp(_row_timestamp(row))
+    if value is None:
         return False
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    value = value.astimezone(timezone.utc)
     return as_of - timedelta(days=days) <= value <= as_of
 
 
@@ -923,13 +928,21 @@ def collect_lcr_capability_evidence(
 
     baselines = source_rows.get("baselines", [])
     if baselines and _source_state(context, "baselines") == "available":
-        eligible = [
-            r for r in baselines
-            if r.get("is_active") is True
-            and r.get("history_completeness") == "complete"
-            and r.get("coverage_status") == "covered"
-            and _within_observation_window(r, assessment_time)
-        ]
+        window_start = assessment_time - timedelta(days=30)
+        eligible = []
+        for baseline in baselines:
+            baseline_start = _parse_timestamp(baseline.get("window_start"))
+            baseline_end = _parse_timestamp(baseline.get("window_end"))
+            if (
+                baseline.get("is_active") is True
+                and baseline.get("history_completeness") == "complete"
+                and baseline.get("coverage_status") == "covered"
+                and baseline_start is not None
+                and baseline_end is not None
+                and baseline_start <= assessment_time
+                and baseline_end >= window_start
+            ):
+                eligible.append(baseline)
         stable = [r for r in eligible if r.get("is_stable") is True]
         metrics["baseline_stability"] = _measurement(
             "baseline_stability", len(stable), len(eligible), source="lcr.baselines",
