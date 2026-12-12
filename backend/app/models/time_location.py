@@ -102,6 +102,8 @@ class DailyIntelligence(Base):
     source_event_ids = Column(JSONList, nullable=True)
     source_appointment_ids = Column(JSONList, nullable=True)
     source_care_window_ids = Column(JSONList, nullable=True)
+    # Immutable revision watermark for every source row used to build this projection.
+    source_revision_vector = Column(JSONList, nullable=False, default=list)
     generated_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
