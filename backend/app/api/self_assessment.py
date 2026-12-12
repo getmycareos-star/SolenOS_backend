@@ -142,10 +142,30 @@ def get_assessment_history(request: Request, limit: int = 20, db: Session = Depe
         .limit(bounded_limit)
         .all()
     )
+    latest_event = db.query(SelfAssessmentInvalidationEvent).filter(
+        SelfAssessmentInvalidationEvent.person_id == str(person_id),
+        or_(
+            SelfAssessmentInvalidationEvent.caregiver_id.is_(None),
+            SelfAssessmentInvalidationEvent.caregiver_id == str(caregiver_id),
+        ),
+    ).order_by(
+        SelfAssessmentInvalidationEvent.occurred_at.desc(),
+        SelfAssessmentInvalidationEvent.id.desc(),
+    ).first()
     return {"items": [
-        {"id": row.id, "status": row.status, "fingerprint": row.fingerprint,
-         "engine_version": row.engine_version, "assessed_at": row.assessed_at,
-         "invalidated_at": row.invalidated_at, "invalidation_reason": row.invalidation_reason}
+        {
+            "id": row.id,
+            "status": row.status,
+            "fingerprint": row.fingerprint,
+            "engine_version": row.engine_version,
+            "assessed_at": row.assessed_at,
+            "invalidated_at": row.invalidated_at,
+            "invalidation_reason": row.invalidation_reason,
+            "freshness": "stale" if (
+                row.invalidated_at is not None
+                or (latest_event is not None and latest_event.occurred_at > row.assessed_at)
+            ) else "fresh",
+        }
         for row in rows
     ]}
 
