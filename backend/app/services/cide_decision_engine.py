@@ -1171,6 +1171,15 @@ def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, de
             for evidence_id in (candidate.get("evidence_ids") or [])
             if evidence_id
         ]
+        source_record_type = str(candidate.get("source_type") or "").strip()
+        source_record_id = str(candidate.get("source_id") or "").strip()
+        if source_record_type in {
+            "care_event", "care_assertion", "evidence", "change", "pattern",
+            "situation", "open_question", "contradiction", "information_gap",
+        } and source_record_id:
+            dependency_candidates.append((
+                source_record_type, source_record_id, "informed_by",
+            ))
         for target_type, target_id, relationship_type in dependency_candidates:
             existing_link = db.query(CareRecordRelationship.id).filter(
                 CareRecordRelationship.person_id == candidate["person_id"],
