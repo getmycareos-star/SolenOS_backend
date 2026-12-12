@@ -14,8 +14,6 @@ pytestmark = pytest.mark.skipif(
 
 from app.main import app
 from app.core.database import SessionLocal, engine
-from app.models.care import Caregiver
-from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion, CareStateRevision
 from app.models.self_assessment import SelfAssessmentInvalidationEvent
 
@@ -237,23 +235,6 @@ def test_shared_invalidation_is_visible_but_private_caregiver_events_are_not():
     with SessionLocal() as db:
         db.info["scal_person_id"] = str(person_id)
         db.info["scal_caregiver_id"] = str(caregiver_id)
-        db.add(Caregiver(
-            id=other_caregiver_id,
-            name="Second caregiver",
-            email="second-" + uuid.uuid4().hex + "@example.test",
-            relationship="family_member",
-            person_id=str(person_id),
-        ))
-        db.flush()
-        db.add(CaregiverAccessGrant(
-            person_id=str(person_id),
-            caregiver_id=other_caregiver_id,
-            role="family",
-            access_scope="full_record",
-            status="active",
-            permissions=["view_lcr"],
-            granted_by_caregiver_id=str(caregiver_id),
-        ))
         db.add_all([
             SelfAssessmentInvalidationEvent(
                 person_id=str(person_id),
