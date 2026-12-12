@@ -498,7 +498,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
         assert len(loops) == 8
         by_title = {loop.title: loop for loop in loops}
         assert "Review the reported referral outcome and check whether another step remains: Completed physiotherapy referral" in by_title
-        assert "Cancelled scan" in by_title
+        assert "Clarify why the investigation was cancelled and what happens next: Cancelled scan" in by_title
         assert "Continue the usual routine" not in by_title
         assert "Clarify the next step for: Arrange the next review" in by_title
         assert all(loop.status == "open" for loop in loops)
