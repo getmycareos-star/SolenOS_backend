@@ -28,3 +28,21 @@ class SelfAssessmentSnapshot(Base):
     invalidated_at = Column(DateTime(timezone=True), nullable=True)
     invalidation_reason = Column(String(120), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class SelfAssessmentInvalidationEvent(Base):
+    """Minimal, non-content event cursor for dependency-aware assessment invalidation."""
+    __tablename__ = "self_assessment_invalidation_events"
+    __table_args__ = (
+        Index("ix_self_assessment_invalidation_person_time", "person_id", "occurred_at"),
+        Index("ix_self_assessment_invalidation_scope_time", "person_id", "caregiver_id", "occurred_at"),
+        CheckConstraint("change_kind IN ('INSERT','UPDATE','DELETE')", name="ck_self_assessment_invalidation_change_kind"),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    caregiver_id = Column(String(36), ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=True)
+    source_table = Column(String(80), nullable=False)
+    source_record_id = Column(String(128), nullable=True)
+    change_kind = Column(String(16), nullable=False)
+    occurred_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
