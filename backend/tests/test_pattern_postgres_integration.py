@@ -317,6 +317,10 @@ def test_postgres_attribution_temporal_correction_threads_and_question_history_s
     """
     from app.models.care import Correction, Evidence
     from app.models.care_continuity import CareAssertion
+    from app.schemas.care_continuity import CareAssertionCreate
+    from app.services.care_continuity import create_assertion
+    from app.services.caregiver_permissions import _set_transaction_identity
+    from app.services.cuaf import record_caregiver_authored_operation
     from app.models.uncertainty import (
         Contradiction,
         OpenQuestion,
@@ -405,39 +409,87 @@ def test_postgres_attribution_temporal_correction_threads_and_question_history_s
             ])
             db.flush()
 
+            def add_authorized_assertion(caregiver_id, asserted_value, source_label, source_text):
+                _set_transaction_identity(db, person_a, caregiver_id)
+                payload = {
+                    "subject_id": "evening-dose",
+                    "subject_type": "medication",
+                    "field": "administration_status",
+                    "assertion_kind": "event",
+                    "asserted_value": asserted_value,
+                    "source_event_id": event_id,
+                    "source_message_id": None,
+                    "source_proposal_id": None,
+                    "source_conversation_id": None,
+                    "source_evidence_id": evidence_id,
+                    "evidence_ids": [evidence_id],
+                    "epistemic_state": "reported",
+                    "assertion_status": "reported",
+                    "event_time_text": None,
+                    "review_after_days": None,
+                    "is_baseline": False,
+                }
+                action_key = "pattern-postgres-assertion:" + uuid.uuid4().hex
+                record_caregiver_authored_operation(
+                    db,
+                    person_id=person_a,
+                    caregiver_id=caregiver_id,
+                    channel="daily_care",
+                    intent="record_reported_medication_event",
+                    operation="lcr.assertion.create",
+                    source_text=source_text,
+                    payload=payload,
+                    idempotency_key=action_key,
+                    context_status="retrieved_partial",
+                    execute_now=False,
+                )
+                assertion = create_assertion(
+                    db,
+                    CareAssertionCreate(
+                        person_id=person_a,
+                        subject_type="medication",
+                        subject_id="evening-dose",
+                        field="administration_status",
+                        assertion_kind="event",
+                        asserted_value=asserted_value,
+                        source_event_id=event_id,
+                        source_label=source_label,
+                        source_text=source_text,
+                        evidence_ids=[evidence_id],
+                        epistemic_state="reported",
+                        observed_at=occurred_at,
+                        created_by_caregiver_id=caregiver_id,
+                    ),
+                    commit=False,
+                    assertion_status="reported",
+                )
+                db.flush()
+                verified = record_caregiver_authored_operation(
+                    db,
+                    person_id=person_a,
+                    caregiver_id=caregiver_id,
+                    channel="daily_care",
+                    intent="record_reported_medication_event",
+                    operation="lcr.assertion.create",
+                    source_text=source_text,
+                    payload=payload,
+                    idempotency_key=action_key,
+                    result={"assertion_id": assertion.id},
+                    context_status="retrieved_partial",
+                    execute_now=True,
+                )
+                assert verified["execution"] is not None
+                assert verified["execution"].status == "verified"
+                return assertion.id
+
+            assertion_a = add_authorized_assertion(
+                reporter, "administered", "Daughter report", "The dose was administered."
+            )
+            assertion_b = add_authorized_assertion(
+                uploader, "not_administered", "Medication log",
+                "The dose was not recorded as administered.",
+            )
             db.add_all([
-                CareAssertion(
-                    id=assertion_a,
-                    person_id=person_a,
-                    subject_type="medication",
-                    subject_id="evening-dose",
-                    field="administration_status",
-                    assertion_kind="event",
-                    asserted_value="administered",
-                    source_event_id=event_id,
-                    source_label="Daughter report",
-                    source_text="The dose was administered.",
-                    evidence_ids=[evidence_id],
-                    assertion_status="reported",
-                    observed_at=occurred_at,
-                    created_by_caregiver_id=reporter,
-                ),
-                CareAssertion(
-                    id=assertion_b,
-                    person_id=person_a,
-                    subject_type="medication",
-                    subject_id="evening-dose",
-                    field="administration_status",
-                    assertion_kind="event",
-                    asserted_value="not_administered",
-                    source_event_id=event_id,
-                    source_label="Medication log",
-                    source_text="The dose was not recorded as administered.",
-                    evidence_ids=[evidence_id],
-                    assertion_status="reported",
-                    observed_at=occurred_at,
-                    created_by_caregiver_id=uploader,
-                ),
                 Correction(
                     id=correction_id,
                     person_id=person_a,
