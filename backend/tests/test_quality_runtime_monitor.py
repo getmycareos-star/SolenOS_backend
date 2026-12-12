@@ -203,3 +203,12 @@ def test_runtime_policy_cannot_expand_sensitive_field_allowlist():
         assert "exact privacy allowlist" in str(exc)
     else:
         raise AssertionError("runtime policy expanded the sensitive-field allowlist")
+
+
+def test_nonfinite_latency_is_rejected():
+    try:
+        _evaluate([_event(duration_ms=float("nan"))])
+    except ValueError as exc:
+        assert "duration_ms" in str(exc)
+    else:
+        raise AssertionError("non-finite latency was accepted")
