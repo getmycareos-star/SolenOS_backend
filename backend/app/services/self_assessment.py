@@ -206,129 +206,365 @@ def persist_assessment_snapshot(
     return snapshot
 
 
-# Evidence adapters intentionally read only canonical, person-scoped PostgreSQL rows.
-# They expose identifiers and timestamps, never care content. A present table with
-# no eligible rows is insufficient evidence; a missing table is an unconnected provider.
-CAPABILITY_SOURCE_TABLES = {
-    "continuous_care_understanding": ("care_assertions", "evidence_claim_assessments", "evidence_observations", "evidence"),
-    "personal_baseline_refinement": ("baselines", "observation_coverage"),
-    "information_quality": ("care_assertions", "evidence_claim_assessments", "evidence_freshness_assessments", "evidence_completeness_assessments"),
-    "care_coordination": ("open_loop_records", "appointment_workspace_records", "caregiver_handoffs", "care_action_outcomes"),
-    "intelligence_quality": ("evidence_claim_assessments", "evidence_review_records"),
-    "caregiver_adaptation": ("caregiver_adaptation_profiles", "caregiver_adaptation_events"),
-    "early_identification": ("changes", "patterns", "change_confirmation_events"),
-    "caregiver_burden_reduction": ("product_usage_events", "product_feedback", "caregiver_workflow_baselines"),
-    "information_integration": ("evidence", "evidence_source_relationships", "care_state_revisions"),
-    "relationship_discovery": ("care_record_relationships", "evidence_source_relationships"),
-    "trust_and_reliability": ("care_state_revisions", "corrections", "cuaf_audit_events", "access_policy_decisions"),
+
+# The LCR retrieval service is the evidence boundary. This adapter deliberately
+# consumes its canonical source envelope and Person Understanding projection;
+# it does not issue speculative SQL against guessed table/column names.
+LCR_CAPABILITY_SOURCES = {
+    "continuous_care_understanding": ("assertions", "evidence_observations", "claim_assessments", "facts"),
+    "personal_baseline_refinement": ("baselines",),
+    "information_quality": ("assertions", "evidence_reviews", "claim_assessments", "contradictions", "information_gaps", "missing_information"),
+    "care_coordination": ("open_loop_records", "open_loop_intelligence", "open_questions", "appointments", "appointment_workspaces", "action_outcomes"),
+    "intelligence_quality": ("claim_assessments", "evidence_reviews", "change_analyses"),
+    "caregiver_adaptation": (),
+    "early_identification": ("evidence_observations", "change_analyses", "events"),
+    "caregiver_burden_reduction": (),
+    "information_integration": ("evidence", "evidence_reviews", "provenance", "care_state_revisions"),
+    "relationship_discovery": ("evidence_observations", "provenance"),
+    "trust_and_reliability": ("care_state_revisions", "corrections", "evidence_reviews", "provenance"),
     "capability_gap_detection": (),
-    "care_continuity": ("caregiver_handoffs", "open_loop_records", "care_action_outcomes"),
-    # CI test execution is not represented by a caregiver's care-record rows.
+    "care_continuity": ("handoffs", "open_loop_records", "open_loop_intelligence", "action_outcomes"),
     "autonomous_quality_assurance": (),
-    "strategic_capability_evolution": ("learning_improvements", "learning_aggregates", "learning_change_executions"),
+    "strategic_capability_evolution": (),
 }
 
-_TIMESTAMP_COLUMNS = ("assessed_at", "observed_at", "updated_at", "created_at", "recorded_at", "occurred_at")
+QUALITY_METRIC_NAMES = (
+    "information_completeness", "provenance_coverage",
+    "contradiction_resolution", "baseline_stability",
+    "change_detection_precision", "missed_change_rate",
+    "retrieval_accuracy", "handoff_completeness",
+    "correction_propagation", "caregiver_effort",
+    "persistence_reliability", "unsupported_inference_rate",
+)
 
 
-def collect_persisted_capability_evidence(
-    db: Any, *, person_id: str, caregiver_id: str, limit_per_source: int = 25,
-) -> dict[str, dict[str, Any]]:
-    """Read actual source-row references from existing PostgreSQL tables.
+def _source_rows(context: dict[str, Any], source_name: str) -> list[dict[str, Any]]:
+    source = (context.get("sources") or {}).get(source_name)
+    if not isinstance(source, dict):
+        return []
+    rows = source.get("items")
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
-    This is deliberately conservative: no row content is selected, no timestamp
-    is invented, and no table is treated as proof of operational reliability.
-    Tables without a person_id boundary or a stable id/timestamp are not evidence.
+
+def _source_state(context: dict[str, Any], source_name: str) -> str:
+    source = (context.get("sources") or {}).get(source_name)
+    if not isinstance(source, dict):
+        return "unknown"
+    status = str(source.get("status") or "").casefold()
+    if status in {"unavailable", "error", "blocked", "missing"}:
+        return "unknown"
+    if source.get("has_more") is True or source.get("candidate_scan_complete") is False:
+        return "partial"
+    return "available"
+
+
+def _row_timestamp(row: dict[str, Any]) -> str | None:
+    for field in ("recorded_at", "observed_at", "assessed_at", "created_at", "updated_at", "occurred_at", "uploaded_at", "changed_at"):
+        value = row.get(field)
+        if value is not None:
+            return value.isoformat() if hasattr(value, "isoformat") else str(value)
+    return None
+
+
+def _evidence_refs(rows: list[dict[str, Any]], source_name: str) -> list[dict[str, Any]]:
+    refs = []
+    for row in rows:
+        record_id = row.get("id") or row.get("record_id") or row.get("record_ref")
+        observed_at = _row_timestamp(row)
+        # No timestamp means the row cannot support a time-bound assessment.
+        if record_id is None or observed_at is None:
+            continue
+        refs.append({
+            "source": source_name,
+            "ref": str(record_id),
+            "observed_at": observed_at,
+            "revision": str(row.get("revision_number") or row.get("version") or observed_at),
+        })
+    return refs
+
+
+def _measurement(
+    metric: str, numerator: int | None, denominator: int | None, *,
+    source: str | None, window_days: int = 30, minimum: int = 5,
+    evaluation_version: str = "solenos-self-assessment-metrics.v1",
+    limitations: list[str] | None = None,
+) -> dict[str, Any]:
+    result = {
+        "metric": metric,
+        "status": "insufficient_evidence",
+        "numerator": None,
+        "denominator": None,
+        "rate": None,
+        "observation_window_days": window_days,
+        "minimum_evidence_threshold": minimum,
+        "measurement_source": source,
+        "evaluation_version": evaluation_version,
+        "measured_at": datetime.now(timezone.utc).isoformat(),
+        "confidence": "not_established",
+        "limitations": limitations or [],
+    }
+    if numerator is None or denominator is None or denominator < minimum or denominator <= 0 or numerator < 0 or numerator > denominator:
+        result["limitations"].append("valid_independent_numerator_denominator_and_minimum_sample_not_available")
+        return result
+    result.update({
+        "status": "measurable",
+        "numerator": numerator,
+        "denominator": denominator,
+        "rate": numerator / denominator,
+        "confidence": "descriptive_only",
+    })
+    return result
+
+
+def collect_lcr_capability_evidence(
+    db: Any, *, person_id: str, caregiver_id: str,
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
+    """Build capability evidence from the canonical, authorized LCR retrieval.
+
+    The caller's SCAL-bound session is revalidated by build_lcr_context. Only
+    source references, timestamps, coverage metadata and derived counts leave
+    this function; care text and private caregiver perspectives are not copied.
     """
-    from sqlalchemy import inspect, text
+    from app.services.lcr_context import build_lcr_context
+    from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 
-    if not person_id or not caregiver_id:
-        raise ValueError("person_and_caregiver_scope_required")
-    bind = db.get_bind()
-    if bind.dialect.name != "postgresql":
-        raise RuntimeError("self_assessment_requires_postgresql")
-    inspector = inspect(bind)
-    available = set(inspector.get_table_names())
+    context = build_lcr_context(
+        db, str(person_id), caregiver_id=str(caregiver_id),
+        limit_per_source=200, include_all_history=True,
+    )
+    if str(context.get("person_id")) != str(person_id):
+        raise PermissionError("self_assessment_lcr_person_scope_mismatch")
+    if context.get("caregiver_id") is not None and str(context.get("caregiver_id")) != str(caregiver_id):
+        raise PermissionError("self_assessment_lcr_caregiver_scope_mismatch")
+
+    person_understanding = context.get("person_understanding")
+    person_understanding = person_understanding if isinstance(person_understanding, dict) else {}
+    improvement = person_understanding.get("improvement_intelligence")
+    improvement = improvement if isinstance(improvement, dict) else {}
+    dimensions = person_understanding.get("dimensions") if isinstance(person_understanding.get("dimensions"), dict) else {}
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    manifest = person_understanding.get("dependency_manifest") if isinstance(person_understanding.get("dependency_manifest"), dict) else {}
+    source_revision = manifest.get("dependency_snapshot_sha256") or person_understanding.get("source_snapshot_sha256")
+
     evidence_by_capability: dict[str, dict[str, Any]] = {}
-    bounded_limit = max(1, min(int(limit_per_source), 100))
+    for capability, source_names in LCR_CAPABILITY_SOURCES.items():
+        refs: list[dict[str, Any]] = []
+        connected = []
+        unavailable = []
+        for source_name in source_names:
+            state = _source_state(context, source_name)
+            if state == "unknown":
+                unavailable.append(source_name)
+                continue
+            connected.append(source_name)
+            refs.extend(_evidence_refs(_source_rows(context, source_name), source_name))
 
-    for capability, tables in CAPABILITY_SOURCE_TABLES.items():
-        references: list[dict[str, Any]] = []
-        connected_tables: list[str] = []
-        skipped_tables: list[str] = []
-        for table in tables:
-            if table not in available:
-                continue
-            columns = {column["name"] for column in inspector.get_columns(table)}
-            if not {"id", "person_id"}.issubset(columns):
-                skipped_tables.append(table)
-                continue
-            timestamp_column = next((name for name in _TIMESTAMP_COLUMNS if name in columns), None)
-            if timestamp_column is None:
-                skipped_tables.append(table)
-                continue
-            connected_tables.append(table)
-            caregiver_filter = " AND caregiver_id = :caregiver_id" if "caregiver_id" in columns else ""
-            statement = text(
-                f'SELECT id, "{timestamp_column}" AS observed_at FROM "{table}" '
-                f'WHERE person_id = :person_id{caregiver_filter} '
-                f'AND "{timestamp_column}" IS NOT NULL '
-                f'ORDER BY "{timestamp_column}" DESC, id DESC LIMIT :row_limit'
-            )
-            params = {"person_id": str(person_id), "row_limit": bounded_limit}
-            if caregiver_filter:
-                params["caregiver_id"] = str(caregiver_id)
-            for row in db.execute(statement, params).mappings().all():
-                observed_at = row["observed_at"]
-                references.append({
-                    "source": table,
-                    "ref": str(row["id"]),
-                    "observed_at": observed_at.isoformat() if hasattr(observed_at, "isoformat") else str(observed_at),
-                    "revision": str(observed_at.isoformat() if hasattr(observed_at, "isoformat") else observed_at),
-                })
+        # PUE supplies subject-specific baseline/change/relationship evidence
+        # that is already derived from the same authorized LCR source snapshot.
+        if capability in {"continuous_care_understanding", "personal_baseline_refinement", "early_identification", "relationship_discovery"}:
+            for dimension_name, dimension in dimensions.items():
+                if not isinstance(dimension, dict):
+                    continue
+                if capability == "personal_baseline_refinement":
+                    rows = (dimension.get("personal_baselines") or []) + (dimension.get("caregiver_designated_baselines") or []) + (dimension.get("baseline_candidates_pending_review") or [])
+                elif capability == "early_identification":
+                    rows = (dimension.get("changes") or []) + (dimension.get("patterns") or []) + (dimension.get("behavioural_findings") or [])
+                elif capability == "relationship_discovery":
+                    rows = (dimension.get("relationships") or [])
+                else:
+                    rows = dimension.get("evidence") or []
+                if isinstance(rows, list):
+                    refs.extend(_evidence_refs([row for row in rows if isinstance(row, dict)], f"person_understanding:{dimension_name}"))
 
-        references.sort(key=lambda item: (item["source"], item["ref"]))
-        if references:
+        refs = sorted(
+            { (item["source"], item["ref"]): item for item in refs }.values(),
+            key=lambda item: (item["source"], item["ref"]),
+        )
+        integrated = False
+        reasons = []
+        if capability == "continuous_care_understanding":
+            integrated = bool(person_understanding.get("engine_version"))
+            if not integrated: reasons.append("person_understanding_projection_not_returned_by_lcr")
+        elif capability == "personal_baseline_refinement":
+            integrated = "baselines" in sources and bool(person_understanding.get("engine_version"))
+        elif capability in {"information_quality", "information_integration", "trust_and_reliability", "care_coordination", "early_identification", "care_continuity", "intelligence_quality"}:
+            integrated = bool(source_names) and all(name in sources for name in source_names if name not in unavailable)
+        elif capability == "relationship_discovery":
+            integrated = isinstance(person_understanding.get("relationships"), dict)
+        elif capability == "capability_gap_detection":
+            integrated = isinstance(improvement.get("capability_gaps"), list)
+        if refs:
             status = "partial"
-            reasons = [
-                "persisted_source_rows_found_but_reliability_not_demonstrated",
-                "database_evidence_adapter_does_not_prove_service_contract_integration",
-            ]
-        elif connected_tables:
+            reasons.append("real_person_scoped_lcr_evidence_found_reliability_not_proven")
+        elif connected:
             status = "insufficient_evidence"
-            reasons = ["no_timestamped_person_scoped_source_rows"]
+            reasons.append("connected_sources_have_no_timestamped_evidence_rows")
         else:
             status = "unknown"
-            reasons = ["evidence_provider_not_connected"]
+            reasons.append("required_evidence_sources_unavailable_or_not_connected")
+        if unavailable:
+            reasons.append("unavailable_sources:" + ",".join(sorted(unavailable)))
+        if not integrated:
+            reasons.append("owning_service_integration_not_demonstrated")
         evidence_by_capability[capability] = {
             "status": status,
-            "exists": bool(connected_tables),
-            # Direct table reads are evidence collection only. They do not prove
-            # that the owning application service contract is integrated.
-            "integrated": False,
-            "evidence": references,
-            "source_revision": _digest({
-                table: sorted(column["name"] for column in inspector.get_columns(table))
-                for table in connected_tables
-            }) if connected_tables else None,
-            "reasons": reasons + ([f"source_tables_without_safe_scope_or_timestamp:{','.join(skipped_tables)}"] if skipped_tables else []),
-            "dimensions": {
-                name: {
-                    "status": "partial" if references else "insufficient_evidence",
-                    "evidence_count": len(references),
-                }
-                for name in next(item[2] for item in CAPABILITY_REGISTRY if item[0] == capability)
-            },
+            "exists": bool(connected),
+            "integrated": integrated,
+            "evidence": refs,
+            "source_revision": source_revision,
+            "reasons": reasons,
+            "dimensions": {},
         }
-    # These two capabilities are assessed by their own evidence contract, not
-    # by counting care rows. Keep them explicitly insufficient until real
-    # execution/verification records are connected.
+
+    # Caregiver adaptation is deliberately caregiver-private and is queried
+    # through its canonical ORM models, not exposed through another caregiver's
+    # projection or a shared person-level baseline.
+    profile = db.query(CaregiverAdaptationProfile).filter(
+        CaregiverAdaptationProfile.person_id == str(person_id),
+        CaregiverAdaptationProfile.caregiver_id == str(caregiver_id),
+    ).one_or_none()
+    adaptation_events = db.query(CaregiverAdaptationEvent).filter(
+        CaregiverAdaptationEvent.person_id == str(person_id),
+        CaregiverAdaptationEvent.caregiver_id == str(caregiver_id),
+    ).order_by(CaregiverAdaptationEvent.occurred_at.desc()).limit(200).all()
+    adaptation_refs = []
+    if profile is not None and profile.updated_at is not None:
+        adaptation_refs.append({"source": "caregiver_adaptation_profiles", "ref": str(profile.id), "observed_at": profile.updated_at.isoformat(), "revision": str(profile.revision_version)})
+    adaptation_refs.extend({
+        "source": "caregiver_adaptation_events", "ref": str(row.id),
+        "observed_at": row.recorded_at.isoformat(), "revision": row.occurred_at.isoformat(),
+    } for row in adaptation_events if row.recorded_at is not None)
+    evidence_by_capability["caregiver_adaptation"] = {
+        "status": "partial" if adaptation_refs else "insufficient_evidence",
+        "exists": profile is not None or bool(adaptation_events),
+        "integrated": profile is not None,
+        "evidence": adaptation_refs,
+        "source_revision": str(profile.revision_version) if profile is not None else None,
+        "reasons": ["caregiver_scoped_adaptation_records_found_usefulness_not_independently_measured"] if adaptation_refs else ["no_caregiver_scoped_adaptation_records"],
+    }
+
+    # Burden is never inferred from event volume or profile capacity. Only
+    # caregiver-reported burden events count as a signal, not a measured effort
+    # reduction outcome.
+    burden_events = [row for row in adaptation_events if row.event_type == "burden_source_reported"]
+    evidence_by_capability["caregiver_burden_reduction"] = {
+        "status": "partial" if burden_events else "insufficient_evidence",
+        "exists": bool(burden_events),
+        "integrated": bool(burden_events),
+        "evidence": [{
+            "source": "caregiver_adaptation_events", "ref": str(row.id),
+            "observed_at": row.recorded_at.isoformat(), "revision": row.occurred_at.isoformat(),
+        } for row in burden_events if row.recorded_at is not None],
+        "reasons": ["caregiver_reported_burden_is_not_measured_effort_reduction"] if burden_events else ["no_caregiver_reported_burden_evidence"],
+    }
+
+    # Gap detection uses the already-computed improvement projection, not a
+    # second agent or a fabricated assessment feed.
+    gap_rows = improvement.get("capability_gaps") if isinstance(improvement.get("capability_gaps"), list) else []
+    gap_refs = []
+    for index, gap in enumerate(gap_rows):
+        if isinstance(gap, dict) and gap.get("gap_code"):
+            # A deterministic projection reference, not a persisted care fact.
+            gap_refs.append({
+                "source": "person_understanding.improvement_intelligence",
+                "ref": _digest({"index": index, "gap": gap}),
+                "observed_at": person_understanding.get("assessed_at") or context.get("retrieved_at") or datetime.now(timezone.utc).isoformat(),
+                "revision": str(improvement.get("engine_version") or "unknown"),
+            })
     evidence_by_capability["capability_gap_detection"] = {
-        "status": "insufficient_evidence", "exists": True, "integrated": False,
-        "evidence": [], "reasons": ["registry_exists_but_gap_detection_run_evidence_not_connected"],
+        "status": "partial" if gap_rows else "insufficient_evidence",
+        "exists": True,
+        "integrated": bool(gap_rows),
+        "evidence": gap_refs,
+        "source_revision": improvement.get("engine_version"),
+        "reasons": ["existing_improvement_intelligence_gap_projection_connected"] if gap_rows else ["no_capability_gap_records_in_projection"],
     }
+
+    # Runtime caregiver scope cannot prove global CI or population-level
+    # product evolution. Those are explicitly kept unavailable here.
     evidence_by_capability["autonomous_quality_assurance"] = {
-        "status": "insufficient_evidence", "exists": True, "integrated": False,
-        "evidence": [], "reasons": ["postgresql_ci_execution_artifacts_not_connected_to_runtime"],
+        "status": "unknown", "exists": False, "integrated": False, "evidence": [],
+        "reasons": ["ci_postgresql_test_artifacts_are_not_a_caregiver_scoped_lcr_source"],
     }
-    return evidence_by_capability
+    evidence_by_capability["strategic_capability_evolution"] = {
+        "status": "unknown", "exists": False, "integrated": False, "evidence": [],
+        "reasons": ["population_level_learning_is_governed_separately_and_not_exposed_in_person_scope"],
+    }
+
+    # Metric denominators are derived from actual eligible records. Metrics
+    # requiring independent labelled truth remain insufficient rather than
+    # treating model output as its own ground truth.
+    source_rows = {name: _source_rows(context, name) for name in sources}
+    metrics: dict[str, dict[str, Any]] = {
+        name: _measurement(name, None, None, source=None, limitations=["independent_measurement_dataset_not_connected"])
+        for name in QUALITY_METRIC_NAMES
+    }
+
+    completeness = source_rows.get("evidence_completeness_assessments", [])
+    if completeness:
+        eligible = [r for r in completeness if r.get("assessment_status")]
+        metrics["information_completeness"] = _measurement(
+            "information_completeness",
+            sum(1 for r in eligible if str(r.get("assessment_status")).casefold() in {"complete", "sufficient", "satisfied"}),
+            len(eligible), source="evidence_completeness_assessments",
+            limitations=["assessment_status_is_policy_scoped_not_a_universal_completeness_claim"],
+        )
+
+    evidence_rows = source_rows.get("evidence", [])
+    if evidence_rows:
+        attributed = [r for r in evidence_rows if r.get("source_type") or r.get("original_source_reference") or r.get("reported_by_caregiver_id") or r.get("reported_by_label")]
+        metrics["provenance_coverage"] = _measurement(
+            "provenance_coverage", len(attributed), len(evidence_rows),
+            source="lcr.evidence", limitations=["source_attribution_presence_is_not_independent_source_authenticity_verification"],
+        )
+
+    contradictions = source_rows.get("contradictions", [])
+    if contradictions:
+        eligible = [r for r in contradictions if r.get("resolution_status")]
+        resolved = [r for r in eligible if str(r.get("resolution_status")).casefold() not in {"unresolved", "open", "pending"} and not r.get("unresolved_remainder")]
+        metrics["contradiction_resolution"] = _measurement(
+            "contradiction_resolution", len(resolved), len(eligible),
+            source="lcr.contradictions", limitations=["explicitly_unresolved_remainders_remain_unresolved"],
+        )
+
+    baselines = source_rows.get("baselines", [])
+    if baselines:
+        eligible = [r for r in baselines if r.get("is_active") is True]
+        stable = [r for r in eligible if r.get("is_stable") is True]
+        metrics["baseline_stability"] = _measurement(
+            "baseline_stability", len(stable), len(eligible), source="lcr.baselines",
+            limitations=["stability_flag_is_source_assessment_not_external_validation"],
+        )
+
+    handoffs = source_rows.get("handoffs", [])
+    if handoffs:
+        complete = [r for r in handoffs if r.get("is_completed") is True and r.get("completion_evidence")]
+        metrics["handoff_completeness"] = _measurement(
+            "handoff_completeness", len(complete), len(handoffs), source="lcr.caregiver_handoffs",
+            limitations=["completion_evidence_presence_does_not_validate_transfer_quality"],
+        )
+
+    corrections = source_rows.get("corrections", [])
+    if corrections:
+        completed = [r for r in corrections if str(r.get("processing_status") or "").casefold() == "completed" and r.get("processed_at")]
+        metrics["correction_propagation"] = _measurement(
+            "correction_propagation", len(completed), len(corrections), source="lcr.corrections",
+            limitations=["completed_receipt_is_not_a_full_downstream_projection_convergence_proof"],
+        )
+
+    return evidence_by_capability, metrics, {
+        "person_understanding_engine": person_understanding.get("engine_version"),
+        "improvement_intelligence_engine": improvement.get("engine_version"),
+        "dependency_snapshot_sha256": manifest.get("dependency_snapshot_sha256"),
+        "dependency_manifest_status": manifest.get("status"),
+        "lcr_source_coverage": {
+            name: {
+                "status": source.get("status"),
+                "candidate_count": source.get("candidate_count"),
+                "returned_count": source.get("returned_count"),
+                "has_more": source.get("has_more"),
+                "candidate_scan_complete": source.get("candidate_scan_complete"),
+            }
+            for name, source in sources.items() if isinstance(source, dict)
+        },
+    }
