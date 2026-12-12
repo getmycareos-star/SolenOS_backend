@@ -1,11 +1,13 @@
 """Caregiver-scoped read access to persisted self-assessment snapshots."""
 from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
 from app.core.database import get_db
 from app.api.collaboration import _scope
-from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent
+from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent, SelfAssessmentRun
 from app.models.care_continuity import CareStateRevision
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
