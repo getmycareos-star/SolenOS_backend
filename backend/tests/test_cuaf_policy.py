@@ -215,6 +215,7 @@ def test_context_verification_has_its_own_scoped_immutable_persistence_model():
     migration = (root / "alembic" / "versions" / "20261212_02_cuaf_context_verification.py").read_text(encoding="utf-8")
     service = (root / "app" / "services" / "cuaf.py").read_text(encoding="utf-8")
     assert "class CuafContextVerification(Base)" in model
+    assert "context_verification = Column" not in model
     assert 'UniqueConstraint("interaction_id", "verification_revision"' in model
     assert "cuaf_context_verifications" in migration
     assert "FORCE ROW LEVEL SECURITY" in migration
