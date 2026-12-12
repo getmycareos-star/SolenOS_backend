@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.database import get_db, SessionLocal
 from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.models.anonymous_session import AnonymousSession
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
@@ -1679,6 +1680,27 @@ def review_dependency_completion(
                 detail="A prerequisite is still open or needs review. Resolve it before confirming this completion.",
             )
     _validate_source_evidence_references(db, person_id, payload.evidence)
+    if has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="open_loop_record",
+        dependent_id=loop.id,
+    ):
+        try:
+            record_care_dependency_reassessment_review(
+                db,
+                person_id=person_id,
+                dependent_type="open_loop_record",
+                dependent_id=loop.id,
+                caregiver_id=caregiver_id,
+                review_outcome="reviewed_current",
+                review_rationale=payload.text,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="The care information this responsibility depends on changed again. Recheck the latest care record before confirming it.",
+            ) from exc
     before = _snapshot(loop)
     loop.dependency_review_required = False
     review_evidence = [{
