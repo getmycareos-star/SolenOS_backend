@@ -87,3 +87,37 @@ def test_postgres_cannot_truncate_care_assertions_or_authorization_write_receipt
                     pytest.fail(f"TRUNCATE unexpectedly succeeded for {table}.")
     finally:
         engine.dispose()
+
+
+def test_unscoped_raw_sql_cannot_mutate_care_assertions():
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    person_id = "cuaf-unscoped-person-" + uuid.uuid4().hex
+    assertion_id = "cuaf-unscoped-assertion-" + uuid.uuid4().hex
+    try:
+        with engine.begin() as connection:
+            savepoint = connection.begin_nested()
+            try:
+                connection.execute(
+                    text("""
+                        INSERT INTO care_assertions (
+                            id, person_id, subject_type, subject_id, field,
+                            assertion_kind, asserted_value, source_label,
+                            source_text, evidence_ids, assertion_status,
+                            epistemic_state, cuaf_authorization_id, recorded_at
+                        ) VALUES (
+                            :id, :person_id, 'person', :person_id, 'appetite',
+                            'time_bound_observation', 'eating less', 'unscoped SQL test',
+                            'synthetic test source', CAST('[]' AS json), 'reported',
+                            'reported', NULL, now()
+                        )
+                    """),
+                    {"id": assertion_id, "person_id": person_id},
+                )
+            except DBAPIError as exc:
+                savepoint.rollback()
+                assert "A scoped caregiver identity is required" in str(exc)
+            else:
+                savepoint.rollback()
+                pytest.fail("An unscoped SQL session inserted a care assertion.")
+    finally:
+        engine.dispose()
