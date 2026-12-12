@@ -95,6 +95,22 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                     created_by_caregiver_id=caregiver_id,
                     updated_by_caregiver_id=caregiver_id,
                 )
+                dose_claim = CareAssertion(
+                    person_id=person_id,
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    field="dose",
+                    asserted_value="5 mg once daily",
+                    source_label="Synthetic caregiver report",
+                    source_text="Synthetic existing dose fixture",
+                    evidence_ids=[evidence.id],
+                    review_after_days=30,
+                    epistemic_state="reported",
+                    assertion_status="accepted",
+                    recorded_at=now,
+                    created_by_caregiver_id=caregiver_id,
+                    updated_by_caregiver_id=caregiver_id,
+                )
                 status_claim = CareAssertion(
                     person_id=person_id,
                     subject_type="medication",
@@ -112,7 +128,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                     created_by_caregiver_id=caregiver_id,
                     updated_by_caregiver_id=caregiver_id,
                 )
-                db.add_all([name_claim, status_claim])
+                db.add_all([name_claim, status_claim, dose_claim])
                 db.flush()
                 question = OpenQuestion(
                     person_id=person_id,
@@ -135,6 +151,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 question_id = question.id
                 old_status_assertion_id = status_claim.id
                 name_assertion_id = name_claim.id
+                dose_assertion_id = dose_claim.id
                 evidence_id = evidence.id
             finally:
                 db.close()
@@ -252,6 +269,32 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert exact_retry.json()["idempotent_replay"] is True
             assert exact_retry.json()["assertion_id"] == result["assertion_id"]
 
+            # A second open question is anchored to the old dose assertion.
+            # Reviewing one dose question must rebase, not strand, the sibling.
+            sibling_question_db = test_session_local()
+            try:
+                sibling_question = OpenQuestion(
+                    person_id=person_id,
+                    question="Confirm the current dose with the prescriber or pharmacist.",
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    claim_id=dose_assertion_id,
+                    intended_answerer_role="professional",
+                    intended_answerer_label="Prescribing professional or pharmacist",
+                    necessity="necessary",
+                    necessity_rationale="Synthetic sibling instruction question fixture",
+                    status="open",
+                    priority=Priority.HIGH,
+                    evidence_ids=[evidence_id],
+                    context=[{"reported_change_fields": ["dose"]}],
+                    created_by_caregiver_id=caregiver_id,
+                )
+                sibling_question_db.add(sibling_question)
+                sibling_question_db.commit()
+                sibling_question_id = sibling_question.id
+            finally:
+                sibling_question_db.close()
+
             # Instruction-only confirmation is a separate review lifecycle:
             # it must not require or change medication status.
             instruction_question_db = test_session_local()
@@ -341,6 +384,15 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 assert saved_dose.asserted_value == "10 mg"
                 assert saved_dose.assertion_status == "accepted"
                 assert saved_instruction_question.status == "answered"
+                old_dose_claim = instruction_verify_db.query(CareAssertion).filter_by(
+                    id=dose_assertion_id, person_id=person_id
+                ).one()
+                saved_sibling_question = instruction_verify_db.query(OpenQuestion).filter_by(
+                    id=sibling_question_id, person_id=person_id
+                ).one()
+                assert old_dose_claim.assertion_status == "superseded"
+                assert saved_sibling_question.status == "open"
+                assert saved_sibling_question.claim_id == instruction_result["assertion_id"]
                 assert instruction_verify_db.query(CareEvent).filter(
                     CareEvent.person_id == person_id,
                     CareEvent.event_type == "medication_instruction_review",
