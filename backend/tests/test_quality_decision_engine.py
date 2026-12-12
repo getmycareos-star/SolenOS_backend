@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "quality_decision_engine", ROOT / "backend/scripts/quality_decision_engine.py"
+)
+assert SPEC and SPEC.loader
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+SHA = "a" * 40
+NODE = "backend/tests/test_quality_decision_engine.py::test_placeholder"
+
+
+def _inputs(*, test_status="passed", gaps=None, state="verified"):
+    registry = {"contracts": [{
+        "id": "QG-TEST-DECISION-001",
+        "test_nodeids": [NODE],
+        "known_gaps": [] if gaps is None else gaps,
+        "uncovered_failure_modes": [],
+        "verification_state": state,
+    }]}
+    report = {
+        "commit_sha": SHA,
+        "quality_contract_register_sha256": "b" * 64,
+        "test_results": {NODE: test_status},
+    }
+    return registry, report
+
+
+def test_complete_exact_evidence_and_zero_gaps_can_pass():
+    registry, report = _inputs()
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    assert result["decision"] == "PASS"
+
+
+def test_known_gaps_force_partial_even_when_all_mapped_tests_pass():
+    registry, report = _inputs(gaps=["concurrent revocation path not covered"])
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    assert result["decision"] == "PARTIAL"
+
+
+def test_missing_test_outcome_is_blocked_not_passed():
+    registry, report = _inputs()
+    report["test_results"] = {}
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    assert result["decision"] == "BLOCKED"
+
+
+def test_failed_mapped_test_is_fail():
+    registry, report = _inputs(test_status="failed")
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    assert result["decision"] == "FAIL"
+
+
+def test_stale_report_sha_is_blocked():
+    registry, report = _inputs()
+    report["commit_sha"] = "c" * 40
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    assert result["decision"] == "BLOCKED"
+
+
+def test_missing_required_layer_evidence_is_blocked():
+    registry, report = _inputs()
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        required_layers={"postgres": None},
+    )
+    assert result["decision"] == "BLOCKED"
+    assert result["layer_decisions"]["postgres"]["reason"] == "layer_evidence_missing"
+
+
+def test_failed_required_layer_fails_system_decision():
+    registry, report = _inputs()
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        required_layers={"postgres": {
+            "commit_sha": SHA, "status": "failed", "evidence_ref": "run:123",
+        }},
+    )
+    assert result["decision"] == "FAIL"
+
+
+def test_layer_evidence_must_match_exact_commit_and_have_reference():
+    registry, report = _inputs()
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        required_layers={"browser": {
+            "commit_sha": "d" * 40, "status": "passed", "evidence_ref": "run:456",
+        }},
+    )
+    assert result["decision"] == "BLOCKED"
+    assert result["layer_decisions"]["browser"]["reason"] == "layer_commit_sha_mismatch"
