@@ -176,16 +176,16 @@ def upgrade():
             -- as create_assertion(). A valid approval is not permission to
             -- self-certify a report or attribute it to another caregiver.
             -- Actor attribution is never caller-controlled, including on UPDATE.
-            IF NEW.created_by_caregiver_id IS NOT NULL
-               AND NEW.created_by_caregiver_id <> authorization_row.caregiver_id THEN
-                RAISE EXCEPTION 'A care assertion cannot be attributed to another caregiver';
-            END IF;
             IF NEW.updated_by_caregiver_id IS NOT NULL
                AND NEW.updated_by_caregiver_id <> authorization_row.caregiver_id THEN
                 RAISE EXCEPTION 'A care assertion update cannot be attributed to another caregiver';
             END IF;
 
             IF TG_OP = 'INSERT' THEN
+                IF NEW.created_by_caregiver_id IS NOT NULL
+                   AND NEW.created_by_caregiver_id <> authorization_row.caregiver_id THEN
+                    RAISE EXCEPTION 'A care assertion cannot be attributed to another caregiver';
+                END IF;
                 IF NEW.epistemic_state IN ('verified', 'conflicting', 'missing') THEN
                     RAISE EXCEPTION 'A CUAF assertion cannot self-assign a verified or derived epistemic state';
                 END IF;
