@@ -224,6 +224,80 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert exact_retry.json()["idempotent_replay"] is True
             assert exact_retry.json()["assertion_id"] == result["assertion_id"]
 
+            # Instruction-only confirmation is a separate review lifecycle:
+            # it must not require or change medication status.
+            instruction_question_db = test_session_local()
+            try:
+                instruction_question = OpenQuestion(
+                    person_id=person_id,
+                    question="Confirm the exact dose with the prescriber or pharmacist.",
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    claim_id=result["assertion_id"],
+                    intended_answerer_role="professional",
+                    intended_answerer_label="Prescribing professional or pharmacist",
+                    necessity="necessary",
+                    necessity_rationale="Synthetic instruction-only integration fixture",
+                    status="open",
+                    priority=Priority.HIGH,
+                    evidence_ids=[evidence_id],
+                    context=[{"reported_change_fields": ["dose"]}],
+                    created_by_caregiver_id=caregiver_id,
+                )
+                instruction_question_db.add(instruction_question)
+                instruction_question_db.commit()
+                instruction_question_id = instruction_question.id
+            finally:
+                instruction_question_db.close()
+
+            instruction_only = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{instruction_question_id}/review",
+                headers=headers,
+                json={
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed the updated daily dose.",
+                    "confirmed_instructions": {"dose": "10 mg"},
+                },
+            )
+            assert instruction_only.status_code == 200, instruction_only.text
+            instruction_result = instruction_only.json()
+            assert instruction_result["confirmed_status"] is None
+            assert instruction_result["confirmed_instructions"] == {"dose": "10 mg"}
+            assert instruction_result["clinical_verification"] == "not_independently_verified"
+            instruction_verify_db = test_session_local()
+            try:
+                unchanged_status = instruction_verify_db.query(CareAssertion).filter_by(
+                    id=result["assertion_id"], person_id=person_id
+                ).one()
+                saved_dose = instruction_verify_db.query(CareAssertion).filter_by(
+                    id=instruction_result["assertion_id"], person_id=person_id
+                ).one()
+                saved_instruction_question = instruction_verify_db.query(OpenQuestion).filter_by(
+                    id=instruction_question_id, person_id=person_id
+                ).one()
+                assert unchanged_status.field == "medication_status"
+                assert unchanged_status.asserted_value == "discontinued"
+                assert unchanged_status.assertion_status == "accepted"
+                assert saved_dose.field == "dose"
+                assert saved_dose.asserted_value == "10 mg"
+                assert saved_dose.assertion_status == "accepted"
+                assert saved_instruction_question.status == "answered"
+            finally:
+                instruction_verify_db.close()
+
+            instruction_retry = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{instruction_question_id}/review",
+                headers=headers,
+                json={
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed the updated daily dose.",
+                    "confirmed_instructions": {"dose": "10 mg"},
+                },
+            )
+            assert instruction_retry.status_code == 200, instruction_retry.text
+            assert instruction_retry.json()["idempotent_replay"] is True
+            assert instruction_retry.json()["assertion_id"] == instruction_result["assertion_id"]
+
             changed_retry = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
                 headers=headers,
