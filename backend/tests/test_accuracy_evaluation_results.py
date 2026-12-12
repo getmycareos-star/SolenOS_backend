@@ -229,3 +229,21 @@ def test_evaluator_requires_full_code_commit_sha(tmp_path):
         assert "40-character code commit SHA" in str(exc)
     else:
         raise AssertionError("short evaluated code SHA was accepted")
+
+
+def test_nonfinite_numeric_observation_is_counted_as_failed_assertion(tmp_path):
+    policy, dataset, outputs, _ = _inputs(tmp_path)
+    dataset["cases"][0]["expected_behavior"]["checks"][0] = {
+        "metric": METRIC, "path": "score", "operator": "numeric_gte",
+        "expected": 0.8, "critical": True,
+    }
+    outputs["cases"][0]["observed"]["score"] = float("nan")
+    report = MODULE.evaluate(
+        policy=policy, dataset=dataset, outputs=outputs,
+        dataset_sha256="a" * 64, policy_sha256="b" * 64,
+        outputs_sha256="c" * 64, evaluated_commit_sha="a" * 40,
+        fixture_root=tmp_path,
+    )
+    metric = report["domain_results"][DOMAIN]["metrics"][METRIC]
+    assert metric["failed"] == 1
+    assert metric["critical_errors"] == 1
