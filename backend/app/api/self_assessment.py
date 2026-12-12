@@ -1,11 +1,12 @@
 """Caregiver-scoped read access to persisted self-assessment snapshots."""
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.self_assessment import SelfAssessmentSnapshot
 from app.services.self_assessment import (
     CAPABILITY_REGISTRY, ENGINE_VERSION, REGISTRY_VERSION,
-    assess_capability_registry, collect_persisted_capability_evidence,
+    assess_capability_registry, collect_lcr_capability_evidence,
     persist_assessment_snapshot,
 )
 
@@ -86,10 +87,16 @@ def run_self_assessment(db: Session = Depends(get_db)):
     if not person_id or not caregiver_id:
         raise HTTPException(status_code=401, detail="A scoped caregiver session is required")
     try:
-        evidence = collect_persisted_capability_evidence(
+        assessed_at = datetime.now(timezone.utc)
+        evidence, metrics, evidence_context = collect_lcr_capability_evidence(
             db, person_id=str(person_id), caregiver_id=str(caregiver_id),
+            as_of=assessed_at,
         )
-        assessment = assess_capability_registry(evidence)
+        source_revision = evidence_context.get("dependency_snapshot_sha256")
+        assessment = assess_capability_registry(
+            evidence, source_revision=source_revision, as_of=assessed_at,
+            quality_metrics=metrics, evidence_context=evidence_context,
+        )
         snapshot = persist_assessment_snapshot(
             db, person_id=str(person_id), caregiver_id=str(caregiver_id),
             assessment=assessment,
