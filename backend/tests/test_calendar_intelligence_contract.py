@@ -232,3 +232,11 @@ def test_caregiver_note_is_returned_only_through_caregiver_scoped_calendar_queri
     assert '"caregiver_note": _safe_decrypt_optional(row.caregiver_note_ciphertext)' in appointment_source
     assert '_identity(request, db)' in schedule_source
     assert '_identity(request, db)' in appointment_source
+
+
+
+def test_cuaf_verifies_the_persisted_calendar_clarification_note_hash():
+    from app.services import cuaf
+    verifier = inspect.getsource(cuaf._verify_caregiver_authored_result)
+    assert "correction_note_sha256" in verifier
+    assert "actual_note_hash != expected_note_hash" in verifier
