@@ -97,6 +97,12 @@ def upgrade():
         BEFORE UPDATE OR DELETE ON cuaf_assertion_write_receipts
         FOR EACH ROW EXECUTE FUNCTION reject_cuaf_assertion_write_receipt_mutation()
     """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_assertion_write_receipts_no_truncate ON cuaf_assertion_write_receipts"))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_cuaf_assertion_write_receipts_no_truncate
+        BEFORE TRUNCATE ON cuaf_assertion_write_receipts
+        FOR EACH STATEMENT EXECUTE FUNCTION reject_cuaf_assertion_write_receipt_mutation()
+    """))
 
     bind.execute(sa.text("""
         CREATE OR REPLACE FUNCTION enforce_cuaf_care_assertion_mutation()
