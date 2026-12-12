@@ -27,7 +27,7 @@ from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.privacy_delivery import AuditLogEvent
 from app.schemas.action import ActionCandidate
 from app.services.action_normalization import ActionNormalizationService
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.services.task_context_engine import seed_task_context_contract, evidence_context_refs
 from app.services.caregiver_permissions import require_caregiver_permission
 
@@ -138,6 +138,12 @@ class ActionStatusChange(BaseModel):
         return value
 
 
+class ActionDependencyReview(BaseModel):
+    outcome: Literal["still_valid", "no_longer_valid"]
+    reason: str = Field(min_length=3, max_length=2000)
+    expected_version: int = Field(ge=1)
+
+
 class RegisteredActionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -160,12 +166,21 @@ class RegisteredActionRead(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     version: int
+    dependency_reassessment_status: str = "unknown"
     linked_reminder_due_at: Optional[datetime] = None
     linked_reminder_status: Optional[str] = None
 
 
 def _with_linked_reminder(db: Session, action: Action) -> Action:
     linked = db.query(CareReminder).filter(CareReminder.action_id == action.id).first()
+    action.dependency_reassessment_status = (
+        "review_required" if has_unresolved_care_dependency_reassessment(
+            db,
+            person_id=action.person_id,
+            dependent_type="action",
+            dependent_id=action.id,
+        ) else "no_pending_reassessment"
+    )
     action.linked_reminder_due_at = linked.due_at if linked else None
     action.linked_reminder_status = linked.status if linked else None
     return action
@@ -492,6 +507,99 @@ def registered_action_history(action_id: str, request: Request, db: Session = De
     } for row in rows]
 
 
+@router.post("/registered-actions/{action_id}/review-dependency", response_model=RegisteredActionRead)
+def review_registered_action_dependency(
+    action_id: str,
+    payload: ActionDependencyReview,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _session_scope(request, db, permission="correct_records")
+    action = db.query(Action).filter(
+        Action.id == action_id,
+        Action.person_id == person_id,
+    ).with_for_update().first()
+    if action is None:
+        raise HTTPException(status_code=404, detail="Registered action not found")
+    action_owner_id = action.responsible_caregiver_id or action.created_by_caregiver_id
+    if action_owner_id != caregiver_id:
+        raise HTTPException(status_code=403, detail="Only the responsible caregiver can review this action")
+    if action.version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="Action changed since it was loaded; refresh before reviewing")
+    if not has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="action",
+        dependent_id=action.id,
+    ):
+        raise HTTPException(status_code=409, detail="This action has no pending correction-dependent review")
+    try:
+        review = record_care_dependency_reassessment_review(
+            db,
+            person_id=person_id,
+            dependent_type="action",
+            dependent_id=action.id,
+            caregiver_id=caregiver_id,
+            review_outcome=(
+                "reviewed_current" if payload.outcome == "still_valid"
+                else "reviewed_rejected"
+            ),
+            review_rationale=payload.reason,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="The action's prerequisite care information changed again. Rebuild the action from current care information.",
+        ) from exc
+
+    old_status = action.status
+    if payload.outcome == "no_longer_valid" and action.status not in {"completed", "cancelled"}:
+        action.status = "needs_clarification"
+        action.requires_confirmation = True
+        action.updated_at = datetime.now(timezone.utc)
+        action.version = int(action.version or 0) + 1
+        _audit(
+            db, action, caregiver_id, old_status, action.status,
+            f"Correction-dependent action was reviewed and found no longer valid: {payload.reason.strip()}",
+        )
+    db.add(AuditLogEvent(
+        id=str(uuid.uuid4()),
+        actor_id=caregiver_id,
+        subject_id=person_id,
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        action="registered_action.dependency_review",
+        target_type="action",
+        target_id=action.id,
+        occurred_at=datetime.now(timezone.utc),
+        outcome="success",
+        request_id=str(uuid.uuid4()),
+        policy_version="care-dependency-reassessment-v1",
+        record_metadata={
+            "review_outcome": payload.outcome,
+            "reason": payload.reason.strip()[:1000],
+            "reviewed_count": review.get("reviewed_count", 0),
+            "action_status_after_review": action.status,
+        },
+    ))
+    try:
+        execute_care_continuity_reconciliation(
+            db,
+            person_id,
+            workflow="registered_action_dependency_reviewed",
+            source_action_id=str(action.id),
+        )
+        db.commit()
+    except StaleDataError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Action changed concurrently; refresh before retrying")
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="The action review could not be saved") from exc
+    db.refresh(action)
+    return _with_linked_reminder(db, action)
+
+
 @router.patch("/registered-actions/{action_id}/status", response_model=RegisteredActionRead)
 def change_registered_action_status(action_id: str, payload: ActionStatusChange,
                                     request: Request, db: Session = Depends(get_db)):
@@ -504,6 +612,16 @@ def change_registered_action_status(action_id: str, payload: ActionStatusChange,
         raise HTTPException(status_code=403, detail="Only the responsible caregiver can change this registered action")
     if action.version != payload.expected_version:
         raise HTTPException(status_code=409, detail="Action changed since it was loaded; refresh before retrying")
+    if has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="action",
+        dependent_id=action.id,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This follow-up depends on care information that changed. Review the updated source before changing or completing the action.",
+        )
     old_status = action.status
     if payload.status not in TRANSITIONS.get(old_status, set()):
         raise HTTPException(status_code=409, detail="This action has changed. Refresh and review its current status before trying again.")
