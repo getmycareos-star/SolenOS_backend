@@ -344,9 +344,15 @@ def test_strategic_evolution_reads_only_existing_k_anonymous_learning_pipeline(m
     monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", token)
     monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "ci-self-assessment-reviewer")
     client = TestClient(app)
+    reviewer_headers = {"X-SolenOS-Learning-Reviewer-Token": token}
+    unauthorized_registry = client.get("/api/v1/self-assessment/registry")
+    assert unauthorized_registry.status_code in {401, 403}
+    registry = client.get("/api/v1/self-assessment/registry", headers=reviewer_headers)
+    assert registry.status_code == 200, registry.text
+    assert registry.json()["count"] == 15
     response = client.get(
         "/api/v1/self-assessment/strategic-evolution",
-        headers={"X-SolenOS-Learning-Reviewer-Token": token},
+        headers=reviewer_headers,
     )
     assert response.status_code == 200, response.text
     payload = response.json()
