@@ -56,6 +56,7 @@ def test_calendar_event_is_not_a_canonical_care_fact():
 
 
 def test_calendar_understanding_linking_and_appointment_creation_use_cuaf_boundaries():
+    assert OPERATION_POLICIES["calendar.event.understand"]["approval"] == "explicit"
     assert OPERATION_POLICIES["calendar.event.understand"]["standing"] is False
     assert OPERATION_POLICIES["calendar.event.link"]["approval"] == "explicit"
     assert OPERATION_POLICIES["calendar.event.link"]["standing"] is False
