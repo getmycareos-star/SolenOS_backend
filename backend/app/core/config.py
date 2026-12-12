@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     secret_key: str = ""
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24
+    # Google Calendar remains dormant until the operator explicitly enables it.
+    google_calendar_enabled: bool = False
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = ""
