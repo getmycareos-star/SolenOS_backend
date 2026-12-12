@@ -446,6 +446,8 @@ def main() -> int:
         if output_path:
             with Path(output_path).open("a", encoding="utf-8") as output:
                 output.write(f"quality_test_result={report['quality_test_result']}\n")
+                output.write(f"quality_engine_decision={report['quality_decision'].get('decision', 'BLOCKED')}\n")
+                output.write(f"quality_scenario_decision={report['quality_scenario_evidence'].get('decision', 'BLOCKED')}\n")
         return 0
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         print(f"QUALITY ENGINE EVIDENCE ERROR: {exc}", file=sys.stderr)
