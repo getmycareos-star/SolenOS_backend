@@ -60,14 +60,14 @@ def test_missing_test_outcome_is_blocked_not_passed():
 
 def test_failed_mapped_test_is_fail():
     registry, report = _inputs(test_status="failed")
-    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA, expected_registry_sha256="b" * 64, expected_run_id=99)
     assert result["decision"] == "FAIL"
 
 
 def test_stale_report_sha_is_blocked():
     registry, report = _inputs()
     report["commit_sha"] = "c" * 40
-    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA, expected_registry_sha256="b" * 64, expected_run_id=99)
     assert result["decision"] == "BLOCKED"
 
 
@@ -98,6 +98,7 @@ def test_layer_evidence_must_match_exact_commit_and_have_reference():
     registry, report = _inputs()
     result = MODULE.decide_quality_state(
         registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
         required_layers={"browser": {
             "commit_sha": "d" * 40, "status": "passed", "evidence_ref": "run:456",
         }},
