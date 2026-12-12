@@ -11,6 +11,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any
+from types import SimpleNamespace
 
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.models.care import CareEvent, Correction, Evidence, Person
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment)
+from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency)
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -66,6 +67,104 @@ def _dependency_consumer_kind(record_type: str) -> str:
     if "summary" in value or "draft" in value or "intelligence" in value:
         return "summary"
     return "care_record"
+
+
+def _load_correction_dependency_edges(
+    db: Session,
+    *,
+    person_id: str,
+    limit: int = 10000,
+) -> tuple[list[Any], bool]:
+    """Load declared and source-schema dependencies without text-based inference."""
+    bounded_limit = max(1, min(int(limit or 10000), 10000))
+    relationship_rows = db.query(CareRecordRelationship).filter(
+        CareRecordRelationship.person_id == person_id,
+    ).order_by(
+        CareRecordRelationship.created_at.asc(),
+        CareRecordRelationship.id.asc(),
+    ).limit(bounded_limit + 1).all()
+    assertion_rows = db.query(CareAssertion).filter(
+        CareAssertion.person_id == person_id,
+    ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).limit(bounded_limit + 1).all()
+    claim_dependency_rows = db.query(EvidenceClaimDependency).filter(
+        EvidenceClaimDependency.person_id == person_id,
+    ).order_by(EvidenceClaimDependency.created_at.asc(), EvidenceClaimDependency.id.asc()).limit(bounded_limit + 1).all()
+    claim_assessment_rows = db.query(EvidenceClaimAssessment).filter(
+        EvidenceClaimAssessment.person_id == person_id,
+    ).order_by(EvidenceClaimAssessment.created_at.asc(), EvidenceClaimAssessment.id.asc()).limit(bounded_limit + 1).all()
+    event_rows = db.query(CareEvent).filter(
+        CareEvent.person_id == person_id,
+    ).order_by(CareEvent.recorded_at.asc(), CareEvent.id.asc()).limit(bounded_limit + 1).all()
+
+    truncated = any(
+        len(rows) > bounded_limit
+        for rows in (
+            relationship_rows, assertion_rows, claim_dependency_rows,
+            claim_assessment_rows, event_rows,
+        )
+    )
+    edges: list[Any] = list(relationship_rows[:bounded_limit])
+    for assertion in assertion_rows[:bounded_limit]:
+        if assertion.source_event_id:
+            edges.append(SimpleNamespace(
+                id=f"assertion-event:{assertion.id}",
+                source_type="care_assertion", source_id=str(assertion.id),
+                relationship_type="derived_from",
+                target_type="care_event", target_id=str(assertion.source_event_id),
+            ))
+        for evidence_id in (assertion.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"assertion-evidence:{assertion.id}:{evidence_id}",
+                    source_type="care_assertion", source_id=str(assertion.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+    for event in event_rows[:bounded_limit]:
+        for evidence_id in (event.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"event-evidence:{event.id}:{evidence_id}",
+                    source_type="care_event", source_id=str(event.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+    for dependency in claim_dependency_rows[:bounded_limit]:
+        edges.append(SimpleNamespace(
+            id=f"claim-dependency:{dependency.id}",
+            source_type="care_assertion", source_id=str(dependency.claim_id),
+            relationship_type="depends_on",
+            target_type="care_assertion", target_id=str(dependency.depends_on_claim_id),
+        ))
+    for assessment in claim_assessment_rows[:bounded_limit]:
+        edges.append(SimpleNamespace(
+            id=f"claim-assessment:{assessment.id}",
+            source_type="evidence_claim_assessment", source_id=str(assessment.id),
+            relationship_type="supports_assessment",
+            target_type="care_assertion", target_id=str(assessment.claim_id),
+        ))
+        for evidence_link in (assessment.evidence_links or []):
+            if isinstance(evidence_link, dict) and evidence_link.get("evidence_id"):
+                evidence_id = str(evidence_link["evidence_id"])
+                edges.append(SimpleNamespace(
+                    id=f"claim-assessment-evidence:{assessment.id}:{evidence_id}",
+                    source_type="evidence_claim_assessment", source_id=str(assessment.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id,
+                ))
+
+    edges.sort(key=lambda edge: (
+        str(getattr(edge, "source_type", "")),
+        str(getattr(edge, "source_id", "")),
+        str(getattr(edge, "relationship_type", "")),
+        str(getattr(edge, "target_type", "")),
+        str(getattr(edge, "target_id", "")),
+        str(getattr(edge, "id", "")),
+    ))
+    if len(edges) > bounded_limit:
+        truncated = True
+        edges = edges[:bounded_limit]
+    return edges, truncated
 
 
 def _persist_correction_dependency_reassessments(
@@ -835,15 +934,11 @@ def execute_care_continuity_reconciliation(
         correction_root_id = str(correction.target_id or "").strip()
         if correction_root_type not in {"care_event", "care_assertion", "insight"} or not correction_root_id:
             raise CareContinuityExecutionError("The correction target cannot be used for dependency reassessment")
-        dependency_rows = db.query(CareRecordRelationship).filter(
-            CareRecordRelationship.person_id == person_id,
-        ).order_by(
-            CareRecordRelationship.created_at.asc(),
-            CareRecordRelationship.id.asc(),
-        ).limit(10001).all()
-        relationship_limit_exceeded = len(dependency_rows) > 10000
+        dependency_rows, relationship_limit_exceeded = _load_correction_dependency_edges(
+            db, person_id=person_id, limit=10000,
+        )
         correction_dependency_impact = build_typed_record_dependency_impact(
-            dependency_rows[:10000],
+            dependency_rows,
             correction_root_type,
             correction_root_id,
             incomplete=relationship_limit_exceeded,
