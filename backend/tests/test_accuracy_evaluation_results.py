@@ -62,6 +62,7 @@ def _evaluate(tmp_path, *, output_case_count=1):
         policy=policy, dataset=dataset, outputs=outputs,
         dataset_sha256=hashlib.sha256(json.dumps(dataset, sort_keys=True).encode()).hexdigest(),
         policy_sha256=hashlib.sha256(policy_path.read_bytes()).hexdigest(),
+        outputs_sha256=hashlib.sha256(json.dumps(outputs, sort_keys=True).encode()).hexdigest(),
         now=datetime(2026, 12, 12, tzinfo=timezone.utc),
         fixture_root=tmp_path,
     )
@@ -73,6 +74,8 @@ def test_evaluator_reports_separate_domain_metrics_without_aggregate_score(tmp_p
     assert domain["status"] == "measured"
     assert domain["metrics"][METRIC]["rate"] == 1.0
     assert domain["metrics"][METRIC]["critical_errors"] == 0
+    assert domain["metrics"][METRIC]["sample_unit"] == "human_authored_assertion"
+    assert report["model_outputs_sha256"] == hashlib.sha256(json.dumps(_inputs(tmp_path)[2], sort_keys=True).encode()).hexdigest()
     assert report["scope"]["aggregate_accuracy_score"] is False
     assert "accuracy_score" not in report
 
@@ -82,7 +85,7 @@ def test_evaluator_counts_critical_false_positive_as_failure(tmp_path):
     outputs["cases"][0]["observed"]["change_detected"] = False
     report = MODULE.evaluate(
         policy=policy, dataset=dataset, outputs=outputs,
-        dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+        dataset_sha256="a" * 64, policy_sha256="b" * 64, outputs_sha256="c" * 64, fixture_root=tmp_path,
     )
     metric = report["domain_results"][DOMAIN]["metrics"][METRIC]
     assert metric["failed"] == 1
@@ -107,7 +110,7 @@ def test_duplicate_or_unknown_output_cases_are_rejected(tmp_path):
     policy, dataset, outputs, _ = _inputs(tmp_path)
     outputs["cases"].append(outputs["cases"][0])
     try:
-        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, fixture_root=tmp_path)
+        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, fixture_root=tmp_path)
     except ValueError as exc:
         assert "duplicate output" in str(exc)
     else:
