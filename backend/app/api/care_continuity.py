@@ -3515,6 +3515,7 @@ def link_unmatched_medication_report(
     }
 
 
+@router.post("/medications/{subject_id}/instruction-questions/{question_id}/review")
 @router.post("/medications/{subject_id}/change-questions/{question_id}/review")
 def review_medication_change_question(
     subject_id: str,
@@ -3526,6 +3527,9 @@ def review_medication_change_question(
     """Record a caregiver's report that a prescriber/pharmacist confirmed a medication change."""
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    instruction_only_review = "/instruction-questions/" in str(request.url.path)
+    if instruction_only_review and payload.get("confirmed_status") is not None:
+        raise HTTPException(status_code=422, detail="An instruction review cannot change the medicine's status.")
 
     question = db.query(OpenQuestion).filter(
         OpenQuestion.id == question_id,
@@ -3626,7 +3630,7 @@ def review_medication_change_question(
 
     confirmed_status = (
         normalize_medication_assertion_value("medication_status", payload.get("confirmed_status"))
-        if payload.get("confirmed_status") is not None else None
+        if payload.get("confirmed_status") is not None and not instruction_only_review else None
     )
     allowed_statuses = {"active", "discontinued", "stopped", "held", "paused", "on_hold"}
     if confirmed_status is not None and confirmed_status not in allowed_statuses:
