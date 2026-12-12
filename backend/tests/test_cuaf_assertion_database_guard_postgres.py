@@ -78,8 +78,7 @@ def test_postgres_cannot_truncate_care_assertions_or_authorization_write_receipt
             with engine.begin() as connection:
                 savepoint = connection.begin_nested()
                 try:
-                    truncate_mode = " CASCADE" if table == "care_assertions" else ""
-                    connection.execute(text(f"TRUNCATE TABLE {table}{truncate_mode}"))
+                    connection.execute(text(f"TRUNCATE TABLE {table} CASCADE"))
                 except DBAPIError as exc:
                     savepoint.rollback()
                     assert expected_message in str(exc)
