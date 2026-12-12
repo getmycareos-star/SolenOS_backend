@@ -1021,7 +1021,8 @@
         "provisional_runtime_evidence_remains_partial",
         "heldout_accuracy_is_partial_not_certified",
         "stale_accuracy_commit_blocks_decision",
-        "draft_runtime_threshold_pass_claim_blocked"
+        "draft_runtime_threshold_pass_claim_blocked",
+        "approved_runtime_requires_reviewer_provenance"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
@@ -1071,7 +1072,8 @@
         "backend/tests/test_quality_run_evidence.py::test_provisional_runtime_measurement_remains_partial_without_failing_software_ci",
         "backend/tests/test_quality_run_evidence.py::test_heldout_accuracy_report_is_exact_commit_bound_and_never_promoted_to_pass",
         "backend/tests/test_quality_run_evidence.py::test_heldout_accuracy_report_from_another_commit_blocks_decision",
-        "backend/tests/test_quality_run_evidence.py::test_runtime_pass_claim_with_draft_threshold_policy_is_blocked"
+        "backend/tests/test_quality_run_evidence.py::test_runtime_pass_claim_with_draft_threshold_policy_is_blocked",
+        "backend/tests/test_quality_run_evidence.py::test_approved_runtime_claim_without_reviewer_provenance_is_blocked"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -1196,6 +1198,9 @@
         ],
         "draft_runtime_threshold_pass_claim_blocked": [
           "backend/tests/test_quality_run_evidence.py::test_runtime_pass_claim_with_draft_threshold_policy_is_blocked"
+        ],
+        "approved_runtime_requires_reviewer_provenance": [
+          "backend/tests/test_quality_run_evidence.py::test_approved_runtime_claim_without_reviewer_provenance_is_blocked"
         ]
       },
       "uncovered_failure_modes": [
