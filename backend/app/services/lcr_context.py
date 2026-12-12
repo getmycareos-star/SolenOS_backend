@@ -2732,6 +2732,31 @@ def build_lcr_context(
             if exact_ordered_history
             else [entry[2] for entry in ranked_items[source_offset:source_offset + limit]]
         )
+        if source_name == "open_loop_dependencies" and items:
+            loop_table = metadata.tables.get("open_loop_records")
+            linked_loop_ids = sorted({
+                str(value)
+                for item in items
+                for value in (item.get("prerequisite_id"), item.get("dependent_id"))
+                if value
+            })
+            if (
+                loop_table is not None
+                and {"id", "person_id", "title"}.issubset(loop_table.c.keys())
+                and linked_loop_ids
+            ):
+                linked_titles = {
+                    str(row.id): str(row.title)
+                    for row in db.execute(
+                        select(loop_table.c.id, loop_table.c.title).where(
+                            loop_table.c.person_id == str(person_id),
+                            loop_table.c.id.in_(linked_loop_ids),
+                        )
+                    ).all()
+                }
+                for item in items:
+                    item["prerequisite_title"] = linked_titles.get(str(item.get("prerequisite_id") or ""))
+                    item["dependent_title"] = linked_titles.get(str(item.get("dependent_id") or ""))
         if source_query_failed:
             sources[source_name] = {
                 "status": "partial" if items else "failed",
