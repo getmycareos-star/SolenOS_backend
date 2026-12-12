@@ -1,5 +1,7 @@
 """Unit coverage for the PostgreSQL Companion turn lease protocol."""
+import ast
 import asyncio
+import inspect
 from types import SimpleNamespace
 
 import pytest
@@ -184,3 +186,23 @@ def test_turn_lease_refuses_to_wait_when_companion_request_budget_is_exhausted(m
     assert raised.value.status_code == 503
     assert raised.value.detail["code"] == "companion_request_budget_exhausted"
     assert db.statements == []
+
+
+
+def test_companion_route_passes_original_deadline_to_both_turn_lease_acquisitions():
+    import app.api.collaboration as collaboration
+
+    source = inspect.getsource(collaboration.companion_message)
+    tree = ast.parse(source)
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_acquire_companion_turn_lease"
+    ]
+
+    assert len(calls) == 2
+    assert all(
+        any(keyword.arg == "request_started" for keyword in call.keywords)
+        for call in calls
+    )
