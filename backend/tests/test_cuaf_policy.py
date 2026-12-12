@@ -205,3 +205,20 @@ def test_concurrent_stale_decision_cannot_override_locked_proposal_state():
     assert error.value.status_code == 409
     query.with_for_update.assert_called_once()
     db.add.assert_not_called()
+
+
+def test_context_verification_has_its_own_scoped_immutable_persistence_model():
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    model = (root / "app" / "models" / "cuaf.py").read_text(encoding="utf-8")
+    migration = (root / "alembic" / "versions" / "20261212_02_cuaf_context_verification.py").read_text(encoding="utf-8")
+    service = (root / "app" / "services" / "cuaf.py").read_text(encoding="utf-8")
+    assert "class CuafContextVerification(Base)" in model
+    assert 'UniqueConstraint("interaction_id", "verification_revision"' in model
+    assert "cuaf_context_verifications" in migration
+    assert "FORCE ROW LEVEL SECURITY" in migration
+    assert "BEFORE UPDATE ON cuaf_context_verifications" in migration
+    assert "BEFORE TRUNCATE ON cuaf_context_verifications" in migration
+    assert "current.context_verification = verification" not in service
+    assert "db.add(CuafContextVerification(" in service
