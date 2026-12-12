@@ -86,6 +86,50 @@ class CareRecordRelationship(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class CareDependencyReassessment(Base):
+    """Append-only invalidation/review outcome for one correction-dependent consumer."""
+
+    __tablename__ = "care_dependency_reassessments"
+    __table_args__ = (
+        UniqueConstraint(
+            "person_id", "correction_id", "dependent_type", "dependent_id",
+            name="uq_care_dependency_reassessment_consumer",
+        ),
+        Index(
+            "ix_care_dependency_reassessments_person_consumer",
+            "person_id", "dependent_type", "dependent_id", "created_at",
+        ),
+        Index(
+            "ix_care_dependency_reassessments_person_correction",
+            "person_id", "correction_id", "created_at",
+        ),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    correction_id = Column(String, ForeignKey("corrections.id", ondelete="RESTRICT"), nullable=False)
+    changed_record_type = Column(String(80), nullable=False)
+    changed_record_id = Column(String(160), nullable=False)
+    dependent_type = Column(String(80), nullable=False)
+    dependent_id = Column(String(160), nullable=False)
+    consumer_kind = Column(String(48), nullable=False)
+    dependency_path = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
+    prerequisite_revision_vector = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
+    outcome_status = Column(String(32), nullable=False, default="review_required", server_default="review_required")
+    reason_code = Column(String(80), nullable=False, default="prerequisite_corrected", server_default="prerequisite_corrected")
+    created_by_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+@event.listens_for(Session, "before_flush")
+def _enforce_care_dependency_reassessment_append_only(session, flush_context, instances):
+    cls = CareDependencyReassessment
+    if any(isinstance(obj, cls) for obj in session.dirty):
+        raise ValueError("Care dependency reassessment outcomes are append-only")
+    if any(isinstance(obj, cls) for obj in session.deleted):
+        raise ValueError("Care dependency reassessment outcomes cannot be deleted")
+
+
 class CareStateRevision(Base):
     __tablename__ = "care_state_revisions"
     __table_args__ = (
