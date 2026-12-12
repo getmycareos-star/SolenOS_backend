@@ -65,6 +65,17 @@ def upgrade():
         "DROP POLICY IF EXISTS self_assessment_invalidation_events_scope_policy ON self_assessment_invalidation_events"
     ))
     bind.execute(sa.text("""
+        DO $grant$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'solenos_runtime') THEN
+                EXECUTE 'GRANT SELECT, INSERT, UPDATE ON TABLE self_assessment_snapshots TO solenos_runtime';
+                EXECUTE 'GRANT SELECT, INSERT ON TABLE self_assessment_invalidation_events TO solenos_runtime';
+            END IF;
+        END
+        $grant$;
+    """))
+
+    bind.execute(sa.text("""
         CREATE POLICY self_assessment_invalidation_events_scope_policy
             ON self_assessment_invalidation_events
             USING (
