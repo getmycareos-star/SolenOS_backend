@@ -1,6 +1,6 @@
 """Persisted, person-scoped self-assessment snapshots; never a care-record authority."""
 import uuid
-from sqlalchemy import Column, String, DateTime, Integer, JSON, ForeignKey, Index, UniqueConstraint, CheckConstraint
+from sqlalchemy import Column, String, DateTime, Integer, Boolean, JSON, ForeignKey, Index, UniqueConstraint, CheckConstraint
 from sqlalchemy.sql import func
 from app.core.database import Base
 
