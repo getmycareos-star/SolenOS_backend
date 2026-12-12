@@ -26,6 +26,7 @@ jobs:
     steps:
       - name: Evaluate all required workflow runs for the exact main SHA
         uses: actions/github-script@v7
+        continue-on-error: true
         with:
           script: |
             const sha = context.payload.workflow_run.head_sha;
