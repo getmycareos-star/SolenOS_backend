@@ -177,6 +177,110 @@ def _persist_correction_dependency_reassessments(
     }
 
 
+def record_care_dependency_reassessment_review(
+    db: Session,
+    *,
+    person_id: str,
+    dependent_type: str,
+    dependent_id: str,
+    caregiver_id: str,
+) -> dict[str, Any]:
+    """Append caregiver review events for current dependent outputs.
+
+    A review event can supersede a review-required event only when every
+    prerequisite revision (excluding the dependent output being reviewed)
+    still matches the vector captured when the correction was processed.
+    """
+    rows = db.query(CareDependencyReassessment).filter(
+        CareDependencyReassessment.person_id == person_id,
+        CareDependencyReassessment.dependent_type == dependent_type,
+        CareDependencyReassessment.dependent_id == dependent_id,
+    ).order_by(
+        CareDependencyReassessment.created_at.asc(),
+        CareDependencyReassessment.id.asc(),
+    ).all()
+    review_required = [row for row in rows if row.outcome_status == "review_required"]
+    already_reviewed = {
+        str(row.supersedes_id)
+        for row in rows
+        if row.outcome_status == "reviewed_current" and row.supersedes_id
+    }
+    pending = [row for row in review_required if str(row.id) not in already_reviewed]
+    if not pending:
+        return {"status": "no_pending_reassessment", "reviewed_count": 0}
+
+    pairs = set()
+    for row in pending:
+        for item in (row.prerequisite_revision_vector or []):
+            if not isinstance(item, dict):
+                continue
+            record_type = str(item.get("record_type") or "")
+            record_id = str(item.get("record_id") or "")
+            if record_type and record_id and not (
+                record_type == dependent_type and record_id == dependent_id
+            ):
+                pairs.add((str(item.get("revision_table") or _DEPENDENCY_TARGET_TABLES.get(record_type, record_type)), record_id))
+
+    latest_revisions: dict[tuple[str, str], int] = {}
+    if pairs:
+        table_names = sorted({table for table, _record_id in pairs})
+        record_ids = sorted({record_id for _table, record_id in pairs})
+        revisions = db.query(CareStateRevision).filter(
+            CareStateRevision.person_id == person_id,
+            CareStateRevision.target_type.in_(table_names),
+            CareStateRevision.target_id.in_(record_ids),
+        ).order_by(
+            CareStateRevision.target_type.asc(),
+            CareStateRevision.target_id.asc(),
+            CareStateRevision.revision_number.desc(),
+        ).all()
+        for revision in revisions:
+            key = (str(revision.target_type), str(revision.target_id))
+            if key in pairs and key not in latest_revisions:
+                latest_revisions[key] = int(revision.revision_number)
+
+    for row in pending:
+        for item in (row.prerequisite_revision_vector or []):
+            if not isinstance(item, dict):
+                continue
+            record_type = str(item.get("record_type") or "")
+            record_id = str(item.get("record_id") or "")
+            if not record_type or not record_id or (
+                record_type == dependent_type and record_id == dependent_id
+            ):
+                continue
+            key = (
+                str(item.get("revision_table") or _DEPENDENCY_TARGET_TABLES.get(record_type, record_type)),
+                record_id,
+            )
+            captured = item.get("revision_number")
+            current = latest_revisions.get(key)
+            if captured != current:
+                raise CareContinuityExecutionError(
+                    "A prerequisite changed after this output was invalidated; regenerate it before review"
+                )
+
+    for row in pending:
+        db.add(CareDependencyReassessment(
+            id=str(uuid.uuid4()),
+            person_id=person_id,
+            correction_id=row.correction_id,
+            changed_record_type=row.changed_record_type,
+            changed_record_id=row.changed_record_id,
+            dependent_type=row.dependent_type,
+            dependent_id=row.dependent_id,
+            consumer_kind=row.consumer_kind,
+            dependency_path=_stable_value(row.dependency_path or []),
+            prerequisite_revision_vector=_stable_value(row.prerequisite_revision_vector or []),
+            outcome_status="reviewed_current",
+            supersedes_id=row.id,
+            reason_code="caregiver_reviewed_current_output",
+            created_by_caregiver_id=caregiver_id,
+        ))
+    db.flush()
+    return {"status": "reviewed_current", "reviewed_count": len(pending)}
+
+
 class CareContinuityExecutionError(ValueError):
     """Raised when a workflow cannot prove its persisted source lineage."""
 
