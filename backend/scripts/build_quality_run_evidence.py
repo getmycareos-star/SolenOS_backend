@@ -87,6 +87,38 @@ def inspect_accuracy_dataset(
     except (OSError, ValueError, TypeError, json.JSONDecodeError, AttributeError) as exc:
         return "invalid", {"case_count": 0, "errors": [str(exc)]}
 
+def build_quality_decision(
+    *,
+    registry: dict[str, Any],
+    test_report: dict[str, Any],
+    commit_sha: str,
+    workflow_run_url: str,
+    job_results: dict[str, str],
+    required_jobs: list[str],
+) -> dict[str, Any]:
+    """Bind PASS/PARTIAL/BLOCKED/FAIL to exact-run test and infrastructure evidence."""
+    decision_path = Path(__file__).resolve().parent / "quality_decision_engine.py"
+    spec = importlib.util.spec_from_file_location("solenos_quality_decision_engine", decision_path)
+    if spec is None or spec.loader is None:
+        raise ValueError("Quality Engine decision module could not be loaded")
+    decision_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(decision_module)
+    layers = {}
+    for name in required_jobs:
+        raw = job_results.get(name, "missing")
+        layers[name] = {
+            "commit_sha": commit_sha,
+            "status": "passed" if raw == "success" else "failed" if raw == "failure" else raw,
+            "evidence_ref": workflow_run_url,
+        }
+    return decision_module.decide_quality_state(
+        registry=registry,
+        test_report=test_report,
+        commit_sha=commit_sha,
+        required_layers=layers,
+    )
+
+
 def build_report(
     *,
     commit_sha: str,
@@ -130,6 +162,29 @@ def build_report(
     accuracy_evaluation_status, accuracy_evaluation_evidence = inspect_accuracy_dataset(
         accuracy_policy_path, accuracy_dataset_path
     )
+
+    quality_decision = {
+        "decision": "BLOCKED",
+        "reason": "exact_quality_test_report_unavailable",
+    }
+    if quality_test_result == "passed" and quality_test_report_path is not None:
+        try:
+            test_report_payload = json.loads(quality_test_report_path.read_text(encoding="utf-8"))
+            registry_payload = json.loads(registry_path.read_text(encoding="utf-8"))
+            quality_decision = build_quality_decision(
+                registry=registry_payload,
+                test_report=test_report_payload,
+                commit_sha=commit_sha,
+                workflow_run_url=f"{server_url.rstrip('/')}/{repository}/actions/runs/{run_id}",
+                job_results=normalized,
+                required_jobs=required,
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            quality_decision = {
+                "decision": "BLOCKED",
+                "reason": "quality_decision_evaluation_failed",
+                "errors": [str(exc)],
+            }
     passed = all(normalized[name] == "success" for name in required)
     passed = passed and quality_test_result == "passed" and accuracy_evaluation_status != "invalid"
 
@@ -155,6 +210,7 @@ def build_report(
         "accuracy_evaluation_status": accuracy_evaluation_status,
         "accuracy_evaluation_evidence": accuracy_evaluation_evidence,
         "gate_result": "passed" if passed else "not_certified",
+        "quality_decision": quality_decision,
         "scope": {
             "workflow_level_only": True,
             "individual_contracts_verified": False,
