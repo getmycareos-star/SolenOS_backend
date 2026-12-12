@@ -1079,3 +1079,22 @@ def test_qwen_chat_applies_request_deadline_before_inference_queue_acquisition()
     source = inspect.getsource(qwen_gateway.qwen_chat)
     assert "_QWEN_REQUEST_DEADLINE.get()" in source
     assert "_apply_request_deadline_limits(" in source
+
+def test_qwen_chat_rejects_expired_http_budget_before_postgres_audit_start(monkeypatch):
+    configure_gateway(monkeypatch)
+    called = []
+    monkeypatch.setattr(
+        qwen_gateway,
+        "_begin_inference_metric",
+        lambda *args, **kwargs: called.append(True) or "audit-id",
+    )
+    token = qwen_gateway.set_qwen_request_deadline(qwen_gateway.time.monotonic() - 1.0)
+    try:
+        with pytest.raises(HTTPException) as raised:
+            qwen_gateway.qwen_chat([{"role": "user", "content": "Synthetic deadline test."}])
+    finally:
+        qwen_gateway.reset_qwen_request_deadline(token)
+
+    assert raised.value.status_code == 503
+    assert raised.value.detail["code"] == "qwen_request_budget_exhausted"
+    assert called == [], "an expired HTTP request must not start a blocking PostgreSQL audit commit"
