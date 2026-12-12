@@ -1011,7 +1011,9 @@
         "scenario_exact_run_can_pass",
         "scenario_failure_is_fail",
         "scenario_skipped_node_is_blocked",
-        "scenario_partial_contract_remains_partial"
+        "scenario_partial_contract_remains_partial",
+        "scenario_unknown_contract_rejected",
+        "scenario_stale_workflow_run_blocked"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
@@ -1051,7 +1053,9 @@
         "backend/tests/test_run_quality_scenario_matrix.py::test_exact_passing_scenario_can_pass_when_contract_is_verified",
         "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_failure_is_fail_not_partial",
         "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_skipped_or_missing_node_is_blocked",
-        "backend/tests/test_run_quality_scenario_matrix.py::test_partial_contract_prevents_scenario_matrix_from_claiming_system_pass"
+        "backend/tests/test_run_quality_scenario_matrix.py::test_partial_contract_prevents_scenario_matrix_from_claiming_system_pass",
+        "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_matrix_rejects_unknown_contract_reference",
+        "backend/tests/test_run_quality_scenario_matrix.py::test_stale_workflow_run_evidence_blocks_scenario_matrix"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -1146,6 +1150,12 @@
         ],
         "scenario_partial_contract_remains_partial": [
           "backend/tests/test_run_quality_scenario_matrix.py::test_partial_contract_prevents_scenario_matrix_from_claiming_system_pass"
+        ],
+        "scenario_unknown_contract_rejected": [
+          "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_matrix_rejects_unknown_contract_reference"
+        ],
+        "scenario_stale_workflow_run_blocked": [
+          "backend/tests/test_run_quality_scenario_matrix.py::test_stale_workflow_run_evidence_blocks_scenario_matrix"
         ]
       },
       "uncovered_failure_modes": [
