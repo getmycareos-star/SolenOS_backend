@@ -342,7 +342,7 @@ QUALITY_METRIC_SOURCES = {
     "missed_change_rate": "independently_labelled_change_evaluation_cases",
     "retrieval_accuracy": "versioned_retrieval_evaluation_cases",
     "handoff_completeness": "lcr.caregiver_handoffs",
-    "correction_propagation": "correction_receipts_and_downstream_convergence_checks",
+    "correction_propagation": "care_continuity_execution_receipts",
     "caregiver_effort": "consented_product_usage_and_caregiver_workflow_baselines",
     "persistence_reliability": "postgresql_persistence_and_restore_verification_runs",
     "unsupported_inference_rate": "independently_reviewed_ai_output_evaluations",
@@ -487,6 +487,8 @@ def collect_lcr_capability_evidence(
     from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
     from app.models.collaboration import ConsentRecord
     from app.models.learning_system import ProductUsageEvent
+    from app.models.care import Correction
+    from app.models.care_continuity import CareContinuityExecutionReceipt
     from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
 
     if db.get_bind().dialect.name != "postgresql":
@@ -1028,15 +1030,62 @@ def collect_lcr_capability_evidence(
             measured_at=assessment_time,
         )
 
-    corrections = source_rows.get("corrections", [])
-    if corrections and _source_state(context, "corrections") == "available":
-        corrections = [r for r in corrections if _within_observation_window(r, assessment_time)]
-        completed = [r for r in corrections if str(r.get("processing_status") or "").casefold() == "completed" and r.get("processed_at")]
+    correction_window_start = assessment_time - timedelta(days=30)
+    correction_rows = db.query(Correction).filter(
+        Correction.person_id == str(person_id),
+        Correction.created_at >= correction_window_start,
+        Correction.created_at <= assessment_time,
+    ).order_by(Correction.created_at.desc(), Correction.id.desc()).limit(501).all()
+    corrections_truncated = len(correction_rows) > 500
+    correction_rows = correction_rows[:500]
+    execution_receipt_rows = db.query(CareContinuityExecutionReceipt).filter(
+        CareContinuityExecutionReceipt.person_id == str(person_id),
+        CareContinuityExecutionReceipt.workflow == "caregiver_correction_applied",
+        CareContinuityExecutionReceipt.created_at >= correction_window_start,
+        CareContinuityExecutionReceipt.created_at <= assessment_time,
+    ).order_by(
+        CareContinuityExecutionReceipt.created_at.desc(),
+        CareContinuityExecutionReceipt.id.desc(),
+    ).limit(1001).all()
+    execution_receipts_truncated = len(execution_receipt_rows) > 1000
+    execution_receipt_rows = execution_receipt_rows[:1000]
+    completed_correction_ids = {
+        str((receipt.source_refs or {}).get("correction_id"))
+        for receipt in execution_receipt_rows
+        if isinstance(receipt.source_refs, dict)
+        and receipt.source_refs.get("correction_id")
+        and receipt.status == "completed_in_caller_transaction"
+        and receipt.completed_in_caller_transaction_at is not None
+        and receipt.reconciliation_requested is True
+        and receipt.transaction_owner == "caller"
+    }
+    correction_refs = _evidence_refs([
+        {"id": row.id, "created_at": row.created_at}
+        for row in correction_rows
+    ], "corrections", assessment_time)
+    correction_receipt_refs = _evidence_refs([
+        {"id": row.id, "created_at": row.created_at}
+        for row in execution_receipt_rows
+        if str((row.source_refs or {}).get("correction_id")) in completed_correction_ids
+    ], "care_continuity_execution_receipts", assessment_time)
+    correction_metric_eligible = (
+        _source_state(context, "corrections") == "available"
+        and not corrections_truncated
+        and not execution_receipts_truncated
+    )
+    if correction_metric_eligible:
         metrics["correction_propagation"] = _measurement(
-            "correction_propagation", len(completed), len(corrections), source="lcr.corrections",
-            limitations=["completed_receipt_is_not_a_full_downstream_projection_convergence_proof"],
+            "correction_propagation",
+            sum(1 for row in correction_rows if str(row.id) in completed_correction_ids),
+            len(correction_rows),
+            source="care_continuity_execution_receipts",
+            limitations=[
+                "completion_requires_an_append_only_receipt_with_completed_caller_transaction_reconciliation",
+                "receipt_proves_reconciliation_execution_not_clinical_correctness",
+            ],
             measured_at=assessment_time,
         )
+    metrics["correction_propagation"]["evidence"] = correction_refs + correction_receipt_refs
 
     from sqlalchemy import or_
     from app.models.self_assessment import SelfAssessmentInvalidationEvent
@@ -1162,6 +1211,9 @@ def collect_lcr_capability_evidence(
             "workflow_baseline_sample_truncated": workflow_baselines_truncated,
             "matched_task_event_count": usage_event_count,
             "usage_event_sample_truncated": usage_events_truncated,
+            "correction_sample_truncated": corrections_truncated,
+            "correction_execution_receipt_sample_truncated": execution_receipts_truncated,
+            "correction_receipt_evidence_count": len(correction_receipt_refs),
             "duration_comparison_count": len(duration_comparisons),
             "duration_comparisons": duration_comparisons,
             "caregiver_reported_effort_feedback_count": len(effort_feedback_refs),
