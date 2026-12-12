@@ -39,6 +39,22 @@ def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
         assert event_security.relrowsecurity is True
         assert event_security.relforcerowsecurity is True
 
+        run_security = connection.execute(text("""
+            SELECT relrowsecurity, relforcerowsecurity
+            FROM pg_class
+            WHERE oid = 'self_assessment_runs'::regclass
+        """)).one()
+        assert run_security.relrowsecurity is True
+        assert run_security.relforcerowsecurity is True
+        run_policies = connection.execute(text("""
+            SELECT policyname FROM pg_policies
+            WHERE schemaname = current_schema()
+              AND tablename = 'self_assessment_runs'
+        """)).scalars().all()
+        assert "self_assessment_runs_scope_policy" in run_policies
+        run_indexes = {item["name"] for item in inspect(connection).get_indexes("self_assessment_runs")}
+        assert "uq_self_assessment_single_running_scope" in run_indexes
+
         policies = connection.execute(text("""
             SELECT policyname FROM pg_policies
             WHERE schemaname = current_schema()
