@@ -129,3 +129,64 @@ def test_prepopulated_subject_id_does_not_bypass_explicit_subject_confirmation()
             caregiver_id="caregiver-1", confirmed=True, subject_confirmed=False,
         )
     assert error.value.status_code == 409
+
+
+def test_context_verification_appends_snapshot_without_mutating_interpretation(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.models.cuaf import CuafContextVerification, CuafInteraction, CuafInterpretation
+    from app.services import lcr_context
+    from app.services.cuaf import verify_interaction_context
+
+    interaction = SimpleNamespace(
+        id="interaction-1", person_id="person-1", caregiver_id="caregiver-1",
+        current_interpretation_id="interpretation-1",
+        source_text="Mother ate less than usual yesterday.",
+        context_status="not_checked",
+    )
+    interpretation = SimpleNamespace(
+        id="interpretation-1", interaction_id="interaction-1",
+        person_id="person-1", interpretation={"observations": []},
+        context_verification={"must_remain": "unchanged"},
+    )
+    queries = {}
+    for model, value in (
+        (CuafInteraction, interaction),
+        (CuafInterpretation, interpretation),
+        (CuafContextVerification, None),
+    ):
+        query = MagicMock()
+        query.filter.return_value = query
+        query.populate_existing.return_value = query
+        query.with_for_update.return_value = query
+        query.order_by.return_value = query
+        query.first.return_value = value
+        queries[model] = query
+
+    monkeypatch.setattr(
+        lcr_context,
+        "build_lcr_context",
+        lambda *args, **kwargs: {
+            "sources": {"assertions": {"status": "complete", "items": []}},
+            "source_snapshot_sha256": "a" * 64,
+        },
+    )
+    db = MagicMock()
+    db.query.side_effect = lambda model: queries[model]
+    persisted = []
+    db.add.side_effect = persisted.append
+
+    result = verify_interaction_context(
+        db, interaction=interaction, person_id="person-1",
+        caregiver_id="caregiver-1", can_view_documents=False,
+    )
+
+    snapshots = [row for row in persisted if isinstance(row, CuafContextVerification)]
+    assert result["status"] == "retrieved_complete"
+    assert len(snapshots) == 1
+    assert snapshots[0].verification_revision == 1
+    assert snapshots[0].interpretation_id == "interpretation-1"
+    assert snapshots[0].source_snapshot_sha256 == "a" * 64
+    assert interpretation.context_verification == {"must_remain": "unchanged"}
+    assert interaction.context_status == "retrieved_complete"
