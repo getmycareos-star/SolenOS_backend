@@ -46,6 +46,24 @@ def test_calendar_is_not_advertised_when_encryption_key_is_invalid(monkeypatch):
     assert plugins._google_calendar_available() is False
 
 
+def test_calendar_is_not_advertised_when_previous_encryption_key_is_invalid(monkeypatch):
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setattr(
+        plugins,
+        "get_settings",
+        lambda: Settings(
+            google_calendar_enabled=True,
+            google_oauth_client_id="client-id",
+            google_oauth_client_secret="client-secret",
+            google_oauth_redirect_uri="https://example.test/callback",
+            plugin_token_encryption_key=Fernet.generate_key().decode("ascii"),
+            plugin_token_encryption_previous_keys="invalid-previous-key",
+        ),
+    )
+    assert plugins._google_calendar_available() is False
+
+
 def test_calendar_is_advertised_only_with_complete_usable_configuration(monkeypatch):
     from cryptography.fernet import Fernet
 
