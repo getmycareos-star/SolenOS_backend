@@ -463,6 +463,62 @@ def _combined_context_refs_bulk(
                 refs.append(candidate_refs[key])
                 seen.add(key)
 
+    initial_keys_by_loop = {
+        loop_id: {
+            (str(ref.get("type") or ""), str(ref.get("id") or ""))
+            for ref in refs
+            if isinstance(ref, dict) and ref.get("type") and ref.get("id")
+        }
+        for loop_id, refs in refs_by_loop.items()
+    }
+    global_ids_by_type: dict[str, set[str]] = {}
+    for keys in initial_keys_by_loop.values():
+        for source_type, source_id in keys:
+            if source_type in CONTEXT_SOURCE_TYPES:
+                global_ids_by_type.setdefault(source_type, set()).add(source_id)
+    relationship_predicates = []
+    for source_type, source_ids in global_ids_by_type.items():
+        relationship_predicates.extend([
+            and_(CareRecordRelationship.source_type == source_type,
+                 CareRecordRelationship.source_id.in_(sorted(source_ids))),
+            and_(CareRecordRelationship.target_type == source_type,
+                 CareRecordRelationship.target_id.in_(sorted(source_ids))),
+        ])
+    if relationship_predicates:
+        related_relationships = db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == str(person_id),
+            or_(*relationship_predicates),
+        ).order_by(
+            CareRecordRelationship.created_at.desc(),
+            CareRecordRelationship.id.desc(),
+        ).limit(500).all()
+        relationships_by_endpoint: dict[tuple[str, str], list[CareRecordRelationship]] = {}
+        for relationship in related_relationships:
+            relationships_by_endpoint.setdefault(
+                (str(relationship.source_type), str(relationship.source_id)), []
+            ).append(relationship)
+            relationships_by_endpoint.setdefault(
+                (str(relationship.target_type), str(relationship.target_id)), []
+            ).append(relationship)
+        for loop_id, initial_keys in initial_keys_by_loop.items():
+            refs = refs_by_loop[loop_id]
+            seen = {
+                (str(ref.get("type") or ""), str(ref.get("id") or ""))
+                for ref in refs if isinstance(ref, dict)
+            }
+            for endpoint in initial_keys:
+                for relationship in relationships_by_endpoint.get(endpoint, []):
+                    relation_key = ("care_record_relationship", str(relationship.id))
+                    if relation_key not in seen:
+                        refs.append({"type": relation_key[0], "id": relation_key[1]})
+                        seen.add(relation_key)
+                    source_key = (str(relationship.source_type), str(relationship.source_id))
+                    target_key = (str(relationship.target_type), str(relationship.target_id))
+                    related_key = target_key if endpoint == source_key else source_key
+                    if related_key[0] in CONTEXT_SOURCE_TYPES and related_key not in seen:
+                        refs.append({"type": related_key[0], "id": related_key[1]})
+                        seen.add(related_key)
+
     all_refs_by_key = {}
     for refs in refs_by_loop.values():
         for ref in refs:
