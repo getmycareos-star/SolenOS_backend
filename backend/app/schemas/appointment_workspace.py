@@ -16,6 +16,7 @@ class AppointmentWorkspaceUpdate(BaseModel):
     status: Optional[Literal["preparation", "during_visit", "outcome_pending", "follow_up_pending", "ready_for_review", "closed_with_outstanding_items"]] = None
     payload: Dict[str, Any]
     change_reason: str = Field(min_length=1, max_length=2000)
+    dependency_review_acknowledged: bool = False
     idempotency_key: Optional[str] = Field(default=None, min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
 
