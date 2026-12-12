@@ -2107,6 +2107,10 @@ def build_lcr_context(
         dependency_type = dependency_type_by_source.get(source_name)
         if dependency_type:
             reassessment_table = metadata.tables.get("care_dependency_reassessments")
+            if reassessment_table is None and inspector.has_table("care_dependency_reassessments"):
+                reassessment_table = Table(
+                    "care_dependency_reassessments", metadata, autoload_with=bind,
+                )
             required_reassessment_columns = {
                 "id", "person_id", "dependent_type", "dependent_id",
                 "outcome_status", "supersedes_id",
