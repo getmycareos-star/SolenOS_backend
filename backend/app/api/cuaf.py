@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.api.plugins import require_google_calendar_enabled
 from app.models.cuaf import (
     CuafActionProposal, CuafAuthorization, CuafContextVerification, CuafInteraction, CuafInterpretation,
     CuafPermissionGrant,
@@ -422,7 +423,7 @@ def list_cuaf_permissions(request: Request, db: Session = Depends(get_db)):
     } for row in rows]}
 
 
-@router.post("/permissions", status_code=201)
+@router.post("/permissions", status_code=201, dependencies=[Depends(require_google_calendar_enabled)])
 def grant_cuaf_permission(payload: PermissionGrantCreate, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _identity(request, db, "manage_members")
     policy = OPERATION_POLICIES[payload.capability]
