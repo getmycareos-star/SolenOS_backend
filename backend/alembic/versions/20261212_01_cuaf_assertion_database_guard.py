@@ -236,14 +236,6 @@ def upgrade():
                 IF payload_json->>'source_conversation_id' IS DISTINCT FROM NEW.source_conversation_id THEN
                     RAISE EXCEPTION 'The assertion source conversation differs from the approved CUAF payload';
                 END IF;
-                IF NEW.source_proposal_id IS NOT NULL
-                   AND payload_json->>'source_proposal_id' IS DISTINCT FROM NEW.source_proposal_id THEN
-                    RAISE EXCEPTION 'The assertion source proposal differs from the approved CUAF payload';
-                END IF;
-                IF NEW.source_conversation_id IS NOT NULL
-                   AND payload_json->>'source_conversation_id' IS DISTINCT FROM NEW.source_conversation_id THEN
-                    RAISE EXCEPTION 'The assertion source conversation differs from the approved CUAF payload';
-                END IF;
                 IF payload_json ? 'epistemic_state'
                    AND payload_json->>'epistemic_state' IS DISTINCT FROM NEW.epistemic_state THEN
                     RAISE EXCEPTION 'The assertion epistemic state differs from the approved CUAF payload';
