@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -2053,3 +2053,69 @@ def test_dependent_output_review_refuses_when_prerequisite_revision_changed():
             caregiver_id="caregiver-review-stale",
         )
     db.add.assert_not_called()
+
+
+def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_and_evidence_edges():
+    assertion = SimpleNamespace(
+        id="assertion-dependent",
+        source_event_id="event-root",
+        evidence_ids=["evidence-a"],
+        recorded_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    event = SimpleNamespace(
+        id="event-root",
+        evidence_ids=["evidence-b"],
+        recorded_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    claim_dependency = SimpleNamespace(
+        id="claim-dependency-1",
+        claim_id="assertion-dependent",
+        depends_on_claim_id="assertion-root",
+        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    assessment = SimpleNamespace(
+        id="assessment-1",
+        claim_id="assertion-dependent",
+        evidence_links=[{"evidence_id": "evidence-c"}],
+        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    db = _session({
+        CareRecordRelationship: [],
+        CareAssertion: [assertion],
+        EvidenceClaimDependency: [claim_dependency],
+        EvidenceClaimAssessment: [assessment],
+        CareEvent: [event],
+    })
+
+    edges, truncated = execution._load_correction_dependency_edges(
+        db, person_id="person-edge-loader",
+    )
+
+    assert truncated is False
+    pairs = {
+        (
+            edge.source_type, edge.source_id, edge.relationship_type,
+            edge.target_type, edge.target_id,
+        )
+        for edge in edges
+    }
+    assert (
+        "care_assertion", "assertion-dependent", "derived_from",
+        "care_event", "event-root",
+    ) in pairs
+    assert (
+        "care_assertion", "assertion-dependent", "depends_on",
+        "care_assertion", "assertion-root",
+    ) in pairs
+    assert (
+        "evidence_claim_assessment", "assessment-1", "supports_assessment",
+        "care_assertion", "assertion-dependent",
+    ) in pairs
+    assert (
+        "evidence_claim_assessment", "assessment-1", "uses_as_evidence",
+        "evidence", "evidence-c",
+    ) in pairs
+    assert (
+        "care_event", "event-root", "uses_as_evidence",
+        "evidence", "evidence-b",
+    ) in pairs
