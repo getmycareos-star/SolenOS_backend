@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.care import Evidence, CareEvent, Caregiver
 from app.models.action import Action
@@ -398,6 +398,30 @@ def get_task_context_intelligence_board(
         OpenLoopRecord.id.asc(),
     ).offset(offset).limit(limit).all()
     loop_ids = [loop.id for loop in loops]
+    dependency_rows = db.query(OpenLoopDependency).filter(
+        OpenLoopDependency.person_id == person_id,
+        OpenLoopDependency.dependent_id.in_(loop_ids or ["__none__"]),
+        OpenLoopDependency.removed_at.is_(None),
+    ).all()
+    prerequisite_ids = sorted({row.prerequisite_id for row in dependency_rows})
+    prerequisite_rows = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+        OpenLoopRecord.id.in_(prerequisite_ids or ["__none__"]),
+    ).all()
+    prerequisite_by_id = {row.id: row for row in prerequisite_rows}
+    dependencies_by_loop: dict[str, list[dict]] = {}
+    for dependency in dependency_rows:
+        prerequisite = prerequisite_by_id.get(dependency.prerequisite_id)
+        if prerequisite is None:
+            continue
+        dependencies_by_loop.setdefault(dependency.dependent_id, []).append({
+            "id": dependency.id,
+            "prerequisite_id": prerequisite.id,
+            "title": prerequisite.title,
+            "status": prerequisite.status,
+            "mandatory": bool(dependency.mandatory),
+            "dependency_review_required": bool(prerequisite.dependency_review_required),
+        })
     occurrence_rows = db.query(OpenLoopOccurrence).filter(
         OpenLoopOccurrence.person_id == person_id,
         OpenLoopOccurrence.loop_id.in_(loop_ids or ["__none__"]),
@@ -470,6 +494,7 @@ def get_task_context_intelligence_board(
                 "owner_assignment_active": owner_assignment_active,
                 "dependency_blocked": bool(loop.dependency_blocked),
                 "dependency_review_required": bool(loop.dependency_review_required),
+                "dependencies": dependencies_by_loop.get(loop.id, []),
                 "missing_information": loop.missing_information or [],
                 "updated_at": _iso(loop.updated_at),
             },
