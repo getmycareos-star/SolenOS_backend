@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import sys
@@ -52,14 +53,22 @@ def _check(observed: Any, operator: str, expected: Any) -> bool:
         return type(observed) is type(expected) and observed == expected
     if operator == "not_equals":
         return not (type(observed) is type(expected) and observed == expected)
-    if operator == "contains":
-        return isinstance(observed, (str, list, tuple, dict)) and expected in observed
-    if operator == "not_contains":
-        return isinstance(observed, (str, list, tuple, dict)) and expected not in observed
+    if operator in {"contains", "not_contains"}:
+        try:
+            present = isinstance(observed, (str, list, tuple, dict)) and expected in observed
+        except TypeError:
+            return False
+        return present if operator == "contains" else not present
     if operator == "set_contains":
-        return isinstance(observed, list) and isinstance(expected, list) and set(expected).issubset(set(observed))
+        return isinstance(observed, list) and isinstance(expected, list) and all(
+            any(type(candidate) is type(value) and candidate == value for candidate in observed)
+            for value in expected
+        )
     if operator == "set_excludes":
-        return isinstance(observed, list) and isinstance(expected, list) and set(expected).isdisjoint(set(observed))
+        return isinstance(observed, list) and isinstance(expected, list) and all(
+            not any(type(candidate) is type(value) and candidate == value for candidate in observed)
+            for value in expected
+        )
     if operator == "numeric_gte":
         return isinstance(observed, (int, float)) and not isinstance(observed, bool) and isinstance(expected, (int, float)) and observed >= expected
     if operator == "numeric_lte":
@@ -73,11 +82,18 @@ _MISSING = object()
 def evaluate(
     *, policy: dict[str, Any], dataset: dict[str, Any], outputs: dict[str, Any],
     dataset_sha256: str, policy_sha256: str, now: datetime | None = None,
+    fixture_root: Path | None = None,
 ) -> dict[str, Any]:
     """Return per-domain/per-metric measurements; no cross-domain aggregation."""
-    from validate_accuracy_evaluation_dataset import validate_dataset
-
-    errors, dataset_status = validate_dataset(dataset, policy, root=Path.cwd())
+    validator_path = Path(__file__).resolve().parent / "validate_accuracy_evaluation_dataset.py"
+    spec = importlib.util.spec_from_file_location("solenos_accuracy_dataset_validator", validator_path)
+    if spec is None or spec.loader is None:
+        raise ValueError("accuracy dataset validator could not be loaded")
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    errors, dataset_status = validator.validate_dataset(
+        dataset, policy, root=(fixture_root or Path.cwd()),
+    )
     if errors or dataset_status != "ready":
         raise ValueError("held-out dataset is not valid and ready: " + "; ".join(errors or [dataset_status]))
     if not SHA256.fullmatch(dataset_sha256) or not SHA256.fullmatch(policy_sha256):
