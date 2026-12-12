@@ -2006,7 +2006,8 @@ def build_lcr_context(
     caregiver_labels: dict[str, str] = {}
     caregivers_table = metadata.tables.get("caregivers")
     if (
-        caregivers_table is not None
+        (only_sources is None or bool({"open_loop_records", "open_loop_intelligence"} & only_sources))
+        and caregivers_table is not None
         and {"id", "person_id", "name"}.issubset(caregivers_table.c.keys())
     ):
         caregiver_labels = {
