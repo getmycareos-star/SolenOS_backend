@@ -191,7 +191,7 @@ def open_loop_context_refs(
         "evidence", "care_event", "care_assertion", "appointment",
         "appointment_workspace", "capture_analysis", "registered_action",
         "open_question", "contradiction", "handoff_draft",
-        "care_record_relationship", "care_action_outcome",
+        "care_record_relationship", "care_action_outcome", "care_state_revision",
     }
     if source_type in supported and isinstance(source_id, str) and source_id.strip():
         refs.append({"type": source_type, "id": source_id.strip()})
@@ -247,6 +247,9 @@ def open_loop_context_refs(
         outcome_id = item.get("care_action_outcome_id")
         if isinstance(outcome_id, str) and outcome_id.strip():
             refs.append({"type": "care_action_outcome", "id": outcome_id.strip()})
+        revision_id = item.get("care_state_revision_id")
+        if isinstance(revision_id, str) and revision_id.strip():
+            refs.append({"type": "care_state_revision", "id": revision_id.strip()})
     unique = {}
     for ref in refs:
         unique[(ref["type"], ref["id"])] = ref
