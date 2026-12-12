@@ -1,8 +1,9 @@
 """Caregiver-scoped read access to persisted self-assessment snapshots."""
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.api.collaboration import _scope
 from app.models.self_assessment import SelfAssessmentSnapshot
 from app.models.care_continuity import CareStateRevision
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
@@ -29,11 +30,8 @@ def get_registry():
 
 
 @router.get("/latest")
-def get_latest_assessment(db: Session = Depends(get_db)):
-    person_id = db.info.get("scal_person_id")
-    caregiver_id = db.info.get("scal_caregiver_id")
-    if not person_id or not caregiver_id:
-        raise HTTPException(status_code=401, detail="A scoped caregiver session is required")
+def get_latest_assessment(request: Request, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
     row = (
         db.query(SelfAssessmentSnapshot)
         .filter(
@@ -85,11 +83,8 @@ def get_latest_assessment(db: Session = Depends(get_db)):
 
 
 @router.get("/history")
-def get_assessment_history(limit: int = 20, db: Session = Depends(get_db)):
-    person_id = db.info.get("scal_person_id")
-    caregiver_id = db.info.get("scal_caregiver_id")
-    if not person_id or not caregiver_id:
-        raise HTTPException(status_code=401, detail="A scoped caregiver session is required")
+def get_assessment_history(request: Request, limit: int = 20, db: Session = Depends(get_db)):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
     bounded_limit = max(1, min(int(limit), 100))
     rows = (
         db.query(SelfAssessmentSnapshot)
@@ -110,12 +105,9 @@ def get_assessment_history(limit: int = 20, db: Session = Depends(get_db)):
 
 
 @router.post("/run")
-def run_self_assessment(db: Session = Depends(get_db)):
+def run_self_assessment(request: Request, db: Session = Depends(get_db)):
     """Build and persist a read-only assessment from real PostgreSQL evidence."""
-    person_id = db.info.get("scal_person_id")
-    caregiver_id = db.info.get("scal_caregiver_id")
-    if not person_id or not caregiver_id:
-        raise HTTPException(status_code=401, detail="A scoped caregiver session is required")
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
     try:
         assessed_at = datetime.now(timezone.utc)
         evidence, metrics, evidence_context = collect_lcr_capability_evidence(
