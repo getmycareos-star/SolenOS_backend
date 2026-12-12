@@ -487,6 +487,18 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             )
             assert changed_instruction_retry.status_code == 409, changed_instruction_retry.text
 
+            sibling_review = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{sibling_question_id}/review",
+                headers=headers,
+                json={
+                    "confirmation_source": "pharmacist",
+                    "confirmation_details": "The pharmacist confirmed a different current dose.",
+                    "confirmed_instructions": {"dose": "12 mg"},
+                },
+            )
+            assert sibling_review.status_code == 200, sibling_review.text
+            assert sibling_review.json()["confirmed_instructions"] == {"dose": "12 mg"}
+
             changed_retry = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/status-questions/{question_id}/review",
                 headers=headers,
