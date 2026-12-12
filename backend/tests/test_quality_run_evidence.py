@@ -320,3 +320,23 @@ def test_heldout_accuracy_report_from_another_commit_blocks_decision(tmp_path):
     assert report["accuracy_model_evaluation_evidence"]["status"] == "BLOCKED"
     assert report["quality_decision"]["decision"] == "BLOCKED"
     assert report["gate_result"] == "not_certified"
+
+
+def test_runtime_pass_claim_with_draft_threshold_policy_is_blocked(tmp_path):
+    sha = "6" * 40
+    runtime = tmp_path / "runtime.json"
+    runtime.write_text(json.dumps({
+        "schema_version": 1,
+        "artifact_type": "solenos_runtime_quality_window",
+        "deployment_commit_sha": sha,
+        "status": "PASS",
+        "policy_status": "draft",
+        "log_sha256": "a" * 64,
+        "policy_sha256": "b" * 64,
+        "request_count": 40,
+        "window": {"start": "2026-12-12T10:00:00+00:00", "end": "2026-12-12T11:00:00+00:00"},
+    }), encoding="utf-8")
+    report = _build_with_optional_layer(tmp_path, sha=sha, run_id=305, runtime_path=runtime)
+    assert report["runtime_quality_evidence"]["status"] == "BLOCKED"
+    assert report["quality_decision"]["decision"] == "BLOCKED"
+    assert report["gate_result"] == "not_certified"
