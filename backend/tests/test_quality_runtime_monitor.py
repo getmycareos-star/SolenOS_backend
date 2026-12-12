@@ -192,3 +192,14 @@ def test_runtime_log_digest_mismatch_is_rejected():
         assert "digest does not match" in str(exc)
     else:
         raise AssertionError("tampered runtime log digest was accepted")
+
+
+def test_runtime_policy_cannot_expand_sensitive_field_allowlist():
+    policy = _policy()
+    policy["allowed_fields"].append("patient_note")
+    try:
+        _evaluate([_event(1)], policy)
+    except ValueError as exc:
+        assert "exact privacy allowlist" in str(exc)
+    else:
+        raise AssertionError("runtime policy expanded the sensitive-field allowlist")
