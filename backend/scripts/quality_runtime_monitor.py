@@ -222,6 +222,11 @@ def evaluate_runtime_window(
 
     durations = [float(item["duration_ms"]) for item in events]
     db_durations = [float(item["db_duration_ms"]) for item in events]
+    db_lease_durations = [float(item["db_connection_lease_ms"]) for item in events]
+    pool_samples = [item["db_pool"] for item in events if item["db_pool"]]
+    pool_sizes = [sample["size"] for sample in pool_samples if "size" in sample]
+    pool_checked_out = [sample["checked_out"] for sample in pool_samples if "checked_out" in sample]
+    pool_overflow = [sample["overflow"] for sample in pool_samples if "overflow" in sample]
     outcomes = Counter(item["outcome"] for item in events)
     routes: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for event in events:
@@ -236,6 +241,9 @@ def evaluate_runtime_window(
             "p50_duration_ms": _percentile([float(row["duration_ms"]) for row in rows], 50),
             "p95_duration_ms": _percentile([float(row["duration_ms"]) for row in rows], 95),
             "p95_db_duration_ms": _percentile([float(row["db_duration_ms"]) for row in rows], 95),
+            "db_query_count": sum(row["db_query_count"] for row in rows),
+            "db_connection_checkout_count": sum(row["db_connection_checkout_count"] for row in rows),
+            "p95_db_connection_lease_ms": _percentile([float(row["db_connection_lease_ms"]) for row in rows], 95),
         }
 
     count = len(events)
@@ -298,6 +306,14 @@ def evaluate_runtime_window(
         "p50_duration_ms": _percentile(durations, 50),
         "p95_duration_ms": _percentile(durations, 95),
         "p95_db_duration_ms": _percentile(db_durations, 95),
+        "p95_db_connection_lease_ms": _percentile(db_lease_durations, 95),
+        "db_query_count_total": sum(item["db_query_count"] for item in events),
+        "db_connection_checkout_count_total": sum(item["db_connection_checkout_count"] for item in events),
+        "pool_metrics_coverage_count": len(pool_samples),
+        "pool_metrics_coverage_rate": round(len(pool_samples) / count, 6),
+        "max_db_pool_size": max(pool_sizes) if pool_sizes else None,
+        "max_db_pool_checked_out": max(pool_checked_out) if pool_checked_out else None,
+        "max_db_pool_overflow": max(pool_overflow) if pool_overflow else None,
         "route_results": route_results,
         "threshold_breaches": breaches,
         "approval": approval if approved else None,
