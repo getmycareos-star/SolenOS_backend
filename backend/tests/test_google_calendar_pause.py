@@ -64,26 +64,19 @@ def test_calendar_is_advertised_only_with_complete_usable_configuration(monkeypa
 
 
 def test_plugin_registry_and_activity_remain_readable_while_paused():
-    routes = {route.path.removeprefix("/plugins"): route for route in plugins.router.routes if isinstance(route, APIRoute)}
+    routes = [route for route in plugins.router.routes if isinstance(route, APIRoute)]
     guard = plugins.require_google_calendar_enabled
-    assert guard not in _dependency_calls(routes[""])
-    assert guard not in _dependency_calls(routes["/activity"])
+    readable = [route for route in routes if route.path in {"/plugins", "/plugins/activity"}]
+    assert {route.path for route in readable} == {"/plugins", "/plugins/activity"}
+    assert all(guard not in _dependency_calls(route) for route in readable)
 
 
 def test_every_operational_plugin_route_has_the_pause_guard():
-    operational_paths = {
-        "/google/oauth/start",
-        "/google/oauth/callback",
-        "/google/calendars",
-        "/google/calendars/{calendar_id}/permission",
-        "/google/events",
-        "/google/connection",
-    }
-    routes = {route.path.removeprefix("/plugins"): route for route in plugins.router.routes if isinstance(route, APIRoute)}
+    routes = [route for route in plugins.router.routes if isinstance(route, APIRoute)]
     guard = plugins.require_google_calendar_enabled
-    for path in operational_paths:
-        assert guard in _dependency_calls(routes[path]), path
-
+    operational = [route for route in routes if route.path not in {"/plugins", "/plugins/activity"}]
+    assert len(operational) == 7
+    assert all(guard in _dependency_calls(route) for route in operational)
 
 def test_every_calendar_intelligence_route_has_the_pause_guard():
     guard = plugins.require_google_calendar_enabled
