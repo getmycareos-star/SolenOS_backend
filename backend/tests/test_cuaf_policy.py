@@ -252,7 +252,6 @@ def test_governance_authorizations_and_execution_receipts_require_shared_cuaf_se
 
 
 def test_standing_permission_updates_require_shared_service_permit():
-    from datetime import datetime, timezone
     from unittest.mock import MagicMock
 
     import pytest
