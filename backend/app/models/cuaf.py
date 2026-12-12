@@ -62,7 +62,6 @@ class CuafInterpretation(Base):
     ambiguity_items = Column(JSON, nullable=False, default=list)
     missing_context = Column(JSON, nullable=False, default=list)
     conflicts = Column(JSON, nullable=False, default=list)
-    context_verification = Column(JSON, nullable=False, default=dict)
     origin = Column(String(32), nullable=False, default="system_proposed")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
