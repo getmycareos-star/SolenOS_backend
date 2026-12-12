@@ -945,11 +945,40 @@ def collect_lcr_capability_evidence(
             "event_type": latest_adaptation.event_type,
             "recorded_at": latest_adaptation.recorded_at.isoformat() if latest_adaptation.recorded_at else None,
         }
+    baseline_cursor = None
+    if workflow_baselines:
+        latest_baseline = workflow_baselines[0]
+        baseline_cursor = {
+            "id": str(latest_baseline.id),
+            "recorded_at": latest_baseline.recorded_at.isoformat(),
+            "adaptation_version": int(latest_baseline.adaptation_version),
+        }
+    usage_cursor = None
+    if learning_consent_active:
+        latest_usage = db.query(ProductUsageEvent).filter(
+            ProductUsageEvent.person_id == str(person_id),
+            ProductUsageEvent.caregiver_id == str(caregiver_id),
+        ).order_by(ProductUsageEvent.received_at.desc(), ProductUsageEvent.id.desc()).first()
+        if latest_usage is not None:
+            usage_cursor = {
+                "id": str(latest_usage.id),
+                "received_at": latest_usage.received_at.isoformat(),
+                "event_name": latest_usage.event_name,
+            }
+    consent_cursor = None if consent is None else {
+        "id": str(consent.id),
+        "data_improvement_consent": bool(consent.data_improvement_consent),
+        "revoked_at": consent.revoked_at.isoformat() if consent.revoked_at else None,
+        "updated_at": consent.updated_at.isoformat() if consent.updated_at else None,
+    }
     dependency_revision = _digest({
         "person_understanding": manifest.get("dependency_snapshot_sha256"),
         "care_state_revision_cursor": revision_cursor,
         "caregiver_adaptation_cursor": adaptation_cursor,
         "caregiver_adaptation_profile_revision": profile.revision_version if profile is not None else None,
+        "caregiver_workflow_baseline_cursor": baseline_cursor,
+        "consented_product_usage_cursor": usage_cursor,
+        "consent_state": consent_cursor,
     })
     if duration_comparisons:
         improved_comparisons = sum(1 for item in duration_comparisons if item["lower_than_baseline"])
@@ -973,6 +1002,9 @@ def collect_lcr_capability_evidence(
         "invalidation_cursor": {
             "care_state_revision": revision_cursor,
             "caregiver_adaptation_event": adaptation_cursor,
+            "caregiver_workflow_baseline": baseline_cursor,
+            "consented_product_usage_event": usage_cursor,
+            "caregiver_consent": consent_cursor,
             "scope": {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
         },
         "caregiver_experience_measurement": {
