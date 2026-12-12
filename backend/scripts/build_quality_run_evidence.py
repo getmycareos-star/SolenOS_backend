@@ -147,7 +147,8 @@ def inspect_optional_quality_layers(
         policy_digest = payload.get("policy_sha256")
         status = payload.get("status")
         valid = (
-            payload.get("schema_version") == 1
+            type(payload.get("schema_version")) is int
+            and payload.get("schema_version") == 1
             and payload.get("artifact_type") == "solenos_runtime_quality_window"
             and payload.get("deployment_commit_sha") == commit_sha
             and isinstance(status, str) and status in {"PASS", "PARTIAL", "BLOCKED", "FAIL"}
@@ -188,7 +189,8 @@ def inspect_optional_quality_layers(
             payload.get("model_outputs_sha256"),
         ]
         valid = (
-            payload.get("schema_version") == 1
+            type(payload.get("schema_version")) is int
+            and payload.get("schema_version") == 1
             and payload.get("artifact_type") == "solenos_heldout_accuracy_evaluation"
             and payload.get("split") == "held_out"
             and all(isinstance(payload.get(key), str) and payload[key].strip() for key in ("evaluator_version", "model_version", "prompt_version", "runtime_version"))
