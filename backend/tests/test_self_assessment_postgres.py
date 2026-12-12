@@ -53,6 +53,12 @@ def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
               AND tablename = 'self_assessment_runs'
         """)).scalars().all()
         assert "self_assessment_runs_scope_policy" in run_policies
+        trigger_function = connection.execute(text("""
+            SELECT pg_get_functiondef(
+                'solenos_invalidate_self_assessment_snapshot()'::regprocedure
+            )
+        """)).scalar_one()
+        assert "pg_advisory_xact_lock" in trigger_function
         run_indexes = {item["name"] for item in inspect(connection).get_indexes("self_assessment_runs")}
         assert "uq_self_assessment_single_running_scope" in run_indexes
 
