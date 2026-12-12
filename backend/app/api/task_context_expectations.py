@@ -450,7 +450,7 @@ def get_task_context_intelligence_board(
                 "deadline_at": _iso(loop.deadline_at), "source_type": loop.source_type,
                 "source_id": loop.source_id, "owner_label": loop.owner_label,
                 "assigned_caregiver_id": loop.assigned_caregiver_id,
-                "owner_caregiver_id": plan.owner_caregiver_id if plan else loop.assigned_caregiver_id,
+                "owner_caregiver_id": (plan.owner_caregiver_id if plan else None) or loop.assigned_caregiver_id,
                 "owner_name": owner_names.get(str((plan.owner_caregiver_id if plan else None) or loop.assigned_caregiver_id)),
                 "dependency_blocked": bool(loop.dependency_blocked),
                 "dependency_review_required": bool(loop.dependency_review_required),
@@ -496,6 +496,7 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
     return {
         "configured": True,
         **_snapshot(row),
+        "owner_caregiver_id": row.owner_caregiver_id or loop.assigned_caregiver_id,
         "context_refs": context_refs,
         "context_sources": _current_context_sources(db, person_id, context_refs),
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
@@ -570,6 +571,7 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
     return {
         "saved": True,
         **_snapshot(row),
+        "owner_caregiver_id": row.owner_caregiver_id or loop.assigned_caregiver_id,
         "context_refs": _combined_context_refs(db, person_id, loop, row.context_refs or []),
         "context_sources": _current_context_sources(db, person_id, _combined_context_refs(db, person_id, loop, row.context_refs or [])),
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
