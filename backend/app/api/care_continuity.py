@@ -3528,6 +3528,12 @@ def review_medication_change_question(
     """Record a caregiver's report that a prescriber/pharmacist confirmed a medication change."""
     person_id, caregiver_id = _scoped_identity(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    # Serialize this review against approved care-record erasure. Deletion takes
+    # the same person-row lock before removing evidence or dependent records.
+    from app.models.care import Person
+    person_guard = db.query(Person).filter(Person.id == person_id).with_for_update().first()
+    if person_guard is None:
+        raise HTTPException(status_code=404, detail="Care record not found")
     instruction_only_review = "/instruction-questions/" in str(request.url.path)
     status_only_review = "/status-questions/" in str(request.url.path)
     if instruction_only_review and payload.get("confirmed_status") is not None:
