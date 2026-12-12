@@ -14,6 +14,8 @@ pytestmark = pytest.mark.skipif(
 
 from app.main import app
 from app.core.database import SessionLocal, engine
+from app.models.care import Caregiver
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion, CareStateRevision
 from app.models.self_assessment import SelfAssessmentInvalidationEvent
 
@@ -223,3 +225,65 @@ def test_strategic_evolution_reads_only_existing_k_anonymous_learning_pipeline(m
     assert payload["capability"]["key"] == "strategic_capability_evolution"
     assert payload["capability"]["reliably_operational"] is False
     assert "caregiver_level records are never joined into this system_level assessment" in payload["capability"]["limitations"]
+
+
+def test_shared_invalidation_is_visible_but_private_caregiver_events_are_not():
+    client = TestClient(app)
+    created, _headers = _new_scoped_caregiver(client)
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+    other_caregiver_id = str(uuid.uuid4())
+
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        db.add(Caregiver(
+            id=other_caregiver_id,
+            name="Second caregiver",
+            email="second-" + uuid.uuid4().hex + "@example.test",
+            relationship="family_member",
+            person_id=str(person_id),
+        ))
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=str(person_id),
+            caregiver_id=other_caregiver_id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr"],
+            granted_by_caregiver_id=str(caregiver_id),
+        ))
+        db.add_all([
+            SelfAssessmentInvalidationEvent(
+                person_id=str(person_id),
+                caregiver_id=None,
+                source_table="care_events",
+                source_record_id="shared-event",
+                change_kind="INSERT",
+            ),
+            SelfAssessmentInvalidationEvent(
+                person_id=str(person_id),
+                caregiver_id=str(caregiver_id),
+                source_table="caregiver_perspectives",
+                source_record_id="private-event",
+                change_kind="INSERT",
+            ),
+        ])
+        db.commit()
+
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = other_caregiver_id
+        visible_to_other = db.query(SelfAssessmentInvalidationEvent).filter(
+            SelfAssessmentInvalidationEvent.person_id == str(person_id),
+        ).all()
+        assert [event.source_record_id for event in visible_to_other] == ["shared-event"]
+
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        visible_to_owner = db.query(SelfAssessmentInvalidationEvent).filter(
+            SelfAssessmentInvalidationEvent.person_id == str(person_id),
+        ).all()
+        assert {event.source_record_id for event in visible_to_owner} == {"shared-event", "private-event"}
