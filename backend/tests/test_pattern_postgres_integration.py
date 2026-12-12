@@ -35,8 +35,8 @@ def test_postgres_pattern_persistence_late_evidence_correction_and_person_isolat
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_a_id = f"pattern-pg-a-{suffix}"
-    person_b_id = f"pattern-pg-b-{suffix}"
+    person_a_id = str(uuid.uuid4())
+    person_b_id = str(uuid.uuid4())
     caregiver_a_id = f"pattern-pg-caregiver-a-{suffix}"
     caregiver_b_id = f"pattern-pg-caregiver-b-{suffix}"
     db = Session()
@@ -227,7 +227,7 @@ def test_postgres_concurrent_conflict_transitions_form_a_serial_audit_chain():
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_id = f"conflict-concurrency-person-{suffix}"
+    person_id = str(uuid.uuid4())
     caregiver_id = f"conflict-concurrency-caregiver-{suffix}"
     conflict_id = f"conflict-concurrency-{suffix}"
 
@@ -331,8 +331,8 @@ def test_postgres_attribution_temporal_correction_threads_and_question_history_s
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:8]
-    person_a = f"reconstruct-person-a-{suffix}"
-    person_b = f"reconstruct-person-b-{suffix}"
+    person_a = str(uuid.uuid4())
+    person_b = str(uuid.uuid4())
     uploader = f"reconstruct-uploader-{suffix}"
     reporter = f"reconstruct-reporter-{suffix}"
     other_caregiver = f"reconstruct-other-{suffix}"
@@ -658,7 +658,7 @@ def test_postgres_lcr_context_search_handles_native_uncertainty_enums():
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_id = f"lcr-enum-search-person-{suffix}"
+    person_id = str(uuid.uuid4())
     assessment_id = f"lcr-enum-search-assessment-{suffix}"
 
     try:
@@ -720,7 +720,7 @@ def test_postgres_concurrent_tracked_record_updates_allocate_unique_revision_num
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_id = f"revision-lock-person-{suffix}"
+    person_id = str(uuid.uuid4())
     caregiver_id = f"revision-lock-caregiver-{suffix}"
     event_id = f"revision-lock-event-{suffix}"
 
@@ -927,8 +927,8 @@ def test_postgres_lcr_retrieval_includes_scoped_care_revisions_and_change_analys
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_a_id = f"lcr-revision-person-a-{suffix}"
-    person_b_id = f"lcr-revision-person-b-{suffix}"
+    person_a_id = str(uuid.uuid4())
+    person_b_id = str(uuid.uuid4())
     caregiver_a_id = f"lcr-revision-caregiver-a-{suffix}"
     caregiver_b_id = f"lcr-revision-caregiver-b-{suffix}"
     now = datetime.now(timezone.utc)
