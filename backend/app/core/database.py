@@ -33,12 +33,23 @@ if database_url.startswith(("postgresql://", "postgresql+")):
 # once. Keep PostgreSQL concurrency bounded but large enough for normal page
 # fan-out and background recovery workers. Operators can tune these per
 # deployment without changing code; SQLite retains its own pool defaults.
+def _bounded_database_pool_timeout_seconds(raw_value: str | None = None) -> int:
+    """Bound PostgreSQL pool checkout so connection contention cannot consume an entire HTTP request budget."""
+    try:
+        requested = int(raw_value if raw_value is not None else os.getenv("DATABASE_POOL_TIMEOUT", "8"))
+    except (TypeError, ValueError):
+        requested = 8
+    # Companion's shared HTTP budget is 22 seconds. Keep pool acquisition
+    # strictly below that ceiling so time remains for the request itself.
+    return min(10, max(1, requested))
+
+
 pool_options = {}
 if database_url.startswith(("postgresql://", "postgresql+")):
     pool_options = {
         "pool_size": max(1, int(os.getenv("DATABASE_POOL_SIZE", "10"))),
         "max_overflow": max(0, int(os.getenv("DATABASE_MAX_OVERFLOW", "10"))),
-        "pool_timeout": max(1, int(os.getenv("DATABASE_POOL_TIMEOUT", "30"))),
+        "pool_timeout": _bounded_database_pool_timeout_seconds(),
         # Recycle idle connections on checkout so long-lived application pools
         # do not retain multi-day PostgreSQL sessions. pre_ping remains enabled
         # as a separate liveness check.
