@@ -170,6 +170,8 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "status": lifecycle, "epistemic_status": row.epistemic_state,
             "label": row.field, "subject_type": row.subject_type,
             "subject_id": row.subject_id, "source_event_id": row.source_event_id,
+            "occurred_at": _iso(row.observed_at),
+            "event_time_text": row.event_time_text,
             "recorded_at": _iso(row.recorded_at),
             "evidence_ids": row.evidence_ids or [],
         }
