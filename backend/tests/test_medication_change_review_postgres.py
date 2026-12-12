@@ -132,6 +132,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 db.commit()
                 question_id = question.id
                 old_status_assertion_id = status_claim.id
+                name_assertion_id = name_claim.id
                 evidence_id = evidence.id
             finally:
                 db.close()
@@ -233,7 +234,9 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                     question="Confirm the exact dose with the prescriber or pharmacist.",
                     subject_type="medication",
                     subject_id=medication_id,
-                    claim_id=result["assertion_id"],
+                    # The instruction question is linked to the medicine identity,
+                    # not a status assertion. This proves its review is independent.
+                    claim_id=name_assertion_id,
                     intended_answerer_role="professional",
                     intended_answerer_label="Prescribing professional or pharmacist",
                     necessity="necessary",
