@@ -353,6 +353,10 @@ def collect_lcr_capability_evidence(
     """
     from app.services.lcr_context import build_lcr_context
     from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
+    from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
+    from app.models.collaboration import ConsentRecord
+    from app.models.learning_system import ProductUsageEvent
+    from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
 
     if db.get_bind().dialect.name != "postgresql":
         raise RuntimeError("self_assessment_requires_postgresql")
@@ -572,10 +576,127 @@ def collect_lcr_capability_evidence(
         "source": "caregiver_adaptation_events", "ref": str(row.id),
         "observed_at": row.recorded_at.isoformat(), "revision": row.occurred_at.isoformat(),
     } for row in adaptation_events if row.recorded_at is not None)
+
+    consent = db.query(ConsentRecord).filter_by(
+        person_id=str(person_id), caregiver_id=str(caregiver_id),
+    ).first()
+    learning_consent_active = bool(
+        consent is not None and consent.revoked_at is None
+        and consent.data_improvement_consent is True
+        and consent.medical_disclaimer_acknowledged is True
+        and consent.privacy_model_acknowledged is True
+        and consent.multi_caregiver_acknowledged is True
+        and consent.no_advertising_acknowledged is True
+    )
+    workflow_baselines = db.query(CaregiverWorkflowBaseline).filter(
+        CaregiverWorkflowBaseline.person_id == str(person_id),
+        CaregiverWorkflowBaseline.caregiver_id == str(caregiver_id),
+    ).order_by(
+        CaregiverWorkflowBaseline.recorded_at.desc(),
+        CaregiverWorkflowBaseline.id.desc(),
+    ).limit(100).all()
+    duration_comparisons = []
+    duration_evidence_refs = []
+    usage_event_count = 0
+    if learning_consent_active:
+        usage_events = db.query(ProductUsageEvent).filter(
+            ProductUsageEvent.person_id == str(person_id),
+            ProductUsageEvent.caregiver_id == str(caregiver_id),
+            ProductUsageEvent.occurred_at >= assessment_time - timedelta(days=30),
+            ProductUsageEvent.occurred_at <= assessment_time,
+            ProductUsageEvent.event_name.in_(["workflow_started", "workflow_completed"]),
+        ).order_by(ProductUsageEvent.occurred_at.asc(), ProductUsageEvent.id.asc()).limit(2001).all()
+        usage_event_count = len(usage_events)
+        starts = {}
+        durations = {}
+        for usage in usage_events[:2000]:
+            properties = usage.properties if isinstance(usage.properties, dict) else {}
+            task_key = properties.get("task_key")
+            instance_id = properties.get("task_instance_id")
+            adaptation_version = properties.get("adaptation_version")
+            if (
+                not isinstance(task_key, str) or not isinstance(instance_id, str)
+                or isinstance(adaptation_version, bool) or not isinstance(adaptation_version, int)
+            ):
+                continue
+            key = (usage.workflow, task_key, instance_id)
+            if usage.event_name == "workflow_started":
+                starts[key] = (usage.occurred_at, adaptation_version, usage.id)
+            elif key in starts:
+                started_at, started_version, started_id = starts.pop(key)
+                if started_version != adaptation_version:
+                    continue
+                seconds = int((usage.occurred_at - started_at).total_seconds())
+                if 5 <= seconds <= 14400:
+                    group_key = (usage.workflow, task_key, adaptation_version)
+                    durations.setdefault(group_key, []).append((seconds, started_id, usage.id))
+        latest_baselines = {}
+        for baseline in workflow_baselines:
+            latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
+        for (workflow, task_key, version), samples in durations.items():
+            baseline = latest_baselines.get((workflow, task_key))
+            if baseline is None or baseline.adaptation_version <= 0:
+                continue
+            if version <= baseline.adaptation_version or len(samples) < 3:
+                continue
+            if baseline.baseline_method == "timed_observation" and baseline.sample_count < 3:
+                continue
+            sample_seconds = sorted(item[0] for item in samples)
+            midpoint = len(sample_seconds) // 2
+            median_seconds = (
+                sample_seconds[midpoint] if len(sample_seconds) % 2
+                else int((sample_seconds[midpoint - 1] + sample_seconds[midpoint]) / 2)
+            )
+            comparison = {
+                "workflow": workflow,
+                "task_key": task_key,
+                "baseline_seconds": int(baseline.baseline_seconds),
+                "baseline_method": baseline.baseline_method,
+                "baseline_sample_count": int(baseline.sample_count),
+                "baseline_adaptation_version": int(baseline.adaptation_version),
+                "observed_median_seconds": median_seconds,
+                "observed_sample_count": len(samples),
+                "adaptation_version": version,
+                "lower_than_baseline": median_seconds < int(baseline.baseline_seconds),
+                "interpretation": "descriptive_comparison_not_causal_time_saved",
+            }
+            duration_comparisons.append(comparison)
+            duration_evidence_refs.append({
+                "source": "caregiver_workflow_baselines",
+                "ref": str(baseline.id),
+                "observed_at": baseline.recorded_at.isoformat(),
+                "revision": str(baseline.adaptation_version),
+            })
+            for _, start_id, complete_id in samples:
+                for event_id in (start_id, complete_id):
+                    duration_evidence_refs.append({
+                        "source": "product_usage_events",
+                        "ref": str(event_id),
+                        "observed_at": assessment_time.isoformat(),
+                        "revision": str(version),
+                    })
+    effort_feedback = [
+        row for row in adaptation_events
+        if row.event_type == "adaptation_feedback"
+        and isinstance(row.event_data, dict)
+        and row.event_data.get("effort_change") in {
+            "much_less", "a_little_less", "about_the_same",
+            "a_little_more", "much_more", "not_sure",
+        }
+    ]
+    effort_feedback_refs = [{
+        "source": "caregiver_adaptation_events",
+        "ref": str(row.id),
+        "observed_at": row.recorded_at.isoformat(),
+        "revision": row.occurred_at.isoformat(),
+    } for row in effort_feedback if row.recorded_at is not None]
+    capacity_assessment = build_caregiver_capacity_assessment(
+        adaptation_events, now=assessment_time,
+    )
     evidence_by_capability["caregiver_adaptation"] = {
         "status": "partial" if adaptation_refs else "insufficient_evidence",
         "exists": profile is not None or bool(adaptation_events),
-        "integrated": profile is not None,
+        "integrated": profile is not None and bool(adaptation_events),
         "evidence": adaptation_refs,
         "source_revision": str(profile.revision_version) if profile is not None else None,
         "reasons": ["caregiver_scoped_adaptation_records_found_usefulness_not_independently_measured"] if adaptation_refs else ["no_caregiver_scoped_adaptation_records"],
@@ -594,10 +715,10 @@ def collect_lcr_capability_evidence(
             "reasons": ["caregiver_scoped_adaptation_state_found"] if adaptation_refs else ["no_caregiver_scoped_adaptation_state"],
         },
         "usefulness": {
-            "status": "insufficient_evidence",
-            "evidence_count": 0,
-            "sources": [],
-            "reasons": ["caregiver_outcome_feedback_not_independently_measured"],
+            "status": "partial" if effort_feedback_refs else "insufficient_evidence",
+            "evidence_count": len(effort_feedback_refs),
+            "sources": ["caregiver_adaptation_events"],
+            "reasons": ["caregiver_self_reported_effort_feedback_is_not_causal_proof"] if effort_feedback_refs else ["caregiver_effort_feedback_not_recorded"],
         },
     }
 
@@ -605,15 +726,36 @@ def collect_lcr_capability_evidence(
     # caregiver-reported burden events count as a signal, not a measured effort
     # reduction outcome.
     burden_events = [row for row in adaptation_events if row.event_type == "burden_source_reported"]
+    burden_evidence = effort_feedback_refs + duration_evidence_refs + [{
+        "source": "caregiver_adaptation_events", "ref": str(row.id),
+        "observed_at": row.recorded_at.isoformat(), "revision": row.occurred_at.isoformat(),
+    } for row in burden_events if row.recorded_at is not None]
     evidence_by_capability["caregiver_burden_reduction"] = {
-        "status": "partial" if burden_events else "insufficient_evidence",
-        "exists": bool(burden_events),
-        "integrated": bool(burden_events),
-        "evidence": [{
-            "source": "caregiver_adaptation_events", "ref": str(row.id),
-            "observed_at": row.recorded_at.isoformat(), "revision": row.occurred_at.isoformat(),
-        } for row in burden_events if row.recorded_at is not None],
-        "reasons": ["caregiver_reported_burden_is_not_measured_effort_reduction"] if burden_events else ["no_caregiver_reported_burden_evidence"],
+        "status": "partial" if burden_evidence else "insufficient_evidence",
+        "exists": bool(burden_evidence),
+        "integrated": bool(learning_consent_active and workflow_baselines and usage_event_count),
+        "evidence": burden_evidence,
+        "reasons": (
+            ["consented_task_duration_and_caregiver_feedback_evidence_found_but_not_causal"]
+            if burden_evidence else
+            ["product_usage_measurement_requires_explicit_improvement_consent_and_matched_task_evidence"]
+        ),
+        "dimensions": {
+            "effort": {
+                "status": "partial" if duration_comparisons or effort_feedback_refs else "insufficient_evidence",
+                "evidence_count": len(duration_evidence_refs) + len(effort_feedback_refs),
+                "sources": ["caregiver_workflow_baselines", "product_usage_events", "caregiver_adaptation_events"],
+                "reasons": ["matched_task_comparisons_are_descriptive_not_causal"] if duration_comparisons else ["no_valid_matched_task_comparison"],
+            },
+            "duplication": {
+                "status": "insufficient_evidence", "evidence_count": 0, "sources": [],
+                "reasons": ["duplicate_information_entry_not_independently_measured"],
+            },
+            "repeated_entry": {
+                "status": "insufficient_evidence", "evidence_count": 0, "sources": [],
+                "reasons": ["repeated_entry_not_independently_measured"],
+            },
+        },
     }
 
     # Gap detection uses the already-computed improvement projection, not a
@@ -754,6 +896,19 @@ def collect_lcr_capability_evidence(
         "caregiver_adaptation_cursor": adaptation_cursor,
         "caregiver_adaptation_profile_revision": profile.revision_version if profile is not None else None,
     })
+    if duration_comparisons:
+        improved_comparisons = sum(1 for item in duration_comparisons if item["lower_than_baseline"])
+        metrics["caregiver_effort"] = _measurement(
+            "caregiver_effort", improved_comparisons, len(duration_comparisons),
+            source="consented_product_usage_events_and_caregiver_workflow_baselines",
+            limitations=[
+                "within_caregiver_before_after_comparison_is_descriptive_not_causal",
+                "only_matched_start_completion_pairs_with_versioned_baselines_are_included",
+                "lower_duration_does_not_prove_lower_cognitive_or_emotional_burden",
+            ],
+            measured_at=assessment_time,
+        )
+
     return evidence_by_capability, metrics, {
         "person_understanding_engine": person_understanding.get("engine_version"),
         "improvement_intelligence_engine": improvement.get("engine_version"),
@@ -764,6 +919,20 @@ def collect_lcr_capability_evidence(
             "care_state_revision": revision_cursor,
             "caregiver_adaptation_event": adaptation_cursor,
             "scope": {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
+        },
+        "caregiver_experience_measurement": {
+            "learning_consent_active": learning_consent_active,
+            "workflow_baseline_count": len(workflow_baselines),
+            "matched_task_event_count": usage_event_count,
+            "duration_comparison_count": len(duration_comparisons),
+            "duration_comparisons": duration_comparisons,
+            "caregiver_reported_effort_feedback_count": len(effort_feedback_refs),
+            "capacity_assessment": {
+                "state": capacity_assessment.get("state"),
+                "evidence": capacity_assessment.get("evidence"),
+                "limitations": capacity_assessment.get("limitations"),
+            },
+            "causal_effect_established": False,
         },
         "lcr_source_coverage": {
             name: {
