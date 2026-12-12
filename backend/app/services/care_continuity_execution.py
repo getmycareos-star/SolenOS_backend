@@ -611,14 +611,26 @@ def execute_care_continuity_reconciliation(
     pending_source_stage = any(stages.get(name) == "pending" for name in ("extraction", "assessment"))
     pending_caregiver_review = stages.get("review") in {"required", "pending"}
     pending_reconciliation = stages.get("reconciliation") == "pending"
+    dependency_impact_blocked = bool(
+        correction_dependency_impact
+        and correction_dependency_impact.get("impact_complete") is not True
+    )
     should_reconcile = bool(
         reconcile_lcr
         and not failed_source_stage
         and not pending_source_stage
         and not pending_caregiver_review
         and not pending_reconciliation
+        and not dependency_impact_blocked
     )
-    if pending_reconciliation:
+    if dependency_impact_blocked:
+        # Do not run a person-level rebuild while known downstream consumers
+        # have not been enumerated. Doing so could refresh the LCR while leaving
+        # dependent appointments, decisions, handoffs, or summaries current-looking.
+        stages["typed_dependency_impact"] = "incomplete_fail_closed"
+        stages["reconciliation"] = "blocked_incomplete_dependency_impact"
+        lifecycle_status = "blocked_incomplete_dependency_impact"
+    elif pending_reconciliation:
         stages["reconciliation"] = "pending"
         lifecycle_status = "awaiting_reconciliation"
     elif stages.get("reconciliation") == "failed":
@@ -794,12 +806,6 @@ def execute_care_continuity_reconciliation(
         else:
             stages["reconciliation"] = "completed_in_caller_transaction"
             lifecycle_status = "completed_in_caller_transaction"
-
-    if correction_dependency_impact and not correction_dependency_impact.get("impact_complete"):
-        # A partial graph cannot certify that appointments, handoffs, decisions,
-        # or summaries have all been identified for review.
-        stages["typed_dependency_impact"] = "incomplete_fail_closed"
-        lifecycle_status = "degraded_in_caller_transaction"
 
     completion_time = (
         datetime.now(timezone.utc)
