@@ -16,7 +16,7 @@ from app.models.cuaf import CuafAuditEvent, CuafPermissionGrant
 from app.models.plugins import PluginConnection, PluginOAuthState
 from app.models.calendar_intelligence import CalendarSyncState, ExternalCalendarEvent
 from app.services.caregiver_permissions import require_request_caregiver_permission
-from app.services.cuaf import CUAF_POLICY_VERSION, require_standing_permission
+from app.services.cuaf import (\n    grant_standing_permission, require_standing_permission, renew_standing_permission,\n)
 from app.services.google_calendar_availability import (
     google_calendar_enabled as _google_calendar_enabled,
     google_calendar_available as _google_calendar_available,
@@ -261,9 +261,18 @@ async def grant_calendar(calendar_id: str, request: Request, db: Session = Depen
         raise HTTPException(404,"That calendar is not available in the connected Google account.")
     row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
     expiry=datetime.now(timezone.utc)+timedelta(days=90)
-    if row is None: row=CuafPermissionGrant(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",resource_scope={"calendar_id":calendar_id},granted_by_caregiver_id=caregiver,expires_at=expiry)
-    else: row.expires_at=expiry
-    db.add(row); _audit(db,person,caregiver,"plugin.permission.granted","granted",{"integration":INTEGRATION,"capability":"calendar.read","calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"expires_at":expiry.isoformat()}); db.commit()
+    if row is None:
+        row = grant_standing_permission(
+            db, person_id=person, caregiver_id=caregiver,
+            integration=INTEGRATION, capability="calendar.read",
+            resource_scope={"calendar_id": calendar_id}, expires_at=expiry,
+        )
+    else:
+        row = renew_standing_permission(
+            db, grant=row, person_id=person, caregiver_id=caregiver,
+            expires_at=expiry,
+        )
+    _audit(db,person,caregiver,"plugin.permission.granted","granted",{"integration":INTEGRATION,"capability":"calendar.read","calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"expires_at":expiry.isoformat()}); db.commit()
     return {"granted":True,"expires_at":expiry.isoformat()}
 
 def _require_calendar_grant(db, person, caregiver, calendar_id):
