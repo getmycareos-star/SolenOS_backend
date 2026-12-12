@@ -96,7 +96,12 @@ def _snapshot(row):
     return {
         "id": row.id, "person_id": row.person_id, "loop_id": row.loop_id,
         "task_statement": row.task_statement, "context_note": row.context_note,
-        "context_refs": row.context_refs or [], "expectations": row.expectations or [],
+        "context_refs": row.context_refs or [],
+        "expectations": [
+            {key: value for key, value in item.items() if key != "system_default"}
+            if isinstance(item, dict) else item
+            for item in (row.expectations or [])
+        ],
         "owner_caregiver_id": row.owner_caregiver_id, "due_at": _iso(row.due_at),
         "revision": row.revision, "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
     }
