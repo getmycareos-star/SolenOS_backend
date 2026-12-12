@@ -26,7 +26,7 @@ from app.services.capture_review import (
     structured_daily_capture_validation_error,
 )
 from app.services.uncertainty import persist_source_clarification_questions
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, has_unresolved_care_dependency_reassessment
 from app.services.cuaf import record_caregiver_authored_operation
 from app.services.lcr_context import build_lcr_context
 from app.services.temporal import parse_occurred_at
@@ -3263,7 +3263,10 @@ def get_daily_intelligence(person_id: str, request: Request, db: Session = Depen
     _require_full_record_access(request)
     events = (
         db.query(CareEventModel)
-        .filter(CareEventModel.person_id == person_id)
+        .filter(
+            CareEventModel.person_id == person_id,
+            CareEventModel.status != "superseded",
+        )
         .order_by(CareEventModel.occurred_at.desc())
         .limit(50)
         .all()
@@ -3347,6 +3350,14 @@ def get_daily_intelligence(person_id: str, request: Request, db: Session = Depen
     db_intel.source_care_window_ids = [item["id"] for item in window_dicts]
     db.commit()
     db.refresh(db_intel)
+    db_intel.dependency_reassessment_status = (
+        "review_required" if has_unresolved_care_dependency_reassessment(
+            db,
+            person_id=person_id,
+            dependent_type="daily_intelligence",
+            dependent_id=db_intel.id,
+        ) else "no_pending_reassessment"
+    )
     return db_intel
 
 
