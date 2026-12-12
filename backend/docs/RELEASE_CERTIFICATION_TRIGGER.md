@@ -12,7 +12,7 @@ Benchmark gate enabled: the messy-care longitudinal PostgreSQL benchmark is incl
 
 Exact-commit refresh: include SCAL authorization, request-bound PostgreSQL tenant context, caregiver identity isolation, and all dependent persistence regressions.
 
-Quality Engine refresh: rerun the complete seven-workflow backend certification whenever quality contracts, exact test mappings, per-contract outcome capture, accuracy-evaluation policy/dataset governance, or the certification aggregator changes. The refresh also applies to quality-evidence validator logic and its regression tests, product telemetry privacy/retention contracts, and caregiver adaptation quality contracts.
+Quality Engine refresh: rerun the complete seven-workflow backend certification whenever quality contracts, exact test mappings, per-contract outcome capture, accuracy-evaluation policy/dataset governance, or the certification aggregator changes. The refresh also applies to quality-evidence validator logic and its regression tests, product telemetry privacy/retention contracts, caregiver adaptation quality contracts, four-state quality decisions, the held-out per-domain evaluator, the integrated scenario matrix, and privacy-preserving runtime quality monitoring.
 
 A commit that changes this file causes the following main-branch verification workflows to run against the same backend commit:
 
