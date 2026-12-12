@@ -2193,3 +2193,54 @@ def test_completed_correction_reports_downstream_review_required_without_claimin
     )
     assert receipt.status == "completed_with_dependent_review_required"
     assert receipt.completed_in_caller_transaction_at is not None
+
+
+def test_explicitly_regenerated_output_review_supersedes_with_current_revision_vector():
+    pending = SimpleNamespace(
+        id="reassessment-refresh-vector",
+        correction_id="correction-refresh-vector",
+        changed_record_type="care_event",
+        changed_record_id="event-refresh-vector",
+        dependent_type="daily_intelligence",
+        dependent_id="summary-refresh-vector",
+        consumer_kind="summary",
+        dependency_path=[
+            {"record_type": "care_event", "record_id": "event-refresh-vector"},
+            {"record_type": "daily_intelligence", "record_id": "summary-refresh-vector"},
+        ],
+        prerequisite_revision_vector=[{
+            "record_type": "care_event",
+            "record_id": "event-refresh-vector",
+            "revision_table": "care_events",
+            "revision_number": 4,
+            "revision_status": "known",
+        }],
+        outcome_status="review_required",
+        supersedes_id=None,
+    )
+    db = _session({
+        CareDependencyReassessment: [pending],
+        CareStateRevision: [
+            SimpleNamespace(target_type="care_events", target_id="event-refresh-vector", revision_number=6),
+        ],
+    })
+
+    result = execution.record_care_dependency_reassessment_review(
+        db,
+        person_id="person-refresh-vector",
+        dependent_type="daily_intelligence",
+        dependent_id="summary-refresh-vector",
+        caregiver_id="caregiver-refresh-vector",
+        review_outcome="reviewed_current",
+        review_rationale="The daily summary was regenerated from the current event and appointment set.",
+        refresh_prerequisite_revision_vector=True,
+    )
+
+    assert result == {"status": "reviewed_current", "reviewed_count": 1}
+    review = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareDependencyReassessment)
+    )
+    assert review.prerequisite_revision_vector[0]["revision_number"] == 6
+    assert review.review_rationale.startswith("The daily summary was regenerated")
