@@ -15,6 +15,7 @@ pytestmark = pytest.mark.skipif(
 from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.care_continuity import CareAssertion, CareStateRevision
+from app.models.self_assessment import SelfAssessmentInvalidationEvent
 
 
 
@@ -139,6 +140,14 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     }
     assert assessment["quality_metrics"]["retrieval_accuracy"]["status"] == "insufficient_evidence"
     assert assessment["safety"]["lcr_is_sole_source_of_truth"] is True
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        shared_events = db.query(SelfAssessmentInvalidationEvent).filter(
+            SelfAssessmentInvalidationEvent.person_id == str(person_id),
+            SelfAssessmentInvalidationEvent.caregiver_id.is_(None),
+        ).all()
+        assert any(event.source_table == "care_state_revisions" for event in shared_events)
 
     latest = client.get("/api/v1/self-assessment/latest", headers=headers)
     assert latest.status_code == 200, latest.text
