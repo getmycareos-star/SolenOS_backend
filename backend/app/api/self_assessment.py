@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
 from sqlalchemy.exc import IntegrityError
@@ -197,10 +197,19 @@ def get_assessment_history(request: Request, limit: int = 20, db: Session = Depe
 def run_self_assessment(
     request: Request,
     force_full: bool = False,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
 ):
     """Build and persist a read-only assessment from real PostgreSQL evidence."""
     person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    supplied_idempotency_key = idempotency_key.strip() if isinstance(idempotency_key, str) else None
+    if force_full and not supplied_idempotency_key:
+        raise HTTPException(
+            status_code=400,
+            detail="Idempotency-Key header is required for a forced full rebuild",
+        )
+    if supplied_idempotency_key and len(supplied_idempotency_key) > 128:
+        raise HTTPException(status_code=422, detail="Idempotency-Key must be 128 characters or fewer")
     latest_snapshot = (
         db.query(SelfAssessmentSnapshot)
         .filter(
@@ -238,8 +247,9 @@ def run_self_assessment(
         "person_id": str(person_id),
         "caregiver_id": str(caregiver_id),
         "force_full": bool(force_full),
-        "latest_snapshot_id": str(latest_snapshot.id) if latest_snapshot else None,
-        "latest_invalidation_event_id": str(latest_event.id) if latest_event else None,
+        "caller_idempotency_key": supplied_idempotency_key if force_full else None,
+        "latest_snapshot_id": None if force_full else (str(latest_snapshot.id) if latest_snapshot else None),
+        "latest_invalidation_event_id": None if force_full else (str(latest_event.id) if latest_event else None),
         "engine_version": ENGINE_VERSION,
         "registry_version": REGISTRY_VERSION,
     }
