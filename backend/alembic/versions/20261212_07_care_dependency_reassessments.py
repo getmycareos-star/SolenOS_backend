@@ -28,12 +28,13 @@ def upgrade() -> None:
             sa.Column("dependency_path", sa.JSON(), nullable=False, server_default=sa.text("'[]'")),
             sa.Column("prerequisite_revision_vector", sa.JSON(), nullable=False, server_default=sa.text("'[]'")),
             sa.Column("outcome_status", sa.String(32), nullable=False, server_default="review_required"),
+            sa.Column("supersedes_id", sa.String(36), sa.ForeignKey("care_dependency_reassessments.id", ondelete="RESTRICT"), nullable=True),
             sa.Column("reason_code", sa.String(80), nullable=False, server_default="prerequisite_corrected"),
             sa.Column("created_by_caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
             sa.UniqueConstraint(
-                "person_id", "correction_id", "dependent_type", "dependent_id",
-                name="uq_care_dependency_reassessment_consumer",
+                "person_id", "correction_id", "dependent_type", "dependent_id", "outcome_status",
+                name="uq_care_dependency_reassessment_consumer_status",
             ),
         )
 
@@ -41,7 +42,7 @@ def upgrade() -> None:
     required = {
         "id", "person_id", "correction_id", "changed_record_type", "changed_record_id",
         "dependent_type", "dependent_id", "consumer_kind", "dependency_path",
-        "prerequisite_revision_vector", "outcome_status", "reason_code",
+        "prerequisite_revision_vector", "outcome_status", "supersedes_id", "reason_code",
         "created_by_caregiver_id", "created_at",
     }
     columns = {item["name"] for item in inspector.get_columns("care_dependency_reassessments")}
@@ -69,11 +70,11 @@ def upgrade() -> None:
     unique_constraints = {
         item["name"] for item in inspector.get_unique_constraints("care_dependency_reassessments")
     }
-    if "uq_care_dependency_reassessment_consumer" not in unique_constraints:
+    if "uq_care_dependency_reassessment_consumer_status" not in unique_constraints:
         op.create_unique_constraint(
-            "uq_care_dependency_reassessment_consumer",
+            "uq_care_dependency_reassessment_consumer_status",
             "care_dependency_reassessments",
-            ["person_id", "correction_id", "dependent_type", "dependent_id"],
+            ["person_id", "correction_id", "dependent_type", "dependent_id", "outcome_status"],
         )
 
     bind.execute(sa.text("ALTER TABLE care_dependency_reassessments ENABLE ROW LEVEL SECURITY"))
