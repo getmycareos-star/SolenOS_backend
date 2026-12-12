@@ -545,7 +545,6 @@ def collect_lcr_capability_evidence(
             missing_names = []
             for name in names:
                 if name in {"caregiver_adaptation_profiles", "caregiver_adaptation_events"}:
-                    dimension_refs.extend(adaptation_refs if "adaptation_refs" in locals() else [])
                     available_names.append(name)
                     continue
                 state = _source_state(context, name)
@@ -808,6 +807,27 @@ def collect_lcr_capability_evidence(
         "evidence": gap_refs,
         "source_revision": improvement.get("engine_version"),
         "reasons": ["existing_improvement_intelligence_gap_projection_connected"] if gap_rows else ["no_capability_gap_records_in_projection"],
+    }
+    registry_ref = {
+        "source": "self_assessment.capability_registry",
+        "ref": _digest({"registry_version": REGISTRY_VERSION, "capabilities": [item[0] for item in CAPABILITY_REGISTRY]}),
+        "observed_at": assessment_time.isoformat(),
+        "revision": REGISTRY_VERSION,
+    }
+    evidence_by_capability["capability_gap_detection"]["evidence"] = [registry_ref] + gap_refs
+    evidence_by_capability["capability_gap_detection"]["dimensions"] = {
+        "registry_coverage": {
+            "status": "partial",
+            "evidence_count": len(CAPABILITY_REGISTRY),
+            "sources": ["self_assessment.capability_registry"],
+            "reasons": ["all_registered_capabilities_are_enumerated_but_operational_coverage_is_assessed_separately"],
+        },
+        "unsupported_capabilities": {
+            "status": "partial" if gap_rows else "insufficient_evidence",
+            "evidence_count": len(gap_refs),
+            "sources": ["person_understanding.improvement_intelligence"],
+            "reasons": ["existing_gap_projection_returned_evidence"] if gap_rows else ["no_gap_projection_evidence_returned"],
+        },
     }
 
     # Runtime caregiver scope cannot prove global CI or population-level
