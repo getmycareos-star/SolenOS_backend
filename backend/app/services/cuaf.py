@@ -177,6 +177,7 @@ def renew_standing_permission(
     db: Session, *, grant: CuafPermissionGrant,
     person_id: str, caregiver_id: str, expires_at: datetime,
 ) -> CuafPermissionGrant:
+    """Renew by revoking the old immutable grant and issuing a new grant row."""
     if (
         grant.person_id != person_id or grant.caregiver_id != caregiver_id
         or grant.integration != "google_calendar" or grant.capability != "calendar.read"
@@ -185,16 +186,22 @@ def renew_standing_permission(
         raise HTTPException(status_code=403, detail="This standing permission cannot be renewed.")
     if expires_at.tzinfo is None or expires_at.utcoffset() is None or expires_at <= utcnow():
         raise HTTPException(status_code=422, detail="Permission expiry must be a future timezone-aware timestamp.")
-    permit_cuaf_governed_update(db, grant)
-    grant.expires_at = expires_at
+    scope = dict(grant.resource_scope) if isinstance(grant.resource_scope, dict) else {}
+    revoke_standing_permission(
+        db, grant=grant, person_id=person_id, caregiver_id=caregiver_id,
+        reason="permission_regranted",
+    )
+    renewed = grant_standing_permission(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        integration=grant.integration, capability=grant.capability,
+        resource_scope=scope, expires_at=expires_at,
+    )
     audit(
         db, person_id=person_id, caregiver_id=caregiver_id,
         event_type="permission.renewed", outcome="renewed",
-        details={"permission_id": grant.id, "integration": grant.integration, "capability": grant.capability},
+        details={"previous_permission_id": grant.id, "permission_id": renewed.id},
     )
-    db.add(grant)
-    return grant
-
+    return renewed
 
 
 def revoke_standing_permission(
