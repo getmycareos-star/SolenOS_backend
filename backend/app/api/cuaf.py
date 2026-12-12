@@ -22,7 +22,7 @@ from app.services.caregiver_permissions import require_request_caregiver_permiss
 from app.services.qwen_gateway import qwen_chat
 from app.services.cuaf import (
     CUAF_POLICY_VERSION, OPERATION_POLICIES, confirm_understanding,
-    create_action_proposal, create_interaction, decide_action, grant_standing_permission,
+    create_action_proposal, create_interaction, decide_action, grant_standing_permission, revoke_standing_permission,
     verify_interaction_context,
 )
 
@@ -473,15 +473,8 @@ def revoke_cuaf_permission(permission_id: str, request: Request, db: Session = D
     ).with_for_update().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Permission not found")
-    if row.revoked_at is None:
-        row.revoked_at = datetime.now(timezone.utc)
-        row.revocation_reason = "caregiver_revoked"
-        from app.models.cuaf import CuafAuditEvent
-        db.add(CuafAuditEvent(
-            person_id=person_id, caregiver_id=caregiver_id,
-            event_type="permission.revoked", outcome="revoked",
-            policy_version=CUAF_POLICY_VERSION,
-            details={"permission_id": row.id, "integration": row.integration, "capability": row.capability},
-        ))
+    revoke_standing_permission(
+        db, grant=row, person_id=person_id, caregiver_id=caregiver_id,
+    )
     db.commit()
     return {"id": row.id, "revoked": True, "revoked_at": row.revoked_at.isoformat()}
