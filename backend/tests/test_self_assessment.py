@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+from app.services.lcr_context import SOURCE_SPECS
 from app.services.self_assessment import (
     CAPABILITY_REGISTRY,
     ENGINE_VERSION,
@@ -229,3 +230,8 @@ def test_incremental_capability_recomposition_converges_with_full_assessment():
     )
     assert incremental["fingerprint"] == full["fingerprint"]
     assert incremental["capabilities"] == full["capabilities"]
+
+
+def test_every_lcr_context_source_has_a_capability_invalidation_mapping():
+    lcr_tables = {spec["table"] for spec in SOURCE_SPECS.values()}
+    assert lcr_tables.issubset(set(SOURCE_CAPABILITY_DEPENDENCIES))
