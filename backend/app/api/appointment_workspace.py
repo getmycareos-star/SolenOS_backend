@@ -44,6 +44,7 @@ from app.api.task_context_expectations import (
     _combined_context_refs,
     _current_context_sources,
     _supporting_evidence_state,
+    _supporting_evidence_state_bulk,
     evaluate_expectations,
     _responsibility_deviations,
 )
@@ -957,6 +958,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
             ).all()
             intelligence_by_loop = {row.loop_id: row for row in intelligence_rows}
+            supporting_by_loop = _supporting_evidence_state_bulk(
+                db, person_id,
+                {loop_id: (plan.expectations or []) for loop_id, plan in intelligence_by_loop.items()},
+            )
             loop_models_by_id = {str(loop.id): loop for loop in open_loop_models}
             occurrence_rows = db.query(OpenLoopOccurrence).filter(
                 OpenLoopOccurrence.person_id == person_id,
@@ -973,9 +978,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                     occurrences=occurrences_by_loop.get(loop.id, []),
                 )
                 context_sources = _current_context_sources(db, person_id, context_refs)
-                supporting_sources = _supporting_evidence_state(
-                    db, person_id, plan.expectations or [],
-                ) if plan else []
+                supporting_sources = supporting_by_loop.get(item["source_id"], []) if plan else []
                 evaluation = evaluate_expectations(plan, supporting_sources) if plan else {
                     "state": "not_defined", "completion_is_proven": False,
                     "rule": "The intended outcome and its success conditions have not yet been defined.",
