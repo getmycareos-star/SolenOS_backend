@@ -20,7 +20,7 @@ from app.models.care import Caregiver, CareEvent, Correction, Evidence
 from app.models.collaboration import EvidenceUpload
 from app.models.time_location import Appointment
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care_continuity import EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, CareAssertion, CareRecordRelationship, CareStateRevision
+from app.models.care_continuity import EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, CareAssertion, CareRecordRelationship, CareStateRevision, CareDependencyReassessment
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDecision
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence
@@ -4175,3 +4175,81 @@ def test_appointment_assertion_projection_respects_canonical_lcr_currentness():
         {"dependency_currentness": "current", "information_status": "caregiver_reported_assertion"},
     )["currentness_status"] == "historical"
     assert _appointment_assertion_integrity_projection(assertion, None)["currentness_status"] == "unknown"
+
+
+def test_correction_invalidated_appointment_requires_explicit_dependency_review(client):
+    test_client, first, _second = client
+    person_id = first["person"]["id"]
+    caregiver_id = first["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        appointment = Appointment(
+            id="appointment-correction-review",
+            person_id=person_id,
+            title="Clinic appointment",
+            status="scheduled",
+            created_by_caregiver_id=caregiver_id,
+        )
+        correction = Correction(
+            id="correction-appointment-review",
+            person_id=person_id,
+            target_type="care_event",
+            target_id="event-appointment-review",
+            original_text="Old clinic instruction",
+            corrected_text="Corrected clinic instruction",
+            reason="Caregiver correction",
+            caregiver_id=caregiver_id,
+            processing_status="completed",
+            processing_attempts=1,
+        )
+        db.add_all([appointment, correction])
+        db.flush()
+        db.add(CareDependencyReassessment(
+            id="reassessment-appointment-review",
+            person_id=person_id,
+            correction_id=correction.id,
+            changed_record_type="care_event",
+            changed_record_id="event-appointment-review",
+            dependent_type="appointment",
+            dependent_id=appointment.id,
+            consumer_kind="appointment",
+            dependency_path=[
+                {"record_type": "care_event", "record_id": "event-appointment-review"},
+                {"record_type": "appointment", "record_id": appointment.id},
+            ],
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+        ))
+        db.commit()
+        appointment_id = appointment.id
+        created_at = appointment.created_at
+        updated_at = appointment.updated_at
+    finally:
+        db.close()
+
+    response = test_client.post(
+        f"/api/v1/appointments/{appointment_id}/review-dependency",
+        headers={"Authorization": f"Bearer {first['access_token']}"},
+        json={
+            "outcome": "still_valid",
+            "reason": "I reviewed the corrected clinic information and this appointment remains valid.",
+            "expected_created_at": created_at.isoformat(),
+            "expected_updated_at": updated_at.isoformat() if updated_at else None,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "scheduled"
+
+    db = TestSessionLocal()
+    try:
+        review = db.query(CareDependencyReassessment).filter_by(
+            person_id=person_id,
+            dependent_type="appointment",
+            dependent_id=appointment_id,
+            outcome_status="reviewed_current",
+        ).one()
+        assert review.supersedes_id == "reassessment-appointment-review"
+        assert "remains valid" in review.review_rationale
+    finally:
+        db.close()
