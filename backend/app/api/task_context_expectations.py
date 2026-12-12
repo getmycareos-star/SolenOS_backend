@@ -1096,6 +1096,68 @@ def get_task_context_evidence_options(
     return {"items": items, "limit": limit, "returned": len(items)}
 
 
+@router.get("/{loop_id}/intelligence/context-options")
+def get_task_context_context_options(
+    loop_id: str,
+    request: Request,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Context option limit must be between 1 and 100.")
+    loop = db.query(OpenLoopRecord.id).filter(
+        OpenLoopRecord.id == loop_id,
+        OpenLoopRecord.person_id == person_id,
+    ).first()
+    if loop is None:
+        raise HTTPException(status_code=404, detail="Care responsibility not found.")
+
+    # Keep the option query bounded per source family, then rank the merged
+    # result by recorded time. This exposes actual LCR context without
+    # materializing an unbounded person-wide record graph.
+    source_queries = [
+        ("evidence", Evidence, Evidence.uploaded_at),
+        ("care_event", CareEvent, CareEvent.recorded_at),
+        ("care_assertion", CareAssertion, CareAssertion.recorded_at),
+        ("appointment", Appointment, Appointment.created_at),
+        ("appointment_workspace", AppointmentWorkspaceRecord, AppointmentWorkspaceRecord.created_at),
+        ("capture_analysis", CaptureAnalysis, CaptureAnalysis.created_at),
+        ("registered_action", Action, Action.created_at),
+        ("open_question", OpenQuestion, OpenQuestion.asked_at),
+        ("contradiction", Contradiction, Contradiction.created_at),
+        ("handoff_draft", HandoffDraft, HandoffDraft.created_at),
+        ("care_record_relationship", CareRecordRelationship, CareRecordRelationship.created_at),
+        ("care_action_outcome", CareActionOutcome, CareActionOutcome.created_at),
+    ]
+    refs = []
+    for source_type, model, timestamp_column in source_queries:
+        rows = db.query(model.id).filter(
+            model.person_id == str(person_id),
+        ).order_by(
+            timestamp_column.desc().nullslast(),
+            model.id.desc(),
+        ).limit(20).all()
+        refs.extend({"type": source_type, "id": str(row_id)} for (row_id,) in rows)
+
+    states = _current_context_sources(db, person_id, refs) if refs else []
+    states.sort(
+        key=lambda item: (
+            str(item.get("recorded_at") or item.get("occurred_at") or ""),
+            str(item.get("type") or ""),
+            str(item.get("id") or ""),
+        ),
+        reverse=True,
+    )
+    return {
+        "items": states[:limit],
+        "returned": min(len(states), limit),
+        "available": len(states),
+        "limit": limit,
+    }
+
+
 @router.get("/{loop_id}/intelligence/history")
 def get_task_context_expectations_history(loop_id: str, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
