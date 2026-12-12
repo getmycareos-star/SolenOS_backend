@@ -107,6 +107,8 @@ def evaluate_scenarios(
     )
     report_integrity = decision["report_integrity"]
     outcomes = test_report.get("test_results", {})
+    if not isinstance(outcomes, dict):
+        outcomes = {}
     results = []
     for scenario in matrix["scenarios"]:
         statuses = {node: outcomes.get(node) for node in scenario["test_nodeids"]}
