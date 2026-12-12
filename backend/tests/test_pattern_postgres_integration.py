@@ -411,6 +411,7 @@ def test_postgres_attribution_temporal_correction_threads_and_question_history_s
 
             def add_authorized_assertion(caregiver_id, asserted_value, source_label, source_text):
                 _set_transaction_identity(db, person_a, caregiver_id)
+                db.info["cuaf_enforcement_enabled"] = True
                 payload = {
                     "subject_id": "evening-dose",
                     "subject_type": "medication",
