@@ -2364,7 +2364,10 @@ def _process_persisted_correction(
         stages = dict(execution.get("stages") or {})
         if (
             execution.get("transaction_owner") != "caller"
-            or execution.get("lifecycle_status") != "completed_in_caller_transaction"
+            or execution.get("lifecycle_status") not in {
+                "completed_in_caller_transaction",
+                "completed_with_dependent_review_required",
+            }
             or stages.get("reconciliation") != "completed_in_caller_transaction"
             or stages.get("typed_dependency_impact") in {
                 "incomplete", "incomplete_fail_closed", "failed", "pending",
@@ -2380,7 +2383,7 @@ def _process_persisted_correction(
         correction_row.processing_started_at = None
         execution.update({
             "workflow": "care_record_correction",
-            "status": "completed",
+            "status": execution.get("lifecycle_status") or "completed",
             "stages": {**stages, "correction": "committed", "reconciliation": "committed"},
             "retry_required": False,
         })
