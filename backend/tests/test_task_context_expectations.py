@@ -10,7 +10,8 @@ from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.care import Evidence, CareEvent, Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care_continuity import EvidenceReviewRecord
+from app.models.care_continuity import EvidenceReviewRecord, CareActionOutcome, CareRecordRelationship
+from app.models.uncertainty import OpenQuestion, Contradiction
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.services.task_context_engine import seed_task_context_contract
@@ -380,6 +381,79 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
     finally:
         db.close()
 
+
+
+def test_task_context_resolves_questions_conflicts_relationships_and_action_outcomes():
+    client = TestClient(app)
+    identity, headers = _session(client, "Care recipient")
+    db = TestSessionLocal()
+    try:
+        person_id = identity["person"]["id"]
+        question = OpenQuestion(
+            person_id=person_id,
+            question="Has the specialist confirmed the follow-up date?",
+            subject_type="appointment",
+            subject_id="appointment-not-yet-booked",
+            created_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        contradiction = Contradiction(
+            person_id=person_id,
+            subject_type="care_assertion",
+            subject_id="assertion-medication",
+            field="medication_status",
+            description="The caregiver report and the written record disagree.",
+            resolution_status="unresolved",
+        )
+        relationship = CareRecordRelationship(
+            person_id=person_id,
+            source_type="care_assertion",
+            source_id="assertion-medication",
+            relationship_type="conflicts_with",
+            target_type="evidence",
+            target_id="evidence-medication",
+            created_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        outcome = CareActionOutcome(
+            person_id=person_id,
+            action_id="registered-action-medication-review",
+            action_type="registered_action",
+            outcome_status="reported",
+            notes="The caregiver recorded the response; independent confirmation is still outstanding.",
+            created_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        db.add_all([question, contradiction, relationship, outcome])
+        db.commit()
+        question_id, contradiction_id = question.id, contradiction.id
+        relationship_id, outcome_id = relationship.id, outcome.id
+    finally:
+        db.close()
+
+    loop = _loop(
+        client,
+        headers,
+        source_type="open_question",
+        source_id=question_id,
+        evidence=[
+            {"contradiction_id": contradiction_id},
+            {"care_record_relationship_id": relationship_id},
+            {"care_action_outcome_id": outcome_id},
+        ],
+    )
+    response = client.get(
+        f"/api/v1/open-loops/{loop['id']}/intelligence",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    sources = {
+        item["type"]: item
+        for item in response.json()["context_sources"]
+    }
+    assert sources["open_question"]["status"] == "open"
+    assert "specialist" in sources["open_question"]["label"]
+    assert sources["contradiction"]["status"] == "unresolved"
+    assert sources["care_record_relationship"]["status"] == "conflicts_with"
+    assert sources["care_action_outcome"]["status"] == "reported"
+    assert "independent confirmation" in sources["care_action_outcome"]["label"]
 
 
 def test_responsibility_board_exposes_live_prerequisite_state():
