@@ -273,7 +273,7 @@ def _expand_relationship_context_refs(
     person_id: str,
     refs: list[dict],
     *,
-    limit: int = 100,
+    limit: int = 50,
 ) -> list[dict]:
     keys = {
         (str(ref.get("type") or ""), str(ref.get("id") or ""))
@@ -304,16 +304,18 @@ def _expand_relationship_context_refs(
     expanded = list(refs)
     seen = set(keys)
     for relationship in relationships:
+        if len(expanded) >= 50:
+            break
         relationship_key = ("care_record_relationship", str(relationship.id))
         if relationship_key not in seen:
             expanded.append({"type": relationship_key[0], "id": relationship_key[1]})
             seen.add(relationship_key)
         source_key = (str(relationship.source_type), str(relationship.source_id))
         target_key = (str(relationship.target_type), str(relationship.target_id))
-        if source_key in keys and target_key[0] in CONTEXT_SOURCE_TYPES and target_key not in seen:
+        if len(expanded) < 50 and source_key in keys and target_key[0] in CONTEXT_SOURCE_TYPES and target_key not in seen:
             expanded.append({"type": target_key[0], "id": target_key[1]})
             seen.add(target_key)
-        if target_key in keys and source_key[0] in CONTEXT_SOURCE_TYPES and source_key not in seen:
+        if len(expanded) < 50 and target_key in keys and source_key[0] in CONTEXT_SOURCE_TYPES and source_key not in seen:
             expanded.append({"type": source_key[0], "id": source_key[1]})
             seen.add(source_key)
     return expanded
@@ -509,7 +511,11 @@ def _combined_context_refs_bulk(
                 for ref in refs if isinstance(ref, dict)
             }
             for endpoint in initial_keys:
+                if len(refs) >= 50:
+                    break
                 for relationship in relationships_by_endpoint.get(endpoint, []):
+                    if len(refs) >= 50:
+                        break
                     relation_key = ("care_record_relationship", str(relationship.id))
                     if relation_key not in seen:
                         refs.append({"type": relation_key[0], "id": relation_key[1]})
@@ -517,7 +523,7 @@ def _combined_context_refs_bulk(
                     source_key = (str(relationship.source_type), str(relationship.source_id))
                     target_key = (str(relationship.target_type), str(relationship.target_id))
                     related_key = target_key if endpoint == source_key else source_key
-                    if related_key[0] in CONTEXT_SOURCE_TYPES and related_key not in seen:
+                    if len(refs) < 50 and related_key[0] in CONTEXT_SOURCE_TYPES and related_key not in seen:
                         refs.append({"type": related_key[0], "id": related_key[1]})
                         seen.add(related_key)
 
