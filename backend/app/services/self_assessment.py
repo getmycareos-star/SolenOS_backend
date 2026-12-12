@@ -186,3 +186,126 @@ def persist_assessment_snapshot(
     db.add(snapshot)
     db.flush()
     return snapshot
+
+
+# Evidence adapters intentionally read only canonical, person-scoped PostgreSQL rows.
+# They expose identifiers and timestamps, never care content. A present table with
+# no eligible rows is insufficient evidence; a missing table is an unconnected provider.
+CAPABILITY_SOURCE_TABLES = {
+    "continuous_care_understanding": ("care_assertions", "evidence_claim_assessments", "evidence_observations", "evidence"),
+    "personal_baseline_refinement": ("baselines", "observation_coverage"),
+    "information_quality": ("care_assertions", "evidence_claim_assessments", "evidence_freshness_assessments", "evidence_completeness_assessments"),
+    "care_coordination": ("open_loop_records", "appointment_workspace_records", "caregiver_handoffs", "care_action_outcomes"),
+    "intelligence_quality": ("evidence_claim_assessments", "evidence_review_records"),
+    "caregiver_adaptation": ("caregiver_adaptation_profiles", "caregiver_adaptation_events"),
+    "early_identification": ("changes", "patterns", "change_confirmation_events"),
+    "caregiver_burden_reduction": ("product_usage_events", "product_feedback", "caregiver_workflow_baselines"),
+    "information_integration": ("evidence", "evidence_source_relationships", "care_state_revisions"),
+    "relationship_discovery": ("care_record_relationships", "evidence_source_relationships"),
+    "trust_and_reliability": ("care_state_revisions", "corrections", "cuaf_audit_events", "access_policy_decisions"),
+    "capability_gap_detection": (),
+    "care_continuity": ("caregiver_handoffs", "open_loop_records", "care_action_outcomes"),
+    # CI test execution is not represented by a caregiver's care-record rows.
+    "autonomous_quality_assurance": (),
+    "strategic_capability_evolution": ("learning_improvements", "learning_aggregates", "learning_change_executions"),
+}
+
+_TIMESTAMP_COLUMNS = ("assessed_at", "observed_at", "updated_at", "created_at", "recorded_at", "occurred_at")
+
+
+def collect_persisted_capability_evidence(
+    db: Any, *, person_id: str, caregiver_id: str, limit_per_source: int = 25,
+) -> dict[str, dict[str, Any]]:
+    """Read actual source-row references from existing PostgreSQL tables.
+
+    This is deliberately conservative: no row content is selected, no timestamp
+    is invented, and no table is treated as proof of operational reliability.
+    Tables without a person_id boundary or a stable id/timestamp are not evidence.
+    """
+    from sqlalchemy import inspect, text
+
+    if not person_id or not caregiver_id:
+        raise ValueError("person_and_caregiver_scope_required")
+    bind = db.get_bind()
+    if bind.dialect.name != "postgresql":
+        raise RuntimeError("self_assessment_requires_postgresql")
+    inspector = inspect(bind)
+    available = set(inspector.get_table_names())
+    evidence_by_capability: dict[str, dict[str, Any]] = {}
+    bounded_limit = max(1, min(int(limit_per_source), 100))
+
+    for capability, tables in CAPABILITY_SOURCE_TABLES.items():
+        references: list[dict[str, Any]] = []
+        connected_tables: list[str] = []
+        skipped_tables: list[str] = []
+        for table in tables:
+            if table not in available:
+                continue
+            columns = {column["name"] for column in inspector.get_columns(table)}
+            if not {"id", "person_id"}.issubset(columns):
+                skipped_tables.append(table)
+                continue
+            timestamp_column = next((name for name in _TIMESTAMP_COLUMNS if name in columns), None)
+            if timestamp_column is None:
+                skipped_tables.append(table)
+                continue
+            connected_tables.append(table)
+            caregiver_filter = " AND caregiver_id = :caregiver_id" if "caregiver_id" in columns else ""
+            statement = text(
+                f'SELECT id, "{timestamp_column}" AS observed_at FROM "{table}" '
+                f'WHERE person_id = :person_id{caregiver_filter} '
+                f'AND "{timestamp_column}" IS NOT NULL '
+                f'ORDER BY "{timestamp_column}" DESC, id DESC LIMIT :row_limit'
+            )
+            params = {"person_id": str(person_id), "row_limit": bounded_limit}
+            if caregiver_filter:
+                params["caregiver_id"] = str(caregiver_id)
+            for row in db.execute(statement, params).mappings().all():
+                observed_at = row["observed_at"]
+                references.append({
+                    "source": table,
+                    "ref": str(row["id"]),
+                    "observed_at": observed_at.isoformat() if hasattr(observed_at, "isoformat") else str(observed_at),
+                    "revision": str(observed_at.isoformat() if hasattr(observed_at, "isoformat") else observed_at),
+                })
+
+        references.sort(key=lambda item: (item["source"], item["ref"]))
+        if references:
+            status = "partial"
+            reasons = ["persisted_source_rows_found_but_reliability_not_demonstrated"]
+        elif connected_tables:
+            status = "insufficient_evidence"
+            reasons = ["no_timestamped_person_scoped_source_rows"]
+        else:
+            status = "unknown"
+            reasons = ["evidence_provider_not_connected"]
+        evidence_by_capability[capability] = {
+            "status": status,
+            "exists": bool(connected_tables),
+            "integrated": bool(connected_tables),
+            "evidence": references,
+            "source_revision": _digest({
+                table: sorted(column["name"] for column in inspector.get_columns(table))
+                for table in connected_tables
+            }) if connected_tables else None,
+            "reasons": reasons + ([f"source_tables_without_safe_scope_or_timestamp:{','.join(skipped_tables)}"] if skipped_tables else []),
+            "dimensions": {
+                name: {
+                    "status": "partial" if references else "insufficient_evidence",
+                    "evidence_count": len(references),
+                }
+                for name in next(item[2] for item in CAPABILITY_REGISTRY if item[0] == capability)
+            },
+        }
+    # These two capabilities are assessed by their own evidence contract, not
+    # by counting care rows. Keep them explicitly insufficient until real
+    # execution/verification records are connected.
+    evidence_by_capability["capability_gap_detection"] = {
+        "status": "insufficient_evidence", "exists": True, "integrated": True,
+        "evidence": [], "reasons": ["registry_exists_but_gap_detection_run_evidence_not_connected"],
+    }
+    evidence_by_capability["autonomous_quality_assurance"] = {
+        "status": "insufficient_evidence", "exists": True, "integrated": False,
+        "evidence": [], "reasons": ["postgresql_ci_execution_artifacts_not_connected_to_runtime"],
+    }
+    return evidence_by_capability
