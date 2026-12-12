@@ -101,7 +101,8 @@ def get_assessment_history(request: Request, limit: int = 20, db: Session = Depe
     )
     return {"items": [
         {"id": row.id, "status": row.status, "fingerprint": row.fingerprint,
-         "engine_version": row.engine_version, "assessed_at": row.assessed_at}
+         "engine_version": row.engine_version, "assessed_at": row.assessed_at,
+         "invalidated_at": row.invalidated_at, "invalidation_reason": row.invalidation_reason}
         for row in rows
     ]}
 
