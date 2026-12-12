@@ -71,7 +71,7 @@ def ingest_quality_engine_evidence(
         QualityEngineEvidence.source_workflow_run_id == source_run_id,
     ).one_or_none()
     if existing is not None:
-        if existing.artifact_sha256 != artifact_digest or existing.certification_manifest != manifest:
+        if existing.artifact_sha256 != artifact_digest:
             raise HTTPException(status_code=409, detail="This exact workflow run already has different quality evidence")
         return {
             "status": "already_ingested",
