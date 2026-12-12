@@ -2589,10 +2589,10 @@ def build_lcr_context(
             with db.begin_nested():
                 if count_statement is not None:
                     candidate_count = int(db.execute(count_statement).scalar_one() or 0)
-                result = db.execute(
+                source_rows = db.execute(
                     scan_statement.execution_options(stream_results=True)
                 ).mappings().yield_per(500)
-                for row in result:
+                for row in source_rows:
                     rows_seen += 1
                     row_values = dict(row)
                     if exact_ordered_history:
