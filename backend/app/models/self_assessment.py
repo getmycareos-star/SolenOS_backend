@@ -86,3 +86,34 @@ class SelfAssessmentRun(Base):
     error_code = Column(String(120), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+class QualityEngineEvidence(Base):
+    """Exact-commit system-level CI evidence; never a person-level care record."""
+
+    __tablename__ = "quality_engine_evidence"
+    __table_args__ = (
+        UniqueConstraint(
+            "commit_sha", "source_workflow_run_id",
+            name="uq_quality_engine_evidence_commit_source_run",
+        ),
+        Index("ix_quality_engine_evidence_ingested", "ingested_at"),
+        Index("ix_quality_engine_evidence_commit", "commit_sha", "ingested_at"),
+        CheckConstraint("gate_result = 'passed'", name="ck_quality_engine_evidence_passed_gate"),
+        CheckConstraint("quality_test_result = 'passed'", name="ck_quality_engine_evidence_passed_tests"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    commit_sha = Column(String(40), nullable=False)
+    repository = Column(String(160), nullable=False)
+    source_workflow_run_id = Column(String(32), nullable=False)
+    source_workflow_run_url = Column(String(500), nullable=False)
+    certification_workflow_run_id = Column(String(32), nullable=False)
+    certification_workflow_run_url = Column(String(500), nullable=False)
+    workflow_ref = Column(String(500), nullable=False)
+    artifact_sha256 = Column(String(64), nullable=False)
+    artifact = Column(JSON, nullable=False)
+    certification_manifest = Column(JSON, nullable=False)
+    gate_result = Column(String(24), nullable=False)
+    quality_test_result = Column(String(24), nullable=False)
+    ingested_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
