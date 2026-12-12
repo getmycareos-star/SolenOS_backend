@@ -645,7 +645,7 @@ def collect_lcr_capability_evidence(
     consent = db.query(ConsentRecord).filter(
         ConsentRecord.person_id == str(person_id),
         ConsentRecord.caregiver_id == str(caregiver_id),
-        ConsentRecord.updated_at <= assessment_time,
+        func.coalesce(ConsentRecord.updated_at, ConsentRecord.accepted_at) <= assessment_time,
     ).order_by(ConsentRecord.updated_at.desc()).first()
     learning_consent_active = bool(
         consent is not None and consent.revoked_at is None
