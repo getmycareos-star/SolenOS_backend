@@ -432,6 +432,132 @@ def _load_correction_dependency_edges(
     return edges, truncated
 
 
+def _validate_typed_dependency_impact_endpoints(
+    db: Session,
+    *,
+    person_id: str,
+    impact: dict[str, Any],
+) -> dict[str, Any]:
+    """Prove every traversed polymorphic endpoint exists in the same care record."""
+    discovered = impact.get("impacted_records") if isinstance(impact, dict) else []
+    discovered = discovered if isinstance(discovered, list) else []
+    root = impact.get("changed_record") if isinstance(impact, dict) else {}
+    nodes: set[tuple[str, str]] = set()
+    if isinstance(root, dict) and root.get("record_type") and root.get("record_id"):
+        nodes.add((str(root["record_type"]), str(root["record_id"])))
+    for item in discovered:
+        if not isinstance(item, dict):
+            continue
+        for node in item.get("dependency_path") or []:
+            if isinstance(node, dict) and node.get("record_type") and node.get("record_id"):
+                nodes.add((str(node["record_type"]), str(node["record_id"])))
+        if item.get("record_type") and item.get("record_id"):
+            nodes.add((str(item["record_type"]), str(item["record_id"])))
+
+    try:
+        bind = db.get_bind()
+        if not isinstance(getattr(getattr(bind, "dialect", None), "name", None), str):
+            raise RuntimeError("dependency_endpoint_database_unavailable")
+        inspector = inspect(bind)
+        metadata = MetaData()
+        by_table: dict[str, set[str]] = {}
+        invalid: list[dict[str, str]] = []
+        for record_type, record_id in sorted(nodes):
+            table_name = _DEPENDENCY_TARGET_TABLES.get(record_type)
+            if not table_name:
+                invalid.append({
+                    "record_type": record_type, "record_id": record_id,
+                    "reason": "unrecognized_record_type",
+                })
+                continue
+            by_table.setdefault(table_name, set()).add(record_id)
+
+        present: set[tuple[str, str]] = set()
+        for table_name, record_ids in sorted(by_table.items()):
+            if not inspector.has_table(table_name):
+                invalid.extend({
+                    "record_type": record_type, "record_id": record_id,
+                    "reason": "dependency_table_unavailable",
+                } for record_type, record_id in nodes
+                    if _DEPENDENCY_TARGET_TABLES.get(record_type) == table_name)
+                continue
+            table = Table(table_name, metadata, autoload_with=bind)
+            if not {"id", "person_id"}.issubset(table.c.keys()):
+                invalid.extend({
+                    "record_type": record_type, "record_id": record_id,
+                    "reason": "dependency_table_scope_unavailable",
+                } for record_type, record_id in nodes
+                    if _DEPENDENCY_TARGET_TABLES.get(record_type) == table_name)
+                continue
+            rows = db.execute(select(table.c.id).where(
+                table.c.person_id == person_id,
+                table.c.id.in_(sorted(record_ids)),
+            )).scalars().all()
+            found = {str(value) for value in rows}
+            for record_type, record_id in nodes:
+                if _DEPENDENCY_TARGET_TABLES.get(record_type) == table_name and record_id in found:
+                    present.add((record_type, record_id))
+                elif _DEPENDENCY_TARGET_TABLES.get(record_type) == table_name and record_id not in found:
+                    invalid.append({
+                        "record_type": record_type, "record_id": record_id,
+                        "reason": "dependency_endpoint_missing_or_out_of_scope",
+                    })
+
+        valid_items = []
+        invalid_items = []
+        for item in discovered:
+            path = item.get("dependency_path") if isinstance(item.get("dependency_path"), list) else []
+            path_nodes = [
+                (str(node.get("record_type") or ""), str(node.get("record_id") or ""))
+                for node in path if isinstance(node, dict)
+            ]
+            dependent = (str(item.get("record_type") or ""), str(item.get("record_id") or ""))
+            if dependent not in path_nodes:
+                path_nodes.append(dependent)
+            if all(node in present for node in path_nodes):
+                valid_items.append(item)
+            else:
+                invalid_items.append(item)
+
+        impact["discovered_impacted_record_count"] = len(discovered)
+        impact["impacted_records"] = valid_items
+        impact["impacted_record_count"] = len(valid_items)
+        impact["invalid_impacted_records"] = invalid_items
+        impact["invalid_endpoint_count"] = len(invalid)
+        impact["endpoint_integrity_complete"] = not invalid and not invalid_items
+        if invalid or invalid_items:
+            impact["impact_complete"] = False
+            impact["status"] = "incomplete"
+            impact["interpretation_limit"] = (
+                str(impact.get("interpretation_limit") or "")
+                + " Some polymorphic dependency endpoints could not be proven to exist in this person's care record."
+            ).strip()
+        return {
+            "complete": not invalid and not invalid_items,
+            "verified_impacted_count": len(valid_items),
+            "invalid_endpoint_count": len(invalid),
+            "invalid_impacted_count": len(invalid_items),
+            "invalid_endpoints": invalid[:100],
+        }
+    except Exception:
+        logger.exception("Typed care dependency endpoint validation failed")
+        impact["discovered_impacted_record_count"] = len(discovered)
+        impact["impacted_records"] = []
+        impact["impacted_record_count"] = 0
+        impact["invalid_impacted_records"] = discovered
+        impact["invalid_endpoint_count"] = len(nodes)
+        impact["endpoint_integrity_complete"] = False
+        impact["impact_complete"] = False
+        impact["status"] = "incomplete"
+        return {
+            "complete": False,
+            "verified_impacted_count": 0,
+            "invalid_endpoint_count": len(nodes),
+            "invalid_impacted_count": len(discovered),
+            "invalid_endpoints": [{"reason": "dependency_endpoint_validation_unavailable"}],
+        }
+
+
 def _persist_correction_dependency_reassessments(
     db: Session,
     *,
@@ -1208,6 +1334,12 @@ def execute_care_continuity_reconciliation(
             correction_root_id,
             incomplete=relationship_limit_exceeded,
         )
+        endpoint_validation = _validate_typed_dependency_impact_endpoints(
+            db,
+            person_id=person_id,
+            impact=correction_dependency_impact,
+        )
+        correction_dependency_impact["endpoint_validation"] = endpoint_validation
         correction_dependency_reassessment = _persist_correction_dependency_reassessments(
             db,
             person_id=person_id,
