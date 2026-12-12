@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -6,7 +8,8 @@ from sqlalchemy.pool import StaticPool
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import Evidence, CareEvent
+from app.models.care import Evidence, CareEvent, Caregiver
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
@@ -452,3 +455,82 @@ def test_missing_origin_source_remains_visible_in_task_context():
     )
     assert missing["id"] == "source-event-no-longer-present"
     assert missing["availability"] == "missing"
+
+
+
+def test_responsibility_owner_can_be_another_active_caregiver_and_revocation_is_detected():
+    client = TestClient(app)
+    identity, headers = _session(client, "Shared care recipient")
+    loop = _loop(client, headers)
+    db = TestSessionLocal()
+    try:
+        secondary = Caregiver(
+            name="Second caregiver",
+            relationship="family",
+            person_id=identity["person"]["id"],
+        )
+        db.add(secondary)
+        db.flush()
+        grant = CaregiverAccessGrant(
+            person_id=identity["person"]["id"],
+            caregiver_id=secondary.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=[
+                "view_lcr",
+                "add_evidence",
+                "manage_responsibilities",
+                "manage_reminders",
+                "manage_handoffs",
+            ],
+            granted_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        db.add(grant)
+        db.commit()
+        secondary_id = secondary.id
+    finally:
+        db.close()
+
+    assigned = client.put(
+        f"/api/v1/open-loops/{loop['id']}/intelligence",
+        headers=headers,
+        json={
+            "task_statement": "Confirm the next agreed care step.",
+            "context_note": "The second caregiver accepted responsibility.",
+            "context_refs": [],
+            "expectations": [{
+                "id": "caregiver-follow-through",
+                "outcome": "The accepted next step or reason for not proceeding is recorded.",
+                "acceptance_criteria": ["The action and outcome are saved with their source."],
+                "status": "pending",
+                "evidence_ids": [],
+            }],
+            "owner_caregiver_id": secondary_id,
+            "expected_revision": 1,
+            "change_reason": "Responsibility assigned to the second active caregiver.",
+        },
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["owner_caregiver_id"] == secondary_id
+
+    board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+    item = next(value for value in board.json()["items"] if value["responsibility"]["id"] == loop["id"])
+    assert item["responsibility"]["owner_name"] == "Second caregiver"
+    assert item["responsibility"]["owner_assignment_active"] is True
+
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=identity["person"]["id"], caregiver_id=secondary_id,
+        ).one()
+        grant.status = "revoked"
+        grant.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+    finally:
+        db.close()
+
+    refreshed = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+    item = next(value for value in refreshed.json()["items"] if value["responsibility"]["id"] == loop["id"])
+    assert item["responsibility"]["owner_assignment_active"] is False
+    assert any(value["kind"] == "owner_access_changed" for value in item["deviations"])
