@@ -10,7 +10,11 @@ from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurren
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.care import Evidence, CareEvent, Caregiver
 from app.models.action import Action
-from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
+from app.models.care_continuity import (
+    CareAssertion, CareActionOutcome, CareRecordRelationship, EvidenceReviewRecord,
+)
+from app.models.uncertainty import OpenQuestion, Contradiction
+from app.models.privacy_delivery import HandoffDraft
 from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord
 from app.models.capture_analysis import CaptureAnalysis
@@ -117,6 +121,11 @@ CONTEXT_SOURCE_TYPES = {
     "appointment_workspace": AppointmentWorkspaceRecord,
     "capture_analysis": CaptureAnalysis,
     "registered_action": Action,
+    "open_question": OpenQuestion,
+    "contradiction": Contradiction,
+    "handoff_draft": HandoffDraft,
+    "care_record_relationship": CareRecordRelationship,
+    "care_action_outcome": CareActionOutcome,
 }
 CONTEXT_SOURCE_TERMINAL_STATES = {
     "care_event": {"deleted", "retracted", "superseded", "historical"},
@@ -125,6 +134,9 @@ CONTEXT_SOURCE_TERMINAL_STATES = {
     "appointment_workspace": {"deleted", "superseded"},
     "capture_analysis": {"rejected", "superseded", "withdrawn"},
     "registered_action": {"cancelled", "superseded", "expired"},
+    "open_question": {"closed", "cancelled", "dismissed", "superseded"},
+    "contradiction": {"superseded"},
+    "handoff_draft": {"superseded", "withdrawn", "rejected"},
 }
 
 
@@ -179,6 +191,53 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "label": str((row.payload or {}).get("visit_purpose") or "Appointment preparation record")[:180],
             "appointment_id": row.appointment_id,
             "recorded_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
+        }
+    if source_type == "open_question":
+        lifecycle = str(row.status or "open").casefold()
+        return {
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "label": row.question,
+            "subject_type": row.subject_type, "subject_id": row.subject_id,
+            "occurred_at": _iso(row.asked_at), "recorded_at": _iso(row.asked_at),
+            "answered_at": _iso(row.answered_at), "answer_provenance": row.answer_provenance,
+        }
+    if source_type == "contradiction":
+        lifecycle = str(row.resolution_status or "unresolved").casefold()
+        return {
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "label": row.description,
+            "subject_type": row.subject_type, "subject_id": row.subject_id,
+            "field": row.field, "occurred_at": _iso(row.effective_from),
+            "recorded_at": _iso(row.created_at), "resolved_at": _iso(row.resolved_at),
+            "unresolved_remainder": row.unresolved_remainder,
+        }
+    if source_type == "handoff_draft":
+        lifecycle = str(row.review_status or "pending_review").casefold()
+        return {
+            "type": source_type, "id": source_id,
+            "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
+            "status": lifecycle, "label": str(row.purpose or "Care handoff").replace("_", " "),
+            "audience": row.audience, "revision": row.revision_number,
+            "occurred_at": _iso(row.created_at), "recorded_at": _iso(row.created_at),
+            "approved_at": _iso(row.approved_at),
+        }
+    if source_type == "care_record_relationship":
+        return {
+            "type": source_type, "id": source_id, "availability": "available",
+            "status": row.relationship_type,
+            "label": f"{row.source_type} {row.source_id} {row.relationship_type.replace('_', ' ')} {row.target_type} {row.target_id}",
+            "occurred_at": _iso(row.created_at), "recorded_at": _iso(row.created_at),
+        }
+    if source_type == "care_action_outcome":
+        return {
+            "type": source_type, "id": source_id, "availability": "available",
+            "status": row.outcome_status,
+            "label": row.notes or row.correction_text or "Recorded care action outcome",
+            "action_type": row.action_type, "action_id": row.action_id,
+            "occurred_at": _iso(row.created_at), "recorded_at": _iso(row.created_at),
+            "evidence_ids": row.evidence_ids or [],
         }
     if source_type == "registered_action":
         lifecycle = str(row.status or "unknown").casefold()
