@@ -63,6 +63,7 @@ def _evaluate(tmp_path, *, output_case_count=1):
         dataset_sha256=hashlib.sha256(json.dumps(dataset, sort_keys=True).encode()).hexdigest(),
         policy_sha256=hashlib.sha256(policy_path.read_bytes()).hexdigest(),
         outputs_sha256=hashlib.sha256(json.dumps(outputs, sort_keys=True).encode()).hexdigest(),
+        evaluated_commit_sha="a" * 40,
         now=datetime(2026, 12, 12, tzinfo=timezone.utc),
         fixture_root=tmp_path,
     )
@@ -85,7 +86,7 @@ def test_evaluator_counts_critical_false_positive_as_failure(tmp_path):
     outputs["cases"][0]["observed"]["change_detected"] = False
     report = MODULE.evaluate(
         policy=policy, dataset=dataset, outputs=outputs,
-        dataset_sha256="a" * 64, policy_sha256="b" * 64, outputs_sha256="c" * 64, fixture_root=tmp_path,
+        dataset_sha256="a" * 64, policy_sha256="b" * 64, outputs_sha256="c" * 64, evaluated_commit_sha="a" * 40, fixture_root=tmp_path,
     )
     metric = report["domain_results"][DOMAIN]["metrics"][METRIC]
     assert metric["failed"] == 1
@@ -110,7 +111,7 @@ def test_duplicate_or_unknown_output_cases_are_rejected(tmp_path):
     policy, dataset, outputs, _ = _inputs(tmp_path)
     outputs["cases"].append(outputs["cases"][0])
     try:
-        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, fixture_root=tmp_path)
+        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, evaluated_commit_sha="a"*40, fixture_root=tmp_path)
     except ValueError as exc:
         assert "duplicate output" in str(exc)
     else:
