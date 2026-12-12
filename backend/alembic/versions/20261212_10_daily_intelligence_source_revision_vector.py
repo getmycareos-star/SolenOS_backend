@@ -23,7 +23,7 @@ def upgrade() -> None:
                 "source_revision_vector",
                 sa.JSON(),
                 nullable=False,
-                server_default=sa.text("'[]'::jsonb"),
+                server_default=sa.text("'[]'"),
             ),
         )
     columns = {item["name"] for item in sa.inspect(bind).get_columns("daily_intelligence")}
