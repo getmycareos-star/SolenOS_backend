@@ -22,7 +22,7 @@ from app.services.caregiver_permissions import require_request_caregiver_permiss
 from app.services.qwen_gateway import qwen_chat
 from app.services.cuaf import (
     CUAF_POLICY_VERSION, OPERATION_POLICIES, confirm_understanding,
-    create_action_proposal, create_interaction, decide_action,
+    create_action_proposal, create_interaction, decide_action, grant_standing_permission,
     verify_interaction_context,
 )
 
@@ -452,20 +452,11 @@ def grant_cuaf_permission(payload: PermissionGrantCreate, request: Request, db: 
         )
     ):
         raise HTTPException(status_code=422, detail="Select one to ten specific calendars")
-    row = CuafPermissionGrant(
-        person_id=person_id, caregiver_id=caregiver_id,
+    row = grant_standing_permission(
+        db, person_id=person_id, caregiver_id=caregiver_id,
         integration=payload.integration, capability=payload.capability,
-        resource_scope=payload.resource_scope, granted_by_caregiver_id=caregiver_id,
-        expires_at=payload.expires_at,
+        resource_scope=payload.resource_scope, expires_at=payload.expires_at,
     )
-    db.add(row)
-    from app.models.cuaf import CuafAuditEvent
-    db.add(CuafAuditEvent(
-        person_id=person_id, caregiver_id=caregiver_id,
-        event_type="permission.granted", outcome="granted",
-        policy_version=CUAF_POLICY_VERSION,
-        details={"integration": payload.integration, "capability": payload.capability, "scope": payload.resource_scope},
-    ))
     db.commit()
     db.refresh(row)
     return {"id": row.id, "integration": row.integration, "capability": row.capability,
