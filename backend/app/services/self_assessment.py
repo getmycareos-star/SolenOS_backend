@@ -289,6 +289,20 @@ def _evidence_refs(rows: list[dict[str, Any]], source_name: str) -> list[dict[st
     return refs
 
 
+def _within_observation_window(row: dict[str, Any], as_of: datetime, days: int = 30) -> bool:
+    raw = _row_timestamp(row)
+    if not raw:
+        return False
+    try:
+        value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    value = value.astimezone(timezone.utc)
+    return as_of - timedelta(days=days) <= value <= as_of
+
+
 def _measurement(
     metric: str, numerator: int | None, denominator: int | None, *,
     source: str | None, window_days: int = 30, minimum: int = 5,
@@ -516,8 +530,8 @@ def collect_lcr_capability_evidence(
     }
 
     completeness = source_rows.get("evidence_completeness_assessments", [])
-    if completeness:
-        eligible = [r for r in completeness if r.get("assessment_status")]
+    if completeness and _source_state(context, "evidence_completeness_assessments") == "available":
+        eligible = [r for r in completeness if r.get("assessment_status") and _within_observation_window(r, assessment_time)]
         metrics["information_completeness"] = _measurement(
             "information_completeness",
             sum(1 for r in eligible if str(r.get("assessment_status")).casefold() in {"complete", "sufficient", "satisfied"}),
@@ -527,7 +541,8 @@ def collect_lcr_capability_evidence(
         )
 
     evidence_rows = source_rows.get("evidence", [])
-    if evidence_rows:
+    if evidence_rows and _source_state(context, "evidence") == "available":
+        evidence_rows = [r for r in evidence_rows if _within_observation_window(r, assessment_time)]
         attributed = [r for r in evidence_rows if r.get("source_type") or r.get("original_source_reference") or r.get("reported_by_caregiver_id") or r.get("reported_by_label")]
         metrics["provenance_coverage"] = _measurement(
             "provenance_coverage", len(attributed), len(evidence_rows),
@@ -536,8 +551,8 @@ def collect_lcr_capability_evidence(
         )
 
     contradictions = source_rows.get("contradictions", [])
-    if contradictions:
-        eligible = [r for r in contradictions if r.get("resolution_status")]
+    if contradictions and _source_state(context, "contradictions") == "available":
+        eligible = [r for r in contradictions if r.get("resolution_status") and _within_observation_window(r, assessment_time)]
         resolved = [r for r in eligible if str(r.get("resolution_status")).casefold() not in {"unresolved", "open", "pending"} and not r.get("unresolved_remainder")]
         metrics["contradiction_resolution"] = _measurement(
             "contradiction_resolution", len(resolved), len(eligible),
@@ -546,8 +561,14 @@ def collect_lcr_capability_evidence(
         )
 
     baselines = source_rows.get("baselines", [])
-    if baselines:
-        eligible = [r for r in baselines if r.get("is_active") is True]
+    if baselines and _source_state(context, "baselines") == "available":
+        eligible = [
+            r for r in baselines
+            if r.get("is_active") is True
+            and r.get("history_completeness") == "complete"
+            and r.get("coverage_status") == "covered"
+            and _within_observation_window(r, assessment_time)
+        ]
         stable = [r for r in eligible if r.get("is_stable") is True]
         metrics["baseline_stability"] = _measurement(
             "baseline_stability", len(stable), len(eligible), source="lcr.baselines",
@@ -556,7 +577,8 @@ def collect_lcr_capability_evidence(
         )
 
     handoffs = source_rows.get("handoffs", [])
-    if handoffs:
+    if handoffs and _source_state(context, "handoffs") == "available":
+        handoffs = [r for r in handoffs if _within_observation_window(r, assessment_time)]
         complete = [r for r in handoffs if r.get("is_completed") is True and r.get("completion_evidence")]
         metrics["handoff_completeness"] = _measurement(
             "handoff_completeness", len(complete), len(handoffs), source="lcr.caregiver_handoffs",
@@ -565,7 +587,8 @@ def collect_lcr_capability_evidence(
         )
 
     corrections = source_rows.get("corrections", [])
-    if corrections:
+    if corrections and _source_state(context, "corrections") == "available":
+        corrections = [r for r in corrections if _within_observation_window(r, assessment_time)]
         completed = [r for r in corrections if str(r.get("processing_status") or "").casefold() == "completed" and r.get("processed_at")]
         metrics["correction_propagation"] = _measurement(
             "correction_propagation", len(completed), len(corrections), source="lcr.corrections",
