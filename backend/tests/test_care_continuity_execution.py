@@ -1868,6 +1868,11 @@ def test_shared_coordinator_blocks_reconciliation_when_correction_impact_is_inco
     })
     monkeypatch.setattr(
         execution,
+        "_validate_typed_dependency_impact_endpoints",
+        Mock(return_value={"complete": True, "verified_impacted_count": 1, "invalid_endpoint_count": 0, "invalid_impacted_count": 0, "invalid_endpoints": []}),
+    )
+    monkeypatch.setattr(
+        execution,
         "build_typed_record_dependency_impact",
         Mock(return_value={
             "changed_record": {"record_type": "care_event", "record_id": "event-correction"},
@@ -2139,6 +2144,11 @@ def test_completed_correction_reports_downstream_review_required_without_claimin
         CareStateRevision: [],
         CareDependencyReassessment: None,
     })
+    monkeypatch.setattr(
+        execution,
+        "_validate_typed_dependency_impact_endpoints",
+        Mock(return_value={"complete": True, "verified_impacted_count": 1, "invalid_endpoint_count": 0, "invalid_impacted_count": 0, "invalid_endpoints": []}),
+    )
     monkeypatch.setattr(
         execution,
         "build_typed_record_dependency_impact",
