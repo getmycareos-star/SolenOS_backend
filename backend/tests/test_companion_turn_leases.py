@@ -137,3 +137,50 @@ def test_turn_lease_release_is_noop_without_owned_leases():
 
     assert db.commits == 0
     assert db.statements == []
+
+
+
+def test_turn_lease_wait_is_clipped_to_remaining_companion_request_budget(monkeypatch):
+    import app.api.collaboration as collaboration
+
+    db = _Postgres([None])
+    request = _request()
+    # 16.5 seconds have elapsed: the four-second response reserve leaves
+    # 1.5 seconds for lease acquisition, not the old 360-second default.
+    monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 16.5)
+    ticks = iter([100.0, 101.8])
+    monkeypatch.setattr(collaboration, "_monotonic", lambda: next(ticks))
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr("app.api.collaboration.asyncio.sleep", no_wait)
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(
+            _acquire_companion_turn_lease(
+                db, request, "conversation:key", request_started=0.0
+            )
+        )
+
+    assert raised.value.status_code == 409
+    assert len(db.statements) == 1
+    assert db.rollbacks == 1
+
+
+def test_turn_lease_refuses_to_wait_when_companion_request_budget_is_exhausted(monkeypatch):
+    import app.api.collaboration as collaboration
+
+    db = _Postgres([None])
+    request = _request()
+    monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 18.1)
+
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(
+            _acquire_companion_turn_lease(
+                db, request, "conversation:key", request_started=0.0
+            )
+        )
+
+    assert raised.value.status_code == 503
+    assert raised.value.detail["code"] == "companion_request_budget_exhausted"
+    assert db.statements == []
