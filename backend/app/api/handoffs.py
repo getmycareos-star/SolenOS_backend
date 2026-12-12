@@ -17,6 +17,7 @@ from app.models.collaboration import ConsentRecord
 from app.models.notifications import CareNotification
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.cuaf import record_caregiver_authored_operation
+from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
 from app.models.privacy_delivery import (
     AuditLogEvent,
     HandoffAccessLog,
@@ -482,6 +483,16 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
                     "A verified professional identity and purpose-limited delivery boundary are required."
                 ),
             )
+        if has_unresolved_care_dependency_reassessment(
+            db,
+            person_id=person_id,
+            dependent_type="handoff_draft",
+            dependent_id=approved_draft.id,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="This handoff draft was affected by a care correction and has not been reviewed against the updated care record.",
+            )
         if approved_draft.review_status != "shared":
             freshness = _draft_source_freshness(db, approved_draft)
             if freshness.get("status") != "current":
@@ -741,6 +752,8 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
         record_metadata={
             "scope_version": 1,
             "request_fingerprint": request_fingerprint,
+            "draft_id": approved_draft.id if approved_draft is not None else None,
+            "draft_revision": approved_draft.revision_number if approved_draft is not None else None,
             "delivery_status": "in_app_notification_enqueued",
             "notification_enqueued_at": now.isoformat(),
         },
@@ -1147,6 +1160,16 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
         db.commit()
         raise HTTPException(status_code=409, detail="Handoff summary integrity check failed")
     snapshot["content_sha256"] = expected_hash
+    linked_draft_id = snapshot.get("draft_id") or (handoff.record_metadata or {}).get("draft_id")
+    if linked_draft_id and has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="handoff_draft",
+        dependent_id=str(linked_draft_id),
+    ):
+        _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.summary.read", "denied", reason_code="corrected_dependency_requires_review")
+        db.commit()
+        raise HTTPException(status_code=409, detail="This handoff was affected by a care correction and is unavailable until a current caregiver review is recorded.")
     source_freshness = _handoff_summary_source_freshness(db, person_id, snapshot)
     _audit(
         db, request, person_id, caregiver_id, handoff.id, "handoff.summary.read", "allowed",
@@ -1171,6 +1194,16 @@ def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     now = datetime.now(timezone.utc)
+    linked_draft_id = (handoff.record_metadata or {}).get("draft_id")
+    if linked_draft_id and has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="handoff_draft",
+        dependent_id=str(linked_draft_id),
+    ):
+        _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.accept", "denied", reason_code="corrected_dependency_requires_review")
+        db.commit()
+        raise HTTPException(status_code=409, detail="This handoff was affected by a care correction and cannot be accepted until a current caregiver review is recorded.")
     if handoff.handoff_status == "revoked" or (_aware(handoff.expires_at) and _aware(handoff.expires_at) <= now):
         _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.accept", "denied", reason_code="expired_or_revoked")
         db.commit()
