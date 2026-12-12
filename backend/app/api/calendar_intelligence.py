@@ -625,6 +625,7 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
             "location": normalized.get("location", ""),
             "classification": row.caregiver_confirmed_category or row.classification,
             "understanding_status": row.understanding_status,
+            "caregiver_note": _safe_decrypt_optional(row.caregiver_note_ciphertext),
             "status": row.event_status,
             "is_removed": row.deleted_at is not None or row.event_status == "cancelled",
             "removed_at": row.deleted_at.isoformat() if row.deleted_at else None,
