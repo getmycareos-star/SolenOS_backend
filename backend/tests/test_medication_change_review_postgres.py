@@ -183,7 +183,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 assert unchanged_question.status == "open"
                 assert rollback_db.query(OpenQuestionAnswerEvent).filter_by(question_id=question_id, person_id=person_id).count() == 0
                 assert rollback_db.query(OpenQuestionReviewEvent).filter_by(question_id=question_id, person_id=person_id).count() == 0
-                assert rollback_db.query(CareEvent).filter(CareEvent.person_id == person_id, CareEvent.event_type == "medication_change_review").count() == 0
+                assert rollback_db.query(CareEvent).filter(CareEvent.person_id == person_id, CareEvent.event_type == "medication_status_review").count() == 0
             finally:
                 rollback_db.close()
             monkeypatch.setattr(care_continuity_module, "execute_care_continuity_reconciliation", original_reconcile)
@@ -220,6 +220,10 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 assert answer_event.answer == "Medication status: discontinued."
                 assert review_event.decision == "accepted"
                 assert review_event.resulting_claim_id == new_claim.id
+                assert verify_db.query(CareEvent).filter(
+                    CareEvent.person_id == person_id,
+                    CareEvent.event_type == "medication_status_review",
+                ).count() == 1
             finally:
                 verify_db.close()
 
@@ -337,6 +341,10 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 assert saved_dose.asserted_value == "10 mg"
                 assert saved_dose.assertion_status == "accepted"
                 assert saved_instruction_question.status == "answered"
+                assert instruction_verify_db.query(CareEvent).filter(
+                    CareEvent.person_id == person_id,
+                    CareEvent.event_type == "medication_instruction_review",
+                ).count() == 1
             finally:
                 instruction_verify_db.close()
 
