@@ -22,19 +22,13 @@ def _google_calendar_enabled() -> bool:
     return bool(get_settings().google_calendar_enabled)
 
 
-def require_google_calendar_enabled(request: Request) -> None:
-    # Keep the registry readable so caregivers can see the paused state.
-    if request.url.path.rstrip("/") in {"/api/v1/plugins", "/plugins", "/api/v1/plugins/activity", "/plugins/activity"}:
-        return
+def require_google_calendar_enabled() -> None:
+    """Fail closed for every operational Google Calendar endpoint."""
     if not _google_calendar_enabled():
         raise HTTPException(503, "Google Calendar is temporarily unavailable.")
 
 
-router = APIRouter(
-    prefix="/plugins",
-    tags=["caregiver plugins"],
-    dependencies=[Depends(require_google_calendar_enabled)],
-)
+router = APIRouter(prefix="/plugins", tags=["caregiver plugins"])
 INTEGRATION = "google_calendar"
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
 PLUGIN_MANIFEST = {
@@ -217,7 +211,7 @@ def plugin_activity(request: Request, db: Session = Depends(get_db)):
         "details": row.details if isinstance(row.details, dict) else {},
     } for row in rows]}
 
-@router.post("/google/oauth/start")
+@router.post("/google/oauth/start" , dependencies=[Depends(require_google_calendar_enabled)])
 def oauth_start(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db)
     s = _settings(); _fernet(); state = secrets.token_urlsafe(36)
@@ -231,7 +225,7 @@ def oauth_start(request: Request, db: Session = Depends(get_db)):
     params={"client_id":s.google_oauth_client_id,"redirect_uri":s.google_oauth_redirect_uri,"response_type":"code","scope":GOOGLE_SCOPE,"access_type":"offline","prompt":"consent","include_granted_scopes":"true","state":state}
     return {"authorization_url":"https://accounts.google.com/o/oauth2/v2/auth?"+urlencode(params),"expires_in_seconds":600}
 
-@router.post("/google/oauth/callback")
+@router.post("/google/oauth/callback" , dependencies=[Depends(require_google_calendar_enabled)])
 async def oauth_callback(payload: OAuthCallback, request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db); s = _settings(); _fernet()
     row = db.query(PluginOAuthState).filter_by(state_sha256=hashlib.sha256(payload.state.encode()).hexdigest(),person_id=person,caregiver_id=caregiver,integration=INTEGRATION).filter(PluginOAuthState.consumed_at.is_(None),PluginOAuthState.expires_at>datetime.now(timezone.utc)).with_for_update().first()
@@ -256,13 +250,13 @@ async def oauth_callback(payload: OAuthCallback, request: Request, db: Session =
     _audit(db,person,caregiver,"plugin.connected","success",{"integration":INTEGRATION,"access_mode":"read_only"}); db.commit()
     return {"connected":True,"integration":INTEGRATION,"status":"connected","access_mode":"read_only"}
 
-@router.get("/google/calendars")
+@router.get("/google/calendars" , dependencies=[Depends(require_google_calendar_enabled)])
 async def calendars(request: Request, db: Session = Depends(get_db)):
     person, caregiver=_identity(request,db); row=_connection(db,person,caregiver)
     data=await _google_get(f"{GOOGLE_API}/users/me/calendarList",await _token(db,row),{"maxResults":250}); db.commit()
     return {"calendars":[{"id":str(x["id"])[:240],"name":str(x.get("summary") or "Calendar")[:200],"primary":x.get("primary") is True,"access_role":str(x.get("accessRole"))} for x in data.get("items",[]) if isinstance(x,dict) and x.get("id") and x.get("accessRole") in {"owner","writer","reader"}]}
 
-@router.post("/google/calendars/{calendar_id}/permission")
+@router.post("/google/calendars/{calendar_id}/permission" , dependencies=[Depends(require_google_calendar_enabled)])
 async def grant_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
     person, caregiver=_identity(request,db); connection=_connection(db,person,caregiver)
     if not calendar_id or len(calendar_id)>240: raise HTTPException(422,"Choose a valid calendar.")
@@ -283,7 +277,7 @@ def _require_calendar_grant(db, person, caregiver, calendar_id):
         resource_id=calendar_id,
     )
 
-@router.delete("/google/calendars/{calendar_id}/permission")
+@router.delete("/google/calendars/{calendar_id}/permission" , dependencies=[Depends(require_google_calendar_enabled)])
 def revoke_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
     person,caregiver=_identity(request,db)
     row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
@@ -295,7 +289,7 @@ def revoke_calendar(calendar_id: str, request: Request, db: Session = Depends(ge
     _audit(db,person,caregiver,"plugin.permission.revoked","revoked",{"integration":INTEGRATION,"calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"local_calendar_data_deleted":True}); db.commit()
     return {"revoked":True}
 
-@router.get("/google/events")
+@router.get("/google/events" , dependencies=[Depends(require_google_calendar_enabled)])
 async def events(request: Request, calendar_id: str=Query(min_length=1,max_length=240), time_min: datetime|None=None, time_max: datetime|None=None, db: Session=Depends(get_db)):
     person,caregiver=_identity(request,db,"view_lcr"); _require_calendar_grant(db,person,caregiver,calendar_id)
     start=time_min or datetime.now(timezone.utc); end=time_max or start+timedelta(days=30)
@@ -306,7 +300,7 @@ async def events(request: Request, calendar_id: str=Query(min_length=1,max_lengt
     _audit(db,person,caregiver,"plugin.calendar.read","success",{"integration":INTEGRATION,"calendar_id_sha256":hashlib.sha256(calendar_id.encode()).hexdigest(),"event_count":len(items)}); db.commit()
     return {"calendar_id":calendar_id,"events":[{"id":str(x["id"]),"summary":str(x.get("summary") or "Untitled event")[:300],"start":x.get("start") or {},"end":x.get("end") or {},"location":str(x.get("location") or "")[:500],"status":x.get("status") or "unknown","updated":x.get("updated"),"source":"Google Calendar","record_status":"external_unreviewed"} for x in items if isinstance(x,dict) and x.get("id")]}
 
-@router.delete("/google/connection")
+@router.delete("/google/connection" , dependencies=[Depends(require_google_calendar_enabled)])
 async def disconnect(request: Request, db: Session=Depends(get_db)):
     person,caregiver=_identity(request,db)
     row=db.query(PluginConnection).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION).with_for_update().first()
