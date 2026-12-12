@@ -290,7 +290,10 @@ def collect_persisted_capability_evidence(
         references.sort(key=lambda item: (item["source"], item["ref"]))
         if references:
             status = "partial"
-            reasons = ["persisted_source_rows_found_but_reliability_not_demonstrated"]
+            reasons = [
+                "persisted_source_rows_found_but_reliability_not_demonstrated",
+                "database_evidence_adapter_does_not_prove_service_contract_integration",
+            ]
         elif connected_tables:
             status = "insufficient_evidence"
             reasons = ["no_timestamped_person_scoped_source_rows"]
@@ -300,7 +303,9 @@ def collect_persisted_capability_evidence(
         evidence_by_capability[capability] = {
             "status": status,
             "exists": bool(connected_tables),
-            "integrated": bool(connected_tables),
+            # Direct table reads are evidence collection only. They do not prove
+            # that the owning application service contract is integrated.
+            "integrated": False,
             "evidence": references,
             "source_revision": _digest({
                 table: sorted(column["name"] for column in inspector.get_columns(table))
@@ -319,7 +324,7 @@ def collect_persisted_capability_evidence(
     # by counting care rows. Keep them explicitly insufficient until real
     # execution/verification records are connected.
     evidence_by_capability["capability_gap_detection"] = {
-        "status": "insufficient_evidence", "exists": True, "integrated": True,
+        "status": "insufficient_evidence", "exists": True, "integrated": False,
         "evidence": [], "reasons": ["registry_exists_but_gap_detection_run_evidence_not_connected"],
     }
     evidence_by_capability["autonomous_quality_assurance"] = {
