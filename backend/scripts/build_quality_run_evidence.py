@@ -155,7 +155,7 @@ def inspect_optional_quality_layers(
             and isinstance(payload.get("window"), dict)
             and isinstance(payload["window"].get("start"), str)
             and isinstance(payload["window"].get("end"), str)
-            and payload.get("policy_status") in {"draft", "approved"}
+            and isinstance(payload.get("policy_status"), str) and payload.get("policy_status") in {"draft", "approved"}
             and (status not in {"PASS", "FAIL"} or payload.get("policy_status") == "approved")
         )
         layer_status = (
