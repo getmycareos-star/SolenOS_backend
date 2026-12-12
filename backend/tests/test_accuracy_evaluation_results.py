@@ -134,3 +134,45 @@ def test_evaluator_rejects_non_ready_dataset(tmp_path):
         assert "not valid and ready" in str(exc)
     else:
         raise AssertionError("not-ready dataset was scored")
+
+
+def test_unregistered_metric_cannot_be_smuggled_into_a_domain(tmp_path):
+    policy, dataset, outputs, _ = _inputs(tmp_path)
+    dataset["cases"][0]["expected_behavior"]["checks"][0]["metric"] = "invented_metric"
+    try:
+        MODULE.evaluate(
+            policy=policy, dataset=dataset, outputs=outputs,
+            dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+        )
+    except ValueError as exc:
+        assert "metric is not declared" in str(exc)
+    else:
+        raise AssertionError("unregistered metric was accepted")
+
+
+def test_unsupported_check_operator_is_rejected(tmp_path):
+    policy, dataset, outputs, _ = _inputs(tmp_path)
+    dataset["cases"][0]["expected_behavior"]["checks"][0]["operator"] = "model_judgement"
+    try:
+        MODULE.evaluate(
+            policy=policy, dataset=dataset, outputs=outputs,
+            dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+        )
+    except ValueError as exc:
+        assert "unsupported operator" in str(exc)
+    else:
+        raise AssertionError("unsupported evaluator operator was accepted")
+
+
+def test_unknown_output_case_is_rejected(tmp_path):
+    policy, dataset, outputs, _ = _inputs(tmp_path)
+    outputs["cases"][0]["case_id"] = "NOT-IN-DATASET"
+    try:
+        MODULE.evaluate(
+            policy=policy, dataset=dataset, outputs=outputs,
+            dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+        )
+    except ValueError as exc:
+        assert "unexpected output case_id" in str(exc)
+    else:
+        raise AssertionError("unknown output case was accepted")
