@@ -939,6 +939,19 @@ def get_task_context_expectations_history(loop_id: str, request: Request, db: Se
         OpenLoopIntelligenceRevision.person_id == person_id,
         OpenLoopIntelligenceRevision.loop_id == loop_id,
     ).order_by(OpenLoopIntelligenceRevision.revision.desc()).limit(50).all()
-    return [{"revision": row.revision, "actor_caregiver_id": row.caregiver_id,
-             "change_reason": row.change_reason, "snapshot": row.snapshot,
-             "created_at": _iso(row.created_at)} for row in rows]
+    history = []
+    for row in rows:
+        snapshot = dict(row.snapshot or {})
+        snapshot["expectations"] = [
+            {key: value for key, value in item.items() if key != "system_default"}
+            if isinstance(item, dict) else item
+            for item in (snapshot.get("expectations") or [])
+        ]
+        history.append({
+            "revision": row.revision,
+            "actor_caregiver_id": row.caregiver_id,
+            "change_reason": row.change_reason,
+            "snapshot": snapshot,
+            "created_at": _iso(row.created_at),
+        })
+    return history
