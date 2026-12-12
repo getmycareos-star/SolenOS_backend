@@ -1845,3 +1845,61 @@ def test_recovery_skips_situation_capture_with_completed_execution_receipt(monke
     assert result["skipped_count"] == 1
     execution_call.assert_not_called()
 
+
+
+def test_shared_coordinator_blocks_reconciliation_when_correction_impact_is_incomplete(monkeypatch):
+    person = SimpleNamespace(id="person-correction")
+    event = SimpleNamespace(id="event-correction", person_id="person-correction", evidence_ids=[])
+    correction = SimpleNamespace(
+        id="correction-1",
+        person_id="person-correction",
+        caregiver_id="caregiver-1",
+        target_type="care_event",
+        target_id="event-correction",
+        original_text="Original report",
+        corrected_text="Corrected report",
+        reason="Caregiver clarification",
+    )
+    db = _session({
+        Person: person,
+        CareEvent: event,
+        Correction: correction,
+        CareRecordRelationship: [],
+    })
+    monkeypatch.setattr(
+        execution,
+        "build_typed_record_dependency_impact",
+        Mock(return_value={
+            "changed_record": {"record_type": "care_event", "record_id": "event-correction"},
+            "impacted_record_count": 1,
+            "impacted_records": [{"record_type": "appointment_workspace_record", "record_id": "workspace-1"}],
+            "impact_complete": False,
+            "status": "incomplete",
+            "cycle_detected": False,
+            "depth_limit_reached": True,
+            "node_limit_reached": False,
+        }),
+    )
+    reconciled = Mock()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-correction",
+        workflow="care_record_correction",
+        correction_id="correction-1",
+        source_event_id="event-correction",
+    )
+
+    assert result["lifecycle_status"] == "blocked_incomplete_dependency_impact"
+    assert result["stages"]["typed_dependency_impact"] == "incomplete_fail_closed"
+    assert result["stages"]["reconciliation"] == "blocked_incomplete_dependency_impact"
+    reconciled.assert_not_called()
+    receipt = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareContinuityExecutionReceipt)
+    )
+    assert receipt.status == "blocked_incomplete_dependency_impact"
+    assert receipt.completed_in_caller_transaction_at is None
+    db.commit.assert_not_called()
