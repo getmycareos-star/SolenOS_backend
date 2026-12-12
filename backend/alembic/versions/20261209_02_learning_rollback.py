@@ -9,10 +9,18 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("learning_change_executions", sa.Column("rollback_commit_sha", sa.String(length=40), nullable=True))
-    op.add_column("learning_change_executions", sa.Column("rollback_evidence", sa.JSON(), nullable=True))
+    bind = op.get_bind()
+    existing = {column["name"] for column in sa.inspect(bind).get_columns("learning_change_executions")}
+    if "rollback_commit_sha" not in existing:
+        op.add_column("learning_change_executions", sa.Column("rollback_commit_sha", sa.String(length=40), nullable=True))
+    if "rollback_evidence" not in existing:
+        op.add_column("learning_change_executions", sa.Column("rollback_evidence", sa.JSON(), nullable=True))
 
 
 def downgrade():
-    op.drop_column("learning_change_executions", "rollback_evidence")
-    op.drop_column("learning_change_executions", "rollback_commit_sha")
+    bind = op.get_bind()
+    existing = {column["name"] for column in sa.inspect(bind).get_columns("learning_change_executions")}
+    if "rollback_evidence" in existing:
+        op.drop_column("learning_change_executions", "rollback_evidence")
+    if "rollback_commit_sha" in existing:
+        op.drop_column("learning_change_executions", "rollback_commit_sha")
