@@ -1079,7 +1079,7 @@ def record_care_dependency_reassessment_review(
             created_by_caregiver_id=caregiver_id,
         ))
     db.flush()
-    return {"status": "reviewed_current", "reviewed_count": len(pending)}
+    return {"status": review_outcome, "reviewed_count": len(pending)}
 
 
 class CareContinuityExecutionError(ValueError):
