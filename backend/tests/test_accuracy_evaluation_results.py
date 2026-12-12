@@ -94,7 +94,7 @@ def test_missing_model_output_makes_domain_incomplete_and_does_not_score_missing
     policy, dataset, outputs, _ = _inputs(tmp_path, output_case_count=0)
     report = MODULE.evaluate(
         policy=policy, dataset=dataset, outputs=outputs,
-        dataset_sha256="a" * 64, policy_sha256="b" * 64,
+        dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
     )
     domain = report["domain_results"][DOMAIN]
     assert domain["status"] == "incomplete"
@@ -118,7 +118,7 @@ def test_evaluator_rejects_missing_model_prompt_or_runtime_versions(tmp_path):
     policy, dataset, outputs, _ = _inputs(tmp_path)
     del outputs["versions"]["prompt"]
     try:
-        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64)
+        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, fixture_root=tmp_path)
     except ValueError as exc:
         assert "versions" in str(exc)
     else:
