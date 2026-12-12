@@ -968,12 +968,29 @@ def collect_lcr_capability_evidence(
 
     completeness = source_rows.get("evidence_completeness_assessments", [])
     if completeness and _source_state(context, "evidence_completeness_assessments") == "available":
-        eligible = [r for r in completeness if r.get("assessment_status") and _within_observation_window(r, assessment_time)]
+        latest_by_requirement: dict[tuple[Any, ...], dict[str, Any]] = {}
+        for row in completeness:
+            requirement_key = (
+                row.get("policy_id"), row.get("policy_version"),
+                row.get("subject_type"), row.get("subject_id"),
+            )
+            prior = latest_by_requirement.get(requirement_key)
+            row_time = _parse_timestamp(row.get("assessed_at"))
+            prior_time = _parse_timestamp(prior.get("assessed_at")) if prior else None
+            if prior is None or (row_time is not None and (prior_time is None or row_time > prior_time)):
+                latest_by_requirement[requirement_key] = row
+        eligible = [
+            row for row in latest_by_requirement.values()
+            if row.get("assessment_status") and _within_observation_window(row, assessment_time)
+        ]
         metrics["information_completeness"] = _measurement(
             "information_completeness",
-            sum(1 for r in eligible if str(r.get("assessment_status")).casefold() in {"complete", "sufficient", "satisfied"}),
-            len(eligible), source="evidence_completeness_assessments",
-            limitations=["assessment_status_is_policy_scoped_not_a_universal_completeness_claim"],
+            sum(1 for row in eligible if str(row.get("assessment_status")).casefold() in {"complete", "sufficient", "satisfied"}),
+            len(eligible), source="lcr.evidence_completeness_assessments",
+            limitations=[
+                "latest_assessment_per_policy_version_and_subject_only",
+                "assessment_status_is_policy_scoped_not_a_universal_completeness_claim",
+            ],
             measured_at=assessment_time,
         )
 
