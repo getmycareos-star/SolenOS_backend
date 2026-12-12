@@ -51,6 +51,7 @@ _DEPENDENCY_TARGET_TABLES = {
     "open_question": "open_questions",
     "insight": "insights",
     "assessment": "evidence_claim_assessments",
+    "evidence_claim_assessment": "evidence_claim_assessments",
 }
 
 
