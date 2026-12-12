@@ -147,7 +147,9 @@ def inspect_optional_quality_layers(
         policy_digest = payload.get("policy_sha256")
         status = payload.get("status")
         valid = (
-            payload.get("deployment_commit_sha") == commit_sha
+            payload.get("schema_version") == 1
+            and payload.get("artifact_type") == "solenos_runtime_quality_window"
+            and payload.get("deployment_commit_sha") == commit_sha
             and isinstance(status, str) and status in {"PASS", "PARTIAL", "BLOCKED", "FAIL"}
             and isinstance(log_digest, str) and re.fullmatch(r"[0-9a-f]{64}", log_digest)
             and isinstance(policy_digest, str) and re.fullmatch(r"[0-9a-f]{64}", policy_digest)
@@ -186,7 +188,11 @@ def inspect_optional_quality_layers(
             payload.get("model_outputs_sha256"),
         ]
         valid = (
-            payload.get("evaluated_commit_sha") == commit_sha
+            payload.get("schema_version") == 1
+            and payload.get("artifact_type") == "solenos_heldout_accuracy_evaluation"
+            and payload.get("split") == "held_out"
+            and all(isinstance(payload.get(key), str) and payload[key].strip() for key in ("evaluator_version", "model_version", "prompt_version", "runtime_version"))
+            and payload.get("evaluated_commit_sha") == commit_sha
             and all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in digests)
             and isinstance(payload.get("domain_results"), dict)
             and isinstance(scope, dict)
@@ -206,6 +212,7 @@ def inspect_optional_quality_layers(
                 isinstance(metric, dict)
                 and metric.get("status") == "measured"
                 and isinstance(metric.get("sample_size"), int)
+                and not isinstance(metric.get("sample_size"), bool)
                 and metric["sample_size"] > 0
                 for metric in domain["metrics"].values()
             )
