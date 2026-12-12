@@ -179,3 +179,33 @@ def test_unknown_output_case_is_rejected(tmp_path):
         assert "unexpected output case_id" in str(exc)
     else:
         raise AssertionError("unknown output case was accepted")
+
+
+def test_boolean_schema_version_is_not_accepted_as_integer_version(tmp_path):
+    policy, dataset, outputs, _ = _inputs(tmp_path)
+    dataset["schema_version"] = True
+    try:
+        MODULE.evaluate(
+            policy=policy, dataset=dataset, outputs=outputs,
+            dataset_sha256="a" * 64, policy_sha256="b" * 64,
+            outputs_sha256="c" * 64, fixture_root=tmp_path,
+        )
+    except ValueError as exc:
+        assert "dataset schema" in str(exc)
+    else:
+        raise AssertionError("boolean dataset schema version was accepted")
+
+
+def test_policy_domain_metric_declaration_must_be_unique_and_typed(tmp_path):
+    policy, dataset, outputs, _ = _inputs(tmp_path)
+    policy["domains"][0]["metrics"] = ["change_precision", {"untrusted": "metric"}]
+    try:
+        MODULE.evaluate(
+            policy=policy, dataset=dataset, outputs=outputs,
+            dataset_sha256="a" * 64, policy_sha256="b" * 64,
+            outputs_sha256="c" * 64, fixture_root=tmp_path,
+        )
+    except ValueError as exc:
+        assert "malformed domain metric declarations" in str(exc)
+    else:
+        raise AssertionError("malformed policy metric declaration was accepted")
