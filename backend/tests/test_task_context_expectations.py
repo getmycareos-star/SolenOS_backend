@@ -128,6 +128,7 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     assert board.status_code == 200, board.text
     assert board.json()["total"] == 1
     assert board.json()["items"][0]["plan"]["task_statement"] == payload["task_statement"]
+    assert board.json()["items"][0]["responsibility"]["owner_assignment_active"] is True
     options = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/evidence-options", headers=headers)
     assert options.status_code == 200, options.text
     assert any(item["id"] == source_id for item in options.json()["items"])
