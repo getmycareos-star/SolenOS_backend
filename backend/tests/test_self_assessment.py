@@ -249,6 +249,7 @@ def _correction_receipt(*, impact_complete=True, endpoint_complete=True, impacte
         status="completed_with_dependent_review_required" if dependency_status == "review_required" else "completed_in_caller_transaction",
         transaction_owner="caller",
         completed_in_caller_transaction_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+        reconciliation_requested=True,
         stage_statuses={
             "reconciliation": reconciliation,
             "typed_dependency_impact": "complete" if impact_complete and endpoint_complete else "incomplete",
@@ -259,6 +260,12 @@ def _correction_receipt(*, impact_complete=True, endpoint_complete=True, impacte
             "correction_dependency_impact": {
                 "impact_complete": impact_complete and endpoint_complete,
                 "endpoint_integrity_complete": endpoint_complete,
+                "invalid_endpoint_count": 0 if endpoint_complete else 1,
+                "invalid_impacted_records": [] if endpoint_complete else [
+                    {"record_type": "open_loop_record", "record_id": "loop-1", "reason": "endpoint_missing"},
+                ],
+                "discovered_impacted_record_count": len(impacted) if impacted is not None else 1,
+                "impacted_record_count": len(impacted) if impacted is not None else 1,
                 "impacted_records": impacted if impacted is not None else [
                     {"record_type": "open_loop_record", "record_id": "loop-1"},
                 ],
@@ -319,6 +326,37 @@ def test_correction_without_declared_dependents_requires_complete_graph_proof():
 
 def test_correction_propagation_does_not_count_reconciliation_without_completion_receipt():
     receipt = _correction_receipt(reconciliation="staged_in_caller_transaction")
+    pending = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="review_required", id="reassessment-1",
+        supersedes_id=None, created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    reviewed = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="reviewed_current", id="review-1",
+        supersedes_id="reassessment-1", created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    assert _correction_downstream_converged(receipt, [pending, reviewed]) is False
+
+def test_correction_propagation_requires_a_committed_reconciliation_request():
+    receipt = _correction_receipt()
+    receipt.reconciliation_requested = False
+    pending = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="review_required", id="reassessment-1",
+        supersedes_id=None, created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    reviewed = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="reviewed_current", id="review-1",
+        supersedes_id="reassessment-1", created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    assert _correction_downstream_converged(receipt, [pending, reviewed]) is False
+
+
+def test_correction_propagation_rejects_dependency_count_mismatch():
+    receipt = _correction_receipt()
+    receipt.source_refs["correction_dependency_impact"]["discovered_impacted_record_count"] = 2
     pending = SimpleNamespace(
         correction_id="correction-1", dependent_type="open_loop_record",
         dependent_id="loop-1", outcome_status="review_required", id="reassessment-1",

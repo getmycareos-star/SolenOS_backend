@@ -490,6 +490,8 @@ def _correction_downstream_converged(receipt: Any, reassessments: list[Any]) -> 
         return False
     if getattr(receipt, "transaction_owner", None) != "caller":
         return False
+    if getattr(receipt, "reconciliation_requested", None) is not True:
+        return False
     if getattr(receipt, "completed_in_caller_transaction_at", None) is None:
         return False
     if getattr(receipt, "status", None) not in {
@@ -514,8 +516,16 @@ def _correction_downstream_converged(receipt: Any, reassessments: list[Any]) -> 
         return False
     if impact.get("endpoint_integrity_complete") is not True:
         return False
+    if impact.get("invalid_endpoint_count", 0) != 0:
+        return False
+    if impact.get("invalid_impacted_records") not in (None, []):
+        return False
     impacted_records = impact.get("impacted_records")
     if not isinstance(impacted_records, list):
+        return False
+    if impact.get("discovered_impacted_record_count") != len(impacted_records):
+        return False
+    if impact.get("impacted_record_count") != len(impacted_records):
         return False
 
     correction_id = str((refs.get("correction_id") or "")).strip()
