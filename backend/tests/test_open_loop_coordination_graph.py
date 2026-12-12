@@ -10,8 +10,9 @@ from sqlalchemy.pool import StaticPool
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import Evidence
+from app.models.care import Evidence, Correction
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
+from app.models.care_continuity import CareDependencyReassessment
 
 pytestmark = pytest.mark.session_security
 
@@ -848,3 +849,78 @@ def test_healthcare_follow_up_source_review_block_prevents_reliance_on_active_bu
         "state": "review_blocked",
     }]
     assert item["status"] == "open"
+
+
+def test_open_loop_dependency_review_supersedes_correction_invalidation_ledger():
+    client = TestClient(app)
+    headers = _session(client)
+    loop_payload = _loop(client, headers, "Confirm the corrected clinic instruction")
+    db = TestSessionLocal()
+    try:
+        loop = db.query(OpenLoopRecord).filter_by(id=loop_payload["id"]).one()
+        loop.status = "closed"
+        loop.outcome_status = "outcome_verified"
+        loop.closure_result = "verified"
+        loop.closed_at = datetime.now(timezone.utc)
+        loop.dependency_review_required = True
+        correction = Correction(
+            id="correction-open-loop-ledger",
+            person_id=loop.person_id,
+            target_type="care_event",
+            target_id="event-open-loop-ledger",
+            original_text="Old clinic instruction",
+            corrected_text="Corrected clinic instruction",
+            reason="Caregiver correction",
+            caregiver_id=loop.caregiver_id,
+            processing_status="completed",
+            processing_attempts=1,
+        )
+        db.add(correction)
+        db.flush()
+        db.add(CareDependencyReassessment(
+            id="reassessment-open-loop-ledger",
+            person_id=loop.person_id,
+            correction_id=correction.id,
+            changed_record_type="care_event",
+            changed_record_id="event-open-loop-ledger",
+            dependent_type="open_loop_record",
+            dependent_id=loop.id,
+            consumer_kind="care_record",
+            dependency_path=[
+                {"record_type": "care_event", "record_id": "event-open-loop-ledger"},
+                {"record_type": "open_loop_record", "record_id": loop.id},
+            ],
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+        ))
+        db.commit()
+        loop_id = loop.id
+    finally:
+        db.close()
+
+    current = client.get(f"/api/v1/open-loops/{loop_id}", headers=headers)
+    assert current.status_code == 200, current.text
+    reviewed = client.post(
+        f"/api/v1/open-loops/{loop_id}/review-dependency",
+        headers=headers,
+        json={
+            "text": "I checked the corrected clinic instruction and confirmed this responsibility remains valid.",
+            "expected_version": current.json()["loop"]["version"],
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["loop"]["dependency_review_required"] is False
+
+    db = TestSessionLocal()
+    try:
+        invalidation = db.query(CareDependencyReassessment).filter_by(
+            id="reassessment-open-loop-ledger",
+        ).one()
+        review = db.query(CareDependencyReassessment).filter_by(
+            supersedes_id=invalidation.id,
+        ).one()
+        assert review.outcome_status == "reviewed_current"
+        assert "corrected clinic instruction" in review.review_rationale.lower()
+    finally:
+        db.close()
