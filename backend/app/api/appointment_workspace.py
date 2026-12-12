@@ -131,9 +131,9 @@ def _appointment_medication_change_kind(source_text: str) -> str | None:
     """Recognize an asserted medication change without treating negated advice as an action."""
     value = str(source_text or "").casefold()
     negated = re.search(
-        r"\b(?:not|never)\s+(?:(?:been|yet)\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|holding|suspended|suspend)\b"
-        r"|\b(?:don't|doesn't|didn't|shouldn't|mustn't|can't|cannot|won't|wouldn't|couldn't)\s+(?:ever\s+)?(?:be\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|holding|suspended|suspend)\b"
-        r"|\b(?:isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't)\s+(?:(?:been|ever)\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|holding|suspended|suspend)\b"
+        r"\b(?:not|never)\s+(?:(?:been|yet)\s+)?(?:discontinued|discontinue|discontinuing|stopped|stop|stopping|held|hold|holding|suspended|suspend|suspending)\b"
+        r"|\b(?:don't|doesn't|didn't|shouldn't|mustn't|can't|cannot|won't|wouldn't|couldn't)\s+(?:ever\s+)?(?:be\s+)?(?:discontinued|discontinue|discontinuing|stopped|stop|stopping|held|hold|holding|suspended|suspend|suspending)\b"
+        r"|\b(?:isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't)\s+(?:(?:been|ever)\s+)?(?:discontinued|discontinue|discontinuing|stopped|stop|stopping|held|hold|holding|suspended|suspend|suspending)\b"
         r"|\b(?:was|were|is|are)\s+not\s+(?:discontinued|stopped|held|suspended)\b"
         r"|\b(?:do|does|did|should|must|may|can|will|would|could)\s+not\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\b"
         r"|\bnot\s+to\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\b"
@@ -149,7 +149,7 @@ def _appointment_medication_change_kind(source_text: str) -> str | None:
     )
     if negated:
         return "medication_instruction_change_reported" if instruction_change else None
-    if re.search(r"\b(?:discontinued|discontinue|stopped|stop)\b", value):
+    if re.search(r"\b(?:discontinued|discontinue|discontinuing|stopped|stop|stopping)\b", value):
         return "discontinuation_reported"
     if re.search(r"\b(?:restart|restarted|resume|resumed)\b", value):
         return "restart_or_resumption_reported"
