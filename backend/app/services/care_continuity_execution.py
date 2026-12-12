@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.models.care import CareEvent, Correction, Evidence, Person
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship
+from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment)
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -26,6 +26,155 @@ from app.services.care_record_dependency_impact import build_typed_record_depend
 from app.services.change_intelligence_reconciliation import (
     reconcile_person_change_intelligence,
 )
+
+
+_DEPENDENCY_TARGET_TABLES = {
+    "care_event": "care_events",
+    "care_assertion": "care_assertions",
+    "appointment_workspace_record": "appointment_workspace_records",
+    "appointment_workspace_revision": "appointment_workspace_revisions",
+    "handoff_draft": "handoff_drafts",
+    "handoff_draft_revision": "handoff_draft_revisions",
+    "care_decision": "care_decisions",
+    "decision_outcome": "decision_outcomes",
+    "care_action": "care_action_outcomes",
+    "caregiver_handoff": "caregiver_handoffs",
+    "care_summary": "daily_intelligence",
+    "assessment": "evidence_claim_assessments",
+}
+
+
+def _dependency_consumer_kind(record_type: str) -> str:
+    value = str(record_type or "").casefold()
+    if "appointment" in value:
+        return "appointment"
+    if "handoff" in value:
+        return "handoff"
+    if "decision" in value or "action" in value:
+        return "decision"
+    if "assessment" in value or "claim" in value:
+        return "assessment"
+    if "summary" in value or "draft" in value or "intelligence" in value:
+        return "summary"
+    return "care_record"
+
+
+def _persist_correction_dependency_reassessments(
+    db: Session,
+    *,
+    person_id: str,
+    correction: Correction,
+    impact: dict[str, Any],
+    caregiver_id: str | None,
+) -> dict[str, Any]:
+    """Append one review-required outcome per explicitly linked downstream consumer.
+
+    This does not pretend to reinterpret a decision or summary automatically.
+    It creates a durable invalidation record that downstream approval/delivery
+    paths can enforce until a caregiver reviews the affected output.
+    """
+    impacted = impact.get("impacted_records") if isinstance(impact, dict) else []
+    impacted = impacted if isinstance(impacted, list) else []
+    path_pairs: set[tuple[str, str]] = {
+        (
+            str(impact.get("changed_record", {}).get("record_type") or ""),
+            str(impact.get("changed_record", {}).get("record_id") or ""),
+        )
+    }
+    for item in impacted:
+        if not isinstance(item, dict):
+            continue
+        for node in item.get("dependency_path") or []:
+            if isinstance(node, dict) and node.get("record_type") and node.get("record_id"):
+                path_pairs.add((str(node["record_type"]), str(node["record_id"])))
+        if item.get("record_type") and item.get("record_id"):
+            path_pairs.add((str(item["record_type"]), str(item["record_id"])))
+
+    table_pairs = {
+        (_DEPENDENCY_TARGET_TABLES.get(record_type, record_type), record_id)
+        for record_type, record_id in path_pairs if record_type and record_id
+    }
+    target_types = sorted({table for table, _record_id in table_pairs})
+    target_ids = sorted({record_id for _table, record_id in table_pairs})
+    revision_rows = []
+    if target_types and target_ids:
+        revision_rows = db.query(CareStateRevision).filter(
+            CareStateRevision.person_id == person_id,
+            CareStateRevision.target_type.in_(target_types),
+            CareStateRevision.target_id.in_(target_ids),
+        ).order_by(
+            CareStateRevision.target_type.asc(),
+            CareStateRevision.target_id.asc(),
+            CareStateRevision.revision_number.desc(),
+        ).all()
+    latest_revisions: dict[tuple[str, str], int] = {}
+    for row in revision_rows:
+        key = (str(row.target_type), str(row.target_id))
+        if key in table_pairs and key not in latest_revisions:
+            latest_revisions[key] = int(row.revision_number)
+
+    created = 0
+    existing_count = 0
+    for item in impacted:
+        if not isinstance(item, dict):
+            continue
+        dependent_type = str(item.get("record_type") or "").strip()
+        dependent_id = str(item.get("record_id") or "").strip()
+        if not dependent_type or not dependent_id:
+            continue
+        existing = db.query(CareDependencyReassessment.id).filter(
+            CareDependencyReassessment.person_id == person_id,
+            CareDependencyReassessment.correction_id == correction.id,
+            CareDependencyReassessment.dependent_type == dependent_type,
+            CareDependencyReassessment.dependent_id == dependent_id,
+        ).first()
+        if existing is not None:
+            existing_count += 1
+            continue
+
+        path = item.get("dependency_path") if isinstance(item.get("dependency_path"), list) else []
+        revision_vector = []
+        for node in path:
+            if not isinstance(node, dict):
+                continue
+            record_type = str(node.get("record_type") or "")
+            record_id = str(node.get("record_id") or "")
+            table_name = _DEPENDENCY_TARGET_TABLES.get(record_type, record_type)
+            revision_vector.append({
+                "record_type": record_type,
+                "record_id": record_id,
+                "revision_table": table_name,
+                "revision_number": latest_revisions.get((table_name, record_id)),
+                "revision_status": (
+                    "known" if (table_name, record_id) in latest_revisions else "no_revision_record"
+                ),
+            })
+        db.add(CareDependencyReassessment(
+            id=str(uuid.uuid4()),
+            person_id=person_id,
+            correction_id=str(correction.id),
+            changed_record_type=str(correction.target_type),
+            changed_record_id=str(correction.target_id),
+            dependent_type=dependent_type,
+            dependent_id=dependent_id,
+            consumer_kind=_dependency_consumer_kind(dependent_type),
+            dependency_path=_stable_value(path),
+            prerequisite_revision_vector=revision_vector,
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        created += 1
+
+    if created:
+        db.flush()
+    return {
+        "status": "review_required" if created or existing_count else "no_declared_dependents",
+        "created_count": created,
+        "existing_count": existing_count,
+        "impacted_count": len(impacted),
+        "impact_complete": impact.get("impact_complete") is True,
+    }
 
 
 class CareContinuityExecutionError(ValueError):
@@ -532,10 +681,11 @@ def execute_care_continuity_reconciliation(
     # before the execution receipt can describe the reconciliation as complete.
     # This is a bounded, person-scoped graph read; it never guesses links.
     correction_dependency_impact = None
+    correction_dependency_reassessment = None
     if correction is not None:
         correction_root_type = str(correction.target_type or "").strip()
         correction_root_id = str(correction.target_id or "").strip()
-        if correction_root_type not in {"care_event", "care_assertion"} or not correction_root_id:
+        if correction_root_type not in {"care_event", "care_assertion", "insight"} or not correction_root_id:
             raise CareContinuityExecutionError("The correction target cannot be used for dependency reassessment")
         dependency_rows = db.query(CareRecordRelationship).filter(
             CareRecordRelationship.person_id == person_id,
@@ -549,6 +699,13 @@ def execute_care_continuity_reconciliation(
             correction_root_type,
             correction_root_id,
             incomplete=relationship_limit_exceeded,
+        )
+        correction_dependency_reassessment = _persist_correction_dependency_reassessments(
+            db,
+            person_id=person_id,
+            correction=correction,
+            impact=correction_dependency_impact,
+            caregiver_id=source_caregiver_id,
         )
 
     conversation = None
@@ -591,6 +748,10 @@ def execute_care_continuity_reconciliation(
         "typed_dependency_impact": (
             "complete" if correction_dependency_impact and correction_dependency_impact.get("impact_complete")
             else "incomplete" if correction_dependency_impact else "not_applicable"
+        ),
+        "dependent_reassessment": (
+            correction_dependency_reassessment.get("status")
+            if correction_dependency_reassessment else "not_applicable"
         ),
     }
     if stage_statuses:
@@ -670,6 +831,7 @@ def execute_care_continuity_reconciliation(
         "source_handoff_draft_id": source_handoff_draft_id,
         "source_handoff_draft_revision_number": source_handoff_draft_revision_number,
         "correction_dependency_impact": correction_dependency_impact,
+        "correction_dependency_reassessment": correction_dependency_reassessment,
     }
     source_state = {
         "events": sorted([
