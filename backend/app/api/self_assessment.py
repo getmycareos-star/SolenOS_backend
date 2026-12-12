@@ -550,7 +550,7 @@ def get_strategic_evolution_evidence(
     This operator-only view never joins individual caregiver records. It accepts
     only eligible aggregates meeting the existing distinct-subject threshold.
     """
-    as_of = datetime.now(timezone.utc)
+    as_of = db.execute(text("SELECT clock_timestamp()")).scalar_one()
     eligible_aggregates = db.query(LearningAggregate).filter(
         LearningAggregate.distinct_people >= 5,
         LearningAggregate.minimum_subject_threshold >= 5,
