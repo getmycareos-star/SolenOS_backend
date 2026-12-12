@@ -174,3 +174,21 @@ def test_other_deployments_outside_window_are_not_mixed_into_requested_window():
     )
     result = _evaluate([outside, _event(1)])
     assert result["request_count"] == 1
+
+
+def test_runtime_log_digest_mismatch_is_rejected():
+    text = _event(1)
+    try:
+        MODULE.evaluate_runtime_window(
+            log_text=text,
+            policy=_policy(),
+            expected_commit_sha=SHA,
+            window_start=START,
+            window_end=END,
+            log_sha256="0" * 64,
+            policy_sha256="1" * 64,
+        )
+    except ValueError as exc:
+        assert "digest does not match" in str(exc)
+    else:
+        raise AssertionError("tampered runtime log digest was accepted")
