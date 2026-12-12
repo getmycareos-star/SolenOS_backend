@@ -133,7 +133,7 @@ def test_evaluator_rejects_non_ready_dataset(tmp_path):
     policy, dataset, outputs, _ = _inputs(tmp_path)
     dataset["status"] = "not_ready"
     try:
-        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, fixture_root=tmp_path)
+        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, evaluated_commit_sha="a"*40, fixture_root=tmp_path)
     except ValueError as exc:
         assert "not valid and ready" in str(exc)
     else:
@@ -161,6 +161,7 @@ def test_unsupported_check_operator_is_rejected(tmp_path):
         MODULE.evaluate(
             policy=policy, dataset=dataset, outputs=outputs,
             dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+            outputs_sha256="c" * 64, evaluated_commit_sha="a" * 40,
         )
     except ValueError as exc:
         assert "unsupported operator" in str(exc)
@@ -175,6 +176,7 @@ def test_unknown_output_case_is_rejected(tmp_path):
         MODULE.evaluate(
             policy=policy, dataset=dataset, outputs=outputs,
             dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+            outputs_sha256="c" * 64, evaluated_commit_sha="a" * 40,
         )
     except ValueError as exc:
         assert "unexpected output case_id" in str(exc)
@@ -190,6 +192,7 @@ def test_boolean_schema_version_is_not_accepted_as_integer_version(tmp_path):
             policy=policy, dataset=dataset, outputs=outputs,
             dataset_sha256="a" * 64, policy_sha256="b" * 64,
             outputs_sha256="c" * 64, fixture_root=tmp_path,
+            evaluated_commit_sha="a" * 40,
         )
     except ValueError as exc:
         assert "dataset schema" in str(exc)
@@ -205,6 +208,7 @@ def test_policy_domain_metric_declaration_must_be_unique_and_typed(tmp_path):
             policy=policy, dataset=dataset, outputs=outputs,
             dataset_sha256="a" * 64, policy_sha256="b" * 64,
             outputs_sha256="c" * 64, fixture_root=tmp_path,
+            evaluated_commit_sha="a" * 40,
         )
     except ValueError as exc:
         assert "malformed domain metric declarations" in str(exc)
