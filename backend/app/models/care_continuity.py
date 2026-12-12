@@ -117,6 +117,7 @@ class CareDependencyReassessment(Base):
     prerequisite_revision_vector = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
     outcome_status = Column(String(32), nullable=False, default="review_required", server_default="review_required")
     supersedes_id = Column(String(36), ForeignKey("care_dependency_reassessments.id", ondelete="RESTRICT"), nullable=True)
+    review_rationale = Column(Text, nullable=True)
     reason_code = Column(String(80), nullable=False, default="prerequisite_corrected", server_default="prerequisite_corrected")
     created_by_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
