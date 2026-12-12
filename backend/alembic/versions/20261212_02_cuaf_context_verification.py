@@ -72,6 +72,12 @@ def upgrade():
         BEFORE UPDATE ON cuaf_context_verifications
         FOR EACH ROW EXECUTE FUNCTION reject_cuaf_context_verification_mutation()
     """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_context_verifications_no_direct_delete ON cuaf_context_verifications"))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_cuaf_context_verifications_no_direct_delete
+        BEFORE DELETE ON cuaf_context_verifications
+        FOR EACH ROW EXECUTE FUNCTION protect_cuaf_ledger_delete()
+    """))
     bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_context_verifications_no_truncate ON cuaf_context_verifications"))
     bind.execute(sa.text("""
         CREATE TRIGGER trg_cuaf_context_verifications_no_truncate
