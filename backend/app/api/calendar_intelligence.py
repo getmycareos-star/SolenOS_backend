@@ -38,14 +38,39 @@ _CATEGORIES = {
 }
 _CARE_CATEGORIES = _CATEGORIES - {"personal", "unknown"}
 _CARE_TERMS = {
-    "medical_appointment": ("doctor", "physician", "hospital", "clinic", "neurolog", "cardiolog", "dentist", "medical", "specialist", "dr ", "dr."),
-    "medication_related": ("pharmacy", "prescription", "medication", "medicine", "drug review", "med review"),
-    "therapy": ("physiotherap", "occupational therap", "speech therap", "physical therap", "therapy session"),
-    "daily_care": ("home care", "care visit", "caregiver visit", "personal care", "bathing assistance", "respite care"),
-    "caregiver_coordination": ("care team", "family care", "care meeting", "caregiver meeting", "care coordination"),
-    "administrative": ("insurance", "benefits", "medicaid", "medicare", "care paperwork", "care assessment"),
+    "medical_appointment": (
+        "doctor", "physician", "hospital", "clinic", "neurolog", "cardiolog",
+        "dentist", "medical", "specialist", "dr.", "gp appointment",
+        "primary care", "urgent care", "outpatient", "oncolog", "ophthalmolog",
+        "podiatrist", "urolog", "dermatolog", "geriatric", "psychiat",
+    ),
+    "medication_related": (
+        "pharmacy", "prescription", "medication", "medicine", "drug review",
+        "med review", "medication review", "refill", "injection clinic",
+    ),
+    "therapy": (
+        "physiotherap", "occupational therap", "speech therap", "physical therap",
+        "therapy session", "counseling session", "counselling session",
+    ),
+    "daily_care": (
+        "home care", "care visit", "caregiver visit", "personal care",
+        "bathing assistance", "respite care", "home health", "home aide",
+        "meal assistance", "mobility assistance",
+    ),
+    "caregiver_coordination": (
+        "care team", "family care", "care meeting", "caregiver meeting",
+        "care coordination", "family meeting about care",
+    ),
+    "administrative": (
+        "insurance", "benefits", "medicaid", "medicare", "care paperwork",
+        "care assessment", "long-term care assessment", "long term care assessment",
+    ),
 }
-_PERSONAL_TERMS = ("birthday", "shopping", "groceries", "vacation", "dinner with", "social", "movie", "personal")
+_PERSONAL_TERMS = (
+    "birthday", "shopping", "groceries", "vacation", "dinner with",
+    "social event", "movie night", "personal appointment", "haircut",
+    "holiday party", "coffee with",
+)
 
 
 def _parse_dt(value: Any) -> datetime | None:
@@ -61,24 +86,54 @@ def _parse_dt(value: Any) -> datetime | None:
 
 
 def _classify(normalized: dict) -> dict:
-    title = str(normalized.get("title") or "").casefold()
-    description = str(normalized.get("description") or "").casefold()
-    location = str(normalized.get("location") or "").casefold()
-    fields = (("title", title), ("description", description), ("location", location))
+    """Conservative lexical classification; it proposes, never establishes care relevance."""
+    import re
+
+    fields = (
+        ("title", str(normalized.get("title") or "").casefold()),
+        ("description", str(normalized.get("description") or "").casefold()),
+        ("location", str(normalized.get("location") or "").casefold()),
+    )
     matches = []
     for category, terms in _CARE_TERMS.items():
         for field_name, value in fields:
-            term = next((term for term in terms if term in value), None)
-            if term:
-                matches.append({"category": category, "field": field_name, "evidence_type": "keyword_match"})
+            for term in terms:
+                # Prefix terms intentionally match clinical specialties (e.g. neurologist).
+                pattern = re.escape(term) + (r"[a-z]*" if term.endswith(("log", "therap", "iat")) else r"")
+                if re.search(r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])", value):
+                    matches.append({
+                        "category": category,
+                        "field": field_name,
+                        "matched_term": term,
+                        "evidence_type": "keyword_match",
+                    })
     distinct = {item["category"] for item in matches}
     if len(distinct) == 1:
         category = next(iter(distinct))
-        return {"category": category, "confidence": "medium", "evidence": matches[:5], "requires_clarification": False}
+        title_match = any(item["field"] == "title" for item in matches)
+        confidence = "medium" if title_match else "low"
+        return {
+            "category": category if title_match else "unknown",
+            "confidence": confidence,
+            "evidence": matches[:8],
+            "requires_clarification": not title_match,
+        }
     if len(distinct) > 1:
-        return {"category": "unknown", "confidence": "low", "evidence": matches[:8], "requires_clarification": True}
-    if any(term in " ".join((title, description)) for term in _PERSONAL_TERMS):
-        return {"category": "personal", "confidence": "medium", "evidence": [{"field": "title_or_description", "evidence_type": "personal_activity_keyword"}], "requires_clarification": False}
+        return {
+            "category": "unknown", "confidence": "low",
+            "evidence": matches[:12], "requires_clarification": True,
+        }
+    title = fields[0][1]
+    personal_match = next((term for term in _PERSONAL_TERMS if re.search(
+        r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", title
+    )), None)
+    if personal_match:
+        return {
+            "category": "personal", "confidence": "medium",
+            "evidence": [{"field": "title", "matched_term": personal_match,
+                          "evidence_type": "personal_activity_keyword"}],
+            "requires_clarification": False,
+        }
     return {"category": "unknown", "confidence": "low", "evidence": [], "requires_clarification": True}
 
 
