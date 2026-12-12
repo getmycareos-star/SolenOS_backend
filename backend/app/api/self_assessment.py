@@ -529,6 +529,7 @@ def _run_self_assessment_locked(
             "mode": refresh_mode,
             "reason": (
                 "forced_rebuild" if force_full else
+                "initial_assessment" if latest_snapshot is None else
                 "engine_or_registry_version_changed" if engine_registry_changed else
                 "dependency_events_recomputed" if refresh_mode == "incremental_recompute" else
                 "unknown_or_wide_dependency_change"
