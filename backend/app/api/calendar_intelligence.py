@@ -622,6 +622,7 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
             "title": normalized.get("title", "Calendar event"),
             "start": normalized.get("start", {}),
             "end": normalized.get("end", {}),
+            "timezone": row.event_timezone,
             "location": normalized.get("location", ""),
             "classification": row.caregiver_confirmed_category or row.classification,
             "understanding_status": row.understanding_status,
