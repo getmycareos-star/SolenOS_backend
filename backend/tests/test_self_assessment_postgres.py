@@ -44,10 +44,13 @@ def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
                 'trg_self_assessment_invalidate_adaptation_profile',
                 'trg_self_assessment_invalidate_workflow_baseline',
                 'trg_self_assessment_invalidate_product_usage',
-                'trg_self_assessment_invalidate_consent'
+                'trg_self_assessment_invalidate_consent',
+                'trg_sa_inv_care_events',
+                'trg_sa_inv_evidence',
+                'trg_sa_inv_corrections'
               )
         """)).scalars().all()
-        assert len(triggers) == 6
+        assert len(triggers) == 9
 
 
 def _new_scoped_caregiver(client):
