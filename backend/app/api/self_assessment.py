@@ -258,7 +258,7 @@ def _run_self_assessment_locked(
             SelfAssessmentSnapshot.person_id == str(person_id),
             SelfAssessmentSnapshot.caregiver_id == str(caregiver_id),
         )
-        .order_by(SelfAssessmentSnapshot.created_at.desc())
+        .order_by(SelfAssessmentSnapshot.created_at.desc(), SelfAssessmentSnapshot.id.desc())
         .first()
     )
     latest_event = db.query(SelfAssessmentInvalidationEvent).filter(
