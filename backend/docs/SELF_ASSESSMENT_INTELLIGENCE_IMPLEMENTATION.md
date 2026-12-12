@@ -13,6 +13,7 @@ This is one orchestration subsystem. It consumes evidence from existing LCR, Per
 | `GET /api/v1/self-assessment/history` | Authenticated caregiver + person, `view_lcr` | Returns only that caregiver's snapshots. |
 | `POST /api/v1/self-assessment/run` | Authenticated caregiver + person, `view_lcr` | Reuses an unchanged snapshot; rebuilds when a dependency event or engine/registry version changes. |
 | `POST /api/v1/self-assessment/run?force_full=true` | Authenticated caregiver + person, `view_lcr` | Forces a full rebuild even when the dependency cursor is unchanged. |
+| `GET /api/v1/self-assessment/runs` | Authenticated caregiver + person, `view_lcr` | Returns scoped run attempts, completion/failure status and retry count. |
 | `GET /api/v1/self-assessment/strategic-evolution` | Individually authenticated learning reviewer | Reads the existing k-anonymous product-learning and governed-experiment pipeline. It never joins person-level care records. |
 
 ### Core implementation
@@ -22,6 +23,7 @@ This is one orchestration subsystem. It consumes evidence from existing LCR, Per
 - `backend/app/models/self_assessment.py`: immutable assessment snapshots and minimal invalidation-event records.
 - `backend/alembic/versions/20261212_04_self_assessment_snapshots.py`: snapshot persistence.
 - `backend/alembic/versions/20261212_06_self_assessment_invalidation.py`: snapshot invalidation columns, event table, RLS policies, least-privilege runtime grants, and source mutation triggers.
+- `backend/alembic/versions/20261212_07_self_assessment_runs.py`: durable run state, scoped RLS, retry idempotency and a single-active-run constraint.
 - `backend/app/services/lcr_context.py`: canonical person-scoped source envelope and retrieval coverage.
 - Existing `CareContinuityExecutionReceipt`: append-only, idempotent proof that correction reconciliation completed in the caller-owned transaction.
 - Existing Person Understanding projection invoked by LCR context: dimensions, baseline candidates, behavioural/change evidence, relationship evidence, and its existing improvement-intelligence projection.
@@ -96,6 +98,8 @@ Migration `20261212_06_self_assessment_invalidation` creates a PostgreSQL event 
 - Snapshot and invalidation-event tables use forced PostgreSQL RLS.
 - Runtime snapshot updates are restricted to `invalidated_at` and `invalidation_reason`.
 - Repeated assessment requests with no dependency events reuse the immutable snapshot.
+- Each execution has a PostgreSQL run record with idempotency key, attempt count, engine/registry version, dependency cursor, snapshot reference, completion or safe failure code.
+- Failed runs can be retried with the same dependency cursor. Runs left in `running` for more than two hours are reclaimed; a partial unique index prevents concurrent runs for the same caregiver/person scope.
 - A changed dependency cursor causes a full rebuild. The rebuild records the triggering source events and maps them to affected capabilities; unknown dependencies conservatively affect all 15.
 
 The current implementation performs incremental capability-state recomposition: it reuses prior evidence for unaffected capabilities, recalculates affected capabilities from the current LCR evidence envelope, and recomputes all quality metrics. Source collection remains a full LCR-context read because Person Understanding shares cross-capability dependencies. A deterministic convergence test proves the incremental composition equals a full assessment for the same evidence snapshot, as-of time and engine version. Selective source-query pruning remains a separate performance optimization, not a correctness shortcut.
