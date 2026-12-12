@@ -194,6 +194,25 @@ def renew_standing_permission(
     return grant
 
 
+
+def revoke_standing_permission(
+    db: Session, *, grant: CuafPermissionGrant,
+    person_id: str, caregiver_id: str, reason: str = "caregiver_revoked",
+) -> CuafPermissionGrant:
+    if grant.person_id != person_id or grant.caregiver_id != caregiver_id:
+        raise HTTPException(status_code=404, detail="Permission not found")
+    if grant.revoked_at is None:
+        grant.revoked_at = utcnow()
+        grant.revocation_reason = reason[:500]
+        db.add(grant)
+        audit(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            event_type="permission.revoked", outcome="revoked",
+            details={"permission_id": grant.id, "integration": grant.integration, "capability": grant.capability},
+        )
+    return grant
+
+
 def create_interaction(
     db: Session, *, person_id: str, caregiver_id: str, channel: str,
     source_text: str, intent: str, interpretation: dict[str, Any],
