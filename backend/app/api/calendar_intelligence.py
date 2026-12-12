@@ -169,6 +169,15 @@ def _normalize(item: dict) -> dict:
     }
 
 
+def _understanding_basis_changed(previous: dict, current: dict) -> bool:
+    """Only changes to meaning-bearing event text/location require reclassification."""
+    return any(
+        str((previous or {}).get(field) or "").strip()
+        != str((current or {}).get(field) or "").strip()
+        for field in ("title", "description", "location")
+    )
+
+
 def _cancelled_event_projection(previous: dict, now: datetime) -> dict:
     """Keep last-known event details when Google sends a sparse cancellation tombstone."""
     preserved = dict(previous) if isinstance(previous, dict) else {}
@@ -283,20 +292,18 @@ def _upsert_event(db: Session, *, person: str, caregiver: str, calendar_id: str,
         row.source_hash = source_hash
         row.source_payload_ciphertext = _enc(source_json)
         is_cancelled_update = str(item.get("status") or "").casefold() == "cancelled"
+        try:
+            previous_normalized = json.loads(_dec(row.normalized_ciphertext))
+        except (ValueError, TypeError, HTTPException):
+            previous_normalized = {}
         if is_cancelled_update:
             # Google cancellation tombstones often omit summary, description and
-            # time. Preserve the last known event details while recording the
-            # provider's cancelled state separately.
-            try:
-                previous_normalized = json.loads(_dec(row.normalized_ciphertext))
-            except (ValueError, TypeError, HTTPException):
-                previous_normalized = {}
+            # time. Preserve the last known event details and understanding.
             normalized = _cancelled_event_projection(previous_normalized, now)
-            row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
-        else:
-            row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
-            # A provider edit invalidates prior understanding; the caregiver
-            # must reconfirm the meaning of changed event details.
+        row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
+        if not is_cancelled_update and _understanding_basis_changed(previous_normalized, normalized):
+            # Schedule-only changes remain in history without forcing the
+            # caregiver to reconfirm an unchanged event meaning.
             was_understood = row.understanding_status in ("confirmed", "corrected", "rejected")
             row.classification = classification["category"]
             row.classification_confidence = classification["confidence"]
