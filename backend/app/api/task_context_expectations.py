@@ -230,7 +230,7 @@ def _combined_context_refs(
         inferred.extend(open_loop_context_refs(
             source_type=occurrence.source_type,
             source_id=occurrence.source_id,
-            evidence=[],
+            evidence=occurrence.evidence or [],
         ))
     inferred = list({
         (ref["type"], ref["id"]): ref for ref in inferred
