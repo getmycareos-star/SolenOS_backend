@@ -144,3 +144,32 @@ def test_low_sample_size_remains_partial_even_with_approved_thresholds():
     result = _evaluate([_event(i) for i in range(5)], policy)
     assert result["status"] == "PARTIAL"
     assert result["reason"] == "minimum_sample_size_not_met"
+
+
+def test_duplicate_request_ids_cannot_inflate_sample_counts():
+    row = _event(1)
+    try:
+        _evaluate([row, row])
+    except ValueError as exc:
+        assert "duplicate request IDs" in str(exc)
+    else:
+        raise AssertionError("duplicate request IDs were counted twice")
+
+
+def test_free_text_error_category_is_rejected():
+    try:
+        _evaluate([_event(error_category="database failed for patient David")])
+    except ValueError as exc:
+        assert "free text" in str(exc)
+    else:
+        raise AssertionError("free-text error category was accepted")
+
+
+def test_other_deployments_outside_window_are_not_mixed_into_requested_window():
+    outside = _event(
+        999,
+        observed_at="2026-12-12T08:00:00+00:00",
+        deployment_commit="b" * 40,
+    )
+    result = _evaluate([outside, _event(1)])
+    assert result["request_count"] == 1
