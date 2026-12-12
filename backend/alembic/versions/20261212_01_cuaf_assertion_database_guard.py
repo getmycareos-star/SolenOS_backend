@@ -122,6 +122,11 @@ def upgrade():
             END IF;
 
             IF TG_OP = 'DELETE' THEN
+                -- Permit only referential cascades used by an approved care-recipient
+                -- privacy erasure. Direct row deletion is never a care operation.
+                IF pg_trigger_depth() > 1 THEN
+                    RETURN OLD;
+                END IF;
                 RAISE EXCEPTION 'Care assertions cannot be physically deleted; use an explicitly authorized withdrawal';
             END IF;
 
@@ -257,6 +262,20 @@ def upgrade():
         CREATE TRIGGER trg_care_assertions_cuaf_authorization
         BEFORE INSERT OR UPDATE OR DELETE ON care_assertions
         FOR EACH ROW EXECUTE FUNCTION enforce_cuaf_care_assertion_mutation()
+    """))
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION reject_cuaf_care_assertion_truncate()
+        RETURNS trigger AS $cuaf$
+        BEGIN
+            RAISE EXCEPTION 'Care assertions cannot be truncated; use governed correction, withdrawal, or approved privacy erasure';
+        END;
+        $cuaf$ LANGUAGE plpgsql
+    """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_care_assertions_cuaf_no_truncate ON care_assertions"))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_care_assertions_cuaf_no_truncate
+        BEFORE TRUNCATE ON care_assertions
+        FOR EACH STATEMENT EXECUTE FUNCTION reject_cuaf_care_assertion_truncate()
     """))
 
 
