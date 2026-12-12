@@ -235,7 +235,8 @@ def _cuaf_audit_is_append_only(session, flush_context, instances):
 
 
 _CUAF_GOVERNED_INSERT_TYPES = (
-    CuafActionProposal, CuafAuthorization, CuafExecutionRecord, CuafContextVerification,
+    CuafActionProposal, CuafAuthorization, CuafExecutionRecord,
+    CuafContextVerification, CuafPermissionGrant,
 )
 
 
