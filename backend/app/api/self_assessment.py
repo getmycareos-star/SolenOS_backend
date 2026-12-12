@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from app.core.database import get_db
 from app.api.collaboration import _scope
 from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent, SelfAssessmentRun
@@ -200,12 +200,20 @@ def _assessment_person_lock(db: Session, person_id: str):
     connection = db.get_bind().connect()
     locked = False
     try:
-        connection.execute(
-            text("SELECT pg_advisory_lock(hashtext(:person_id), 0)"),
-            {"person_id": str(person_id)},
-        )
-        connection.commit()
-        locked = True
+        try:
+            connection.execute(text("SET LOCAL lock_timeout = '60s'"))
+            connection.execute(
+                text("SELECT pg_advisory_lock(hashtext(:person_id), 0)"),
+                {"person_id": str(person_id)},
+            )
+            connection.commit()
+            locked = True
+        except OperationalError as exc:
+            connection.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "self_assessment_dependency_lock_timeout", "retry_after_seconds": 30},
+            ) from exc
         yield
     finally:
         if locked:
