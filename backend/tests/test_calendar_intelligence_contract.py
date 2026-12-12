@@ -202,3 +202,16 @@ def test_cancelled_calendar_events_remain_visible_in_schedule_and_appointment_co
     assert '"is_removed": row.deleted_at is not None' in appointment_source
     assert "ExternalCalendarEvent.deleted_at.is_(None)" not in schedule_source
     assert "ExternalCalendarEvent.deleted_at.is_(None)" not in appointment_source
+
+
+
+def test_personal_title_and_care_location_conflict_requires_clarification():
+    result = _classify({
+        "title": "Birthday dinner",
+        "description": "",
+        "location": "Hospital",
+    })
+    assert result["category"] == "unknown"
+    assert result["confidence"] == "low"
+    assert result["requires_clarification"] is True
+    assert {item["category"] for item in result["evidence"]} == {"personal", "medical_appointment"}
