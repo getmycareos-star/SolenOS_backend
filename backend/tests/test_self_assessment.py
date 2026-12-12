@@ -140,8 +140,8 @@ def test_metric_requires_minimum_denominator_and_never_fabricates_zero():
         minimum=5, measured_at=measured_at,
     )
     assert insufficient["status"] == "insufficient_evidence"
-    assert insufficient["numerator"] is None
-    assert insufficient["denominator"] is None
+    assert insufficient["numerator"] == 0
+    assert insufficient["denominator"] == 2
     assert insufficient["rate"] is None
     assert insufficient["measurement_source"] == "lcr.handoffs"
     assert insufficient["observation_window"]["start"] == "2026-11-12T00:00:00+00:00"
