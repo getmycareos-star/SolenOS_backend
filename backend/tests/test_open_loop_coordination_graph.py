@@ -560,7 +560,7 @@ def test_structured_healthcare_items_reconcile_to_stable_open_loops_and_preserve
             workspace_id=workspace_id, payload={},
         )
         db.commit()
-        assert removed["cancelled_not_completed"] == 8
+        assert removed["cancelled_not_completed"] == 5, "only the five still-active source loops are newly cancelled"
         lab = db.query(OpenLoopRecord).filter_by(id=lab_id).one()
         assert lab.status == "cancelled"
         assert lab.closure_result == "cancelled_not_resolved"
