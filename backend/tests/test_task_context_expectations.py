@@ -365,3 +365,32 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
         assert [row.revision for row in revisions] == [1, 2]
     finally:
         db.close()
+
+
+
+def test_responsibility_board_exposes_live_prerequisite_state():
+    client = TestClient(app)
+    _, headers = _session(client, "Care recipient")
+    prerequisite = _loop(client, headers, title="Confirm the clinic has the referral")
+    dependent = _loop(client, headers, title="Arrange the specialist visit")
+    linked = client.post(
+        f"/api/v1/open-loops/{dependent['id']}/dependencies",
+        headers=headers,
+        json={"prerequisite_id": prerequisite["id"], "mandatory": True},
+    )
+    assert linked.status_code == 200, linked.text
+    board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+    assert board.status_code == 200, board.text
+    item = next(
+        value for value in board.json()["items"]
+        if value["responsibility"]["id"] == dependent["id"]
+    )
+    assert item["responsibility"]["dependency_blocked"] is True
+    assert item["responsibility"]["dependencies"] == [{
+        "id": linked.json()["dependency"]["id"],
+        "prerequisite_id": prerequisite["id"],
+        "title": "Confirm the clinic has the referral",
+        "status": "open",
+        "mandatory": True,
+        "dependency_review_required": False,
+    }]
