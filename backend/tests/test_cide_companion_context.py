@@ -165,7 +165,18 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
 
 def test_companion_prompt_receives_cide_guardrails_and_decision_summary():
     context = {
-        "sources": {},
+        "sources": {
+            "dependency_reassessments": {
+                "status": "available",
+                "items": [{
+                    "id": "reassessment-1",
+                    "dependent_type": "care_decision",
+                    "dependent_id": "decision-1",
+                    "outcome_status": "review_required",
+                    "reason_code": "prerequisite_corrected",
+                }],
+            },
+        },
         "care_intelligence_decisions": {
             "status": "available",
             "source_scan_truncated": False,
@@ -186,6 +197,8 @@ def test_companion_prompt_receives_cide_guardrails_and_decision_summary():
     assert "care_intelligence_decisions" in prompt
     assert "immediate_safety_concern" in prompt
     assert "call local emergency services" in prompt
+    assert "review_required" in prompt
+    assert "This dependent output was invalidated by a correction" in prompt
 
 
 def test_handoff_prompt_attributes_cide_as_advisory_and_preserves_safety_boundaries():
