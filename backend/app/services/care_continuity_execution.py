@@ -140,7 +140,7 @@ def _load_correction_dependency_edges(
     ).order_by(OpenQuestion.asked_at.asc(), OpenQuestion.id.asc()).limit(bounded_limit + 1).all()
     uncertainty_rows = db.query(UncertaintyAssessment).filter(
         UncertaintyAssessment.person_id == person_id,
-    ).order_by(UncertaintyAssessment.created_at.asc(), UncertaintyAssessment.id.asc()).limit(bounded_limit + 1).all()
+    ).order_by(UncertaintyAssessment.assessed_at.asc(), UncertaintyAssessment.id.asc()).limit(bounded_limit + 1).all()
     action_rows = db.query(Action).filter(
         Action.person_id == person_id,
     ).order_by(Action.created_at.asc(), Action.id.asc()).limit(bounded_limit + 1).all()
