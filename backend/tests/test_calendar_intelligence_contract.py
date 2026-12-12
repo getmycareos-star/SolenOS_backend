@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from app.api.calendar_intelligence import (
     _classify, _normalize, _event_overlaps, _cancelled_event_projection, _understanding_basis_changed, _CATEGORIES,
     confirm_event_understanding, create_appointment_from_calendar_event, link_event_to_appointment,
+    list_synced_events, list_appointment_calendar_events,
 )
 from app.services.cuaf import OPERATION_POLICIES
 
@@ -191,3 +192,13 @@ def test_calendar_meaning_changes_require_reconfirmation():
     previous = {"title": "Neurology appointment", "description": "", "location": "Clinic"}
     edited = {"title": "Family dinner", "description": "", "location": "Restaurant"}
     assert _understanding_basis_changed(previous, edited) is True
+
+
+
+def test_cancelled_calendar_events_remain_visible_in_schedule_and_appointment_context():
+    schedule_source = inspect.getsource(list_synced_events)
+    appointment_source = inspect.getsource(list_appointment_calendar_events)
+    assert '"is_removed": row.deleted_at is not None' in schedule_source
+    assert '"is_removed": row.deleted_at is not None' in appointment_source
+    assert "ExternalCalendarEvent.deleted_at.is_(None)" not in schedule_source
+    assert "ExternalCalendarEvent.deleted_at.is_(None)" not in appointment_source
