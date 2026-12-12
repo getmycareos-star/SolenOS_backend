@@ -664,6 +664,7 @@ def calendar_event_history(event_id: str, request: Request, db: Session = Depend
             "title": normalized.get("title", "Calendar event"),
             "start": normalized.get("start", {}),
             "end": normalized.get("end", {}),
+            "timezone": normalized.get("timezone"),
             "location": normalized.get("location", ""),
             "status": normalized.get("status", "unknown"),
             "verification": "external_unverified",
