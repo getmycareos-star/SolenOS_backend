@@ -16,6 +16,7 @@ from app.models.privacy_delivery import HandoffDraft
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.services.task_context_engine import seed_task_context_contract
+from app.services.lcr_context import build_lcr_context
 
 engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -348,6 +349,27 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
     assert response.json()["expectations"][0]["id"] == "caregiver-follow-through"
     assert "system_default" not in response.json()["expectations"][0]
     assert response.json()["context_sources"][0]["availability"] == "available"
+    db = TestSessionLocal()
+    try:
+        shared_context = build_lcr_context(
+            db,
+            identity["person"]["id"],
+            caregiver_id=identity["caregiver"]["id"],
+            only_sources={"open_loop_records", "open_loop_intelligence"},
+        )
+        projected_plan = next(
+            item for item in shared_context["sources"]["open_loop_intelligence"]["items"]
+            if item["loop_id"] == loop["id"]
+        )
+        assert projected_plan["expectations"][0]["id"] == "caregiver-follow-through"
+        assert "system_default" not in projected_plan["expectations"][0]
+        projected_loop = next(
+            item for item in shared_context["sources"]["open_loop_records"]["items"]
+            if item["id"] == loop["id"]
+        )
+        assert projected_loop["status"] == "open"
+    finally:
+        db.close()
     history = client.get(
         f"/api/v1/open-loops/{loop['id']}/intelligence/history",
         headers=headers,
