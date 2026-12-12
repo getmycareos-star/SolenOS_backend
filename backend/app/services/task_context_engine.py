@@ -190,6 +190,8 @@ def open_loop_context_refs(
     supported = {
         "evidence", "care_event", "care_assertion", "appointment",
         "appointment_workspace", "capture_analysis", "registered_action",
+        "open_question", "contradiction", "handoff_draft",
+        "care_record_relationship", "care_action_outcome",
     }
     if source_type in supported and isinstance(source_id, str) and source_id.strip():
         refs.append({"type": source_type, "id": source_id.strip()})
@@ -230,6 +232,21 @@ def open_loop_context_refs(
         action_id = item.get("registered_action_id") or item.get("action_id")
         if isinstance(action_id, str) and action_id.strip():
             refs.append({"type": "registered_action", "id": action_id.strip()})
+        question_id = item.get("open_question_id") or item.get("question_id")
+        if isinstance(question_id, str) and question_id.strip():
+            refs.append({"type": "open_question", "id": question_id.strip()})
+        contradiction_id = item.get("contradiction_id")
+        if isinstance(contradiction_id, str) and contradiction_id.strip():
+            refs.append({"type": "contradiction", "id": contradiction_id.strip()})
+        handoff_id = item.get("handoff_draft_id")
+        if isinstance(handoff_id, str) and handoff_id.strip():
+            refs.append({"type": "handoff_draft", "id": handoff_id.strip()})
+        relationship_id = item.get("care_record_relationship_id") or item.get("relationship_id")
+        if isinstance(relationship_id, str) and relationship_id.strip():
+            refs.append({"type": "care_record_relationship", "id": relationship_id.strip()})
+        outcome_id = item.get("care_action_outcome_id")
+        if isinstance(outcome_id, str) and outcome_id.strip():
+            refs.append({"type": "care_action_outcome", "id": outcome_id.strip()})
     unique = {}
     for ref in refs:
         unique[(ref["type"], ref["id"])] = ref
