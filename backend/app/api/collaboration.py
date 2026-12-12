@@ -1301,15 +1301,47 @@ async def _acquire_companion_turn_lease(
     request: Request,
     lock_key: str,
     *,
-    wait_timeout_seconds: float = 360.0,
+    wait_timeout_seconds: float = 2.5,
+    request_started: float | None = None,
 ) -> None:
     """Acquire a durable PostgreSQL lease without holding a connection during inference.
 
     The lease is request-owned, expires after the maximum bounded model window,
     and is released by get_db() during request teardown. Expiry recovers workers
     that terminate before teardown; owner-token matching prevents one request
-    from releasing another request's lease.
+    from releasing another request's lease. Waiting is always short and, for
+    Companion HTTP requests, is clipped to the original request deadline.
     """
+    try:
+        requested_wait = float(wait_timeout_seconds)
+    except (TypeError, ValueError):
+        requested_wait = 2.5
+    if not math.isfinite(requested_wait):
+        requested_wait = 2.5
+    wait_timeout_seconds = max(0.0, min(requested_wait, 2.5))
+    if request_started is not None:
+        remaining = (
+            _companion_request_budget_seconds()
+            - max(0.0, _time.perf_counter() - request_started)
+            - 4.0
+        )
+        if remaining < 1.0:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "companion_request_budget_exhausted",
+                    "message": "The care record took too long to prepare a safe response. No care information was changed. Please try again.",
+                },
+            )
+        wait_timeout_seconds = min(wait_timeout_seconds, remaining)
+    if wait_timeout_seconds < 1.0:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "companion_request_budget_exhausted",
+                "message": "The care record took too long to prepare a safe response. No care information was changed. Please try again.",
+            },
+        )
     if db.get_bind().dialect.name != "postgresql":
         raise HTTPException(
             status_code=503,
@@ -10574,7 +10606,10 @@ async def companion_message(
         idempotency_key = _companion_idempotency_lock_key(
             person_id, caregiver_id, client_turn_id,
         )
-        await _acquire_companion_turn_lease(db, request, idempotency_key)
+        await _acquire_companion_turn_lease(
+            db, request, idempotency_key,
+            request_started=companion_request_started,
+        )
         replay = _companion_replay_response(
             db,
             client_turn_id=client_turn_id,
@@ -10629,6 +10664,7 @@ async def companion_message(
     conversation_lock_key = hashlib.sha256(str(session.id).encode("utf-8")).hexdigest()
     await _acquire_companion_turn_lease(
         db, request, f"conversation:{conversation_lock_key}",
+        request_started=companion_request_started,
     )
     # Re-read the row after waiting for the prior turn. This prevents stale
     # ORM state from carrying a conversation that was closed while queued.
