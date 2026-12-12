@@ -1144,7 +1144,7 @@ def get_task_context_context_options(
         ).order_by(
             timestamp_column.desc().nullslast(),
             model.id.desc(),
-        ).limit(20).all()
+        ).limit(50).all()
         refs.extend({"type": source_type, "id": str(row_id)} for (row_id,) in rows)
 
     states = _current_context_sources(db, person_id, refs) if refs else []
@@ -1159,7 +1159,7 @@ def get_task_context_context_options(
     return {
         "items": states[:limit],
         "returned": min(len(states), limit),
-        "available": len(states),
+        "candidate_count": len(states),
         "limit": limit,
     }
 
