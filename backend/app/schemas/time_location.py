@@ -140,6 +140,7 @@ class DailyIntelligenceBase(BaseModel):
     source_event_ids: Optional[List[str]] = None
     source_appointment_ids: Optional[List[str]] = None
     source_care_window_ids: Optional[List[str]] = None
+    dependency_reassessment_status: Optional[str] = None
 
 
 class DailyIntelligenceCreate(DailyIntelligenceBase):
