@@ -2,7 +2,7 @@
 
 **Policy version:** `cuaf.v1`  
 **Persistence:** PostgreSQL only  
-**Migration:** `20261210_01_cuaf_foundation`  
+**Migrations:** `20261210_01_cuaf_foundation`, `20261212_01_cuaf_assertion_database_guard`, `20261212_02_cuaf_context_verification`  
 **Runtime API:** `/api/v1/cuaf`
 
 ## Non-negotiable invariants
@@ -20,7 +20,7 @@
 The backend implementation is divided into:
 
 - `app.services.cuaf`: deterministic operation registry, canonical payload fingerprints, understanding transitions, scoped `build_lcr_context` retrieval, potential-conflict surfacing, authorization checks, standing-permission checks, and the internal execution primitive.
-- `app.models.cuaf`: durable interactions, interpretation revisions, clarifications, action proposals, authorizations, permission grants, execution records, and append-only audit events.
+- `app.models.cuaf`: durable interactions, immutable interpretation revisions, append-only context-verification snapshots, clarifications, action proposals, authorizations, permission grants, execution records, and append-only audit events.
 - `app.api.cuaf`: session-scoped API for interaction confirmation, proposals, decisions, and standing-permission management.
 - Existing module routes: module-specific source validation and review remain authoritative for the underlying care operation. CUAF is integrated at the applicable boundary; it does not replace existing LCR lifecycle services.
 
@@ -29,7 +29,7 @@ The backend implementation is divided into:
 | Table | Responsibility |
 |---|---|
 | `cuaf_interactions` | Original input, actor, channel, intent, subject, state and confirmation |
-| `cuaf_interpretations` | Versioned proposed/caregiver-corrected interpretations |
+| `cuaf_interpretations` | Immutable versioned proposed/caregiver-corrected interpretations |\n| `cuaf_context_verifications` | Append-only, versioned LCR source-coverage and potential-conflict snapshots tied to an exact interpretation revision |
 | `cuaf_clarifications` | Clarification prompts and caregiver responses |
 | `cuaf_action_proposals` | Exact proposed operation, JSON payload, risk and SHA-256 fingerprint |
 | `cuaf_authorizations` | Explicit or standing-permission decision bound to the approved fingerprint |
@@ -37,7 +37,7 @@ The backend implementation is divided into:
 | `cuaf_execution_records` | Idempotent execution outcome and verified-completion timestamp |
 | `cuaf_audit_events` | Append-only governance events |
 
-The migration applies FORCE ROW LEVEL SECURITY using the existing transaction-local `app.current_person_id` and `app.current_caregiver_id` scope. It also prevents mutation of original interaction sources, interpretation revisions, authorization decisions, execution receipts, audit events, approved action payloads and granted permission scopes. The migration intentionally refuses a destructive downgrade because it would erase authorization and audit history.
+The migrations apply FORCE ROW LEVEL SECURITY using the existing transaction-local `app.current_person_id` and `app.current_caregiver_id` scope. They also prevent mutation of original interaction sources, interpretation revisions, context-verification snapshots, authorization decisions, execution receipts, audit events, approved action payloads and granted permission scopes. The migration intentionally refuses a destructive downgrade because it would erase authorization and audit history.
 
 Request-bound caregiver sessions also enable a SQLAlchemy `before_flush` guard on `CareAssertion`: direct ORM inserts, substantive updates and deletes require a one-use CUAF authorization permit. The existing assertion service consumes the same permit for normal LCR creation, and the guard covers direct `Session.add()` paths that would otherwise skip that service. The repository currently has no production bulk-update/delete path for `CareAssertion`; any future Core/raw-SQL writer must be routed through CUAF and receive an equivalent database-boundary guard before it is introduced.
 
@@ -61,7 +61,7 @@ Low-risk user-initiated operations such as saving a caregiver-authored Daily Car
 
 | Module | Implemented governance boundary |
 |---|---|
-| Companion | The existing care-understanding Qwen workflow proposes a structured interpretation. The caregiver reviews it, corrects uncertain interpretations, and confirms the current care-recipient subject. Exact original wording and the confirmed interaction are bound to the proposal. Scoped `build_lcr_context` retrieval records source coverage, exact text matches and potentially different values without resolving them. Accept/reject/withdraw/correct decisions are recorded. Acceptance creates a payload-bound CUAF authorization and a verified execution receipt after the LCR assertion is found in the caller transaction. |
+| Companion | The existing care-understanding Qwen workflow proposes a structured interpretation. The caregiver reviews it, corrects uncertain interpretations, and confirms the current care-recipient subject. Exact original wording and the confirmed interaction are bound to the proposal. Scoped `build_lcr_context` retrieval records source coverage, exact text matches and potentially different values without resolving them. Each context check is stored as a separate immutable `cuaf_context_verifications` revision; interpretation rows are never updated to attach later retrieval results. Accept/reject/withdraw/correct decisions are recorded. Acceptance creates a payload-bound CUAF authorization and a verified execution receipt after the LCR assertion is found in the caller transaction. |
 | Daily Care | Explicit form submission is routed through the shared CUAF action proposal, user-initiated authorization and verified execution receipt. The source event remains a caregiver-authored report, not independent clinical verification. |
 | Documents | A separate caregiver acknowledgement confirms the extracted wording and source quotation before acceptance or correction is enabled. The backend requires that acknowledgement independently from the accept/correct decision. Accepted candidates receive a payload-bound CUAF authorization before the LCR write and a verified execution receipt after the assertion is found in the caller transaction. |
 | Appointments | Explicit workspace saves use a user-initiated CUAF authorization and verified execution receipt. Appointment outcome proposals require a separate understanding acknowledgement; acceptance receives a payload-bound CUAF authorization before LCR assertion creation and a verified execution receipt after reconciliation. |
