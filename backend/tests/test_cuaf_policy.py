@@ -304,3 +304,20 @@ def test_permission_renewal_revokes_old_grant_and_creates_new_immutable_grant():
     assert grant.expires_at == old_expiry
     assert renewed.resource_scope == {"calendar_id": "calendar-1"}
     assert renewed.expires_at == new_expiry
+
+
+def test_governance_ledgers_reject_direct_deletes_and_truncates():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1] / "alembic" / "versions" /
+        "20261210_01_cuaf_foundation.py"
+    ).read_text(encoding="utf-8")
+    for table in (
+        "cuaf_interactions", "cuaf_interpretations", "cuaf_clarifications",
+        "cuaf_action_proposals", "cuaf_authorizations", "cuaf_permission_grants",
+        "cuaf_execution_records", "cuaf_audit_events",
+    ):
+        assert f"BEFORE DELETE ON {table}" in migration
+        assert f"BEFORE TRUNCATE ON {table}" in migration
+    assert "pg_trigger_depth() > 1" in migration
