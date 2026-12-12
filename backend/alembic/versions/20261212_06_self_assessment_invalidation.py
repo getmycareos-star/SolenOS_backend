@@ -154,7 +154,7 @@ def upgrade():
                   AND consent.multi_caregiver_acknowledged IS TRUE
                   AND consent.no_advertising_acknowledged IS TRUE
             ) THEN
-                RETURN NEW;
+                IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
             END IF;
 
             event_caregiver_id := CASE
