@@ -551,12 +551,20 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
         item for item in board.json()["items"]
         if item["responsibility"]["id"] == loop["id"]
     )
-    board_sources = {
-        item["type"]: item
+    assert any(
+        item["type"] == "care_record_relationship" and item["id"] == relationship_id
+        and item["availability"] == "available"
         for item in board_item["context_sources"]
-    }
-    assert board_sources["care_record_relationship"]["id"] == relationship_id
-    assert board_sources["evidence"]["id"] == evidence_id
+    )
+    assert any(
+        item["type"] == "care_record_relationship" and item["id"] == old_relationship_id
+        and item["availability"] == "historical"
+        for item in board_item["context_sources"]
+    )
+    assert any(
+        item["type"] == "evidence" and item["id"] == evidence_id
+        for item in board_item["context_sources"]
+    )
 
     db = TestSessionLocal()
     try:
