@@ -195,3 +195,66 @@ def test_context_verification_appends_snapshot_without_mutating_interpretation(m
     assert snapshots[0].source_snapshot_sha256 == "a" * 64
     assert interpretation.context_verification == {"must_remain": "unchanged"}
     assert interaction.context_status == "retrieved_complete"
+
+
+def test_context_verification_never_calls_a_paged_lcr_source_complete(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.models.cuaf import CuafContextVerification, CuafInteraction, CuafInterpretation
+    from app.services import lcr_context
+    from app.services.cuaf import verify_interaction_context
+
+    interaction = SimpleNamespace(
+        id="interaction-paged", person_id="person-1", caregiver_id="caregiver-1",
+        current_interpretation_id="interpretation-paged",
+        source_text="Mother ate less than usual yesterday.",
+        context_status="not_checked",
+    )
+    interpretation = SimpleNamespace(
+        id="interpretation-paged", interaction_id="interaction-paged",
+        person_id="person-1", interpretation={"observations": []},
+        context_verification={},
+    )
+    queries = {}
+    for model, value in (
+        (CuafInteraction, interaction),
+        (CuafInterpretation, interpretation),
+        (CuafContextVerification, None),
+    ):
+        query = MagicMock()
+        query.filter.return_value = query
+        query.populate_existing.return_value = query
+        query.with_for_update.return_value = query
+        query.order_by.return_value = query
+        query.first.return_value = value
+        queries[model] = query
+
+    monkeypatch.setattr(
+        lcr_context,
+        "build_lcr_context",
+        lambda *args, **kwargs: {
+            "sources": {"assertions": {
+                "status": "available", "items": [{"record_id": "assertion-1"}],
+                "candidate_scan_complete": True,
+                "returned_history_complete": False,
+                "has_more": True, "returned_count": 1, "candidate_count": 9,
+            }},
+            "source_snapshot_sha256": "b" * 64,
+        },
+    )
+    db = MagicMock()
+    db.query.side_effect = lambda model: queries[model]
+    persisted = []
+    db.add.side_effect = persisted.append
+
+    result = verify_interaction_context(
+        db, interaction=interaction, person_id="person-1",
+        caregiver_id="caregiver-1", can_view_documents=False,
+    )
+
+    assert result["status"] == "retrieved_partial"
+    assert result["partial_sources"] == ["assertions"]
+    assert result["source_coverage_details"]["assertions"]["has_more"] is True
+    snapshot = next(row for row in persisted if isinstance(row, CuafContextVerification))
+    assert snapshot.status == "retrieved_partial"
