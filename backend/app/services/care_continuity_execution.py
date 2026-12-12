@@ -77,7 +77,6 @@ _DEPENDENCY_TARGET_TABLES = {
     "care_uncertainty_assessment": "uncertainty_assessments",
     "insight": "insights",
     "assessment": "evidence_claim_assessments",
-    "evidence_claim_assessment": "evidence_claim_assessments",
 }
 
 
