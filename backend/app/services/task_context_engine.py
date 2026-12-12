@@ -198,6 +198,7 @@ def open_loop_context_refs(
         if workspace_id:
             refs.append({"type": "appointment_workspace", "id": workspace_id})
     record_types = {
+        "daily_care_entry": "care_event",
         "care_event": "care_event",
         "care_assertion": "care_assertion",
         "appointment": "appointment",
