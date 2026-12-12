@@ -44,7 +44,7 @@ def decide_quality_state(
         raise ValueError("decision requires a full exact commit SHA")
     if not isinstance(expected_registry_sha256, str) or not DIGEST.fullmatch(expected_registry_sha256):
         raise ValueError("decision requires the exact quality register SHA-256")
-    if not isinstance(expected_run_id, int) or expected_run_id <= 0:
+    if not isinstance(expected_run_id, int) or isinstance(expected_run_id, bool) or expected_run_id <= 0:
         raise ValueError("decision requires a positive workflow run ID")
     if not isinstance(registry, dict) or not isinstance(test_report, dict):
         raise ValueError("registry and test report must be objects")
@@ -106,7 +106,9 @@ def decide_quality_state(
             report_reason = "test_report_contract_results_malformed"
         else:
             observed_ids = [item.get("contract_id") for item in contract_results]
-            if len(observed_ids) != len(set(observed_ids)) or set(observed_ids) != set(contract_ids):
+            if any(not isinstance(value, str) or not value for value in observed_ids):
+                report_reason = "test_report_contract_ids_malformed"
+            elif len(observed_ids) != len(set(observed_ids)) or set(observed_ids) != set(contract_ids):
                 report_reason = "test_report_contract_inventory_mismatch"
             else:
                 by_id = {item["contract_id"]: item for item in contract_results}
