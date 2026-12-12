@@ -164,3 +164,44 @@ def test_execution_reloads_and_locks_proposal_before_idempotency_receipt_lookup(
     queries[CuafAuthorization].with_for_update.assert_called_once()
     queries[CuafExecutionRecord].with_for_update.assert_called_once()
     db.begin_nested.assert_not_called()
+
+
+def test_concurrent_stale_decision_cannot_override_locked_proposal_state():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import pytest
+    from fastapi import HTTPException
+    from app.models.cuaf import CuafActionProposal
+    from app.services.cuaf import decide_action
+
+    locked_proposal = SimpleNamespace(
+        id="proposal-locked", person_id="person-1", caregiver_id="caregiver-1",
+        operation="handoff.send", status="approved",
+        payload={"recipient_ids": ["caregiver-2"], "message": "Reviewed handoff"},
+        payload_sha256=payload_fingerprint({"recipient_ids": ["caregiver-2"], "message": "Reviewed handoff"}),
+        expires_at=None,
+        interaction_id="interaction-1",
+    )
+    query = MagicMock()
+    query.filter.return_value = query
+    query.populate_existing.return_value = query
+    query.with_for_update.return_value = query
+    query.first.return_value = locked_proposal
+    db = MagicMock()
+    db.query.return_value = query
+
+    stale_proposal = SimpleNamespace(
+        id="proposal-locked", person_id="person-1", caregiver_id="caregiver-1",
+        operation="handoff.send", status="awaiting_approval",
+    )
+    with pytest.raises(HTTPException) as error:
+        decide_action(
+            db, proposal=stale_proposal, person_id="person-1",
+            caregiver_id="caregiver-1", decision="rejected",
+            approved_payload_sha256=locked_proposal.payload_sha256,
+        )
+
+    assert error.value.status_code == 409
+    query.with_for_update.assert_called_once()
+    db.add.assert_not_called()
