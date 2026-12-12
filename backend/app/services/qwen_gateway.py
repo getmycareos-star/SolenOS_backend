@@ -120,8 +120,12 @@ class QwenRequestBudgetMiddleware:
         ):
             await self.app(scope, receive, send)
             return
+        request_started = time.monotonic()
+        state = scope.setdefault("state", {})
+        if isinstance(state, dict):
+            state["qwen_request_started"] = request_started
         token = set_qwen_request_deadline(
-            time.monotonic() + qwen_http_request_budget_seconds()
+            request_started + qwen_http_request_budget_seconds()
         )
         try:
             await self.app(scope, receive, send)
