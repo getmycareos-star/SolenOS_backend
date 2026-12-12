@@ -17,6 +17,7 @@ from app.services.self_assessment import (
     CAPABILITY_REGISTRY, ENGINE_VERSION, REGISTRY_VERSION,
     assess_capability_registry, collect_lcr_capability_evidence,
     persist_assessment_snapshot, SOURCE_CAPABILITY_DEPENDENCIES,
+    merge_incremental_capability_evidence,
 )
 
 router = APIRouter(prefix="/self-assessment", tags=["self-assessment"])
@@ -249,18 +250,34 @@ def run_self_assessment(
         source_table not in SOURCE_CAPABILITY_DEPENDENCIES
         for source_table in source_tables
     )
-    if latest_snapshot is None or force_full or len(source_events) > 500 or dependency_unknown:
+    engine_registry_changed = (
+        latest_snapshot is not None
+        and (
+            latest_snapshot.engine_version != ENGINE_VERSION
+            or latest_snapshot.registry_version != REGISTRY_VERSION
+        )
+    )
+    full_rebuild = (
+        latest_snapshot is None or force_full or engine_registry_changed
+        or len(source_events) > 500 or dependency_unknown or not affected
+    )
+    if full_rebuild:
         affected_capabilities = all_capabilities
     else:
         affected_capabilities = sorted(affected)
+    refresh_mode = "full_rebuild" if full_rebuild else "incremental_recompute"
     try:
         assessed_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
         evidence, metrics, evidence_context = collect_lcr_capability_evidence(
             db, person_id=str(person_id), caregiver_id=str(caregiver_id),
             as_of=assessed_at,
         )
+        if not full_rebuild and latest_snapshot is not None:
+            evidence = merge_incremental_capability_evidence(
+                latest_snapshot.assessment, evidence, affected_capabilities,
+            )
         evidence_context["refresh_scope"] = {
-            "mode": "full_rebuild",
+            "mode": refresh_mode,
             "affected_capabilities": affected_capabilities,
             "source_tables": source_tables,
             "source_event_count": len(source_events),
@@ -305,8 +322,13 @@ def run_self_assessment(
         "assessed_at": snapshot.assessed_at,
         "assessment": snapshot.assessment,
         "refresh": {
-            "mode": "full_rebuild",
-            "reason": "forced_rebuild" if force_full else "dependency_events_or_engine_version_changed",
+            "mode": refresh_mode,
+            "reason": (
+                "forced_rebuild" if force_full else
+                "engine_or_registry_version_changed" if engine_registry_changed else
+                "dependency_events_recomputed" if refresh_mode == "incremental_recompute" else
+                "unknown_or_wide_dependency_change"
+            ),
             "reused_snapshot": False,
             "affected_capabilities": affected_capabilities,
             "source_event_count": len(source_events),
