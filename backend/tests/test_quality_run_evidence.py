@@ -222,8 +222,11 @@ def test_approved_runtime_failure_propagates_to_quality_decision_and_gate(tmp_pa
     sha = "1" * 40
     runtime = tmp_path / "runtime.json"
     runtime.write_text(json.dumps({
+        "schema_version": 1,
+        "artifact_type": "solenos_runtime_quality_window",
         "deployment_commit_sha": sha,
         "status": "FAIL",
+        "policy_status": "approved",
         "log_sha256": "a" * 64,
         "policy_sha256": "b" * 64,
         "request_count": 40,
@@ -239,8 +242,11 @@ def test_provisional_runtime_measurement_remains_partial_without_failing_softwar
     sha = "2" * 40
     runtime = tmp_path / "runtime.json"
     runtime.write_text(json.dumps({
+        "schema_version": 1,
+        "artifact_type": "solenos_runtime_quality_window",
         "deployment_commit_sha": sha,
         "status": "PARTIAL",
+        "policy_status": "draft",
         "log_sha256": "a" * 64,
         "policy_sha256": "b" * 64,
         "request_count": 40,
@@ -255,6 +261,13 @@ def test_heldout_accuracy_report_is_exact_commit_bound_and_never_promoted_to_pas
     sha = "3" * 40
     accuracy = tmp_path / "accuracy.json"
     accuracy.write_text(json.dumps({
+        "schema_version": 1,
+        "artifact_type": "solenos_heldout_accuracy_evaluation",
+        "evaluator_version": "solenos-heldout-evaluator.v1",
+        "split": "held_out",
+        "model_version": "qwen-test",
+        "prompt_version": "prompt-1",
+        "runtime_version": "runtime-1",
         "evaluated_commit_sha": sha,
         "dataset_sha256": "a" * 64,
         "policy_sha256": "b" * 64,
@@ -283,6 +296,13 @@ def test_heldout_accuracy_report_from_another_commit_blocks_decision(tmp_path):
     sha = "4" * 40
     accuracy = tmp_path / "accuracy.json"
     accuracy.write_text(json.dumps({
+        "schema_version": 1,
+        "artifact_type": "solenos_heldout_accuracy_evaluation",
+        "evaluator_version": "solenos-heldout-evaluator.v1",
+        "split": "held_out",
+        "model_version": "qwen-test",
+        "prompt_version": "prompt-1",
+        "runtime_version": "runtime-1",
         "evaluated_commit_sha": "5" * 40,
         "dataset_sha256": "a" * 64,
         "policy_sha256": "b" * 64,
