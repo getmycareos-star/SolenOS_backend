@@ -136,7 +136,8 @@ def upgrade():
             -- snapshots. This also catches late-arriving and backdated records.
             event_at := clock_timestamp();
 
-            IF event_person_id IS NULL OR actor_caregiver_id IS NULL THEN
+            IF event_person_id IS NULL
+               OR (TG_ARGV[1] <> 'shared' AND actor_caregiver_id IS NULL) THEN
                 IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
             END IF;
 
@@ -168,13 +169,15 @@ def upgrade():
                 TG_TABLE_NAME, row_data->>'id', TG_OP, event_at
             );
 
-            UPDATE self_assessment_snapshots
-            SET invalidated_at = event_at,
-                invalidation_reason = TG_ARGV[0]
-            WHERE person_id = event_person_id
-              AND caregiver_id = actor_caregiver_id
-              AND assessed_at < event_at
-              AND invalidated_at IS NULL;
+            IF actor_caregiver_id IS NOT NULL THEN
+                UPDATE self_assessment_snapshots
+                SET invalidated_at = event_at,
+                    invalidation_reason = TG_ARGV[0]
+                WHERE person_id = event_person_id
+                  AND caregiver_id = actor_caregiver_id
+                  AND assessed_at < event_at
+                  AND invalidated_at IS NULL;
+            END IF;
 
             IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
         END;
