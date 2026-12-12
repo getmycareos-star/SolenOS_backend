@@ -25,6 +25,24 @@ from app.services.self_assessment import (
 router = APIRouter(prefix="/self-assessment", tags=["self-assessment"])
 
 
+def _mark_assessment_run_failed(db: Session, run_id: str, error_code: str) -> None:
+    """Persist a safe failure code; never store exception text or care content."""
+    try:
+        run = db.query(SelfAssessmentRun).filter(SelfAssessmentRun.id == run_id).one_or_none()
+        if run is None:
+            return
+        failed_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
+        run.status = "failed"
+        run.failed_at = failed_at
+        run.updated_at = failed_at
+        run.error_code = str(error_code)[:120]
+        db.commit()
+    except Exception:
+        db.rollback()
+        # A still-running row is recoverable after the stale-run threshold.
+        return
+
+
 @router.get("/registry")
 def get_registry():
     return {
@@ -416,17 +434,28 @@ def run_self_assessment(
             db, person_id=str(person_id), caregiver_id=str(caregiver_id),
             assessment=assessment,
         )
+        completed_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
+        run_record = db.query(SelfAssessmentRun).filter(SelfAssessmentRun.id == run_id).one()
+        run_record.status = "completed"
+        run_record.snapshot_id = snapshot.id
+        run_record.completed_at = completed_at
+        run_record.failed_at = None
+        run_record.error_code = None
+        run_record.updated_at = completed_at
         db.commit()
     except PermissionError as exc:
         db.rollback()
+        _mark_assessment_run_failed(db, run_id, "assessment_scope_mismatch")
         raise HTTPException(status_code=403, detail="Assessment scope does not match the authorized care space") from exc
     except RuntimeError as exc:
         db.rollback()
+        _mark_assessment_run_failed(db, run_id, "postgresql_required" if str(exc) == "self_assessment_requires_postgresql" else "runtime_error")
         if str(exc) == "self_assessment_requires_postgresql":
             raise HTTPException(status_code=503, detail="Self-assessment requires PostgreSQL") from exc
         raise
-    except Exception:
+    except Exception as exc:
         db.rollback()
+        _mark_assessment_run_failed(db, run_id, type(exc).__name__)
         raise
     return {
         "id": snapshot.id,
@@ -447,6 +476,12 @@ def run_self_assessment(
             "reused_snapshot": False,
             "affected_capabilities": affected_capabilities,
             "source_event_count": len(source_events),
+        },
+        "run": {
+            "id": run_id,
+            "status": "completed",
+            "attempt_count": run_attempt_count,
+            "idempotency_key": run_idempotency_key,
         },
     }
 
