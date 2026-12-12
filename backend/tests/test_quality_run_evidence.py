@@ -80,6 +80,7 @@ def test_push_gate_requires_backend_postgres_qwen_and_exact_test_evidence(tmp_pa
     assert report["required_jobs"] == ["backend_tests", "postgres_migration", "qwen_image_build"]
     assert report["quality_test_result"] == "passed"
     assert report["scope"]["individual_contracts_verified"] is False
+    assert report["quality_decision"]["decision"] == "FAIL"
 
 
 def test_pull_request_gate_does_not_require_unscheduled_qwen_job(tmp_path: Path):
@@ -91,6 +92,7 @@ def test_pull_request_gate_does_not_require_unscheduled_qwen_job(tmp_path: Path)
     assert report["job_results"]["qwen_image_build"] == "skipped"
     assert report["quality_test_result"] == "passed"
     assert report["scope"]["clinical_validity_established"] is False
+    assert report["quality_decision"]["decision"] == "PARTIAL"
 
 
 def test_gate_fails_closed_when_postgres_job_is_missing(tmp_path: Path):
@@ -118,6 +120,7 @@ def test_gate_fails_closed_when_exact_quality_test_report_is_missing(tmp_path: P
     )
     assert report["quality_test_result"] == "missing"
     assert report["gate_result"] == "not_certified"
+    assert report["quality_decision"]["decision"] == "BLOCKED"
 
 
 def test_gate_rejects_non_exact_commit_sha(tmp_path: Path):
