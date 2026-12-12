@@ -141,14 +141,18 @@ def inspect_optional_quality_layers(
 
     if runtime_report_path is not None and runtime_report_path.is_file():
         payload = json.loads(runtime_report_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("runtime quality report must be a JSON object")
         log_digest = payload.get("log_sha256")
         policy_digest = payload.get("policy_sha256")
         status = payload.get("status")
         valid = (
             payload.get("deployment_commit_sha") == commit_sha
-            and status in {"PASS", "PARTIAL", "BLOCKED", "FAIL"}
+            and isinstance(status, str) and status in {"PASS", "PARTIAL", "BLOCKED", "FAIL"}
             and isinstance(log_digest, str) and re.fullmatch(r"[0-9a-f]{64}", log_digest)
             and isinstance(policy_digest, str) and re.fullmatch(r"[0-9a-f]{64}", policy_digest)
+            and isinstance(payload.get("request_count"), int) and payload["request_count"] >= 0
+            and isinstance(payload.get("window"), dict)
         )
         layer_status = (
             {"PASS": "passed", "PARTIAL": "partial", "BLOCKED": "blocked", "FAIL": "failed"}.get(status, "blocked")
@@ -169,6 +173,8 @@ def inspect_optional_quality_layers(
 
     if accuracy_report_path is not None and accuracy_report_path.is_file():
         payload = json.loads(accuracy_report_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("accuracy evaluation report must be a JSON object")
         scope = payload.get("scope")
         digests = [
             payload.get("dataset_sha256"),
@@ -183,6 +189,8 @@ def inspect_optional_quality_layers(
             and scope.get("aggregate_accuracy_score") is False
             and scope.get("model_self_grading") is False
             and scope.get("clinical_validity_established") is False
+            and scope.get("production_care_data_used") is False
+            and scope.get("human_ground_truth_required") is True
         )
         domain_results = payload.get("domain_results") if valid else {}
         complete = bool(domain_results) and all(
