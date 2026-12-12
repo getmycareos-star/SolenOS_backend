@@ -63,6 +63,8 @@ def seed_task_context_contract(
                 existing.owner_caregiver_id = owner_caregiver_id
             if is_replaceable_default:
                 existing.context_note = context_note.strip()[:8000] or existing.context_note
+                if due_at is not None:
+                    existing.due_at = due_at
                 existing.expectations = [{
                     "id": str(item["id"]),
                     "outcome": str(item["outcome"]),
