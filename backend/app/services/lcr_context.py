@@ -2025,6 +2025,7 @@ def build_lcr_context(
         }
 
     loop_owner_labels: dict[str, str | None] = {}
+    loop_titles: dict[str, str] = {}
     sources: dict[str, dict[str, Any]] = {}
     missing_required: list[str] = []
     missing_optional: list[str] = []
@@ -2607,6 +2608,14 @@ def build_lcr_context(
                         item["owner_label"] = owner_label
                         if item.get("id"):
                             loop_owner_labels[str(item["id"])] = owner_label
+                            if item.get("title"):
+                                loop_titles[str(item["id"])] = str(item["title"])
+                    if source_name == "open_loop_dependencies":
+                        prerequisite_id = str(item.get("prerequisite_id") or "")
+                        dependent_id = str(item.get("dependent_id") or "")
+                        item["prerequisite_title"] = loop_titles.get(prerequisite_id)
+                        item["dependent_title"] = loop_titles.get(dependent_id)
+                        item["is_active"] = item.get("removed_at") is None
                     if source_name == "open_loop_intelligence":
                         owner_id = str(item.pop("owner_caregiver_id", "") or "")
                         item["owner_label"] = (
@@ -2672,6 +2681,11 @@ def build_lcr_context(
                             "These are caregiver-authored intended outcomes and success conditions. A satisfied "
                             "status means the caregiver marked the outcome as addressed; it is not independent "
                             "clinical verification and must not be used to infer a medical target or fact."
+                        )
+                    elif source_name == "open_loop_dependencies":
+                        item["interpretation_limit"] = (
+                            "This is a workflow prerequisite between two caregiver responsibilities. It describes "
+                            "coordination order, not a clinical dependency or proof that either outcome occurred."
                         )
                     score = (
                         _retrieval_score(item, query or "", direct_terms, expanded_only)
