@@ -353,6 +353,7 @@ def create_companion_care_update_from_message(
             detail="SolenOS could not verify the relevant Care Record context. No care-report proposal was created; retry after refreshing.",
         )
 
+    companion_proposal_id = str(uuid.uuid4())
     cuaf_action = create_action_proposal(
         db, interaction=cuaf_interaction, person_id=person_id, caregiver_id=caregiver_id,
         operation="lcr.assertion.create",
@@ -363,6 +364,8 @@ def create_companion_care_update_from_message(
             "field": "care_observation",
             "assertion_kind": "time_bound_observation",
             "source_message_id": str(source_message.id),
+            "source_conversation_id": str(session.id),
+            "source_proposal_id": companion_proposal_id,
             "source_text": exact_text,
             "asserted_value": exact_text,
             "information_status": "caregiver_reported_pending_review",
@@ -390,7 +393,7 @@ def create_companion_care_update_from_message(
         return {"proposal": _proposal_json(existing), "context_verification": context_verification, "idempotent_replay": True}
 
     proposal = AIOutputLCRProposal(
-        id=str(uuid.uuid4()),
+        id=companion_proposal_id,
         person_id=person_id,
         caregiver_id=caregiver_id,
         proposal_type="companion_care_observation",
@@ -723,12 +726,19 @@ def review_companion_care_update(
         )
         if corrected_context.get("status") == "unavailable":
             raise HTTPException(status_code=503, detail="The corrected report could not be checked against the Care Record. No corrected proposal was created.")
+        corrected_proposal_id = str(uuid.uuid4())
         corrected_action = create_action_proposal(
             db, interaction=corrected_interaction, person_id=person_id, caregiver_id=caregiver_id,
             operation="lcr.assertion.create",
             payload={
                 "target": "care_assertion",
+                "subject_id": str(original.get("subject_id") or person_id),
+                "subject_type": str(original.get("subject_type") or "person"),
+                "field": str(original.get("field") or "care_observation"),
+                "assertion_kind": str(original.get("assertion_kind") or "time_bound_observation"),
                 "source_message_id": str(source_message.id),
+                "source_conversation_id": str(session.id),
+                "source_proposal_id": corrected_proposal_id,
                 "source_text": source_message.content,
                 "asserted_value": corrected,
                 "correction_context": context or None,
@@ -745,7 +755,7 @@ def review_companion_care_update(
             details={"supersedes_companion_proposal_id": proposal.id, "interpretation_revision": 1},
         ))
         corrected_proposal = AIOutputLCRProposal(
-            id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
+            id=corrected_proposal_id, person_id=person_id, caregiver_id=caregiver_id,
             proposal_type="companion_care_observation",
             proposed_change_json={
                 **original,
