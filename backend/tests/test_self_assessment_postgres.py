@@ -203,7 +203,7 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             ))
         dependent_ref = {
             "record_type": "open_loop_record",
-            "record_id": f"self-assessment-dependent-{suffix}",
+            "record_id": "self-assessment-dependent-" + uuid.uuid4().hex[:8],
         }
         for index, correction_id in enumerate(correction_ids[:4]):
             has_dependent = index in {2, 3}
