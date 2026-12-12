@@ -161,8 +161,10 @@ def _purge_expired_calendar_grants(db, person: str, caregiver: str) -> int:
     ).with_for_update().all()
     for grant in grants:
         calendar_id = grant.resource_scope.get("calendar_id") if isinstance(grant.resource_scope, dict) else None
-        grant.revoked_at = now
-        grant.revocation_reason = "permission_expired"
+        revoke_standing_permission(
+            db, grant=grant, person_id=person, caregiver_id=caregiver,
+            reason="permission_expired",
+        )
         if isinstance(calendar_id, str) and calendar_id:
             db.query(ExternalCalendarEvent).filter_by(
                 person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
