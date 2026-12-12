@@ -149,6 +149,7 @@ def validate_quality_evidence_envelope(
     if not isinstance(workflow_runs, list) or len(workflow_runs) != len(REQUIRED_WORKFLOWS):
         raise ValueError("quality_evidence_required_workflow_set_invalid")
     seen_ids: set[int] = set()
+    seen_run_ids: set[int] = set()
     for item in workflow_runs:
         if not isinstance(item, dict):
             raise ValueError("quality_evidence_workflow_result_invalid")
@@ -157,17 +158,23 @@ def validate_quality_evidence_envelope(
             run_id = int(item.get("run_id") or 0)
         except (TypeError, ValueError) as exc:
             raise ValueError("quality_evidence_workflow_identity_invalid") from exc
-        if workflow_id in seen_ids or workflow_id not in REQUIRED_WORKFLOWS:
+        if (
+            workflow_id in seen_ids
+            or workflow_id not in REQUIRED_WORKFLOWS
+            or run_id in seen_run_ids
+        ):
             raise ValueError("quality_evidence_workflow_identity_invalid")
         seen_ids.add(workflow_id)
+        seen_run_ids.add(run_id)
         if item.get("name") != REQUIRED_WORKFLOWS[workflow_id]:
             raise ValueError("quality_evidence_workflow_name_mismatch")
         if (
             run_id <= 0 or item.get("head_sha") != commit_sha
             or item.get("head_branch") != "main" or item.get("event") != "push"
             or item.get("status") != "completed" or item.get("conclusion") != "success"
-            or not isinstance(item.get("url"), str)
-            or not item["url"].startswith("https://github.com/")
+            or item.get("url") != (
+                f"https://github.com/{EXPECTED_REPOSITORY}/actions/runs/{run_id}"
+            )
         ):
             raise ValueError("quality_evidence_required_workflow_not_successful_for_exact_sha")
     if seen_ids != set(REQUIRED_WORKFLOWS):
