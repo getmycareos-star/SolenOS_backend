@@ -98,3 +98,24 @@ def test_partial_contract_prevents_scenario_matrix_from_claiming_system_pass():
     )
     assert result["scenario_results"][0]["state"] == "PASS"
     assert result["decision"] == "PARTIAL"
+
+
+def test_scenario_matrix_rejects_unknown_contract_reference():
+    matrix = _matrix()
+    matrix["scenarios"][0]["contract_ids"] = ["QG-DOES-NOT-EXIST"]
+    errors = MODULE.validate_matrix(matrix, _registry())
+    assert any("unknown contract" in error for error in errors)
+
+
+def test_stale_workflow_run_evidence_blocks_scenario_matrix():
+    report = _report()
+    report["workflow_run_id"] = 78
+    try:
+        MODULE.evaluate_scenarios(
+            matrix=_matrix(), registry=_registry(), test_report=report,
+            commit_sha=SHA, registry_sha256="b" * 64, workflow_run_id=77,
+        )
+    except ValueError as exc:
+        assert "workflow run mismatch" in str(exc)
+    else:
+        raise AssertionError("stale workflow run evidence was accepted")
