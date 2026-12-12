@@ -309,6 +309,7 @@ SOURCE_CAPABILITY_DEPENDENCIES = {
     "baselines": ("personal_baseline_refinement", "continuous_care_understanding", "early_identification"),
     "contradictions": ("information_quality", "intelligence_quality", "information_integration", "trust_and_reliability"),
     "corrections": ("information_quality", "intelligence_quality", "information_integration", "trust_and_reliability", "care_continuity"),
+    "care_continuity_execution_receipts": ("care_coordination", "trust_and_reliability", "care_continuity"),
     "care_state_revisions": ("continuous_care_understanding", "information_quality", "care_coordination", "intelligence_quality", "early_identification", "information_integration", "relationship_discovery", "trust_and_reliability", "care_continuity"),
     "open_loop_records": ("care_coordination", "care_continuity"),
     "open_questions": ("care_coordination", "care_continuity"),
