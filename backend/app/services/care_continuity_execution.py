@@ -37,6 +37,11 @@ from app.services.change_intelligence_reconciliation import (
 _DEPENDENCY_TARGET_TABLES = {
     "care_event": "care_events",
     "care_assertion": "care_assertions",
+    "appointment": "appointments",
+    "significance_assessment": "significance_assessments",
+    "open_loop_record": "open_loop_records",
+    "open_loop_intelligence": "open_loop_intelligence",
+    "actions": "actions",
     "change": "changes",
     "pattern": "patterns",
     "situation": "situations",
