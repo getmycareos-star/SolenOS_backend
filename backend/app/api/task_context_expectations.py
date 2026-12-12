@@ -266,6 +266,16 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
         ).all()
         rows_by_type[source_type] = {str(row.id): row for row in rows}
 
+    evidence_ids = sorted(ids_by_type.get("evidence", set()))
+    blocked_evidence_ids: set[str] = set()
+    if evidence_ids:
+        evidence_reviews = db.query(EvidenceReviewRecord).filter(
+            EvidenceReviewRecord.person_id == str(person_id),
+            EvidenceReviewRecord.evidence_id.in_(evidence_ids),
+            EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+        ).all()
+        blocked_evidence_ids = blocked_by_latest_source_reviews(evidence_reviews, evidence_ids)
+
     result = []
     for ref in refs:
         if not isinstance(ref, dict):
@@ -277,7 +287,15 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
             result.append({"type": str(source_type or "unknown")[:80], "id": source_id or None, "availability": "invalid_reference"})
             continue
         row = rows_by_type.get(source_type, {}).get(source_id)
-        result.append(_source_projection(source_type, row, source_id))
+        projection = _source_projection(source_type, row, source_id)
+        if (
+            source_type == "evidence"
+            and row is not None
+            and projection.get("availability") == "available"
+            and source_id in blocked_evidence_ids
+        ):
+            projection["availability"] = "review_blocked"
+        result.append(projection)
     return result
 
 
