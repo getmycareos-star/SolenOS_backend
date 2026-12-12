@@ -1407,13 +1407,36 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
             and isinstance(expectations[0], dict)
             and expectations[0].get("system_default") is True
         ):
-            if loop.outcome_status != "outcome_verified":
+            has_recorded_response = loop.loop_type in {"professional_input", "awaiting_response"} and bool(loop.response_evidence)
+            if loop.outcome_status != "outcome_verified" and not has_recorded_response:
                 raise HTTPException(
                     status_code=409,
                     detail="Record and verify the actual outcome before closing this responsibility.",
                 )
             default_evidence_ids = _validate_source_evidence_references(
-                db, person_id, payload.evidence, required=True,
+                db, person_id, payload.evidence, required=False,
+            )
+            for response in loop.response_evidence or []:
+                if not isinstance(response, dict):
+                    continue
+                for source in response.get("evidence") or []:
+                    if isinstance(source, dict) and isinstance(source.get("evidence_id"), str):
+                        default_evidence_ids.add(source["evidence_id"].strip())
+            for action in loop.action_evidence or []:
+                if not isinstance(action, dict):
+                    continue
+                for source in action.get("evidence") or []:
+                    if isinstance(source, dict) and isinstance(source.get("evidence_id"), str):
+                        default_evidence_ids.add(source["evidence_id"].strip())
+            if not default_evidence_ids:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This responsibility needs a saved care-record source supporting the recorded action or outcome before closure.",
+                )
+            default_evidence_ids = _validate_source_evidence_references(
+                db, person_id,
+                [{"evidence_id": evidence_id} for evidence_id in sorted(default_evidence_ids)],
+                required=True,
             )
             default_rows = db.query(Evidence).filter(
                 Evidence.person_id == person_id,
