@@ -72,3 +72,11 @@ def test_understanding_and_appointment_actions_are_routed_through_cuaf():
     link_source = inspect.getsource(link_event_to_appointment)
     assert 'operation="calendar.event.link"' in link_source
     assert '_identity(request, db, "correct_records")' in link_source
+
+
+
+def test_calendar_import_never_assumes_a_past_event_was_attended():
+    source = inspect.getsource(create_appointment_from_calendar_event)
+    assert "(row.end_at or row.start_at) < now" in source
+    assert 'status="scheduled"' in source
+    assert 'status="completed"' not in source
