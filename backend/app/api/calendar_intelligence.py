@@ -274,21 +274,39 @@ def _upsert_event(db: Session, *, person: str, caregiver: str, calendar_id: str,
         ))
         row.source_hash = source_hash
         row.source_payload_ciphertext = _enc(source_json)
-        row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
-        # A provider edit invalidates the previous understanding. Reclassify
-        # from the new source version and require the caregiver to confirm again.
-        was_understood = row.understanding_status in ("confirmed", "corrected", "rejected")
-        row.classification = classification["category"]
-        row.classification_confidence = classification["confidence"]
-        row.classification_evidence = classification["evidence"]
-        row.caregiver_confirmed_category = None
-        row.caregiver_note_ciphertext = None
-        row.understanding_status = "source_changed_reconfirmation_required" if was_understood else "awaiting_caregiver"
-    row.recurring_event_id = normalized["recurring_event_id"] or None
-    row.start_at = _parse_dt(start_obj.get("dateTime"))
-    row.end_at = _parse_dt(end_obj.get("dateTime"))
-    row.event_timezone = normalized["timezone"] or None
-    row.all_day = normalized["all_day"]
+        is_cancelled_update = str(item.get("status") or "").casefold() == "cancelled"
+        if is_cancelled_update:
+            # Google cancellation tombstones often omit summary, description and
+            # time. Preserve the last known event details while recording the
+            # provider's cancelled state separately.
+            try:
+                previous_normalized = json.loads(_dec(row.normalized_ciphertext))
+            except (ValueError, TypeError, HTTPException):
+                previous_normalized = {}
+            preserved = previous_normalized if isinstance(previous_normalized, dict) else {}
+            preserved["status"] = "cancelled"
+            preserved["provider_cancellation_received_at"] = now.isoformat()
+            normalized = preserved
+            row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
+        else:
+            row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
+            # A provider edit invalidates prior understanding; the caregiver
+            # must reconfirm the meaning of changed event details.
+            was_understood = row.understanding_status in ("confirmed", "corrected", "rejected")
+            row.classification = classification["category"]
+            row.classification_confidence = classification["confidence"]
+            row.classification_evidence = classification["evidence"]
+            row.caregiver_confirmed_category = None
+            row.caregiver_note_ciphertext = None
+            row.understanding_status = "source_changed_reconfirmation_required" if was_understood else "awaiting_caregiver"
+    is_cancelled = str(item.get("status") or "").casefold() == "cancelled"
+    row.recurring_event_id = normalized["recurring_event_id"] or row.recurring_event_id or None
+    if not (is_cancelled and row.start_at is not None):
+        row.start_at = _parse_dt(start_obj.get("dateTime")) or row.start_at
+    if not (is_cancelled and row.end_at is not None):
+        row.end_at = _parse_dt(end_obj.get("dateTime")) or row.end_at
+    row.event_timezone = normalized["timezone"] or row.event_timezone or None
+    row.all_day = normalized["all_day"] if not is_cancelled else row.all_day
     row.event_status = str(item.get("status") or "confirmed")
     row.provider_updated_at = provider_updated
     row.provider_etag = str(item.get("etag") or "")[:256] or None
