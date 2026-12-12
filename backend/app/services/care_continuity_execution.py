@@ -835,7 +835,7 @@ def _persist_correction_dependency_reassessments(
                 OpenLoopEvent.person_id == person_id,
                 OpenLoopEvent.idempotency_key == event_key,
             ).first()
-            if existing_event is None:
+            if existing_event is None or not loop.dependency_review_required:
                 actor_id = str(caregiver_id or correction.caregiver_id or "").strip()
                 if not actor_id:
                     raise CareContinuityExecutionError(
@@ -848,30 +848,32 @@ def _persist_correction_dependency_reassessments(
                     "dependency_review_required": bool(loop.dependency_review_required),
                     "version": int(loop.version or 0),
                 }
-                loop.review_at = now
-                loop.dependency_review_required = True
-                loop.updated_at = now
-                loop.version = int(loop.version or 0) + 1
+                if not loop.dependency_review_required:
+                    loop.review_at = now
+                    loop.dependency_review_required = True
+                    loop.updated_at = now
+                    loop.version = int(loop.version or 0) + 1
                 after_state = {
                     "status": loop.status,
-                    "review_at": now.isoformat(),
+                    "review_at": loop.review_at.isoformat() if loop.review_at else now.isoformat(),
                     "dependency_review_required": True,
-                    "version": loop.version,
+                    "version": int(loop.version or 0),
                     "reason": "linked_care_information_was_corrected",
                     "correction_id": str(correction.id),
                 }
-                db.add(OpenLoopEvent(
-                    id=str(uuid.uuid4()),
-                    loop_id=loop.id,
-                    person_id=person_id,
-                    caregiver_id=actor_id,
-                    event_type="source_dependency_corrected",
-                    before_state=before_state,
-                    after_state=after_state,
-                    evidence=[],
-                    idempotency_key=event_key,
-                    actor="correction_reassessment",
-                ))
+                if existing_event is None:
+                    db.add(OpenLoopEvent(
+                        id=str(uuid.uuid4()),
+                        loop_id=loop.id,
+                        person_id=person_id,
+                        caregiver_id=actor_id,
+                        event_type="source_dependency_corrected",
+                        before_state=before_state,
+                        after_state=after_state,
+                        evidence=[],
+                        idempotency_key=event_key,
+                        actor="correction_reassessment",
+                    ))
 
         existing = db.query(CareDependencyReassessment.id).filter(
             CareDependencyReassessment.person_id == person_id,
