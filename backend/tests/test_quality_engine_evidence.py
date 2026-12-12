@@ -1,11 +1,20 @@
+import base64
 import hashlib
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jose import jwt
 
+from app.services import quality_engine_evidence as quality_evidence
 from app.services.quality_engine_evidence import (
     EXPECTED_REPOSITORY,
     EXPECTED_WORKFLOW_REF,
+    GITHUB_ISSUER,
+    GITHUB_OIDC_AUDIENCE,
     REQUIRED_WORKFLOWS,
     validate_quality_evidence_envelope,
     verify_github_actions_oidc_token,
@@ -129,3 +138,68 @@ def test_quality_evidence_rejects_a_mismatched_ingestion_oidc_run_claim():
 def test_quality_evidence_rejects_invalid_oidc_tokens_without_network_access():
     with pytest.raises(ValueError, match="oidc_header_invalid|oidc_verification_failed"):
         verify_github_actions_oidc_token("not-a-jwt")
+
+def _base64url(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _signed_github_token(*, repository=EXPECTED_REPOSITORY, ref="refs/heads/main",
+                         workflow_ref=EXPECTED_WORKFLOW_REF, event_name="workflow_run"):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_numbers = private_key.public_key().public_numbers()
+    jwk = {
+        "kty": "RSA",
+        "kid": "quality-test-key",
+        "use": "sig",
+        "alg": "RS256",
+        "n": _base64url(public_numbers.n.to_bytes((public_numbers.n.bit_length() + 7) // 8, "big")),
+        "e": _base64url(public_numbers.e.to_bytes((public_numbers.e.bit_length() + 7) // 8, "big")),
+    }
+    now = int(time.time())
+    claims = {
+        "iss": GITHUB_ISSUER,
+        "aud": GITHUB_OIDC_AUDIENCE,
+        "iat": now,
+        "nbf": now,
+        "exp": now + 300,
+        "repository": repository,
+        "ref": ref,
+        "workflow_ref": workflow_ref,
+        "event_name": event_name,
+        "run_id": "9999",
+        "run_attempt": "1",
+    }
+    private_pem = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    token = jwt.encode(claims, private_pem, algorithm="RS256", headers={"kid": "quality-test-key"})
+    return token, jwk
+
+
+def test_github_oidc_verifier_accepts_only_the_trusted_main_certification_workflow(monkeypatch):
+    token, jwk = _signed_github_token()
+    quality_evidence._github_signing_keys.cache_clear()
+    monkeypatch.setattr(
+        quality_evidence.httpx,
+        "get",
+        lambda *args, **kwargs: SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"keys": [jwk]},
+        ),
+    )
+    claims = verify_github_actions_oidc_token(token)
+    assert claims["repository"] == EXPECTED_REPOSITORY
+    assert claims["workflow_ref"] == EXPECTED_WORKFLOW_REF
+
+    token, _ = _signed_github_token(ref="refs/heads/feature/untrusted")
+    quality_evidence._github_signing_keys.cache_clear()
+    with pytest.raises(ValueError, match="ref_not_authorized"):
+        verify_github_actions_oidc_token(token)
+
+    token, _ = _signed_github_token(workflow_ref="attacker/repository/.github/workflows/other.yml@refs/heads/main")
+    quality_evidence._github_signing_keys.cache_clear()
+    with pytest.raises(ValueError, match="workflow_not_authorized"):
+        verify_github_actions_oidc_token(token)
+
