@@ -182,20 +182,20 @@ def upgrade():
     """))
 
     triggers = (
-        ("trg_self_assessment_invalidate_care_revision", "care_state_revisions", "AFTER INSERT OR DELETE", "care_state_revision"),
-        ("trg_self_assessment_invalidate_adaptation_event", "caregiver_adaptation_events", "AFTER INSERT OR DELETE", "caregiver_adaptation_event"),
-        ("trg_self_assessment_invalidate_adaptation_profile", "caregiver_adaptation_profiles", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_adaptation_profile"),
-        ("trg_self_assessment_invalidate_workflow_baseline", "caregiver_workflow_baselines", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_workflow_baseline"),
-        ("trg_self_assessment_invalidate_product_usage", "product_usage_events", "AFTER INSERT OR UPDATE OR DELETE", "consented_product_usage_event"),
-        ("trg_self_assessment_invalidate_consent", "caregiver_consents", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_consent_changed"),
+        ("trg_self_assessment_invalidate_care_revision", "care_state_revisions", "AFTER INSERT OR DELETE", "care_state_revision", "shared"),
+        ("trg_self_assessment_invalidate_adaptation_event", "caregiver_adaptation_events", "AFTER INSERT OR DELETE", "caregiver_adaptation_event", "private"),
+        ("trg_self_assessment_invalidate_adaptation_profile", "caregiver_adaptation_profiles", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_adaptation_profile", "private"),
+        ("trg_self_assessment_invalidate_workflow_baseline", "caregiver_workflow_baselines", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_workflow_baseline", "private"),
+        ("trg_self_assessment_invalidate_product_usage", "product_usage_events", "AFTER INSERT OR UPDATE OR DELETE", "consented_product_usage_event", "private"),
+        ("trg_self_assessment_invalidate_consent", "caregiver_consents", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_consent_changed", "private"),
     )
-    for trigger_name, table_name, timing, reason in triggers:
+    for trigger_name, table_name, timing, reason, scope_kind in triggers:
         if not sa.inspect(bind).has_table(table_name):
             raise RuntimeError(f"Required invalidation source table is missing: {table_name}")
         bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {trigger_name} ON {table_name}"))
         bind.execute(sa.text(
             f"CREATE TRIGGER {trigger_name} {timing} ON {table_name} "
-            f"FOR EACH ROW EXECUTE FUNCTION solenos_invalidate_self_assessment_snapshot('{reason}', 'private')"
+            f"FOR EACH ROW EXECUTE FUNCTION solenos_invalidate_self_assessment_snapshot('{reason}', '{scope_kind}')"
         ))
 
     # The revision stream is the primary shared-care invalidation cursor. These
