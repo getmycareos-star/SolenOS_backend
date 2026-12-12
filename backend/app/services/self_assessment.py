@@ -731,6 +731,7 @@ def collect_lcr_capability_evidence(
     duration_comparisons = []
     duration_evidence_refs = []
     usage_event_count = 0
+    usage_events_truncated = False
     if learning_consent_active:
         usage_events = db.query(ProductUsageEvent).filter(
             ProductUsageEvent.person_id == str(person_id),
