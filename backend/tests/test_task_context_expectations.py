@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -545,6 +545,35 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     }
     assert board_sources["care_record_relationship"]["id"] == relationship_id
     assert board_sources["evidence"]["id"] == evidence_id
+
+    db = TestSessionLocal()
+    try:
+        changed_question = db.query(OpenQuestion).filter_by(id=question_id).one()
+        changed_question.updated_at = datetime.now(timezone.utc) + timedelta(days=1)
+        db.commit()
+    finally:
+        db.close()
+
+    refreshed = client.get(
+        f"/api/v1/open-loops/{loop['id']}/intelligence",
+        headers=headers,
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    changed_source = next(
+        item for item in refreshed.json()["context_sources"]
+        if item["type"] == "open_question"
+    )
+    assert changed_source["availability"] == "changed_since_review"
+
+    refreshed_board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+    refreshed_item = next(
+        item for item in refreshed_board.json()["items"]
+        if item["responsibility"]["id"] == loop["id"]
+    )
+    assert any(
+        item["kind"] == "context_source_changed"
+        for item in refreshed_item["deviations"]
+    )
 
 
 def test_responsibility_board_exposes_live_prerequisite_state():
