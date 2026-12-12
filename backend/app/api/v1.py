@@ -2240,14 +2240,17 @@ def _reassess_correction_follow_ups(db: Session, correction_row: CorrectionModel
         before = {
             "status": loop.status,
             "review_at": loop.review_at.isoformat() if loop.review_at else None,
+            "dependency_review_required": bool(loop.dependency_review_required),
             "version": loop.version,
         }
         loop.review_at = now
+        loop.dependency_review_required = True
         loop.updated_at = now
         loop.version = int(loop.version or 0) + 1
         after = {
             "status": loop.status,
             "review_at": now.isoformat(),
+            "dependency_review_required": True,
             "version": loop.version,
             "review_required": True,
             "reason": "linked_care_information_was_corrected",
