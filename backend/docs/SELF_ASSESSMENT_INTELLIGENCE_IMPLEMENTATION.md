@@ -23,6 +23,7 @@ This is one orchestration subsystem. It consumes evidence from existing LCR, Per
 - `backend/alembic/versions/20261212_04_self_assessment_snapshots.py`: snapshot persistence.
 - `backend/alembic/versions/20261212_06_self_assessment_invalidation.py`: snapshot invalidation columns, event table, RLS policies, least-privilege runtime grants, and source mutation triggers.
 - `backend/app/services/lcr_context.py`: canonical person-scoped source envelope and retrieval coverage.
+- Existing `CareContinuityExecutionReceipt`: append-only, idempotent proof that correction reconciliation completed in the caller-owned transaction.
 - Existing Person Understanding projection invoked by LCR context: dimensions, baseline candidates, behavioural/change evidence, relationship evidence, and its existing improvement-intelligence projection.
 - Existing caregiver adaptation models and capacity service: private caregiver profile/events and adaptation state.
 - Existing `CaregiverWorkflowBaseline` and `ProductUsageEvent`: paired, version-aware task-duration evidence, only when improvement consent is active.
@@ -72,7 +73,7 @@ Metrics currently calculated when source coverage is complete and the minimum sa
 - contradiction resolution;
 - baseline stability (source-assessed stability, not external validation);
 - handoff completeness;
-- correction propagation (completed receipt, not proof of downstream convergence);
+- correction propagation (append-only receipt for completed caller-transaction LCR reconciliation; not clinical correctness);
 - caregiver effort (matched, consented workflow comparisons; descriptive only).
 
 These remain `insufficient_evidence` until independent datasets or receipts are connected:
