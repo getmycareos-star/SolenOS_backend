@@ -365,6 +365,9 @@ def test_person_voice_inference_is_explicitly_approved_and_remains_review_requir
     assert '"assertion_status": "review_required" if payload.source_kind == "ai_interpretation" else "reported"' in route
     assert "payload_json->>'source_kind' = 'ai_interpretation'" in migration
     assert "NEW.assertion_status = 'review_required'" in migration
+    assert "payload_json ? 'expected_assertion_status'" in migration
+    learning = (root / "app" / "services" / "learning.py").read_text(encoding="utf-8")
+    assert '"expected_assertion_status": str(original.assertion_status)' in learning
 def test_caregiver_correction_approval_binds_both_assertion_rows():
     from pathlib import Path
 
