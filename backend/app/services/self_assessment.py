@@ -772,7 +772,8 @@ def collect_lcr_capability_evidence(
         usage_event_count = min(len(usage_events), 2000)
         starts = {}
         durations = {}
-        for usage in usage_events[:2000] if not usage_events_truncated else []:
+        usage_rows_for_pairing = [] if usage_events_truncated else usage_events[:2000]
+        for usage in usage_rows_for_pairing:
             properties = usage.properties if isinstance(usage.properties, dict) else {}
             task_key = properties.get("task_key")
             instance_id = properties.get("task_instance_id")
