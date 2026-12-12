@@ -896,8 +896,10 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
             "owner_caregiver_id": loop.assigned_caregiver_id,
             "due_at": _iso(loop.deadline_at),
             "context_refs": inherited_refs,
+            "inherited_context_refs": inherited_refs,
             "context_sources": _current_context_sources(db, person_id, inherited_refs),
         }
+    inherited_context_refs = _combined_context_refs(db, person_id, loop, [])
     context_refs = _combined_context_refs(db, person_id, loop, row.context_refs or [])
     context_sources = _apply_context_review_state(
         _current_context_sources(db, person_id, context_refs), row,
@@ -908,6 +910,7 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
         "owner_caregiver_id": row.owner_caregiver_id or loop.assigned_caregiver_id,
         "due_at": _iso(row.due_at or loop.deadline_at),
         "context_refs": context_refs,
+        "inherited_context_refs": inherited_context_refs,
         "context_sources": context_sources,
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
         "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
@@ -991,6 +994,7 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
     ))
     db.commit()
     db.refresh(row)
+    saved_inherited_context_refs = _combined_context_refs(db, person_id, loop, [])
     saved_context_refs = _combined_context_refs(db, person_id, loop, row.context_refs or [])
     saved_context_sources = _apply_context_review_state(
         _current_context_sources(db, person_id, saved_context_refs), row,
@@ -1001,6 +1005,7 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
         "owner_caregiver_id": row.owner_caregiver_id or loop.assigned_caregiver_id,
         "due_at": _iso(row.due_at or loop.deadline_at),
         "context_refs": saved_context_refs,
+        "inherited_context_refs": saved_inherited_context_refs,
         "context_sources": saved_context_sources,
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
         "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
