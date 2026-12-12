@@ -153,6 +153,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert latest.status_code == 200, latest.text
     assert latest.json()["freshness"]["status"] == "fresh"
 
+    unchanged = client.post("/api/v1/self-assessment/run", headers=headers)
+    assert unchanged.status_code == 200, unchanged.text
+    assert unchanged.json()["id"] == payload["id"]
+    assert unchanged.json()["refresh"]["mode"] == "incremental_noop"
+
     # A later canonical revision invalidates the saved derived assessment.
     later = datetime.now(timezone.utc) + timedelta(milliseconds=100)
     with SessionLocal() as db:
@@ -175,6 +180,14 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert latest_after_change.status_code == 200, latest_after_change.text
     assert latest_after_change.json()["freshness"]["status"] == "stale"
     assert "care_state_revision_after_assessment" in latest_after_change.json()["freshness"]["reasons"]
+
+    refreshed = client.post("/api/v1/self-assessment/run", headers=headers)
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["refresh"]["mode"] == "full_rebuild"
+    assert refreshed.json()["id"] != payload["id"]
+    latest_refreshed = client.get("/api/v1/self-assessment/latest", headers=headers)
+    assert latest_refreshed.status_code == 200, latest_refreshed.text
+    assert latest_refreshed.json()["freshness"]["status"] == "fresh"
 
 
 def test_self_assessment_is_not_visible_across_person_scopes():
