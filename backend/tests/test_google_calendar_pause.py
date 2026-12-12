@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
 from app.api import calendar_intelligence, cuaf, plugins
+from app.services import google_calendar_availability as availability
 from app.core.config import Settings
 
 
@@ -23,7 +24,7 @@ def test_google_credentials_are_not_required_when_feature_is_paused(monkeypatch)
 
 
 def test_enabled_feature_still_requires_all_oauth_and_encryption_secrets(monkeypatch):
-    monkeypatch.setattr(plugins, "get_settings", lambda: Settings(google_calendar_enabled=True))
+    monkeypatch.setattr(availability, "get_settings", lambda: Settings(google_calendar_enabled=True))
     assert plugins._google_calendar_available() is False
     with pytest.raises(HTTPException) as exc:
         plugins.require_google_calendar_enabled()
@@ -33,7 +34,7 @@ def test_enabled_feature_still_requires_all_oauth_and_encryption_secrets(monkeyp
 
 def test_calendar_is_not_advertised_when_encryption_key_is_invalid(monkeypatch):
     monkeypatch.setattr(
-        plugins,
+        availability,
         "get_settings",
         lambda: Settings(
             google_calendar_enabled=True,
