@@ -45,6 +45,9 @@ def upgrade():
         sa.UniqueConstraint("intelligence_id", "revision", name="uq_open_loop_intelligence_revision"),
     )
     op.create_index("ix_open_loop_intelligence_revision_loop", "open_loop_intelligence_revisions", ["person_id", "loop_id", "created_at"])
+    op.create_index("ix_open_loop_intelligence_revisions_person_id", "open_loop_intelligence_revisions", ["person_id"])
+    op.create_index("ix_open_loop_intelligence_revisions_loop_id", "open_loop_intelligence_revisions", ["loop_id"])
+    op.create_index("ix_open_loop_intelligence_revisions_intelligence_id", "open_loop_intelligence_revisions", ["intelligence_id"])
     bind.execute(sa.text("""
         CREATE OR REPLACE FUNCTION reject_open_loop_intelligence_revision_mutation()
         RETURNS trigger AS $$
