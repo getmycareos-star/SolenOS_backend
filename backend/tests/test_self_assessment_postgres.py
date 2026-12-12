@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
@@ -12,8 +13,40 @@ pytestmark = pytest.mark.skipif(
 )
 
 from app.main import app
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, engine
 from app.models.care_continuity import CareAssertion, CareStateRevision
+
+
+
+def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
+    with engine.connect() as connection:
+        security = connection.execute(text("""
+            SELECT relrowsecurity, relforcerowsecurity
+            FROM pg_class
+            WHERE oid = 'self_assessment_snapshots'::regclass
+        """)).one()
+        assert security.relrowsecurity is True
+        assert security.relforcerowsecurity is True
+
+        policies = connection.execute(text("""
+            SELECT policyname FROM pg_policies
+            WHERE schemaname = current_schema()
+              AND tablename = 'self_assessment_snapshots'
+        """)).scalars().all()
+        assert "self_assessment_snapshots_scope_policy" in policies
+
+        triggers = connection.execute(text("""
+            SELECT tgname FROM pg_trigger
+            WHERE NOT tgisinternal
+              AND tgname IN (
+                'trg_self_assessment_invalidate_care_revision',
+                'trg_self_assessment_invalidate_adaptation_event',
+                'trg_self_assessment_invalidate_adaptation_profile',
+                'trg_self_assessment_invalidate_workflow_baseline',
+                'trg_self_assessment_invalidate_product_usage'
+              )
+        """)).scalars().all()
+        assert len(triggers) == 5
 
 
 def _new_scoped_caregiver(client):
@@ -94,7 +127,7 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert latest.json()["freshness"]["status"] == "fresh"
 
     # A later canonical revision invalidates the saved derived assessment.
-    later = now + timedelta(seconds=2)
+    later = datetime.now(timezone.utc) + timedelta(milliseconds=100)
     with SessionLocal() as db:
         db.info["scal_person_id"] = str(person_id)
         db.info["scal_caregiver_id"] = str(caregiver_id)
