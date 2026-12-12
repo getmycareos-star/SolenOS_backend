@@ -81,7 +81,7 @@ _MISSING = object()
 
 def evaluate(
     *, policy: dict[str, Any], dataset: dict[str, Any], outputs: dict[str, Any],
-    dataset_sha256: str, policy_sha256: str, now: datetime | None = None,
+    dataset_sha256: str, policy_sha256: str, outputs_sha256: str, now: datetime | None = None,
     fixture_root: Path | None = None,
 ) -> dict[str, Any]:
     """Return per-domain/per-metric measurements; no cross-domain aggregation."""
@@ -98,8 +98,8 @@ def evaluate(
     )
     if errors or dataset_status != "ready":
         raise ValueError("held-out dataset is not valid and ready: " + "; ".join(errors or [dataset_status]))
-    if not SHA256.fullmatch(dataset_sha256) or not SHA256.fullmatch(policy_sha256):
-        raise ValueError("dataset and policy SHA-256 digests are required")
+    if not all(SHA256.fullmatch(value) for value in (dataset_sha256, policy_sha256, outputs_sha256)):
+        raise ValueError("dataset, policy and model-output SHA-256 digests are required")
     if not isinstance(outputs, dict) or outputs.get("schema_version") != 1:
         raise ValueError("model outputs must use schema_version=1")
     versions = outputs.get("versions")
@@ -137,6 +137,7 @@ def evaluate(
     domain_cases: dict[str, set[str]] = defaultdict(set)
     domain_classes: dict[str, Counter[str]] = defaultdict(Counter)
     domain_abstentions: Counter[str] = Counter()
+    metric_case_ids: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     check_errors: list[str] = []
 
     for case_id, case in expected_by_id.items():
@@ -181,6 +182,7 @@ def evaluate(
                 "passed": 0, "failed": 0, "critical_errors": 0,
             })
             bucket["sample_size"] += 1
+            metric_case_ids[domain][metric].add(case_id)
             if passed:
                 bucket["passed"] += 1
             else:
@@ -202,6 +204,8 @@ def evaluate(
                 }
             else:
                 item["rate"] = item["passed"] / item["sample_size"] if item["sample_size"] else None
+                item["case_count"] = len(metric_case_ids[domain][metric])
+                item["sample_unit"] = "human_authored_assertion"
                 item["status"] = "measured" if item["sample_size"] else "not_measured"
                 metrics[metric] = item
         scored_cases = len(domain_cases[domain]) - sum(
@@ -215,6 +219,7 @@ def evaluate(
             "evaluated_case_count": scored_cases,
             "missing_output_case_count": len(domain_cases[domain]) - scored_cases,
             "abstention_count": domain_abstentions[domain],
+            "abstention_rate": (domain_abstentions[domain] / scored_cases) if scored_cases else None,
             "data_class_distribution": dict(sorted(domain_classes[domain].items())),
             "metrics": metrics,
         }
@@ -230,6 +235,7 @@ def evaluate(
         "dataset_sha256": dataset_sha256,
         "policy_id": policy.get("policy_id"),
         "policy_sha256": policy_sha256,
+        "model_outputs_sha256": outputs_sha256,
         "model_version": versions["model"],
         "prompt_version": versions["prompt"],
         "runtime_version": versions["runtime"],
@@ -261,6 +267,7 @@ def main() -> int:
         report = evaluate(
             policy=policy, dataset=dataset, outputs=outputs,
             dataset_sha256=_sha256(args.dataset), policy_sha256=_sha256(args.policy),
+            outputs_sha256=_sha256(args.outputs),
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
