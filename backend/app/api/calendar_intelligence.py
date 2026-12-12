@@ -115,6 +115,16 @@ def _classify(normalized: dict) -> dict:
                         "matched_term": term,
                         "evidence_type": "keyword_match",
                     })
+    title = fields[0][1]
+    personal_match = next((term for term in _PERSONAL_TERMS if re.search(
+        r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", title
+    )), None)
+    if personal_match and not title_is_known_non_care_reference:
+        matches.append({
+            "category": "personal", "field": "title",
+            "matched_term": personal_match,
+            "evidence_type": "personal_activity_keyword",
+        })
     distinct = {item["category"] for item in matches}
     if len(distinct) == 1:
         category = next(iter(distinct))
@@ -130,17 +140,6 @@ def _classify(normalized: dict) -> dict:
         return {
             "category": "unknown", "confidence": "low",
             "evidence": matches[:12], "requires_clarification": True,
-        }
-    title = fields[0][1]
-    personal_match = next((term for term in _PERSONAL_TERMS if re.search(
-        r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", title
-    )), None)
-    if personal_match:
-        return {
-            "category": "personal", "confidence": "medium",
-            "evidence": [{"field": "title", "matched_term": personal_match,
-                          "evidence_type": "personal_activity_keyword"}],
-            "requires_clarification": False,
         }
     return {"category": "unknown", "confidence": "low", "evidence": [], "requires_clarification": True}
 
