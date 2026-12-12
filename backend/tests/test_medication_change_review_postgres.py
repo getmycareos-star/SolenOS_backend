@@ -329,6 +329,16 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert instruction_retry.status_code == 200, instruction_retry.text
             assert instruction_retry.json()["idempotent_replay"] is True
             assert instruction_retry.json()["assertion_id"] == instruction_result["assertion_id"]
+            changed_instruction_retry = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
+                headers=headers,
+                json={
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "A different dose was reported after the first review.",
+                    "confirmed_instructions": {"dose": "15 mg"},
+                },
+            )
+            assert changed_instruction_retry.status_code == 409, changed_instruction_retry.text
 
             changed_retry = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
