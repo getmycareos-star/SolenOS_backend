@@ -39,10 +39,17 @@ def upgrade() -> None:
         )
 
     inspector = sa.inspect(bind)
+    columns = {item["name"] for item in inspector.get_columns("care_dependency_reassessments")}
+    if "review_rationale" not in columns:
+        op.add_column(
+            "care_dependency_reassessments",
+            sa.Column("review_rationale", sa.Text(), nullable=True),
+        )
+    inspector = sa.inspect(bind)
     required = {
         "id", "person_id", "correction_id", "changed_record_type", "changed_record_id",
         "dependent_type", "dependent_id", "consumer_kind", "dependency_path",
-        "prerequisite_revision_vector", "outcome_status", "supersedes_id", "reason_code",
+        "prerequisite_revision_vector", "outcome_status", "supersedes_id", "review_rationale", "reason_code",
         "created_by_caregiver_id", "created_at",
     }
     columns = {item["name"] for item in inspector.get_columns("care_dependency_reassessments")}
