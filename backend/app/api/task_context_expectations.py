@@ -243,7 +243,7 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "type": source_type, "id": source_id, "availability": "available",
             "status": row.relationship_type,
             "relationship_version": row.relationship_version,
-            "label": f"{row.source_type} {row.source_id} {row.relationship_type.replace('_', ' ')} {row.target_type} {row.target_id}",
+            "label": f"Related {row.source_type.replace('_', ' ')} {row.relationship_type.replace('_', ' ')} {row.target_type.replace('_', ' ')}",
             "occurred_at": _iso(row.created_at), "recorded_at": _iso(row.created_at),
         }
     if source_type == "care_action_outcome":
